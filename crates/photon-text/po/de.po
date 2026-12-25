@@ -1,0 +1,256 @@
+# Photon's texts in German.
+#
+# Each msgid is the English exactly as the code has it. Words in {braces} are filled in and
+# must be in the translation too. The user is "du". Texts are grouped by where they show, so
+# that changes to different screens stay apart.
+msgid ""
+msgstr ""
+"Project-Id-Version: photon\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+# ---- The settings screen (photon-iced/src/settings.rs) ----
+
+msgid "Settings"
+msgstr "Einstellungen"
+
+msgid "Close settings"
+msgstr "Einstellungen schließen"
+
+msgid "Search settings"
+msgstr "Einstellungen durchsuchen"
+
+msgid "No setting has those words."
+msgstr "Keine Einstellung enthält diese Wörter."
+
+# ---- The names of the settings pages (photon-core/src/settings/sections and beside) ----
+
+msgid "Account"
+msgstr "Konto"
+
+msgid "Activity"
+msgstr "Aktivität"
+
+msgid "Appearance"
+msgstr "Darstellung"
+
+msgid "Calls"
+msgstr "Anrufe"
+
+msgid "Camera"
+msgstr "Kamera"
+
+msgid "Date and time"
+msgstr "Datum und Uhrzeit"
+
+msgid "Desktop"
+msgstr "Desktop"
+
+msgid "Downloaded models"
+msgstr "Heruntergeladene Modelle"
+
+msgid "Keyboard shortcuts"
+msgstr "Tastenkürzel"
+
+msgid "Message search"
+msgstr "Nachrichtensuche"
+
+msgid "Network"
+msgstr "Netzwerk"
+
+msgid "Notifications"
+msgstr "Benachrichtigungen"
+
+msgid "OBS"
+msgstr "OBS"
+
+msgid "Privacy"
+msgstr "Privatsphäre"
+
+msgid "Settings file"
+msgstr "Einstellungsdatei"
+
+msgid "Sounds"
+msgstr "Töne"
+
+msgid "Spelling"
+msgstr "Rechtschreibung"
+
+msgid "Streamer mode"
+msgstr "Streamer-Modus"
+
+msgid "Telemetry"
+msgstr "Telemetrie"
+
+msgid "Voice"
+msgstr "Stimme"
+
+# ---- Settings, Appearance ----
+
+msgid "Language"
+msgstr "Sprache"
+
+msgid "Same as the computer"
+msgstr "Wie der Computer"
+
+msgid "Used from the next start of Photon. What is not translated yet is in English."
+msgstr "Gilt ab dem nächsten Start von Photon. Was noch nicht übersetzt ist, erscheint auf Englisch."
+
+msgid "Text size"
+msgstr "Schriftgröße"
+
+msgid "Buttons, pictures and spacing grow with the text."
+msgstr "Schaltflächen, Bilder und Abstände wachsen mit der Schrift."
+
+msgid "Size of messages"
+msgstr "Größe der Nachrichten"
+
+msgid "Only the words people write, on top of the text size."
+msgstr "Nur für die geschriebenen Wörter, zusätzlich zur Schriftgröße."
+
+msgid "Look"
+msgstr "Aussehen"
+
+msgid "The colours of the window. High contrast is white on black, with clear edges."
+msgstr "Die Farben des Fensters. Hoher Kontrast ist Weiß auf Schwarz mit deutlichen Rändern."
+
+msgid "Dark"
+msgstr "Dunkel"
+
+msgid "Light"
+msgstr "Hell"
+
+msgid "High contrast"
+msgstr "Hoher Kontrast"
+
+msgid "Accent colour"
+msgstr "Akzentfarbe"
+
+msgid "The colour of buttons, selections and highlights."
+msgstr "Die Farbe von Schaltflächen, Auswahl und Hervorhebungen."
+
+msgid "Blue"
+msgstr "Blau"
+
+msgid "Violet"
+msgstr "Violett"
+
+msgid "Pink"
+msgstr "Rosa"
+
+msgid "Orange"
+msgstr "Orange"
+
+msgid "Green"
+msgstr "Grün"
+
+msgid "Teal"
+msgstr "Türkis"
+
+msgid "Grey"
+msgstr "Grau"
+
+msgid "Compact messages"
+msgstr "Kompakte Nachrichten"
+
+msgid "Fits more on the screen: no profile pictures, and names beside the words."
+msgstr "Mehr passt auf den Bildschirm: keine Profilbilder, und Namen stehen neben dem Text."
+
+msgid "Colour people's names"
+msgstr "Namen farbig anzeigen"
+
+msgid "Off, every name is the colour of the words."
+msgstr "Wenn aus, hat jeder Name die Farbe des Textes."
+
+msgid "Make my own messages stand out"
+msgstr "Eigene Nachrichten hervorheben"
+
+msgid "Puts a tint behind them, in the accent colour."
+msgstr "Hinterlegt sie leicht mit der Akzentfarbe."
+
+msgid "Enter sends the message"
+msgstr "Eingabetaste sendet die Nachricht"
+
+msgid "When off, Enter adds a line, as it always does in a code block. Ctrl+Enter sends."
+msgstr "Wenn aus, beginnt die Eingabetaste eine neue Zeile, wie immer in einem Codeblock. Strg+Eingabe sendet."
+
+msgid "Show joins and leaves"
+msgstr "Beitritte und Austritte anzeigen"
+
+msgid "Invites, removals and bans show either way."
+msgstr "Einladungen, Entfernungen und Sperren erscheinen immer."
+
+msgid "Show name and picture changes"
+msgstr "Änderungen von Namen und Bildern anzeigen"
+
+msgid "Emoji skin tone"
+msgstr "Hautton der Emoji"
+
+msgid "For emoji you pick from the list or type by name."
+msgstr "Für Emoji, die du aus der Liste wählst oder beim Namen nennst."
+
+msgid "👋 Yellow"
+msgstr "👋 Gelb"
+
+msgid "👋🏻 Light"
+msgstr "👋🏻 Hell"
+
+msgid "👋🏼 Medium light"
+msgstr "👋🏼 Mittelhell"
+
+msgid "👋🏽 Medium"
+msgstr "👋🏽 Mittel"
+
+msgid "👋🏾 Medium dark"
+msgstr "👋🏾 Mitteldunkel"
+
+msgid "👋🏿 Dark"
+msgstr "👋🏿 Dunkel"
+
+msgid "My quick reactions"
+msgstr "Meine schnellen Reaktionen"
+
+msgid "Up to six emoji that a message always offers first, typed or as names such as :rocket:. The other places go to the ones used last."
+msgstr "Bis zu sechs Emoji, die eine Nachricht immer zuerst anbietet, direkt eingegeben oder als Namen wie :rocket:. Die übrigen Plätze bekommen die zuletzt benutzten."
+
+msgid "Show deleted messages"
+msgstr "Gelöschte Nachrichten anzeigen"
+
+msgid "As a line in their place. One with replies in a thread shows either way."
+msgstr "Als Zeile an ihrer Stelle. Eine Nachricht mit Antworten in einem Thread erscheint immer."
+
+msgid "Show what Photon does not know"
+msgstr "Anzeigen, was Photon nicht kennt"
+
+msgid "As a line where another app sent something Photon can't show yet."
+msgstr "Als Zeile, wo eine andere App etwas gesendet hat, das Photon noch nicht anzeigen kann."
+
+msgid "Background"
+msgstr "Hintergrund"
+
+msgid "The night sky. A picture of yours can show instead."
+msgstr "Der Nachthimmel. Stattdessen kann ein eigenes Bild erscheinen."
+
+msgid "Shows {name}, darkened so text stays readable."
+msgstr "Zeigt {name}, abgedunkelt, damit Text lesbar bleibt."
+
+msgid "Choose picture"
+msgstr "Bild auswählen"
+
+msgid "Use night sky"
+msgstr "Nachthimmel verwenden"
+
+msgid "The choice could not be saved."
+msgstr "Die Auswahl konnte nicht gespeichert werden."
+
+msgid "The file could not be read. The background was not changed."
+msgstr "Die Datei konnte nicht gelesen werden. Der Hintergrund bleibt, wie er war."
+
+msgid "Photon can show PNG, JPEG, WebP and GIF pictures. The background was not changed."
+msgstr "Photon kann Bilder als PNG, JPEG, WebP und GIF anzeigen. Der Hintergrund bleibt, wie er war."
+
+msgid "The file chooser did not open."
+msgstr "Die Dateiauswahl hat sich nicht geöffnet."

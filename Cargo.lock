@@ -9486,6 +9486,7 @@ dependencies = [
  "photon-matrixrtc",
  "photon-observability-test",
  "photon-platform",
+ "photon-text",
  "photon-types",
  "qrcode",
  "rcgen",
@@ -9593,6 +9594,7 @@ dependencies = [
  "photon-keyring",
  "photon-native",
  "photon-platform",
+ "photon-text",
  "photon-types",
  "photon-web",
  "serde",
@@ -9791,6 +9793,10 @@ dependencies = [
  "thiserror 2.0.24",
  "tract-onnx",
 ]
+
+[[package]]
+name = "photon-text"
+version = "0.1.0"
 
 [[package]]
 name = "photon-translate"

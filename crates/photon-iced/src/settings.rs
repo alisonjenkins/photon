@@ -14,6 +14,7 @@ use iced::{Center, Element, Fill};
 use photon_api::frontend::SettingsView;
 use photon_api::settings::{Control, Edit, Page, Row, SettingsVm};
 use photon_api::settings_search::find_settings;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::{focusable_radio, focusable_toggler};
@@ -180,7 +181,7 @@ impl SettingsArea {
         focusable_button(
             row![
                 icons::tinted(Icon::Settings, 15.0, look::quiet),
-                text("Settings").size(look::size::SMALL).style(look::quiet_text),
+                text(tr!("Settings")).size(look::size::SMALL).style(look::quiet_text),
             ]
             .spacing(6)
             .align_y(Center),
@@ -223,12 +224,12 @@ impl SettingsArea {
             },
         );
         let header = row![
-            text("Settings")
+            text(tr!("Settings"))
                 .size(look::size::TITLE)
                 .style(look::main_text),
             Space::new().width(Fill),
             focusable_button(
-                text("Close settings").size(look::size::SMALL),
+                text(tr!("Close settings")).size(look::size::SMALL),
                 settings(SettingsMsg::Toggle),
             )
             .padding([4, 10])
@@ -255,7 +256,7 @@ impl SettingsArea {
         if let Some(found) = found {
             rows = self.found(rows, &found);
         }
-        let search = text_input("Search settings", self.search.clone())
+        let search = text_input(tr!("Search settings"), self.search.clone())
             .id(SEARCH_FIELD)
             .size(look::size::BODY)
             .on_input(|typed| settings(SettingsMsg::Search(typed)))
@@ -287,7 +288,7 @@ impl SettingsArea {
     ) -> Column<Element<'a, Message>> {
         if found.is_empty() {
             return list.push(
-                text(NOTHING_FOUND)
+                text(tr(NOTHING_FOUND))
                     .size(look::size::BODY)
                     .style(look::quiet_text)
                     .boxed(),

@@ -12,6 +12,7 @@ pub mod calls;
 pub mod camera;
 mod heard_first;
 pub mod hidden_reactions;
+pub mod language;
 mod lower_others;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod network;

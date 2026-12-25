@@ -1,0 +1,11 @@
+[package]
+name = "photon-text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Photon's own texts in the user's language (spec 015 US17)"
+
+[dependencies]
+
+[lints]
+workspace = true

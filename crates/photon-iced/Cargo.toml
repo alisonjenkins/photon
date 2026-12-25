@@ -12,6 +12,8 @@ photon-api = { workspace = true }
 # The desktop notifier and sound player every GUI shares (spec 017, T020).
 photon-native = { workspace = true }
 photon-platform = { workspace = true }
+# The interface's texts in the user's language.
+photon-text = { workspace = true }
 # iced's git master, pinned: it renders through wgpu 30, the same wgpu Bevy uses, which can
 # import a DMA-BUF with a DRM format modifier (0.14 is on wgpu 27, which cannot). 0.15 has no
 # release date (spec 017, research R1). Move to the 0.15 release when it ships. Its
@@ -69,7 +71,7 @@ required-features = ["web"]
 # The browser's client, secret store and vault (photon-web), its console log (photon-browser).
 photon-web = { workspace = true, optional = true }
 photon-browser = { path = "../photon-browser", optional = true }
-web-sys = { version = "0.3.107", optional = true, features = ["console"] }
+web-sys = { version = "0.3.107", optional = true, features = ["console", "Navigator", "Window"] }
 
 [dev-dependencies]
 tokio = { workspace = true }

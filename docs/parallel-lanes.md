@@ -44,6 +44,20 @@ What the build cannot see: whether a control does what its name says (the covera
 that), and logic written in a GUI crate that belongs in the core (review, and
 `scripts/check-crate-boundaries.sh`).
 
+## Texts people read
+
+Write them in English where they are used; `photon-text` looks the translation up by that English
+and falls back to it, so a missing translation never breaks anything.
+
+- In a view or a message: `tr!("Leave room")`, `tr!("Leave {room}?", room = name)`, and for a
+  number of things `trn!(count, "One reply", "{n} replies")`. For a constant: `tr(NOTHING_FOUND)`.
+- A settings row's label, options, buttons and fixed hint need nothing: they are looked up as the
+  page is published. A hint with a value in it is made with `tr!`.
+- Write whole sentences. One glued together from parts cannot be translated.
+- Add the German to `crates/photon-text/po/de.po` if you can, in the group of the same screen.
+  Changing an English text means changing its `msgid` there too. New rows on the appearance page
+  need their German, which `photon-core/tests/pages_in_german.rs` checks.
+
 ## photon-iced: adding a feature
 
 - The area: a new `src/<feature>.rs`, with `pub mod <feature>;` in `lib.rs` at its sorted

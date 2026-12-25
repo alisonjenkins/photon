@@ -25,6 +25,8 @@ serde = { workspace = true }
 spellbook = { workspace = true }
 tracing = { workspace = true }
 photon-client = { path = "../photon-client" }
+# The core's texts in the user's language.
+photon-text = { workspace = true }
 photon-types = { workspace = true }
 thiserror = { workspace = true }
 serde_json = { workspace = true }

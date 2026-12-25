@@ -24,6 +24,11 @@ fn main() {
     let _tracing = photon_browser::tracing_layer::init(filter, 2_000)
         .map_err(|error| web_log(&format!("photon-iced: logging is off: {error}")));
 
+    // Settings are not kept here yet, so the page speaks the browser's language.
+    let locale = web_sys::window().and_then(|window| window.navigator().language());
+    let language = locale.as_deref().and_then(photon_text::Language::of_locale);
+    photon_text::speak(language.unwrap_or_default());
+
     let wired = match photon_web::wire::wire(photon_web::wire::Options::default()) {
         Ok(wired) => wired,
         Err(error) => {

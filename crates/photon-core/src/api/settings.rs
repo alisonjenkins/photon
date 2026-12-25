@@ -10,6 +10,7 @@ use crate::settings::sections::appearance as appearance_page;
 use crate::settings::sections::backup as backup_page;
 use crate::settings::sections::calls as calls_page;
 use crate::settings::sections::camera as camera_page;
+use crate::settings::sections::language as language_row;
 use crate::settings::sections::notifications as notifications_page;
 use crate::settings::sections::privacy as privacy_page;
 use crate::settings::sections::ring_speaker;
@@ -179,6 +180,9 @@ impl<P> SettingsApi for Core<P> {
         }
         if page == appearance_page::PAGE.id && BackgroundShared::has(row) {
             return self.background.edit(&edit);
+        }
+        if page == appearance_page::PAGE.id && row == language_row::ROW {
+            return language_row::edit(&self.settings, &edit);
         }
         if page == appearance_page::PAGE.id {
             let edited = self.settings.edit(page, row, &edit);
