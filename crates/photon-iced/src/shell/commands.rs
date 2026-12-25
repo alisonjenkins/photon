@@ -79,7 +79,7 @@ impl<C: PhotonCore> Shell<C> {
     /// Look for the game that runs, to ask people to it from `draft`.
     fn ask_for_game(&self, draft: DraftId, words: &str) -> Task<Message> {
         Task::perform(self.core.play_invite(words), move |invitation| {
-            Message::PlayInvite(draft.clone(), invitation)
+            Message::PlayInvite(draft, invitation)
         })
     }
 

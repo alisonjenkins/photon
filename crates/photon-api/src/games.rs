@@ -9,7 +9,8 @@ pub fn store_link(app: u32) -> String {
     format!("{STORE}{app}")
 }
 
-/// The address that shows in Steam itself the game whose page on Steam's site is at `href`;
+/// The address that shows, in Steam itself, the game whose page on Steam's site is at `href`.
+///
 /// `None` for any other address. The page has a button to play the game, or to get it, so
 /// following a stranger's link starts nothing.
 #[must_use]
@@ -19,8 +20,9 @@ pub fn in_steam(href: &str) -> Option<String> {
     is_number(app).then(|| format!("steam://store/{app}"))
 }
 
-/// Whether `href` is one of the few `steam:` addresses Photon opens: a game's page, or a lobby
-/// to join, as Steam copies it for a friend. Others can change Steam or run a game with options
+/// Whether `href` is one of the few `steam:` addresses Photon opens.
+///
+/// They are a game's page, and a lobby to join, as Steam copies it for a friend. Others can change Steam or run a game with options
 /// of the sender's choice.
 #[must_use]
 pub fn is_steam_link(href: &str) -> bool {

@@ -15,6 +15,7 @@ use photon_api::settings::{Control, Edit, SettingsApi};
 use photon_client::fake::{FakeClient, Operation};
 use photon_core::settings::{MemoryStorage, SettingsService};
 use photon_core::{Core, FakeCore, FakePort};
+use photon_platform::BoxFuture;
 use photon_platform::games::{Game, GameSink, GameWatch, Watching};
 use photon_platform::music::{MusicSink, MusicWatch, Track};
 use serde_json::{Value, json};
