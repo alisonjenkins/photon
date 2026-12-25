@@ -6,16 +6,18 @@ use matrix_sdk::ruma::OwnedRoomId;
 use matrix_sdk::ruma::room::AllowRule;
 use matrix_sdk::ruma::room::JoinRule;
 use matrix_sdk::ruma::room::Restricted;
+use photon_api::keeping::Keeping;
 use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 
-/// Who may join and read `room` now.
-pub fn room_access(room: &Room) -> RoomAccess {
+/// Who may join and read `room` now; its messages last as `keeps` says.
+pub fn room_access(room: &Room, keeps: Option<Keeping>) -> RoomAccess {
     let rules = room.clone_info().room_version_rules_or_default().authorization;
     RoomAccess {
         joins: room.join_rule().as_ref().map_or(WhoJoins::Unknown, joins),
         reads: reads(&room.history_visibility_or_default()),
         takes_requests: rules.knocking,
         takes_spaces: rules.restricted_join_rule,
+        keeps,
     }
 }
 

@@ -61,6 +61,8 @@ pub mod recorder;
 pub mod running;
 #[cfg(target_os = "linux")]
 pub mod screen;
+#[cfg(target_os = "linux")]
+pub mod screen_input;
 pub mod screenshot;
 #[cfg(target_os = "linux")]
 pub mod secrets;
@@ -74,6 +76,8 @@ pub mod share;
 pub mod sounds;
 #[cfg(target_os = "linux")]
 pub mod speakers;
+#[cfg(target_os = "linux")]
+pub mod speech;
 #[cfg(target_os = "linux")]
 pub mod start_at_login;
 pub mod stream_share;

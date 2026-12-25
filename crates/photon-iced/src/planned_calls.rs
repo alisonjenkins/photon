@@ -208,7 +208,7 @@ impl PlannedCallsArea {
             lines = lines.push(text(why.to_string()).style(text::danger).boxed());
         }
         let first = if card.sending {
-            text("Sending…").color(look::TEXT_2).boxed()
+            text("Sending…").style(look::quiet_text).boxed()
         } else {
             focusable_button(text(SEND_PLAN), send(PlannedCallMsg::Send)).boxed()
         };
@@ -268,8 +268,13 @@ fn lengths<'a>(picked: u32) -> Element<'a, Message> {
     lengths.boxed()
 }
 
-/// The planned call of a message. `event` is the message's, where a press can act on it.
-pub fn planned_call<'a>(call: &PlannedCallRow, event: Option<&EventId>) -> Element<'a, Message> {
+/// The planned call of a message, and the `reminder` of it that waits. `event` is the
+/// message's, where a press can act on it.
+pub fn planned_call<'a>(
+    call: &PlannedCallRow,
+    event: Option<&EventId>,
+    reminder: Option<&str>,
+) -> Element<'a, Message> {
     let mut lines = Column::<Element<'_, Message>>::new()
         .spacing(6)
         .width(Fill)
@@ -279,7 +284,7 @@ pub fn planned_call<'a>(call: &PlannedCallRow, event: Option<&EventId>) -> Eleme
         lines = lines.push(
             text(OVER)
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .boxed(),
         );
     }
@@ -306,7 +311,12 @@ pub fn planned_call<'a>(call: &PlannedCallRow, event: Option<&EventId>) -> Eleme
             .boxed(),
         );
     }
-    container(lines.push(foot.boxed()))
+    lines = lines.push(foot.boxed());
+    if let Some(reminder) = reminder {
+        let line = text(reminder.to_owned()).size(look::size::SMALL);
+        lines = lines.push(line.style(look::quiet_text).boxed());
+    }
+    container(lines)
         .padding(12)
         .width(Fit.max(WIDTH))
         .style(look::raised)

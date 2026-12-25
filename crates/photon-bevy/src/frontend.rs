@@ -383,6 +383,7 @@ impl Frontend for BevyFrontend {
             | UserAction::TagRoom
             | UserAction::ArchiveRoom
             | UserAction::SetOwnSection
+            | UserAction::OrderRoom
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::VotePoll
@@ -417,6 +418,7 @@ impl Frontend for BevyFrontend {
             | UserAction::PushToTalk
             | UserAction::ListThreads
             | UserAction::AskToMute
+            | UserAction::TakeOutOfCall
             | UserAction::DismissMuteAsk
             | UserAction::CopyMessages
             | UserAction::PinMessage
@@ -425,6 +427,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ExportChat
             | UserAction::MarkUnreadFrom
             | UserAction::ToggleRoomInfo
+            | UserAction::ReadAloud
             | UserAction::SaveMessage
             | UserAction::RemindMe
             | UserAction::ListSaved
@@ -442,6 +445,7 @@ impl Frontend for BevyFrontend {
             | UserAction::SetRoomNotify
             | UserAction::ArrangeSpace
             | UserAction::SetCallTopic
+            | UserAction::CopyCallLink
             | UserAction::CreateSpace
             | UserAction::InvitePerson
             | UserAction::AnswerJoinRequest
@@ -455,6 +459,8 @@ impl Frontend for BevyFrontend {
             | UserAction::PauseShare
             | UserAction::AcceptSession
             | UserAction::DrawOnShare
+            | UserAction::ControlScreen
+            | UserAction::LetControlScreen
             | UserAction::RenameSession
             | UserAction::LinkDevice
             | UserAction::EndSession

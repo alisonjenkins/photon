@@ -52,6 +52,7 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
             save_failure: None,
             may_invite: false,
             invite: InviteState::Idle,
+            there: Arc::default(),
             requests: JoinRequestsVm::default(),
             notify: None,
             notify_saving: false,

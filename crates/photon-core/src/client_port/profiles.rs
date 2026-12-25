@@ -104,6 +104,14 @@ pub trait ProfilesPort {
         })
     }
 
+    /// The people the account has direct chats with, the newest chat first, from what this
+    /// device knows, never asking the server. Ports that cannot tell return none.
+    fn chat_partners(
+        &self,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// The people the homeserver's directory finds for `term`, best first, at most `limit`.
     fn find_people(
         &self,
@@ -263,6 +271,12 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         limit: u32,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
         (**self).find_people(term, limit)
+    }
+
+    fn chat_partners(
+        &self,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
+        (**self).chat_partners()
     }
 
     fn friends(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use photon_api::moderation::{
     ModerationAsk, ModerationStep, ModerationVm, ModerationWarning, RoomRole, RoomStanding,
+    TimeoutLength,
 };
 use photon_api::rooms::RoomsFailure;
 use photon_api::{EventId, Observable, RoomId, UserId};
@@ -49,6 +50,21 @@ pub struct Person {
     pub is_me: bool,
     /// Their messages the user may delete, of those loaded in the room.
     pub messages: Vec<EventId>,
+    /// The other rooms of the same spaces that the user moderates.
+    pub elsewhere: Vec<RoomId>,
+    /// The timeout the user gave them.
+    pub timeout: Option<TimedOut>,
+}
+
+/// A timeout the user gave someone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimedOut {
+    /// When it is over, in words.
+    pub until: Arc<str>,
+    /// Their level meanwhile.
+    pub lowered: i64,
+    /// The level they get back; `None` for the room's default.
+    pub before: Option<i64>,
 }
 
 /// A step the user confirmed.
@@ -64,6 +80,8 @@ pub struct Confirmed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Work {
     Moderate(Moderation),
+    /// Do it here and then in these rooms, one after another.
+    Everywhere(Moderation, Vec<RoomId>),
     /// Delete these messages, one after another.
     Delete(Vec<EventId>),
 }
@@ -71,10 +89,33 @@ pub enum Work {
 impl Open {
     fn steps(&self, powers: &MemberPowers) -> Vec<ModerationStep> {
         let mut steps = steps(powers, self.person.is_me);
+        if self.timeout(powers).is_some() {
+            // Their role comes back with the end of it.
+            steps.retain(|step| !matches!(step, ModerationStep::SetRole(_)));
+            steps.insert(0, ModerationStep::EndTimeout);
+        }
         if !self.person.is_me && !self.person.messages.is_empty() {
             steps.push(ModerationStep::DeleteMessages);
         }
+        if !self.person.elsewhere.is_empty() {
+            for (here, everywhere) in [
+                (ModerationStep::Ban, ModerationStep::BanEverywhere),
+                (ModerationStep::Unban, ModerationStep::UnbanEverywhere),
+            ] {
+                if let Some(at) = steps.iter().position(|step| *step == here) {
+                    steps.insert(at.saturating_add(1), everywhere);
+                }
+            }
+        }
         steps
+    }
+}
+
+impl Open {
+    /// The timeout, unless their level says that someone has decided otherwise.
+    fn timeout(&self, powers: &MemberPowers) -> Option<&TimedOut> {
+        let timeout = self.person.timeout.as_ref();
+        timeout.filter(|timeout| timeout.lowered == powers.level)
     }
 }
 
@@ -86,9 +127,14 @@ impl State {
             room: open.person.room.clone(),
             room_name: Arc::clone(&open.person.room_name),
             user: open.person.user.clone(),
-            standing: standing(powers),
+            standing: open.timeout(powers).map_or_else(
+                || standing(powers),
+                |timeout| standing(&before(powers, timeout)),
+            ),
+            timed_out: open.timeout(powers).map(|timeout| Arc::clone(&timeout.until)),
             steps: open.steps(powers).into(),
             messages: open.person.messages.len(),
+            elsewhere: open.person.elsewhere.len(),
             asking: open.asking.clone(),
         })
     }
@@ -164,7 +210,7 @@ impl ModerationShared {
         let Some(powers) = open
             .powers
             .as_ref()
-            .filter(|powers| open.steps(powers).contains(&step))
+            .filter(|powers| open.steps(powers).iter().any(|offered| is_like(*offered, step)))
         else {
             tracing::debug!(?step, "moderation ignored: the step is not on offer");
             return;
@@ -181,15 +227,20 @@ impl ModerationShared {
     }
 
     /// The user said yes. `None` when nothing is asked, or it is already being done.
-    pub fn confirm(&self, reason: &str) -> Option<Confirmed> {
+    pub fn confirm(&self, reason: &str, now: u64) -> Option<Confirmed> {
         let mut state = self.state();
         let generation = state.generation;
         let open = state.open.as_mut()?;
         let powers = open.powers.as_ref()?;
         let asking = open.asking.as_mut().filter(|asking| !asking.busy)?;
-        let work = moderation(asking.step, powers, reason).map_or_else(
+        let work = moderation(asking.step, powers, reason, now).map_or_else(
             || Work::Delete(open.person.messages.clone()),
-            Work::Moderate,
+            |moderation| match asking.step {
+                ModerationStep::BanEverywhere | ModerationStep::UnbanEverywhere => {
+                    Work::Everywhere(moderation, open.person.elsewhere.clone())
+                }
+                _ => Work::Moderate(moderation),
+            },
         );
         asking.busy = true;
         asking.failure = None;
@@ -220,6 +271,22 @@ impl ModerationShared {
         self.vm.publish(shown);
     }
 
+    /// The step of `confirmed` was done in the room shown, and goes on in others.
+    pub fn done_here(&self, confirmed: &Confirmed, moderation: &Moderation) {
+        let mut state = self.state();
+        if state.generation != confirmed.generation {
+            return;
+        }
+        let Some(open) = state.open.as_mut() else {
+            return;
+        };
+        let is_me = open.person.is_me;
+        open.powers = open.powers.map(|powers| after(powers, is_me, moderation));
+        let shown = state.shown();
+        drop(state);
+        self.vm.publish(shown);
+    }
+
     /// `confirmed` ended: the person's place changes, or the question says why it did not.
     pub fn ended(&self, confirmed: &Confirmed, failure: Option<RoomsFailure>) {
         let mut state = self.state();
@@ -237,10 +304,35 @@ impl ModerationShared {
         } else {
             open.asking = None;
             let is_me = open.person.is_me;
-            if let Work::Moderate(moderation) = &confirmed.work {
+            if let Work::Moderate(moderation) | Work::Everywhere(moderation, _) = &confirmed.work {
                 open.powers = open.powers.map(|powers| after(powers, is_me, moderation));
             }
         }
+        let shown = state.shown();
+        drop(state);
+        self.vm.publish(shown);
+    }
+
+    /// The timeouts changed: `timeout_of` says who has one in which room.
+    pub fn timed_out(&self, timeout_of: impl Fn(&RoomId, &UserId) -> Option<TimedOut>) {
+        let mut state = self.state();
+        let Some(open) = state.open.as_mut() else {
+            return;
+        };
+        let timeout = timeout_of(&open.person.room, &open.person.user);
+        if open.person.timeout == timeout {
+            return;
+        }
+        if let Some(powers) = open.powers.as_mut() {
+            match (&open.person.timeout, &timeout) {
+                (_, Some(new)) => powers.level = new.lowered,
+                (Some(over), None) if over.lowered == powers.level => {
+                    *powers = before(powers, over);
+                }
+                _ => {}
+            }
+        }
+        open.person.timeout = timeout;
         let shown = state.shown();
         drop(state);
         self.vm.publish(shown);
@@ -284,6 +376,23 @@ impl ModerationShared {
         state.generation = state.generation.wrapping_add(1);
         drop(state);
         self.vm.publish(None);
+    }
+}
+
+/// Whether offering `offered` offers `step`: a timeout goes with every length.
+fn is_like(offered: ModerationStep, step: ModerationStep) -> bool {
+    let timeouts = matches!(
+        (offered, step),
+        (ModerationStep::TimeOut(_), ModerationStep::TimeOut(_))
+    );
+    timeouts || offered == step
+}
+
+/// `powers` as they are without `timeout`.
+fn before(powers: &MemberPowers, timeout: &TimedOut) -> MemberPowers {
+    MemberPowers {
+        level: timeout.before.unwrap_or(powers.default_level),
+        ..*powers
     }
 }
 
@@ -334,6 +443,12 @@ fn steps(powers: &MemberPowers, is_me: bool) -> Vec<ModerationStep> {
     if is_me {
         return steps;
     }
+    if powers.standing == Standing::Joined
+        && powers.may_change_level
+        && powers.level < powers.own_level
+    {
+        steps.push(ModerationStep::TimeOut(TimeoutLength::Hour));
+    }
     match powers.standing {
         Standing::Joined if powers.may_remove => steps.push(ModerationStep::Remove),
         Standing::Invited if powers.may_remove => steps.push(ModerationStep::TakeBackInvite),
@@ -350,6 +465,7 @@ fn warning(powers: &MemberPowers, is_me: bool, step: ModerationStep) -> Option<M
     let role = match step {
         ModerationStep::SetRole(role) => role,
         ModerationStep::DeleteMessages => return Some(ModerationWarning::LoadedMessages),
+        ModerationStep::TimeOut(_) => return Some(ModerationWarning::EndsWithPhoton),
         _ => return None,
     };
     if is_me {
@@ -359,17 +475,29 @@ fn warning(powers: &MemberPowers, is_me: bool, step: ModerationStep) -> Option<M
 }
 
 /// What `step` asks of the homeserver about the person's place; `None` when it leaves that as it
-/// is.
-fn moderation(step: ModerationStep, powers: &MemberPowers, reason: &str) -> Option<Moderation> {
+/// is. `now` is in milliseconds since the Unix epoch.
+fn moderation(
+    step: ModerationStep,
+    powers: &MemberPowers,
+    reason: &str,
+    now: u64,
+) -> Option<Moderation> {
     let reason = Some(reason.trim())
         .filter(|reason| !reason.is_empty())
         .map(ToOwned::to_owned);
     Some(match step {
         ModerationStep::SetRole(role) => Moderation::SetLevel(level_of(role, powers.default_level)),
+        ModerationStep::TimeOut(length) => {
+            let length = u64::try_from(length.duration().as_millis()).unwrap_or(u64::MAX);
+            Moderation::TimeOut {
+                until: now.saturating_add(length),
+            }
+        }
+        ModerationStep::EndTimeout => Moderation::EndTimeout,
         ModerationStep::Remove => Moderation::Remove { reason },
         ModerationStep::TakeBackInvite => Moderation::Remove { reason: None },
-        ModerationStep::Ban => Moderation::Ban { reason },
-        ModerationStep::Unban => Moderation::Unban,
+        ModerationStep::Ban | ModerationStep::BanEverywhere => Moderation::Ban { reason },
+        ModerationStep::Unban | ModerationStep::UnbanEverywhere => Moderation::Unban,
         ModerationStep::DeleteMessages => return None,
     })
 }
@@ -385,6 +513,8 @@ const fn after(powers: MemberPowers, is_me: bool, moderation: &Moderation) -> Me
             standing: Standing::Banned,
             ..powers
         },
+        // The list of timeouts tells it: see `ModerationShared::timed_out`.
+        Moderation::TimeOut { .. } | Moderation::EndTimeout => powers,
         Moderation::SetLevel(level) if is_me => MemberPowers {
             level: *level,
             own_level: *level,
@@ -409,10 +539,14 @@ const fn after(powers: MemberPowers, is_me: bool, moderation: &Moderation) -> Me
 #[cfg(test)]
 #[allow(clippy::panic, reason = "a test that panics is a failing test")]
 mod tests {
-    use ModerationStep::{Ban, Remove, SetRole, TakeBackInvite, Unban};
+    use ModerationStep::{
+        Ban, BanEverywhere, Remove, SetRole, TakeBackInvite, Unban, UnbanEverywhere,
+    };
     use RoomRole::{Admin, Member, Moderator};
 
     use super::*;
+
+    const TIME_OUT: ModerationStep = ModerationStep::TimeOut(TimeoutLength::Hour);
 
     fn all(level: i64, own_level: i64) -> MemberPowers {
         MemberPowers {
@@ -444,6 +578,8 @@ mod tests {
             user: UserId::new(user),
             is_me: false,
             messages: Vec::new(),
+            elsewhere: Vec::new(),
+            timeout: None,
         }
     }
 
@@ -467,7 +603,7 @@ mod tests {
     fn confirmed(shared: &ModerationShared, step: ModerationStep, reason: &str) -> Confirmed {
         shared.ask(step);
         shared
-            .confirm(reason)
+            .confirm(reason, 0)
             .unwrap_or_else(|| panic!("{step:?} was not confirmed"))
     }
 
@@ -477,7 +613,7 @@ mod tests {
             (
                 all(0, 100),
                 false,
-                vec![SetRole(Admin), SetRole(Moderator), Remove, Ban],
+                vec![SetRole(Admin), SetRole(Moderator), TIME_OUT, Remove, Ban],
             ),
             (
                 all(20, 100),
@@ -486,12 +622,13 @@ mod tests {
                     SetRole(Admin),
                     SetRole(Moderator),
                     SetRole(Member),
+                    TIME_OUT,
                     Remove,
                     Ban,
                 ],
             ),
             // Nobody gives more than they have.
-            (all(0, 50), false, vec![SetRole(Moderator), Remove, Ban]),
+            (all(0, 50), false, vec![SetRole(Moderator), TIME_OUT, Remove, Ban]),
             (none(0), false, vec![]),
             (all(100, 100), true, vec![SetRole(Moderator), SetRole(Member)]),
             (all(i64::MAX, i64::MAX), true, vec![]),
@@ -525,7 +662,7 @@ mod tests {
         };
         assert_eq!(
             steps(&powers, false),
-            [SetRole(Admin), SetRole(Moderator), Remove, Ban]
+            [SetRole(Admin), SetRole(Moderator), TIME_OUT, Remove, Ban]
         );
     }
 
@@ -581,7 +718,29 @@ mod tests {
         opened(&shared, none(0));
         shared.ask(Ban);
         assert_eq!(vm(&shared).asking, None);
-        assert!(shared.confirm("").is_none());
+        assert!(shared.confirm("", 0).is_none());
+    }
+
+    #[test]
+    fn the_whole_space_is_offered_beside_the_room_when_there_is_more_of_it() {
+        let shared = ModerationShared::new();
+        let elsewhere = vec![RoomId::new("!b:example.org")];
+        let bob = Person {
+            elsewhere: elsewhere.clone(),
+            ..person("@bob:example.org")
+        };
+        let generation = shared.open(bob).unwrap_or_default();
+        shared.arrived(generation, all(100, 100));
+        let steps = vm(&shared).steps;
+        assert!(steps.ends_with(&[Remove, Ban, BanEverywhere]), "{steps:?}");
+        let ban = confirmed(&shared, BanEverywhere, "spam");
+        let reason = Some("spam".to_owned());
+        assert_eq!(
+            ban.work,
+            Work::Everywhere(Moderation::Ban { reason }, elsewhere)
+        );
+        shared.ended(&ban, None);
+        assert_eq!(*vm(&shared).steps, [Unban, UnbanEverywhere]);
     }
 
     #[test]
@@ -592,7 +751,7 @@ mod tests {
         let reason = Some("spam".to_owned());
         assert_eq!(spam.work, Work::Moderate(Moderation::Ban { reason }));
         shared.ended(&spam, Some(RoomsFailure::SessionEnded));
-        let blank = shared.confirm("  ").unwrap_or_else(|| panic!("no retry"));
+        let blank = shared.confirm("  ", 0).unwrap_or_else(|| panic!("no retry"));
         assert_eq!(blank.work, Work::Moderate(Moderation::Ban { reason: None }));
     }
 
@@ -601,7 +760,7 @@ mod tests {
         let shared = ModerationShared::new();
         opened(&shared, all(0, 100));
         let ban = confirmed(&shared, Ban, "");
-        assert!(shared.confirm("").is_none(), "a second yes banned twice");
+        assert!(shared.confirm("", 0).is_none(), "a second yes banned twice");
         shared.drop_question();
         shared.ask(Remove);
         assert!(shared.open(person("@carol:example.org")).is_none());
@@ -651,5 +810,51 @@ mod tests {
         opened(&shared, all(0, 100));
         shared.ended(&ban, None);
         assert_eq!(vm(&shared).standing, RoomStanding::Role(Member));
+    }
+
+    #[test]
+    fn a_timeout_of_any_length_shows_until_when_and_gives_the_role_back() {
+        let shared = ModerationShared::new();
+        opened(&shared, all(50, 100));
+        shared.ask(ModerationStep::TimeOut(TimeoutLength::Day));
+        let asked = shared.confirm("", 1000).unwrap_or_else(|| panic!("not asked"));
+        let until = 1000 + 24 * 60 * 60 * 1000;
+        assert_eq!(asked.work, Work::Moderate(Moderation::TimeOut { until }));
+
+        let timeout = TimedOut {
+            until: Arc::from("Friday"),
+            lowered: -1,
+            before: Some(50),
+        };
+        shared.timed_out(|_, _| Some(timeout.clone()));
+        shared.ended(&asked, None);
+        let shown = vm(&shared);
+        assert_eq!(shown.timed_out.as_deref(), Some("Friday"));
+        assert_eq!(shown.standing, RoomStanding::Role(Moderator));
+        assert_eq!(*shown.steps, [ModerationStep::EndTimeout, TIME_OUT, Remove, Ban]);
+
+        shared.timed_out(|_, _| None);
+        let shown = vm(&shared);
+        assert_eq!(shown.timed_out, None);
+        assert_eq!(shown.standing, RoomStanding::Role(Moderator));
+        assert!(shown.steps.contains(&SetRole(Admin)));
+    }
+
+    #[test]
+    fn a_timeout_someone_else_ended_is_not_shown() {
+        let shared = ModerationShared::new();
+        let timeout = TimedOut {
+            until: Arc::from("Friday"),
+            lowered: -1,
+            before: None,
+        };
+        let timed_out = Person {
+            timeout: Some(timeout),
+            ..person("@bob:example.org")
+        };
+        let generation = shared.open(timed_out).unwrap_or_default();
+        shared.arrived(generation, all(0, 100));
+        assert_eq!(vm(&shared).timed_out, None);
+        assert!(vm(&shared).steps.contains(&SetRole(Admin)));
     }
 }

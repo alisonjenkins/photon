@@ -29,6 +29,7 @@ use crate::call::controls::CutShare;
 use crate::call::indicator::ShareIndicator;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::remote::FULL_VOLUME_PERCENT;
+use crate::call::screen_control::ControlRequest;
 use crate::call::share_marks::ShownMark;
 use crate::call::state::{CallError, CallState, LeavingProgress, ReconnectPhase};
 use crate::call::status::CallDetail;
@@ -54,6 +55,9 @@ pub enum FakeCallCommand {
     AskToMute {
         user_id: String,
     },
+    TakeOut {
+        user_id: String,
+    },
     /// Say what the call is about.
     Topic(String),
     Camera {
@@ -70,6 +74,7 @@ pub enum FakeCallCommand {
     ShareSound(AudioScope),
     StopShare,
     MarkShare(ShareMark),
+    ControlScreen(ControlRequest),
     ShareAudio(AudioScope),
     SharePaused(bool),
     FollowActiveTab {
@@ -361,6 +366,22 @@ impl CallsPort for FakePort {
             port.log_request("announce_call");
             lock(&port.calls).announced.push((room_id, intent));
             Ok(())
+        })
+    }
+
+    fn taken_out(
+        &self,
+        room_id: String,
+        mut told: UnboundedReceiver<String>,
+    ) -> BoxFuture<'static, bool> {
+        let client = self.client().clone();
+        Box::pin(async move {
+            while let Some(user) = told.next().await {
+                if client.may_be_removed_by(&room_id, &user) {
+                    return true;
+                }
+            }
+            false
         })
     }
 
@@ -698,6 +719,9 @@ async fn run_fake_call(
             Input::Request(CallControlRequest::AskToMute { user_id }) => {
                 record(FakeCallCommand::AskToMute { user_id });
             }
+            Input::Request(CallControlRequest::TakeOut { user_id }) => {
+                record(FakeCallCommand::TakeOut { user_id });
+            }
             Input::Request(CallControlRequest::DismissMuteAsks) => {
                 detail.mute_asks.clear();
                 status.publish_detail(detail.clone());
@@ -732,6 +756,9 @@ async fn run_fake_call(
                 let controls = &mut detail.controls;
                 controls.screen_cut = change.apply(controls.screen_cut, controls.screen_live);
                 status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::ControlScreen(request)) => {
+                record(FakeCallCommand::ControlScreen(request));
             }
             Input::Request(CallControlRequest::MarkShare(mark)) => {
                 record(FakeCallCommand::MarkShare(mark.clone()));

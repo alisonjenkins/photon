@@ -28,9 +28,11 @@ mod phone;
 pub use phone::{PHONE_CODE, PHONE_DIGITS};
 mod reminders;
 mod search;
+mod timeouts;
 mod find_server;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
+use photon_api::keeping::Keeping;
 use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use photon_api::room_rules::RoomAction;
@@ -62,6 +64,10 @@ const NEW_ROOM: RoomAccess = RoomAccess {
     reads: Some(WhoReads::Members),
     takes_requests: true,
     takes_spaces: true,
+    keeps: Some(Keeping {
+        asked: None,
+        real: None,
+    }),
 };
 
 const fn no_addresses() -> RoomAddresses {
@@ -143,6 +149,7 @@ pub enum Operation {
     Typing,
     CreateRoom,
     AcceptInvite,
+    Inviter,
     PublicRooms,
     SpaceRooms,
     SpaceChildren,
@@ -212,6 +219,7 @@ pub enum Operation {
     EventNear,
     PaginateForward,
     SearchMessages,
+    Timeouts,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -334,6 +342,7 @@ struct State {
     next_unsent: Option<SendFailure>,
     /// The direct message room with each user, by user id.
     dms: HashMap<String, String>,
+    chat_partners: Vec<crate::FoundUser>,
     /// Uploaded files' bytes, by `mxc://` URI.
     media: HashMap<String, Vec<u8>>,
     pages: HashMap<String, LinkedPage>,
@@ -365,12 +374,15 @@ struct State {
     invited: Vec<(String, String)>,
     /// Rooms only their admins may invite to.
     no_invites: Vec<String>,
+    /// Who sent the invites that say so, by room.
+    inviters: HashMap<String, crate::Inviter>,
     /// The newest reply each thread was read up to, by its room and its root.
     threads_read: HashMap<(String, String), String>,
     /// How the homeserver has an identity reset proven.
     identity_reset: identity_reset::ResetBy,
     /// The ids of each room's pinned messages, oldest pin first.
     reminders: Vec<crate::Reminder>,
+    timeouts: Vec<crate::Timeout>,
     saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
     /// What comes of asking for a key.
@@ -425,6 +437,19 @@ struct State {
 }
 
 impl State {
+    /// The rooms of the list that `user_id` is a member of.
+    fn rooms_with(&self, user_id: &str) -> Vec<String> {
+        self.rooms
+            .iter()
+            .filter(|room| {
+                self.members
+                    .get(&room.room_id)
+                    .is_some_and(|members| members.iter().any(|member| member.user_id == user_id))
+            })
+            .map(|room| room.room_id.clone())
+            .collect()
+    }
+
     /// Take `room_id` off the list with its timeline, as a left room goes.
     fn drop_room(&mut self, room_id: &str) -> Result<(), FakeError> {
         let before = self.rooms.len();
@@ -510,6 +535,7 @@ impl FakeClient {
                 next_local: 0,
                 next_unsent: None,
                 dms: HashMap::new(),
+                chat_partners: Vec::new(),
                 media: HashMap::new(),
                 pages: HashMap::new(),
                 downloads_stop: false,
@@ -535,8 +561,10 @@ impl FakeClient {
                 notified: HashMap::new(),
                 invited: Vec::new(),
                 no_invites: Vec::new(),
+                inviters: HashMap::new(),
                 threads_read: HashMap::new(),
                 reminders: Vec::new(),
+                timeouts: Vec::new(),
                 saved_later: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
@@ -602,6 +630,19 @@ impl FakeClient {
     pub fn with_directory(self, people: Vec<crate::FoundUser>) -> Self {
         self.state().directory = people;
         self
+    }
+
+    /// The account has direct chats with `people`, the newest first.
+    #[must_use]
+    pub fn with_chat_partners(self, people: Vec<crate::FoundUser>) -> Self {
+        self.state().chat_partners = people;
+        self
+    }
+
+    /// Those given with [`Self::with_chat_partners`].
+    #[must_use]
+    pub fn chat_partners(&self) -> Vec<crate::FoundUser> {
+        self.state().chat_partners.clone()
     }
 
     /// The first `limit` people of the directory whose name or id contains `term`, any case.
@@ -1245,6 +1286,7 @@ impl FakeClient {
                 reads: room.powers.edit_room,
                 rules: room.powers.edit_room,
                 addresses: room.powers.edit_room,
+                keeps: room.powers.edit_room,
             },
         })
     }
@@ -1569,6 +1611,21 @@ impl FakeClient {
         self.state().moderated.clone()
     }
 
+    /// Whether `user_id` may remove the account from the room `room_id`, by the levels of its
+    /// members.
+    #[must_use]
+    pub fn may_be_removed_by(&self, room_id: &str, user_id: &str) -> bool {
+        let state = self.state();
+        let own = state.session.as_ref().map(|session| session.user_id.clone());
+        let level = |user: &str| {
+            let people = state.members.get(room_id)?;
+            let found = people.iter().find(|member| member.user_id == user)?;
+            Some(found.power_level)
+        };
+        let theirs = level(user_id).unwrap_or(0);
+        theirs >= 50 && theirs > own.and_then(|own| level(&own)).unwrap_or(0)
+    }
+
     /// `user_id`'s place in `room_id`: their level is the one [`Self::with_members`] gave them,
     /// and a room takes level 50 to remove or ban and 100 to change a level, as rooms start out.
     ///
@@ -1674,6 +1731,17 @@ impl FakeClient {
         state
             .moderated
             .push((room_id.to_owned(), user_id.to_owned(), moderation.clone()));
+        match moderation {
+            Moderation::TimeOut { until } => {
+                timeouts::start(&mut state, room_id, user_id, until);
+                return Ok(());
+            }
+            Moderation::EndTimeout => {
+                timeouts::end(&mut state, room_id, user_id);
+                return Ok(());
+            }
+            _ => {}
+        }
         let State {
             asking,
             invited,
@@ -1699,6 +1767,7 @@ impl FakeClient {
                     member.power_level = level;
                 }
             }
+            Moderation::TimeOut { .. } | Moderation::EndTimeout => {}
         }
         Ok(())
     }
@@ -1758,6 +1827,13 @@ impl FakeClient {
             RoomEdit::Reads(who) => {
                 let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
                 access.reads = Some(who);
+            }
+            RoomEdit::Keeps(keep) => {
+                let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
+                access.keeps = Some(Keeping {
+                    asked: keep.age(),
+                    real: keep.age(),
+                });
             }
             RoomEdit::Needs(action, level) => {
                 let levels = levels
@@ -1923,17 +1999,7 @@ impl FakeClient {
         let mut state = self.state();
         Self::check(&mut state, Operation::MutualRooms)?;
         Self::signed_in(&state, Operation::MutualRooms)?;
-        Ok(state
-            .rooms
-            .iter()
-            .filter(|room| {
-                state
-                    .members
-                    .get(&room.room_id)
-                    .is_some_and(|members| members.iter().any(|member| member.user_id == user_id))
-            })
-            .map(|room| room.room_id.clone())
-            .collect())
+        Ok(state.rooms_with(user_id))
     }
 
     /// The name `user_id` has in `room_id`: their `display_name` among the members given with
@@ -2483,7 +2549,23 @@ impl FakeClient {
         room_id: &str,
         section: Option<String>,
     ) -> Result<(), FakeError> {
-        self.mark(Operation::TagRoom, room_id, |marks| marks.own_section = section)
+        self.mark(Operation::TagRoom, room_id, |marks| {
+            marks.own_section = section;
+            marks.place = None;
+        })
+    }
+
+    /// Put `room_id` at `place` under its heading.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn place_room(
+        &self,
+        room_id: &str,
+        place: photon_api::room_menu::Place,
+    ) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| marks.place = Some(place))
     }
 
     fn mark(
@@ -3323,6 +3405,35 @@ impl FakeClient {
         state.rooms.push(summary.clone());
         drop(state);
         Ok(summary)
+    }
+
+    /// The invite to `room_id` was sent by `user_id`, who calls themselves `name`.
+    #[must_use]
+    pub fn with_inviter(self, room_id: &str, user_id: &str, name: Option<&str>) -> Self {
+        self.state().inviters.insert(
+            room_id.to_owned(),
+            crate::Inviter {
+                user_id: user_id.to_owned(),
+                name: name.map(str::to_owned),
+                shared: Vec::new(),
+            },
+        );
+        self
+    }
+
+    /// Who sent the invite to `room_id`, as [`Self::with_inviter`] said.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn inviter(&self, room_id: &str) -> Result<Option<crate::Inviter>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Inviter)?;
+        Self::signed_in(&state, Operation::Inviter)?;
+        Ok(state.inviters.get(room_id).cloned().map(|mut inviter| {
+            inviter.shared = state.rooms_with(&inviter.user_id);
+            inviter
+        }))
     }
 
     /// Join the room `room_id` the account is invited to, and return its row.

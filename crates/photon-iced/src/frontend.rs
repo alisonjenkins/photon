@@ -108,6 +108,7 @@ use crate::switcher::SwitcherArea;
 use crate::text_file::TextFileArea;
 use crate::tile_chrome::Faces;
 use crate::thread_list::ThreadListArea;
+use crate::thread_window::ThreadWindowArea;
 use crate::timeline::TimelineArea;
 use crate::voice::CameraEffectsArea;
 use crate::voice::VoiceArea;
@@ -197,6 +198,8 @@ pub struct IcedFrontend {
     pub(crate) switcher: SwitcherArea,
     pub(crate) text_file: TextFileArea,
     pub(crate) thread_list: ThreadListArea,
+    /// The thread that has a window of its own.
+    pub(crate) thread_window: ThreadWindowArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
     pub(crate) viewer: ViewerArea,
@@ -274,6 +277,7 @@ impl IcedFrontend {
             switcher: SwitcherArea::default(),
             text_file: TextFileArea::default(),
             thread_list: ThreadListArea::default(),
+            thread_window: ThreadWindowArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
             voice: VoiceArea::default(),
@@ -363,6 +367,19 @@ impl IcedFrontend {
             self.voice.shown(),
             self.keymap.keymap(),
         )
+    }
+
+    /// The thread that has a window of its own, and its window.
+    #[must_use]
+    pub const fn thread_window(&self) -> &ThreadWindowArea {
+        &self.thread_window
+    }
+
+    /// What the thread's own window shows.
+    #[must_use]
+    pub fn thread_window_view(&self) -> Element<'_, Message> {
+        self.thread_window
+            .view(&self.timeline, &self.pictures, self.say)
     }
 
     /// Every built area, from the latest view-models it was shown.
@@ -613,6 +630,7 @@ impl IcedFrontend {
     #[must_use]
     pub fn wanted_pictures(&self) -> Vec<Wanted> {
         let mut wanted = self.timeline.wanted_pictures();
+        wanted.extend(self.thread_window.timeline.wanted_pictures());
         wanted.extend(self.switcher.wanted_pictures());
         wanted.extend(self.viewer.wanted());
         wanted.extend(self.rail.wanted_pictures());
@@ -695,7 +713,13 @@ impl IcedFrontend {
     /// The open room: its invite card while it is an unanswered invite, else its timeline.
     fn open_room(&self) -> Element<'_, Message> {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
-            .unwrap_or_else(|| self.timeline.view(&self.pictures, self.say))
+            .unwrap_or_else(|| {
+                let timeline = self.timeline.view(&self.pictures, self.say);
+                match self.timeline.aloud.bar() {
+                    Some(bar) => column![timeline, bar].spacing(6).boxed(),
+                    None => timeline,
+                }
+            })
     }
 
     /// The composer, except while the open room is an invitation, which has nothing to write.
@@ -982,6 +1006,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::TagRoom => control("room_menu.tag"),
         UserAction::ArchiveRoom => control("room_menu.archive"),
         UserAction::SetOwnSection => control("room_menu.own_section"),
+        UserAction::OrderRoom => control("room_menu.move"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
         // Public rooms under the room list.
@@ -1096,8 +1121,13 @@ const fn way_in_for(action: UserAction) -> WayIn {
             ControlId::new("call.tile_volume"),
             ControlId::new("call.tile_volume.ask_to_mute"),
         ),
+        UserAction::TakeOutOfCall => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.take_out"),
+        ),
         UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
         UserAction::SetCallTopic => control("call.topic"),
+        UserAction::CopyCallLink => control("call.copy_link"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
         UserAction::RecordCall => control("call_bar.record"),
         UserAction::ToggleCamera => control("call_bar.camera"),
@@ -1114,6 +1144,10 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Watch in the share prompt or on the person's tile.
         UserAction::WatchShare => control("call.watch_share"),
         UserAction::DrawOnShare => control("call.draw_on_share"),
+        // Beside it, on a screen somebody else shares.
+        UserAction::ControlScreen => control("call.control_screen"),
+        // On the card over the share button while somebody asks or controls.
+        UserAction::LetControlScreen => control("call_bar.control.allow"),
         // Retry on the tile of the person whose stream is paused.
         UserAction::RetryPausedMedia => control("call.retry_paused"),
         // A person's Volume button on their tile, then its slider.
@@ -1169,6 +1203,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The Room info button above the timeline, and the panel's Close.
         UserAction::MarkUnreadFrom => control("timeline.unread_from"),
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        // Read aloud in the message's action menu, and Stop reading under the timeline.
+        UserAction::ReadAloud => control("timeline.read_aloud"),
         UserAction::ExportChat => control("room_info.export"),
         // The mark on an edited message.
         UserAction::SeeEdits => control("timeline.edited"),

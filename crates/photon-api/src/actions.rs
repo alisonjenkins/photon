@@ -111,12 +111,16 @@ user_actions! {
     MarkRoomUnread,
     /// Copy a link to a room of the list.
     CopyRoomLink,
+    /// Copy a link to the call this device is in.
+    CopyCallLink,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
     /// Archive a room until something new is said in it, or bring it back.
     ArchiveRoom,
     /// Put a room under a heading of the user's own in the list, or under none.
     SetOwnSection,
+    /// Move a room up or down under its heading in the list.
+    OrderRoom,
     /// Look for people by name, to chat with or invite.
     FindPeople,
     /// Browse and search the homeserver's public rooms.
@@ -253,6 +257,8 @@ user_actions! {
     ToggleDeafen,
     /// Ask someone in the call to mute their microphone.
     AskToMute,
+    /// Take someone out of the call, as a moderator of its room.
+    TakeOutOfCall,
     /// Send away those who ask this user to mute, without muting.
     DismissMuteAsk,
     /// Hold a key to be heard, while push to talk is on.
@@ -293,6 +299,11 @@ user_actions! {
     WatchShare,
     /// Draw on a shared screen, or point at a place on it, for everybody who watches.
     DrawOnShare,
+    /// Use the mouse and keyboard of a screen somebody shares: ask to, do it, or stop.
+    ControlScreen,
+    /// Let somebody use this computer's mouse and keyboard while its screen is shared, say no,
+    /// or take it back.
+    LetControlScreen,
     /// Set how loud one participant is, for the user only.
     SetParticipantVolume,
     // People.
@@ -310,6 +321,8 @@ user_actions! {
     MarkUnreadFrom,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
+    /// Hear a message read aloud, or stop it.
+    ReadAloud,
     /// Save a message for later, or take it off the list.
     SaveMessage,
     /// Be reminded of a message later, or not any more.

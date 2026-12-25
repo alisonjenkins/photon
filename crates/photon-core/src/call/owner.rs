@@ -27,6 +27,7 @@ use std::time::Duration;
 
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_matrixrtc::peer_word::PeerWord;
+use photon_matrixrtc::screen_control::ControlWord;
 use photon_matrixrtc::share_mark::ShareMark;
 use photon_matrixrtc::to_device::{ReceivedToDevice, ToDeviceMessage, ToDevicePort};
 use photon_platform::call_media::PausedMedia;
@@ -37,7 +38,7 @@ use photon_platform::devices::{AudioDevices, CameraBackend};
 use photon_platform::{BoxFuture, MaybeSend};
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
-use futures_util::future::{Either, join, select};
+use futures_util::future::{Either, join3, select};
 
 use super::connection::ConnectionReader;
 use super::connection::Reading;
@@ -50,12 +51,14 @@ use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
 use super::locked_media::LockedMedia;
 use super::mute_asks::{self, MuteAsks};
+use super::taken_out;
 use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::{RemoteMedia, visible_tiles};
 use super::others_sharing::OthersSharing;
 use super::others_sharing::others_sharing;
 use super::running_time::CallLength;
+use super::screen_control::{self, ControlStatus, ScreenControl};
 use super::share_marks::{self, ShareMarks};
 use super::session::{CallSession, CallSessionError, MembershipPort};
 use super::peer_words::{self, Said, Told};
@@ -131,8 +134,16 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
     let (tell, told) = unbounded();
     let telling =
         peer_words::send_all(Arc::clone(&parts.keys.port), Arc::clone(&parts.keys.clock), told);
-    let beside = Box::pin(join(keep_alive, telling));
-    let call = Box::pin(drive_call(parts, room_id, requests, status, tell));
+    let (act, acts) = unbounded();
+    let acting = screen_control::send_acts(
+        Arc::clone(&parts.keys.port),
+        Arc::clone(&parts.keys.clock),
+        room_id.clone(),
+        acts,
+    );
+    let control = ScreenControl::new(room_id.clone(), tell.clone(), act);
+    let beside = Box::pin(join3(keep_alive, telling, acting));
+    let call = Box::pin(drive_call(parts, room_id, requests, status, tell, control));
     if let Either::Right((_, call)) = select(call, beside).await {
         call.await;
     }
@@ -146,6 +157,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     mut requests: UnboundedReceiver<CallControlRequest>,
     status: Arc<CallShared>,
     tell: UnboundedSender<ToDeviceMessage>,
+    control: ScreenControl,
 ) where
     M: CallMediaBackend,
     G: SfuGrantProvider,
@@ -185,8 +197,10 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let second_device = AtomicBool::new(false);
     let mut look_for_own_until = None;
     let mute_asks = Mutex::new(MuteAsks::default());
+    let told_to_leave = Mutex::new(None);
     let length = Mutex::new(CallLength::default());
     let marks = Mutex::new(ShareMarks::default());
+    let control = Mutex::new(control);
     let report = |session: &CallSession<M, G, S>, controls: &CallControls<A, C, X>| {
         *shown_cameras.lock().unwrap_or_else(PoisonError::into_inner) = camera_senders(session);
         let (controls, members) = (controls.status(), members_of(session, &own));
@@ -238,6 +252,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             cameras_held: session.cameras_held(),
             share_watchers,
             share_marks: marks.lock().unwrap_or_else(PoisonError::into_inner).shown(),
+            control: control.lock().unwrap_or_else(PoisonError::into_inner).status(),
             topic: status.topic().shown(),
             unsupported: unsupported
                 .lock()
@@ -246,6 +261,10 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             paused: session.paused_media(),
             deafened,
             mute_asks,
+            told_to_leave: told_to_leave
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
             missing_sfus: session.missing_sfus(),
             minutes: length
                 .lock()
@@ -293,7 +312,17 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 // The receiver lives as long as this call.
                 let _ = tell.unbounded_send(message);
             }
+            let changed = control.lock().unwrap_or_else(PoisonError::into_inner).tick(
+                controls.screen_input().as_ref(),
+                &known,
+                &sharers,
+                keys.now(),
+            );
+            if changed {
+                report(&session, &controls);
+            }
         } else {
+            control.lock().unwrap_or_else(PoisonError::into_inner).cut_off();
             told_sharers.tell_again();
             told_deafened.tell_again();
         }
@@ -386,6 +415,16 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     continue;
                 }
                 Heard::Key(Some(event)) => {
+                    if event.event_type == ControlWord::event_type() {
+                        let changed = control
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .heard(&event, &known, controls.screen_input().as_ref(), keys.now());
+                        if changed {
+                            report(&session, &controls);
+                        }
+                        continue;
+                    }
                     if event.event_type == ShareMark::event_type() {
                         let shows = marks
                             .lock()
@@ -405,6 +444,14 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                                 .unwrap_or_else(PoisonError::into_inner)
                                 .heard(&event, &known, keys.now());
                             if more {
+                                report(&session, &controls);
+                            }
+                            continue;
+                        }
+                        Some(PeerWord::TakesOut) => {
+                            if taken_out::is_said(&event, &room_id, &known) {
+                                *told_to_leave.lock().unwrap_or_else(PoisonError::into_inner) =
+                                    Some(event.user_id);
                                 report(&session, &controls);
                             }
                             continue;
@@ -490,6 +537,18 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             report(&session, &controls);
             continue;
         }
+        if let CallControlRequest::ControlScreen(wanted) = request {
+            let changed = control.lock().unwrap_or_else(PoisonError::into_inner).apply(
+                wanted,
+                controls.screen_input().as_ref(),
+                unix_now_ms(),
+                keys.now(),
+            );
+            if changed {
+                report(&session, &controls);
+            }
+            continue;
+        }
         if let CallControlRequest::MarkShare(mark) = &request {
             let shows = marks
                 .lock()
@@ -515,6 +574,12 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         }
         if let CallControlRequest::AskToMute { user_id } = &request {
             for message in mute_asks::ask(&room_id, user_id, &known) {
+                let _ = tell.unbounded_send(message);
+            }
+            continue;
+        }
+        if let CallControlRequest::TakeOut { user_id } = &request {
+            for message in taken_out::words(&room_id, user_id, &known) {
                 let _ = tell.unbounded_send(message);
             }
             continue;
@@ -923,6 +988,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         mic_muted: MicMuted::default(),
         music: Vec::new(),
         second_device: false,
+        control: ControlStatus::default(),
         topic: None,
         remote: RemoteMedia::default(),
         cameras_held: false,
@@ -930,6 +996,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         share_marks: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
+        told_to_leave: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
         missing_sfus: Vec::new(),
@@ -1235,6 +1302,7 @@ pub async fn fail_until_left(
         mic_muted: MicMuted::default(),
         music: Vec::new(),
         second_device: false,
+        control: ControlStatus::default(),
         topic: None,
         remote: RemoteMedia::default(),
         cameras_held: false,
@@ -1242,6 +1310,7 @@ pub async fn fail_until_left(
         share_marks: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
+        told_to_leave: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
         missing_sfus: Vec::new(),
@@ -1265,6 +1334,7 @@ pub async fn fail_until_left(
         mic_muted: MicMuted::default(),
         music: Vec::new(),
         second_device: false,
+        control: ControlStatus::default(),
         topic: None,
         remote: RemoteMedia::default(),
         cameras_held: false,
@@ -1272,6 +1342,7 @@ pub async fn fail_until_left(
         share_marks: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
+        told_to_leave: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
         missing_sfus: Vec::new(),

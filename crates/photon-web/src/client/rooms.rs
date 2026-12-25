@@ -8,14 +8,17 @@
 use photon_client::{SpaceChildEdit, SpaceChildren};
 use super::*;
 use photon_api::account_notify::{AccountNotify, NotifyChange};
+use photon_api::room_menu::Place;
 use photon_api::room_notify::NotifyMode;
 use photon_client::AddressChange;
 use photon_client::AddressEdit;
 use photon_client::FoundRoom;
 use photon_client::Invited;
+use photon_client::Inviter;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
+use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::NewRoom;
 use photon_client::RoomAddresses;
@@ -106,6 +109,17 @@ impl RoomsPort for WebClientPort {
         self.forward("Reading who is invited", move |port| {
             port.invited_members(room_id)
         })
+    }
+
+    fn timeouts(&self) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        self.forward("Reading who is timed out", move |port| port.timeouts())
+    }
+
+    fn end_due_timeouts(
+        &self,
+        now: u64,
+    ) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        self.forward("Ending a timeout", move |port| port.end_due_timeouts(now))
     }
 
     fn moderate(
@@ -367,6 +381,13 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn inviter(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Option<Inviter>, ClientPortError>> {
+        self.forward("Reading the invite", move |port| port.inviter(room_id))
+    }
+
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Accepting the invite", move |port| {
             port.accept_invite(room_id)
@@ -432,6 +453,16 @@ impl RoomsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Moving the room in the list", move |port| {
             port.set_own_section(room_id, section)
+        })
+    }
+
+    fn place_room(
+        &self,
+        room_id: String,
+        place: Place,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Moving the room in the list", move |port| {
+            port.place_room(room_id, place)
         })
     }
 
@@ -503,6 +534,12 @@ impl ProfilesPort for WebClientPort {
         limit: u32,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
         self.forward("Finding people", move |port| port.find_people(term, limit))
+    }
+
+    fn chat_partners(
+        &self,
+    ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
+        self.forward("Reading who you chat with", |port| port.chat_partners())
     }
 
     fn friends(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {

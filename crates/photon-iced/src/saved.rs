@@ -91,6 +91,13 @@ impl SavedArea {
         self.vm.open
     }
 
+    /// What to say of the reminder of `event`, while one waits.
+    #[must_use]
+    pub fn reminder(&self, event: &EventId) -> Option<&str> {
+        let row = self.reminders.of(event).filter(|row| row.waits)?;
+        Some(&row.line)
+    }
+
     /// The line that saves `event` or takes it off the list, for its menu.
     #[must_use]
     pub fn offer(&self, event: &EventId) -> (&'static str, Message) {
@@ -147,7 +154,7 @@ fn saved_row<'a>(saved: &'a SavedRow, reminder: Option<&'a ReminderRow>) -> Elem
     let mut words = column![from, text(&*saved.text).size(look::size::BODY)].spacing(2);
     if let Some(reminder) = reminder {
         let line = text(&*reminder.line).size(look::size::SMALL);
-        words = words.push(line.color(look::TEXT_2).boxed());
+        words = words.push(line.style(look::quiet_text).boxed());
     }
     let go = focusable_button(
         words,

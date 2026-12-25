@@ -59,6 +59,7 @@ impl<C: PhotonCore> Shell<C> {
             && self.guarded.is_none()
             && self.gui.call.windows().call() != Some(window)
             && self.gui.call.window_view(window).is_none()
+            && self.gui.thread_window.id() != Some(window)
             && self.gui.composer_on_screen()
             && self.gui.timeline.keyed_row().is_none()
     }

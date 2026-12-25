@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crate::addresses::AddressesVm;
 use crate::edit_room::{RoomEditFailure, RoomEditPowers};
 use crate::invite::InviteState;
+use crate::invite::WhoIsThere;
 use crate::join_requests::JoinRequestsVm;
 use crate::room_access::{AccessSpace, RoomAccess, WhoReads};
 use crate::room_notify::RoomAlerts;
@@ -63,6 +64,10 @@ pub struct RoomInfoVm {
     pub may_invite: bool,
     /// How the last invite from this panel stands.
     pub invite: InviteState,
+    /// Who has joined or is invited; empty until [`InviteApi::read_who_is_there`] has read it.
+    ///
+    /// [`InviteApi::read_who_is_there`]: crate::invite::InviteApi::read_who_is_there
+    pub there: Arc<WhoIsThere>,
     /// The people who ask to join.
     pub requests: JoinRequestsVm,
     /// Which messages notify; `None` until the room is read. A choice shows before it is
@@ -170,6 +175,7 @@ mod tests {
             save_failure: None,
             may_invite: false,
             invite: InviteState::Idle,
+            there: Arc::default(),
             requests: JoinRequestsVm::default(),
             notify: None,
             notify_saving: false,
