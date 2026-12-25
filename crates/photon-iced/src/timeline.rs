@@ -2118,7 +2118,7 @@ impl RowLines<'_> {
         }
         let videos = self.look.videos;
         if videos.can_play
-            && let Some(video) = videos.view(attachment, self.look.pictures)
+            && let Some(video) = videos.view(attachment, self.event, self.look.pictures)
         {
             self.push(video);
             return;

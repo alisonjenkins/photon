@@ -1028,12 +1028,17 @@ impl GuiHarness for Iced {
             | UserAction::LoadOlder
             | UserAction::JoinOrLeaveCall
             | UserAction::PlayCallSound
+            | UserAction::SetStage
+            | UserAction::LetSpeak
             | UserAction::ToggleMicrophone
             | UserAction::ToggleDeafen
             | UserAction::AskToMute
             | UserAction::LockCall
             | UserAction::LetIntoCall
             | UserAction::TakeOutOfCall
+            // tests/watch_together.rs drives these: they are said between the call's devices.
+            | UserAction::ShowVideoToCall
+            | UserAction::WatchTogether
             | UserAction::DismissMuteAsk
             | UserAction::ToggleCamera
             | UserAction::CheckDevices

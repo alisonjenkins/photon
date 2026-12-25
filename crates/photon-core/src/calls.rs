@@ -36,6 +36,7 @@ use crate::call::pump::FramePump;
 use crate::call::remote::RemoteMedia;
 use crate::call::screen_control::ControlRequest;
 use crate::call::sights::{camera_views, hidden_tiles};
+use crate::call::stage::sends_something;
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
 use crate::call::tiles::TileTrack;
@@ -45,6 +46,7 @@ use crate::device_check::CallStart;
 use crate::events::Events;
 use crate::captions::CaptionsShared;
 use crate::recording::RecordingShared;
+use crate::stage::StageShared;
 use crate::share_clip::Clips;
 use crate::request_ui_wake;
 use crate::runtime::KeyClock;
@@ -55,6 +57,7 @@ use crate::sounds::board::{OwnBoard, OwnSound};
 use crate::sounds::call::sound_of;
 use crate::sounds::synth;
 use crate::voice::VoiceControl;
+use crate::watch_together::TogetherShared;
 use crate::call::topic::TopicControl;
 
 mod share_cameras;
@@ -121,12 +124,16 @@ pub struct CallShared {
     speakers: Mutex<SpeakerChoice>,
     /// The user's own sounds, as last shown. Written under [`Self::publishing`].
     own_board: Mutex<OwnBoard>,
+    /// Who may speak in the running call.
+    stage: StageShared,
     /// What the next call starts with.
     start: Mutex<CallStart>,
     left_alone: Arc<LeftAlone>,
     /// Takes the names of those who tell this device to leave the running call; closed once one
     /// of them turned out to have the right to.
     told: Mutex<Option<UnboundedSender<String>>>,
+    /// The video shown to everybody in the call.
+    together: Arc<TogetherShared>,
     /// The tracks the frontend's frame sink is fed from; see [`Self::show_frames`].
     pump: Mutex<FramePump>,
     /// What the running call was last told is needed of each camera.
@@ -203,9 +210,11 @@ impl CallShared {
             obs: Mutex::new(None),
             speakers: Mutex::default(),
             own_board: Mutex::default(),
+            stage: StageShared::default(),
             start: Mutex::default(),
             left_alone: Arc::default(),
             told: Mutex::default(),
+            together: Arc::default(),
             pump: Mutex::default(),
             camera_views: Mutex::default(),
             connection: Arc::default(),
@@ -218,6 +227,11 @@ impl CallShared {
             camera_effects,
             page,
         }
+    }
+
+    /// The video everybody in the call may watch.
+    pub(crate) const fn together(&self) -> &Arc<TogetherShared> {
+        &self.together
     }
 
     /// Whose connection is shown: the running call reads it and answers there.
@@ -257,6 +271,16 @@ impl CallShared {
     /// The running call's recording.
     pub(crate) const fn recording(&self) -> &Arc<RecordingShared> {
         &self.recording
+    }
+
+    /// The stage of the running call.
+    pub(crate) const fn stage(&self) -> &StageShared {
+        &self.stage
+    }
+
+    /// Tell the user `event`.
+    pub(crate) fn say(&self, event: Event) {
+        self.events.push(event);
     }
 
     /// Whether the user asked to be told when they talk while muted.
@@ -502,6 +526,7 @@ impl CallShared {
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         let sound = sound_of(&slot.detail, &detail);
         let members = detail.members.clone();
+        let together = detail.together.clone();
         let told_to_leave = detail
             .told_to_leave
             .clone()
@@ -533,6 +558,7 @@ impl CallShared {
         if let Some(round) = left_alone {
             self.end_if_left_alone(round);
         }
+        self.together.see(together.as_ref());
         if let Some(user) = told_to_leave {
             self.told_by(user);
         }
@@ -748,6 +774,7 @@ impl CallShared {
         let connected = task.connected.take();
         let ended = std::mem::take(&mut task.ended);
         drop(task);
+        self.stage.over();
         // A task that ends has left its call, whatever it last reported.
         if !matches!(self.detail().1.call.state, CallState::Idle) {
             self.publish_detail(CallDetail::default());
@@ -761,8 +788,14 @@ impl CallShared {
         }
     }
 
-    /// Send `request` to the running call task; with none running it is dropped.
+    /// Send `request` to the running call task; with none running it is dropped, and so is one
+    /// to send something while the stage leaves this user to listen.
     pub fn send(&self, request: CallControlRequest) {
+        if sends_something(&request) && self.stage.vm().snapshot().listening {
+            tracing::debug!("only the speakers on the stage send something");
+            self.events.push(Event::Toast(MessageId::OnlySpeakersOnStage));
+            return;
+        }
         let task = lock(&self.task);
         let sent = task
             .requests

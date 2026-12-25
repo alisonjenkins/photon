@@ -20,6 +20,7 @@ use photon_matrixrtc::share_mark::ShareMark;
 use photon_matrixrtc::to_device::{
     ReceivedToDevice, ToDeviceError, ToDeviceMessage, ToDevicePort,
 };
+use photon_matrixrtc::watch_word::WatchWord;
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use matrix_sdk::Client;
 use matrix_sdk::deserialized_responses::{EncryptionInfo, VerificationLevel, VerificationState};
@@ -248,7 +249,8 @@ impl CallKeyInbox {
 /// or `None` for any other event or one that cannot be trusted.
 fn call_key(raw: &Raw<AnyToDeviceEvent>, info: Option<EncryptionInfo>) -> Option<ReceivedToDevice> {
     let event_type = raw.get_field::<String>("type").ok().flatten()?;
-    let known = event_type == EVENT_TYPE
+    let known = event_type == WatchWord::event_type()
+        || event_type == EVENT_TYPE
         || PeerWord::of(&event_type).is_some()
         || event_type == ControlWord::event_type()
         || event_type == ShareMark::event_type();

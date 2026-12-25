@@ -98,6 +98,7 @@ use crate::space_folders::SpaceFoldersApi;
 use crate::space_rooms::SpaceRoomsApi;
 use crate::spaces::SpacesApi;
 use crate::spelling::SpellingApi;
+use crate::stage::StageApi;
 use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
@@ -114,6 +115,7 @@ use crate::voice::VoiceApi;
 use crate::videos::VideosApi;
 use crate::voice_messages::VoiceMessagesApi;
 use crate::voice_recording::VoiceRecordingApi;
+use crate::watch_together::WatchTogetherApi;
 
 mod private {
     /// Implemented by the core type, and only nameable with feature `implementor`.
@@ -156,6 +158,7 @@ pub trait PhotonCore:
     + SpaceRoomsApi
     + SpacesApi
     + SpellingApi
+    + StageApi
     + StatusEndApi
     + StreamerApi
     + StringsApi
@@ -206,6 +209,7 @@ pub trait PhotonCore:
     + VideosApi
     + VoiceMessagesApi
     + VoiceRecordingApi
+    + WatchTogetherApi
     + JumpApi
     + KeptDraftsApi
     + JumpDateApi
@@ -270,6 +274,7 @@ impl<T> PhotonCore for T where
         + SpaceRoomsApi
         + SpacesApi
         + SpellingApi
+        + StageApi
         + StatusEndApi
         + StreamerApi
         + StringsApi
@@ -320,6 +325,7 @@ impl<T> PhotonCore for T where
     + VideosApi
     + VoiceMessagesApi
     + VoiceRecordingApi
+    + WatchTogetherApi
         + JumpApi
         + KeptDraftsApi
         + JumpDateApi

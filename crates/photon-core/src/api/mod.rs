@@ -94,6 +94,7 @@ mod space_folders;
 mod space_rooms;
 mod spaces;
 mod spelling;
+mod stage;
 mod status_end;
 mod streamer;
 mod strings;
@@ -107,4 +108,5 @@ mod voice;
 mod videos;
 mod voice_messages;
 mod voice_recording;
+mod watch_together;
 

@@ -8,6 +8,8 @@
 use super::*;
 use crate::client_port::CallsPort;
 use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::UnboundedSender;
+use std::collections::BTreeSet;
 
 impl CallsPort for RealPort {
     fn call_account(&self) -> Result<photon_client::CallAccount, ClientPortError> {
@@ -63,6 +65,14 @@ impl CallsPort for RealPort {
         })
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn call_files(&self, room_id: String) -> Option<Arc<dyn crate::client_port::CallFiles>> {
+        Some(Arc::new(FilesOfRoom {
+            port: self.clone(),
+            room_id,
+        }))
+    }
+
     fn decline_call(
         &self,
         room_id: String,
@@ -75,6 +85,39 @@ impl CallsPort for RealPort {
                 .await
                 .map_err(|error| ClientPortError::Failed {
                     operation: "Declining a call",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn follow_call_stage(
+        &self,
+        room_id: String,
+        tell: UnboundedSender<photon_client::CallStage>,
+    ) -> BoxFuture<'static, ()> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let Some(signed_in) = signed_in else {
+                return;
+            };
+            if let Err(error) = photon_client::follow_call_stage(&signed_in, &room_id, tell).await {
+                tracing::warn!(%error, "who may speak in the call is not known");
+            }
+        })
+    }
+
+    fn set_call_stage(
+        &self,
+        room_id: String,
+        invited: Option<BTreeSet<String>>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let signed_in = signed_in.ok_or(ClientPortError::NotSignedIn)?;
+            photon_client::set_call_stage(&signed_in, &room_id, invited)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Changing who may speak",
                     source: cause(&error),
                 })
         })
@@ -222,5 +265,39 @@ impl CallsPort for RealPort {
                     source: cause(&error),
                 })
         })
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct FilesOfRoom {
+    port: RealPort,
+    room_id: String,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl crate::client_port::CallFiles for FilesOfRoom {
+    fn file_of(
+        &self,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<Option<photon_client::SentFile>, ClientPortError>> {
+        let (inner, room_id) = (Arc::clone(&self.port.inner), self.room_id.clone());
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::file_of(&signed_in, &room_id, &event_id)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Reading a file's message",
+                    source: cause(&error),
+                })
+        })
+    }
+
+    fn fetch(
+        &self,
+        media: photon_client::Media,
+    ) -> BoxFuture<'static, Result<Vec<u8>, ClientPortError>> {
+        use crate::client_port::MessagesPort as _;
+
+        self.port.fetch_media(media, photon_client::MediaSize::Full)
     }
 }

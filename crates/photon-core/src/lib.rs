@@ -133,6 +133,7 @@ mod bot_commands;
 mod call_reactions;
 mod call_trust;
 mod recording;
+mod stage;
 mod removed;
 mod ring_in;
 pub mod ringing;
@@ -181,6 +182,7 @@ mod visits;
 pub mod voice;
 mod voice_recording;
 pub mod watch_calm;
+mod watch_together;
 mod webm;
 
 use std::sync::Arc;

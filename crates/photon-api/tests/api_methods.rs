@@ -492,6 +492,9 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SpellingApi", "learn_word", User(&[LearnWord])),
     ("SpellingApi", "load_spelling", Gui(START)),
     ("SpellingApi", "misspelled", Gui(SHOWN)),
+    ("StageApi", "let_speak", User(&[LetSpeak])),
+    ("StageApi", "set_stage", User(&[SetStage])),
+    ("StageApi", "stage", Gui(SHOWN)),
     ("StatusEndApi", "save_status", User(&[EditProfile])),
     ("StatusEndApi", "status_end", Gui(SHOWN)),
     ("StatusEndApi", "wait_status_end", Gui(LOOP)),
@@ -561,6 +564,9 @@ const METHODS: &[(&str, &str, By)] = &[
     ("VoiceRecordingApi", "send_voice", User(&[RecordVoice])),
     ("VoiceRecordingApi", "stop_voice", User(&[RecordVoice])),
     ("VoiceRecordingApi", "voice_recording", Gui(SHOWN)),
+    ("WatchTogetherApi", "show_to_call", User(&[ShowVideoToCall])),
+    ("WatchTogetherApi", "watch_together", User(&[WatchTogether])),
+    ("WatchTogetherApi", "watching_together", Gui(SHOWN)),
 ];
 
 /// Actions a GUI answers with no call to the core.
