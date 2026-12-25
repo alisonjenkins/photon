@@ -11,6 +11,7 @@ use photon_api::timeline::NotificationVm;
 use photon_platform::do_not_disturb::DoNotDisturb;
 
 use crate::request_ui_wake;
+use crate::room_alerts::{self, AlertsByRoom};
 use crate::runtime::{KeyClock, shared_clock, unix_now_ms};
 use crate::settings::SettingsService;
 use crate::settings::sections::notifications::{NotificationPrefs, OwnCall};
@@ -79,6 +80,7 @@ impl fmt::Debug for Events {
 impl Events {
     /// Events gated by the values in `settings`, timed by the platform's clock.
     pub fn new(settings: Arc<SettingsService>) -> Self {
+        settings.keep::<AlertsByRoom>();
         Self {
             sink: Mutex::new(None),
             streamer: Streamer::new(Arc::clone(&settings)),
@@ -97,6 +99,7 @@ impl Events {
 
     /// Gate by the values in `settings` from now on.
     pub fn use_settings(&self, settings: Arc<SettingsService>) {
+        settings.keep::<AlertsByRoom>();
         self.gates().settings = Arc::clone(&settings);
         self.snoozer().use_settings(Arc::clone(&settings));
         self.streamer.use_settings(settings);
@@ -145,9 +148,17 @@ impl Events {
     pub fn notify(&self, notice: NotificationVm) {
         if self.snoozer().holds(&notice) {
             tracing::debug!("notice held back; its room is snoozed");
+        } else if !self.pops_up(&notice) {
+            tracing::debug!("notice held back; its room does not pop up");
         } else if self.wants_notices() {
             self.push(Event::Notify(notice));
         }
+    }
+
+    /// Whether the room of `notice` lets it pop up.
+    fn pops_up(&self, notice: &NotificationVm) -> bool {
+        let settings = Arc::clone(&self.gates().settings);
+        room_alerts::pops_up(&settings, notice)
     }
 
     /// Say `words` about a new sign-in to the account, unless notices are held back as for
@@ -189,6 +200,12 @@ impl Events {
         false
     }
 
+    /// Whether `notice` makes a sound: as its room's choice says, and not while that is snoozed.
+    pub fn is_heard(&self, notice: &NotificationVm) -> bool {
+        let settings = Arc::clone(&self.gates().settings);
+        room_alerts::sounds(&settings, notice) && !self.snoozer().holds(notice)
+    }
+
     /// Push `sound` at the volume set, unless the user switched it off or it was pushed
     /// within the repeat gap. One that calls for attention, such as a ring, also waits for the
     /// desktop to say that Do Not Disturb is off; its own service holds back only pop-ups.
@@ -227,6 +244,12 @@ impl Events {
         let prefs = self.gates().settings.value::<SoundPrefs>();
         let volume = prefs.unwrap_or_default().volume.min(100);
         self.push(Event::PlaySound { sound, volume });
+    }
+
+    /// How loud the soundboard goes out to the others, as a factor of the sound as made.
+    pub(crate) fn board_gain(&self) -> f32 {
+        let prefs = self.gates().settings.value::<SoundPrefs>();
+        prefs.unwrap_or_default().board_gain()
     }
 
     /// Whether Photon's own Do Not Disturb or the quiet hours silence `sound` now.

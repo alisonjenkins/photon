@@ -27,6 +27,7 @@ use crate::picture::decode_bounded;
 use crate::saved_file::{OpenFile, saving_line, write_new};
 use crate::clip_in_hand::ClipInHand;
 use crate::videos::Videos;
+use crate::voice_recording::VoiceRecorder;
 use crate::{Core, request_ui_wake};
 
 /// The side of the square kept for an avatar: twice the largest circle one is drawn in.
@@ -64,6 +65,7 @@ pub struct MediaShared {
     downloads: Arc<Downloads>,
     pub(crate) videos: Videos,
     pub(crate) voice: Arc<ClipInHand<VoiceClip>>,
+    pub(crate) recorder: Arc<VoiceRecorder>,
     held: Mutex<Held>,
     files: Mutex<Files>,
 }
@@ -88,6 +90,7 @@ impl Default for MediaShared {
             downloads: Arc::default(),
             videos: Videos::default(),
             voice: Arc::default(),
+            recorder: Arc::default(),
             held: Mutex::default(),
             files: Mutex::new(Files {
                 dir: None,

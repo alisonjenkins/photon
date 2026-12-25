@@ -5,8 +5,12 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
-use photon_client::MessageVersion;
+use photon_client::LinkPreviewError;
+use photon_client::LinkedPage;
+use photon_client::link_preview;
 
+use photon_client::KeyAsked;
+use photon_client::MessageVersion;
 use photon_client::MessageSource;
 
 use super::*;
@@ -22,10 +26,12 @@ impl MessagesPort for RealPort {
         let open = live.as_mut()?.timeline.as_mut()?;
         let diffs = open.handle.updates.try_next()?;
         let (room_id, around) = (open.room_id.clone(), open.around.clone());
+        let unread_from = open.handle.unread_from.take();
         drop(live);
         Some(TimelineUpdate {
             room_id,
             around,
+            unread_from,
             diffs,
         })
     }
@@ -111,6 +117,20 @@ impl MessagesPort for RealPort {
         })
     }
 
+    fn ask_for_key(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<KeyAsked, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::ask_for_key(&signed_in, &room_id, &event_id)
+                .await
+                .map_err(|error| map_timeline("Asking for a message's key", &room_id, &error))
+        })
+    }
+
     fn toggle_reaction(
         &self,
         room_id: String,
@@ -173,17 +193,19 @@ impl MessagesPort for RealPort {
         Box::pin(async move {
             // The thread's own timeline marks what it sends as in the thread.
             let sender = live_sender(inner.live().as_ref(), &room_id, thread_root.as_deref())?;
-            sender
-                .send_file(
-                    &file.filename,
-                    file.bytes,
-                    file.caption.as_deref(),
-                    // In a thread its root says what a file belongs to.
-                    file.in_reply_to
-                        .as_deref()
-                        .filter(|_| thread_root.is_none()),
-                )
-                .await
+            // In a thread its root says what a file belongs to.
+            let in_reply_to = file.in_reply_to.as_deref().filter(|_| thread_root.is_none());
+            let sent = if let Some(note) = file.voice {
+                sender
+                    .send_voice(&file.filename, file.bytes, note, in_reply_to)
+                    .await
+            } else {
+                let caption = file.caption.as_deref();
+                sender
+                    .send_file(&file.filename, file.bytes, caption, in_reply_to)
+                    .await
+            };
+            sent
                 .map_err(|error| map_timeline("Sending a file", &room_id, &error))
         })
     }
@@ -319,6 +341,31 @@ impl MessagesPort for RealPort {
                 .redact(&event_id, reason.as_deref())
                 .await
                 .map_err(|error| map_timeline("Deleting a message", &room_id, &error))
+        })
+    }
+
+    fn link_preview(
+        &self,
+        room_id: String,
+        url: String,
+        even_encrypted: bool,
+    ) -> BoxFuture<'static, Result<Option<LinkedPage>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            link_preview(&signed_in, &room_id, &url, even_encrypted)
+                .await
+                .map_err(|error| match error {
+                    LinkPreviewError::UnknownRoom { room_id } => {
+                        ClientPortError::UnknownRoom { room_id }
+                    }
+                    LinkPreviewError::Private { .. } | LinkPreviewError::Fetch => {
+                        ClientPortError::Failed {
+                            operation: "Looking up a link",
+                            source: cause(&error),
+                        }
+                    }
+                })
         })
     }
 

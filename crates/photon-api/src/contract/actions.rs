@@ -70,6 +70,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::FindServer => Ok("find_server"),
         UserAction::SignInPassword => Ok("sign_in_password"),
         UserAction::SignInSso => Ok("sign_in_sso"),
+        UserAction::SignInWithPhone => Ok("sign_in_with_phone"),
         UserAction::SignOut => Ok("sign_out"),
         UserAction::LeaveRoom => Ok("leave_room"),
         UserAction::ReportMessage => Ok("report_message"),
@@ -88,8 +89,11 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::DeclineCall => Ok("decline_call"),
         UserAction::RaiseHand => Ok("raise_hand"),
         UserAction::RingPerson => Ok("ring_person"),
+        UserAction::RecordCall => Ok("tell_call"),
         UserAction::ReactInCall => Ok("send_call_reaction"),
+        UserAction::RetryPausedMedia => Ok("retry_paused"),
         UserAction::RetrySend => Ok("retry_send"),
+        UserAction::SendLater => Ok("send_to_room"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
         UserAction::BrowseRooms => Ok("public_rooms"),
         UserAction::VotePoll => Ok("vote_poll"),
@@ -101,6 +105,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ListThreads => Ok("threads"),
         UserAction::AskToJoin => Ok("ask_to_join"),
         UserAction::PinMessage => Ok("set_pinned"),
+        UserAction::MarkUnreadFrom => Ok("mark_unread_from"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
         UserAction::SaveMessage => Ok("set_saved"),
         UserAction::ListSaved => Ok("saved_messages"),
@@ -108,9 +113,12 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::SeeEdits => Ok("message_edits"),
         UserAction::ToggleRoomFiles => Ok("room_files"),
         UserAction::ViewSource => Ok("message_source"),
-        UserAction::PlayVideo | UserAction::PlayVoice => Ok("fetch_media"),
+        UserAction::PlayVideo | UserAction::PlayVoice | UserAction::ReadFile => Ok("fetch_media"),
+        UserAction::AskForKey => Ok("ask_for_key"),
         UserAction::EditRoom => Ok("edit_room"),
+        UserAction::ChangeAddresses => Ok("change_addresses"),
         UserAction::SetRoomNotify => Ok("set_room_notify"),
+        UserAction::ArrangeSpace => Ok("edit_space_child"),
         UserAction::CreateSpace => Ok("create_space"),
         UserAction::InvitePerson | UserAction::AnswerJoinRequest => Ok("invite_user"),
         UserAction::ModeratePerson => Ok("moderate"),
@@ -132,7 +140,9 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::CancelSignIn
         | UserAction::CloseRoom
         | UserAction::CheckDevices
+        | UserAction::SharePart
         | UserAction::ToggleDeafen
+        | UserAction::SetCallTopic
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList
@@ -141,22 +151,30 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PickCommand
         | UserAction::PauseShare
         | UserAction::PickEmoji
+        | UserAction::PickMessage
         | UserAction::FixSpelling
         | UserAction::LearnWord
         | UserAction::PickSpace
+        | UserAction::EditPicture
+        | UserAction::ArrangeSpaces
         | UserAction::FilterRooms
         | UserAction::SortRooms
+        | UserAction::FoldSection
         | UserAction::HideSpaces
         | UserAction::PushToTalk
         | UserAction::CopyCode
         | UserAction::CopyMessages
+        | UserAction::RecordVoice
         | UserAction::RevealSpoiler
         | UserAction::PutOffKeyCheck
         | UserAction::TellWhenOnline
         | UserAction::HideCallReactions
         | UserAction::RoomBack
         | UserAction::RoomForward
+        | UserAction::NextMention
+        | UserAction::ShowPastCalls
         | UserAction::ShowShortcuts
+        | UserAction::TakeScreenshot
         | UserAction::ShowSavedFile => Err(NO_PORT_REQUEST),
         UserAction::NextRoom
         | UserAction::PreviousRoom
@@ -378,6 +396,7 @@ mod tests {
                 UserAction::FindServer,
                 UserAction::SignInPassword,
                 UserAction::SignInSso,
+                UserAction::SignInWithPhone,
                 UserAction::SignOut,
                 UserAction::OpenRoom,
                 UserAction::LeaveRoom,
@@ -395,6 +414,7 @@ mod tests {
                 UserAction::Forward,
                 UserAction::JoinRoom,
                 UserAction::AskToJoin,
+                UserAction::SendLater,
                 UserAction::RetrySend,
                 UserAction::DeleteUnsent,
                 UserAction::VotePoll,
@@ -402,6 +422,7 @@ mod tests {
                 UserAction::CreatePoll,
                 UserAction::PlayVideo,
                 UserAction::PlayVoice,
+                UserAction::ReadFile,
                 UserAction::ShowMessage,
                 UserAction::LoadNewer,
                 UserAction::ShowLatest,
@@ -410,11 +431,14 @@ mod tests {
                 UserAction::ShowMentions,
                 UserAction::AnswerCall,
                 UserAction::DeclineCall,
+                UserAction::RetryPausedMedia,
                 UserAction::RingPerson,
                 UserAction::RaiseHand,
                 UserAction::ReactInCall,
+                UserAction::RecordCall,
                 UserAction::ListThreads,
                 UserAction::PinMessage,
+                UserAction::MarkUnreadFrom,
                 UserAction::ToggleRoomInfo,
                 UserAction::SaveMessage,
                 UserAction::ListSaved,
@@ -422,8 +446,11 @@ mod tests {
                 UserAction::SeeEdits,
                 UserAction::ToggleRoomFiles,
                 UserAction::ViewSource,
+                UserAction::AskForKey,
                 UserAction::EditRoom,
+                UserAction::ChangeAddresses,
                 UserAction::SetRoomNotify,
+                UserAction::ArrangeSpace,
                 UserAction::CreateSpace,
                 UserAction::InvitePerson,
                 UserAction::AnswerJoinRequest,

@@ -12,6 +12,7 @@ use photon_api::RoomId;
 use photon_api::contract::events::Recorder;
 use photon_api::events::{Event, EventSink, EventsApi};
 use photon_api::room_menu::{RoomMenuApi, Snooze};
+use photon_api::room_notify::{AlertSound, RoomAlerts, RoomNotifyApi};
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{Session, SessionApi, SignedIn};
 use photon_api::settings::{Edit, Row, SettingsApi};
@@ -489,4 +490,42 @@ fn signing_out_forgets_which_rooms_were_snoozed() {
     assert!(kept().contains(GENERAL));
     let _ = block_on(core.sign_out(session));
     assert!(!kept().contains(GENERAL));
+}
+
+#[test]
+fn a_room_pops_up_and_sounds_as_chosen_for_it() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0), joined(RELEASES, 0, 0)]);
+    let set = |room, pop_ups, sound| {
+        let alerts = RoomAlerts { pop_ups, sound };
+        world.core.set_room_alerts(&RoomId::new(room), alerts);
+    };
+    set(GENERAL, false, AlertSound::All);
+    set(RELEASES, true, AlertSound::Never);
+
+    world.list(vec![joined(GENERAL, 1, 0), joined(RELEASES, 0, 0)]);
+    assert_eq!(world.notices(), Vec::new(), "it does not pop up");
+    assert_eq!(world.sounds(), vec![SoundId::Mention], "a plain message sounds");
+
+    world.list(vec![joined(GENERAL, 1, 0), joined(RELEASES, 1, 1)]);
+    assert_eq!(world.notices().len(), 1, "the other room pops up");
+    assert_eq!(world.sounds().len(), 1, "without a sound, even for a mention");
+
+    set(GENERAL, true, AlertSound::Mentions);
+    world.list(vec![joined(GENERAL, 2, 0), joined(RELEASES, 1, 1)]);
+    assert_eq!(world.notices().len(), 2);
+    assert_eq!(world.sounds().len(), 1, "back to the usual");
+}
+
+#[test]
+fn an_invite_pops_up_whatever_was_chosen_for_its_room() {
+    let world = World::new();
+    world.list(vec![joined(GENERAL, 0, 0)]);
+    let alerts = RoomAlerts {
+        pop_ups: false,
+        sound: AlertSound::Never,
+    };
+    world.core.set_room_alerts(&RoomId::new(RELEASES), alerts);
+    world.list(vec![joined(GENERAL, 0, 0), invited(RELEASES)]);
+    assert_eq!(world.notices().len(), 1);
 }

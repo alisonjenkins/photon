@@ -1,9 +1,9 @@
 //! Moving to the next or previous room from the one that is open.
 //!
 //! Every frontend steps through the list the same way: in list order, stopping at either end,
-//! and the unread steps skipping rooms with nothing new.
+//! and the unread steps skipping rooms with nothing new. The step to the next mention goes round.
 
-use photon_api::rooms::RoomRow;
+use photon_api::rooms::{Membership, RoomKind, RoomRow};
 
 use crate::room_label::is_unread;
 
@@ -13,7 +13,8 @@ pub use photon_api::navigation::RoomStep;
 /// none that way.
 ///
 /// With no room open (or one the list does not show), Next starts at the top and Previous at
-/// the bottom. Moving past either end stops there, like Discord and Slack.
+/// the bottom. Moving past either end stops there, like Discord and Slack, but the step to the
+/// next mention starts again from the top.
 #[must_use]
 pub fn step_room<'a, R: std::borrow::Borrow<RoomRow>>(
     rooms: &'a [R],
@@ -26,6 +27,7 @@ pub fn step_room<'a, R: std::borrow::Borrow<RoomRow>>(
             .position(|room| room.borrow().id.as_str() == id)
     });
     let unread = |room: &&R| is_unread(room.borrow());
+    let for_me = |room: &&R| is_for_me(room.borrow());
     let found = match (step, current) {
         (RoomStep::Next, None) => rooms.first(),
         (RoomStep::Previous, None) => rooms.last(),
@@ -39,8 +41,20 @@ pub fn step_room<'a, R: std::borrow::Borrow<RoomRow>>(
             let before = at.unwrap_or(rooms.len());
             rooms.iter().take(before).rev().find(unread)
         }
+        (RoomStep::NextMention, at) => {
+            let from = at.map_or(0, |at| at.saturating_add(1));
+            let round = rooms.iter().take(at.unwrap_or(0));
+            rooms.iter().skip(from).chain(round).find(for_me)
+        }
     };
     found.map(std::borrow::Borrow::borrow)
+}
+
+/// Whether someone wants the user in `room`: a mention, an unread direct chat or an invite.
+fn is_for_me(room: &RoomRow) -> bool {
+    room.membership == Membership::Invited
+        || room.mentions > 0
+        || (room.kind == RoomKind::Direct && is_unread(room))
 }
 
 #[cfg(test)]
@@ -63,6 +77,36 @@ mod tests {
 
     fn id(found: Option<&RoomRow>) -> Option<String> {
         Some(found?.id.to_string())
+    }
+
+    #[test]
+    fn the_next_mention_skips_plain_unread_rooms_and_goes_round() {
+        let rooms = [
+            RoomRow {
+                mentions: 1,
+                ..room("mention", 1)
+            },
+            room("busy", 4),
+            RoomRow {
+                kind: RoomKind::Direct,
+                ..room("chat", 1)
+            },
+            RoomRow {
+                kind: RoomKind::Direct,
+                ..room("read chat", 0)
+            },
+            RoomRow {
+                membership: Membership::Invited,
+                ..room("invite", 0)
+            },
+        ];
+        let next = |open| id(step_room(&rooms, open, RoomStep::NextMention));
+        assert_eq!(next(None).as_deref(), Some("mention"));
+        assert_eq!(next(Some("mention")).as_deref(), Some("chat"));
+        assert_eq!(next(Some("chat")).as_deref(), Some("invite"));
+        assert_eq!(next(Some("invite")).as_deref(), Some("mention"));
+        let quiet = [room("a", 3), room("b", 0)];
+        assert!(step_room(&quiet, Some("a"), RoomStep::NextMention).is_none());
     }
 
     #[test]

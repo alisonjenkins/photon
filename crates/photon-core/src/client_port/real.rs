@@ -10,14 +10,14 @@ use futures_util::StreamExt;
 
 use photon_client::fetch_media_watched;
 use photon_client::{
-    CreateRoomError, EncryptionStatus, IdentityWatch, IncomingRequests, InviteError, LeaveError, ListDiff, Media, MediaSize,
+    CertificateProblem, Connection, CreateRoomError, EncryptionStatus, IdentityWatch, IncomingRequests, InviteError, LeaveError, ListDiff, Media, MediaSize,
     MembersError, NewRoom, OAuthSignInError, OAuthSignInRequest, PasswordCredentials,
-    PasswordSignInError, PermalinkError, RecoveryKey, RecoveryRestoreError, RecoverySetupError,
+    PasswordSignInError, PermalinkError, ProxyChoice, ProxyScheme, RecoveryKey, RecoveryRestoreError, RecoverySetupError,
     RoomListUpdates, RoomSummary, SessionMeta, SessionRestoreError, SessionWatch, SignInRefusal, SignedIn,
     StartDmError, StateStream, StoreLocation, SyncHandle, SyncStatus, TimelineError,
     TimelineHandle, TimelineSender, TypingWatch, VerificationHandle, accept_identity, accept_invite,
     carry_over_room_keys, create_room, decline_invite, event_permalink, fetch_media, leave_room, recovery,
-    retire_ended_session, room_members, sign_in_with_oauth, sign_in_with_password, sign_out,
+    retire_ended_session, room_members, sign_in_with_oauth_through, sign_in_with_password_through, sign_out,
     start_dm, verification,
 };
 use photon_platform::{BoxFuture, SecretStore, ui_wake};
@@ -27,6 +27,9 @@ use super::{
     AccountInfo, ClientPortError, IdentitiesUpdate, OpenedAt, OpenedRoom, OutgoingText, PasswordSignIn, SsoSignIn,
     ThreadUpdate, TimelineUpdate, TypingUpdate, VerificationCommand, VerificationUpdate, cause,
 };
+use crate::authorities::AuthoritySettings;
+use crate::own_certificate::OwnCertificateSettings;
+use crate::proxy::ProxySettings;
 use crate::session_meta::SessionMetaFile;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::store_lock::StoreLock;
@@ -40,6 +43,7 @@ mod messages;
 mod profiles;
 mod receipts;
 mod rooms;
+mod scheduled;
 mod saved;
 mod search;
 mod server_page;
@@ -68,6 +72,8 @@ pub struct RealPortConfig {
     pub secrets: Arc<dyn SecretStore>,
     /// Where the client keeps its store.
     pub store: StoreLocation,
+    /// Which proxy the homeserver is reached through, read at each sign-in and restore.
+    pub proxy: ProxySettings,
     /// The device name shown in the user's session list.
     pub device_name: String,
     /// Where the signed-in account's [`SessionMeta`] is kept between launches. `None` (a
@@ -116,6 +122,8 @@ struct Live {
     call_reactions: photon_client::CallReactionWatch,
     /// Reactions to this account's messages, from the first sync on.
     reacted: photon_client::ReactedWatch,
+    /// Says when a device or an identity changed, for who is verified in a call.
+    trust: photon_client::TrustWatch,
     /// Being removed from a room by someone else, from the first sync on.
     removed: photon_client::RemovedWatch,
     /// The newest message each room notified about, from the first sync on.
@@ -231,6 +239,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         call_alerts,
         call_reactions,
         reacted,
+        trust,
         removed,
         notified: _,
         identity_reset,
@@ -254,6 +263,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         call_alerts,
         call_reactions,
         reacted,
+        trust,
         removed,
     ));
     #[cfg(not(target_arch = "wasm32"))]
@@ -298,6 +308,39 @@ fn drop_in_runtime<T>(value: T, runtime: Option<&tokio::runtime::Handle>) {
 }
 
 impl Inner {
+    /// How the homeserver is reached, as chosen now.
+    ///
+    /// # Errors
+    /// [`ClientPortError::Proxy`] when the choice cannot be used, so the caller sends nothing.
+    async fn connection(&self) -> Result<Connection, ClientPortError> {
+        let settings = &self.config.proxy;
+        let proxy = settings
+            .choice(&*self.config.secrets)
+            .await
+            .map_err(|error| ClientPortError::Proxy {
+                reason: error.to_string(),
+                source: cause(&error),
+            })?;
+        let authorities = AuthoritySettings::beside(settings.clone())
+            .read()
+            .map_err(|error| ClientPortError::Proxy {
+                reason: error.to_string(),
+                source: cause(&error),
+            })?;
+        let own_certificate = OwnCertificateSettings::beside(settings.clone())
+            .certificate(&*self.config.secrets)
+            .await
+            .map_err(|error| ClientPortError::Proxy {
+                reason: error.to_string(),
+                source: cause(&error),
+            })?;
+        Ok(Connection {
+            proxy,
+            authorities,
+            own_certificate,
+        })
+    }
+
     fn live(&self) -> std::sync::MutexGuard<'_, Option<Live>> {
         self.live.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -356,7 +399,8 @@ impl Inner {
         let call_keys = photon_client::CallKeyInbox::start(&signed_in.client);
         let call_alerts = photon_client::CallAlerts::start(&signed_in.client);
         let call_reactions = photon_client::CallReactionWatch::start(&signed_in.client);
-        let reacted = photon_client::ReactedWatch::start(&signed_in.client);
+        let reacted = photon_client::ReactedWatch::start(&signed_in.client, &signed_in.push_rules);
+        let trust = photon_client::TrustWatch::start(&signed_in.client);
         let removed = photon_client::RemovedWatch::start(&signed_in.client);
         let notified = photon_client::Notified::start(&signed_in.client).await;
         let sync = SyncHandle::new(signed_in.client.clone(), &signed_in.session_id)
@@ -395,6 +439,7 @@ impl Inner {
             call_alerts,
             call_reactions,
             reacted,
+            trust,
             removed,
             notified,
             #[cfg(not(target_arch = "wasm32"))]
@@ -415,6 +460,49 @@ fn saved_meta(file: Option<&SessionMetaFile>) -> Result<SessionMeta, ClientPortE
             source: cause(&error),
         })?
         .ok_or(ClientPortError::NoSavedSession)
+}
+
+/// Say more of a failure to reach the homeserver, `shown`, which `error` caused.
+///
+/// A certificate that is not trusted is named. So is the proxy: with one chosen, it is as likely
+/// the cause, and it alone knows whether the homeserver answers.
+fn over(
+    connection: &Connection,
+    error: &(dyn std::error::Error + 'static),
+    shown: ClientPortError,
+) -> ClientPortError {
+    let proxy = &connection.proxy;
+    // An `https://` proxy has a certificate of its own, and the error does not say whose it was.
+    let whose_is_known = !matches!(
+        proxy,
+        ProxyChoice::Through(address) if address.scheme() == ProxyScheme::Https
+    );
+    let problem = CertificateProblem::behind(error).filter(|_| whose_is_known);
+    if problem.is_none() && !matches!(proxy, ProxyChoice::Through(_)) {
+        return shown;
+    }
+    let (homeserver, source) = match shown {
+        ClientPortError::Homeserver { homeserver, source }
+        | ClientPortError::SignInRefused {
+            homeserver,
+            refusal: SignInRefusal::NoConnection,
+            source,
+        } => (homeserver, source),
+        // The homeserver answered.
+        shown => return shown,
+    };
+    match problem {
+        Some(problem) => ClientPortError::HomeserverCertificate {
+            homeserver,
+            problem,
+            source,
+        },
+        None => ClientPortError::HomeserverThroughProxy {
+            homeserver,
+            proxy: proxy.to_string(),
+            source,
+        },
+    }
 }
 
 fn map_sso(error: &OAuthSignInError) -> ClientPortError {
@@ -534,6 +622,7 @@ fn map_timeline(operation: &'static str, room_id: &str, error: &TimelineError) -
                 room_id: room_id.to_owned(),
             }
         }
+        TimelineError::EditsLeft { .. } => ClientPortError::EditsLeft,
         _ => ClientPortError::Failed {
             operation,
             source: cause(error),
@@ -573,6 +662,7 @@ mod tests {
         RealPort::new(RealPortConfig {
             secrets: Arc::new(photon_platform::fake::FakeSecretStore::default()),
             store: store.to_path_buf(),
+            proxy: ProxySettings::system(),
             device_name: "Photon".to_owned(),
             session_file: None,
         })
@@ -645,6 +735,36 @@ mod tests {
             saved_meta(Some(&file)),
             Err(ClientPortError::Failed { .. })
         ));
+    }
+
+    #[test]
+    fn a_server_not_reached_through_a_proxy_puts_the_proxy_in_question() {
+        let address = photon_client::ProxyAddress::parse("socks5h://127.0.0.1:9050");
+        let proxy = Connection::from(ProxyChoice::Through(address.expect("an address")));
+        let direct = Connection::default();
+        let refused_there = std::io::Error::other("refused");
+        let refused = |refusal| {
+            not_signed_in(
+                "example.org",
+                Some(refusal),
+                &std::io::Error::other("refused"),
+            )
+        };
+        assert!(matches!(
+            over(&proxy, &refused_there, refused(SignInRefusal::NoConnection)),
+            ClientPortError::HomeserverThroughProxy { .. }
+        ));
+        assert!(matches!(
+            over(&direct, &refused_there, refused(SignInRefusal::NoConnection)),
+            ClientPortError::SignInRefused { .. }
+        ));
+        assert!(
+            matches!(
+                over(&proxy, &refused_there, refused(SignInRefusal::AccountLocked)),
+                ClientPortError::SignInRefused { .. }
+            ),
+            "the server answered, so the proxy works"
+        );
     }
 
     #[test]

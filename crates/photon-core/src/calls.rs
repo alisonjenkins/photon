@@ -16,7 +16,7 @@ use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
     ObsEndpointVm, RemoteShareVm, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
 };
-use photon_api::sounds::{BoardSound, SoundId};
+use photon_api::sounds::{BoardSound, OwnSlot, SoundId};
 use photon_api::{Observable, RoomId, UserId, Volume};
 use tracing::Instrument as _;
 
@@ -24,6 +24,8 @@ use crate::call::controls::{CallControlRequest, ControlsStatus};
 use crate::call::indicator::{AudioIndicator, VideoIndicator};
 use crate::call::left_alone::{LeftAlone, Round};
 use crate::call::missing_servers;
+use crate::call::connection::ConnectionWatch;
+use crate::call::paused;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::presence_feed::{PresenceFeed, PresenceReading, PresenceWatcher};
 use crate::call::pump::FramePump;
@@ -36,14 +38,17 @@ use crate::call::video_quality::VideoQualityControl;
 use crate::camera_effect::CameraEffectControl;
 use crate::device_check::CallStart;
 use crate::events::Events;
+use crate::recording::RecordingShared;
 use crate::request_ui_wake;
 use crate::runtime::KeyClock;
 use crate::settings::sections::calls::CallsPage;
 use crate::settings::sections::notifications::OwnCall;
 use crate::speakers::SpeakerChoice;
+use crate::sounds::board::{OwnBoard, OwnSound};
 use crate::sounds::call::sound_of;
 use crate::sounds::synth;
 use crate::voice::VoiceControl;
+use crate::call::topic::TopicControl;
 
 /// What a running call reports beyond [`CallVm`], and how often it changed.
 #[derive(Debug, Default)]
@@ -89,6 +94,8 @@ pub struct CallShared {
     events: Arc<Events>,
     /// The settings page that offers the device picker while a call is held.
     page: Option<Arc<CallsPage>>,
+    /// The running call's recording, which ends with it.
+    recording: Arc<RecordingShared>,
     /// Who is in the call of the open room.
     presence: Mutex<Presence>,
     /// Held from reading the state to publishing the view model, so publishes keep order.
@@ -98,6 +105,8 @@ pub struct CallShared {
     obs: Mutex<Option<ObsEndpointVm>>,
     /// The speakers and the picked one, as last shown. Written under [`Self::publishing`].
     speakers: Mutex<SpeakerChoice>,
+    /// The user's own sounds, as last shown. Written under [`Self::publishing`].
+    own_board: Mutex<OwnBoard>,
     /// What the next call starts with.
     start: Mutex<CallStart>,
     left_alone: Arc<LeftAlone>,
@@ -105,8 +114,14 @@ pub struct CallShared {
     pump: Mutex<FramePump>,
     /// What the running call was last told is needed of each camera.
     camera_views: Mutex<Vec<(ParticipantId, CameraView)>>,
+    /// Whose connection the GUI shows, and how it is.
+    connection: Arc<ConnectionWatch>,
+    /// How the running call sends its pictures, as the Calls page says.
+    video_quality: Arc<VideoQualityControl>,
     /// The voice choices every call's microphone follows.
     voice: Arc<VoiceControl>,
+    /// What the running call is about.
+    topic: Arc<TopicControl>,
     /// The backdrop every call's camera follows.
     camera_effects: Arc<CameraEffectControl>,
 }
@@ -137,9 +152,6 @@ impl Default for CallShared {
     }
 }
 
-/// How loud a sound from the board goes out, against its samples: about as loud as a voice.
-const BOARD_GAIN: f32 = 0.6;
-
 impl CallShared {
     /// A service whose sounds go nowhere, for a frontend with no core of its own.
     #[must_use]
@@ -163,18 +175,32 @@ impl CallShared {
             task: Mutex::new(TaskSlot::default()),
             detail: Mutex::new(DetailSlot::default()),
             events,
-            page,
+            recording: Arc::new(RecordingShared::new(Arc::clone(&voice))),
             presence: Mutex::default(),
             publishing: Mutex::new(()),
             obs: Mutex::new(None),
             speakers: Mutex::default(),
+            own_board: Mutex::default(),
             start: Mutex::default(),
             left_alone: Arc::default(),
             pump: Mutex::default(),
             camera_views: Mutex::default(),
+            connection: Arc::default(),
+            video_quality: page
+                .as_ref()
+                .map(|page| Arc::clone(page.quality()))
+                .unwrap_or_default(),
             voice,
+            topic: Arc::default(),
             camera_effects,
+            page,
         }
+    }
+
+    /// Whose connection is shown: the running call reads it and answers there.
+    #[must_use]
+    pub const fn connection(&self) -> &Arc<ConnectionWatch> {
+        &self.connection
     }
 
     /// The voice choices each call's microphone follows: the media pipeline is started with
@@ -184,9 +210,20 @@ impl CallShared {
         &self.voice
     }
 
+    /// The running call's recording.
+    pub(crate) const fn recording(&self) -> &Arc<RecordingShared> {
+        &self.recording
+    }
+
     /// Whether the user asked to be told when they talk while muted.
     pub(crate) fn overhears_muted(&self) -> bool {
         self.page.as_ref().is_some_and(|page| page.overhears_muted())
+    }
+
+    /// What the running call is about: this device's membership is sent with it.
+    #[must_use]
+    pub const fn topic(&self) -> &Arc<TopicControl> {
+        &self.topic
     }
 
     /// The backdrop each call's camera follows: the media pipeline is started with it, and
@@ -200,10 +237,7 @@ impl CallShared {
     /// it, and the Calls page sets it.
     #[must_use]
     pub fn video_quality(&self) -> Arc<VideoQualityControl> {
-        self.page
-            .as_ref()
-            .map(|page| Arc::clone(page.quality()))
-            .unwrap_or_default()
+        Arc::clone(&self.video_quality)
     }
 
     /// Watch who is in the call of the open room through `feed`. The first feed stays.
@@ -294,6 +328,7 @@ impl CallShared {
         vm.presence = self.presence_vm();
         vm.obs_endpoint.clone_from(&obs);
         self.add_speakers(&mut vm);
+        vm.own_sounds = lock(&self.own_board).vm();
         self.vm.publish(vm);
         drop(obs);
         drop(publishing);
@@ -318,6 +353,19 @@ impl CallShared {
         let speakers = lock(&self.speakers);
         vm.devices.speakers = Arc::clone(&speakers.listed);
         vm.devices.speaker.clone_from(&speakers.chosen);
+    }
+
+    /// Put the user's `own` sound in its place on the soundboard, or clear the place.
+    pub(crate) fn show_own_sound(&self, slot: OwnSlot, own: Option<OwnSound>) {
+        let publishing = lock(&self.publishing);
+        let mut board = lock(&self.own_board);
+        board.put(slot, own);
+        let own_sounds = board.vm();
+        drop(board);
+        let mut vm = CallVm::clone(&self.vm.snapshot());
+        vm.own_sounds = own_sounds;
+        self.vm.publish(vm);
+        drop(publishing);
     }
 
     /// Tell the call's view model where OBS is pointed, or that sharing from OBS is off.
@@ -378,6 +426,7 @@ impl CallShared {
         let obs = lock(&self.obs);
         vm.obs_endpoint.clone_from(&obs);
         self.add_speakers(&mut vm);
+        vm.own_sounds = lock(&self.own_board).vm();
         // A panic elsewhere cannot leave the detail half-written: it is replaced whole.
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         let sound = sound_of(&slot.detail, &detail);
@@ -392,6 +441,7 @@ impl CallShared {
             // What is left of a sound would go out once the microphone is on again.
             self.voice.sounds().stop();
         }
+        self.recording.call(&vm);
         self.events.set_call(own_call(&vm));
         let left_alone = self
             .left_alone
@@ -417,6 +467,24 @@ impl CallShared {
     pub fn detail(&self) -> (u64, CallDetail) {
         let slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         (slot.revision, slot.detail.clone())
+    }
+
+    /// The other devices in the call as (user id, device id), sorted, with the detail's
+    /// revision; `None` when that is `seen`.
+    pub fn other_devices_since(&self, seen: Option<u64>) -> Option<(u64, Vec<(String, String)>)> {
+        let slot = lock(&self.detail);
+        if seen == Some(slot.revision) {
+            return None;
+        }
+        let others = &slot.detail.members.others;
+        let mut devices: Vec<_> = others
+            .iter()
+            .map(|device| (device.user_id.clone(), device.device_id.clone()))
+            .collect();
+        let revision = slot.revision;
+        drop(slot);
+        devices.sort();
+        Some((revision, devices))
     }
 
     /// Lend each video track's newest waiting frame to `sink`, and clear the tiles of tracks
@@ -609,9 +677,16 @@ impl CallShared {
             tracing::debug!("sound not played: no microphone is on in a call");
             return;
         }
-        let sound = SoundId::Board(sound);
-        if self.voice.sounds().play(&synth::clip(sound), BOARD_GAIN) {
-            self.events.play_own(sound);
+        let clip = match sound {
+            BoardSound::Own(slot) => lock(&self.own_board).clip(slot),
+            _ => Some(synth::clip(SoundId::Board(sound))),
+        };
+        let Some(clip) = clip else {
+            tracing::debug!(?sound, "sound not played: no file is chosen");
+            return;
+        };
+        if self.voice.sounds().play(&clip, self.events.board_gain()) {
+            self.events.play_own(SoundId::Board(sound));
         }
     }
 
@@ -675,19 +750,31 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         presence: None,
         missing_servers: missing_servers::vms(&detail.missing_sfus),
         unsupported: detail.unsupported.vms().into(),
+        paused: paused::vms(&detail.paused).into(),
+        second_device: detail.second_device,
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
-        own_camera: own_camera_of(&detail.tiles),
+        share_watchers: detail
+            .share_watchers
+            .iter()
+            .map(|user| UserId::new(user.as_str()))
+            .collect(),
+        cameras_held: detail.cameras_held,
+        own_camera: own_tile_of(&detail.tiles, TrackKind::Camera),
+        own_screen: own_tile_of(&detail.tiles, TrackKind::Screen),
         volumes: volumes_of(&detail.remote),
+        // Chosen for the whole app; the service adds them.
+        own_sounds: Arc::default(),
         minutes: detail.minutes,
+        topic: detail.topic.as_deref().map(Arc::from),
     }
 }
 
-/// The tile of this device's own camera preview, if it sends one.
-fn own_camera_of(tiles: &[TileTrack]) -> Option<FrameTarget> {
+/// The tile of this device's own camera preview or shared screen, if it sends one.
+fn own_tile_of(tiles: &[TileTrack], kind: TrackKind) -> Option<FrameTarget> {
     tiles
         .iter()
-        .find(|tile| tile.participant.is_none() && tile.kind == TrackKind::Camera)
+        .find(|tile| tile.participant.is_none() && tile.kind == kind)
         .map(|tile| tile.target.clone())
 }
 
@@ -783,6 +870,7 @@ fn share_of(controls: &ControlsStatus) -> Option<ShareVm> {
         follow_active_tab: controls.follow_active_tab,
         transcoded: controls.stream_transcoded,
         audio_can_change: controls.screen_audio_choices.len() > 1,
+        cut: controls.screen_cut,
         flow: if controls.screen_paused {
             ShareFlow::Paused
         } else {
@@ -858,6 +946,11 @@ fn participants_of(detail: &CallDetail) -> Arc<[ParticipantRow]> {
             user: UserId::new(device.user_id.as_str()),
             speaking: detail.speaking.user_is_speaking(&device.user_id),
             microphone_muted: detail.mic_muted.user_is_muted(&device.user_id),
+            deafened: if detail.members.own.as_ref() == Some(device) {
+                detail.controls.deafened
+            } else {
+                detail.deafened.contains(&device.user_id)
+            },
             music: detail.music.contains(&device.user_id),
             connection: detail.weak_links.of_user(&device.user_id),
         });
@@ -868,6 +961,7 @@ fn participants_of(detail: &CallDetail) -> Arc<[ParticipantRow]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use photon_api::share_cut::ShareCut;
     use crate::call::indicator::ShareIndicator;
     use crate::call::members::{CallMembers, Speaking};
     use crate::call::mic_muted::MicMuted;
@@ -900,7 +994,7 @@ mod tests {
     }
 
     #[test]
-    fn the_own_camera_is_the_local_camera_tile_only() {
+    fn the_own_camera_and_screen_are_the_local_tiles_only() {
         use photon_api::frames::VideoTrack;
         let own = crate::call::frames::target(&device("@me:x", "PC"), VideoTrack::Camera);
         let own_screen = crate::call::frames::target(&device("@me:x", "PC"), VideoTrack::Screen);
@@ -908,10 +1002,11 @@ mod tests {
         let mut detail = detail_in("!r:x");
         detail.tiles = vec![
             tile(Some(device("@you:x", "PHONE")), TrackKind::Camera, theirs),
-            tile(None, TrackKind::Screen, own_screen),
+            tile(None, TrackKind::Screen, own_screen.clone()),
             tile(None, TrackKind::Camera, own.clone()),
         ];
         assert_eq!(vm_of(&detail).own_camera, Some(own));
+        assert_eq!(vm_of(&detail).own_screen, Some(own_screen));
         detail
             .tiles
             .retain(|tile| tile.kind == TrackKind::Screen || tile.participant.is_some());
@@ -1043,6 +1138,7 @@ mod tests {
             user: UserId::new(user),
             speaking,
             microphone_muted,
+            deafened: false,
             music: false,
             connection: LinkQuality::Fine,
         };
@@ -1155,6 +1251,7 @@ mod tests {
                 follow_active_tab: true,
                 transcoded: false,
                 audio_can_change: false,
+                cut: ShareCut::default(),
                 flow: ShareFlow::Running,
             })
         );
@@ -1175,6 +1272,7 @@ mod tests {
                 follow_active_tab: false,
                 transcoded: true,
                 audio_can_change: false,
+                cut: ShareCut::default(),
                 flow: ShareFlow::Running,
             })
         );

@@ -75,16 +75,13 @@ pub fn is_deleted(content: &ItemContent) -> bool {
 #[must_use]
 pub fn said(message: &ThreadMessage) -> (String, String) {
     let sender = display_name(&message.sender);
-    let text = if matches!(message.decryption, Decryption::UnableToDecrypt { .. }) {
-        UNDECRYPTED.to_owned()
+    let text = if let Decryption::UnableToDecrypt { reason } = message.decryption {
+        crate::unreadable::words(reason).to_owned()
     } else {
         content_text(&message.content, &sender)
     };
     (sender, text)
 }
-
-/// What a message that could not be decrypted says.
-const UNDECRYPTED: &str = "Unable to decrypt this message.";
 
 /// A message the server has, that this account can read and that is not deleted. A poll stays
 /// where its votes are.
@@ -103,8 +100,8 @@ fn is_reportable(event: &EventItem) -> bool {
 }
 
 fn body_text(event: &EventItem, sender: &str) -> String {
-    if matches!(event.decryption, Decryption::UnableToDecrypt { .. }) {
-        return UNDECRYPTED.to_owned();
+    if let Decryption::UnableToDecrypt { reason } = event.decryption {
+        return crate::unreadable::words(reason).to_owned();
     }
     content_text(&event.content, sender)
 }
@@ -846,6 +843,10 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
             forward: is_forwardable(event) && kind == RowKind::Message,
             // The call story knows, which reads the rows together.
             call_back: None,
+            unlock: match event.decryption {
+                Decryption::UnableToDecrypt { reason } => crate::unreadable::unlock(reason),
+                _ => None,
+            },
             report: is_reportable(event) && kind == RowKind::Message,
         },
         attachment: attachment(event),
@@ -883,6 +884,7 @@ fn other_room_link(event: &EventItem, body: &str) -> Option<LinkSpan> {
         start: body.len().checked_sub(words.len())?,
         end: body.len(),
         href: crate::links::room_link(room, &via).into(),
+        name: None,
     })
 }
 

@@ -12,6 +12,7 @@ use std::time::Duration;
 use photon_platform::SecretStore;
 use url::Url;
 
+use crate::Connection;
 use crate::error::{OAuthSignInError, OpenBrowserError};
 use crate::{SignedIn, StoreLocation};
 
@@ -62,17 +63,49 @@ pub async fn sign_in_with_oauth<F>(
 where
     F: FnOnce(Url) -> Result<(), OpenBrowserError>,
 {
+    sign_in_with_oauth_through(&Connection::default(), request, open_browser, secrets, store).await
+}
+
+/// [`sign_in_with_oauth`] with every request of this app made over `connection`. The page
+/// `open_browser` shows follows the browser's own settings.
+///
+/// # Errors
+/// As [`sign_in_with_oauth`].
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+pub async fn sign_in_with_oauth_through<F>(
+    connection: &Connection,
+    request: &OAuthSignInRequest<'_>,
+    open_browser: F,
+    secrets: &dyn SecretStore,
+    store: &StoreLocation,
+) -> Result<SignedIn, OAuthSignInError>
+where
+    F: FnOnce(Url) -> Result<(), OpenBrowserError>,
+{
     use tracing::Instrument;
 
     let set_aside = crate::auth::SetAside::existing(store);
     let created_store = crate::auth::store_is_new(store);
     let session_id = crate::CorrelationId::new();
     #[cfg(not(target_arch = "wasm32"))]
-    let attempt = native::sign_in(request, open_browser, secrets, store, session_id.clone());
+    let attempt = native::sign_in(
+        connection,
+        request,
+        open_browser,
+        secrets,
+        store,
+        session_id.clone(),
+    );
     #[cfg(target_arch = "wasm32")]
     let attempt = {
         drop(open_browser);
-        browser::sign_in(request, secrets, store, session_id.clone())
+        browser::sign_in(connection, request, secrets, store, session_id.clone())
     };
     let result = attempt
         .instrument(tracing::info_span!(
@@ -105,6 +138,7 @@ mod flow {
     use matrix_sdk::ruma::serde::Raw;
     use url::Url;
 
+    use crate::Connection;
     use crate::auth::{log_out_best_effort, new_store_passphrase};
     use crate::error::OAuthSignInError;
     use crate::session::passphrase_text;
@@ -140,6 +174,7 @@ mod flow {
         )
     )]
     pub(super) async fn start(
+        connection: &Connection,
         registration: Registration<'_>,
         store: &StoreLocation,
     ) -> Result<Pending, OAuthSignInError> {
@@ -150,6 +185,7 @@ mod flow {
             homeserver,
             store,
             Some(&passphrase_text(&store_passphrase)),
+            connection,
         )
         .await
         .map_err(|source| OAuthSignInError::Client {
@@ -276,11 +312,13 @@ mod native {
 
     use super::OAuthSignInRequest;
     use super::flow::{self, Registration};
+    use crate::Connection;
     use crate::auth::loopback::Loopback;
     use crate::error::{OAuthSignInError, OpenBrowserError};
     use crate::{CorrelationId, SignedIn, StoreLocation};
 
     pub(super) async fn sign_in<F>(
+        connection: &Connection,
         request: &OAuthSignInRequest<'_>,
         open_browser: F,
         secrets: &dyn SecretStore,
@@ -299,6 +337,7 @@ mod native {
             .await
             .map_err(|source| OAuthSignInError::Listen { source })?;
         let pending = flow::start(
+            connection,
             Registration {
                 homeserver: request.homeserver,
                 kind: ApplicationType::Native,

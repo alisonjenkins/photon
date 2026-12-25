@@ -83,10 +83,14 @@ impl<P: SessionPort> SessionApi for Core<P> {
 
     fn cancel_sign_in(&self) {
         self.session.cancel_sso();
+        self.phone_sign_in.end();
     }
 
     fn replace_sign_in(&self) {
         self.session.replace_sso();
+        if self.phone_sign_in.end() {
+            self.session.make_way();
+        }
     }
 
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
@@ -98,14 +102,18 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.key_check.forget();
         self.leave.clear();
         self.media.stop_playing();
+        self.media.recorder.discard();
+        self.link_previews.clear();
         self.report.close();
         self.moderation.close();
         self.ignore.clear();
+        self.space_rooms.close();
         self.invite_block.clear();
         self.people.forget();
         self.thread_list.close();
         self.pins.close();
         self.forward.close();
+        self.text_file.close();
         self.join.close();
         self.room_files.close();
         self.room_info.close();
@@ -114,6 +122,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.source.close();
         self.account_notify.clear();
         self.events.snoozer().forget_rooms();
+        crate::room_alerts::forget(&self.settings);
         self.room_menu.close();
         self.explore.close();
         self.saved.clear();
@@ -134,6 +143,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.calls.follow_room(None);
         self.ringing.clear();
         self.cut_off.forget();
+        self.call_log.forget();
         self.ringing.offer_cut_off(None);
         self.outgoing.over();
         drop(self.device_check.close());
@@ -161,14 +171,18 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.key_check.forget();
                 self.leave.clear();
                 self.media.stop_playing();
+                self.media.recorder.discard();
+                self.link_previews.clear();
                 self.report.close();
                 self.moderation.close();
                 self.ignore.clear();
+                self.space_rooms.close();
                 self.invite_block.clear();
                 self.people.forget();
                 self.thread_list.close();
                 self.pins.close();
                 self.forward.close();
+                self.text_file.close();
                 self.join.close();
                 self.room_files.close();
                 self.room_info.close();
@@ -177,6 +191,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.source.close();
                 self.account_notify.clear();
         self.events.snoozer().forget_rooms();
+        crate::room_alerts::forget(&self.settings);
                 self.room_menu.close();
                 self.explore.close();
                 self.saved.clear();
@@ -188,6 +203,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.calls.follow_room(None);
                 self.ringing.clear();
                 self.cut_off.forget();
+                self.call_log.forget();
                 self.ringing.offer_cut_off(None);
                 self.outgoing.over();
                 drop(self.device_check.close());

@@ -44,7 +44,9 @@ user_actions! {
     SignInPassword,
     /// Sign in through the homeserver's single sign-on.
     SignInSso,
-    /// Stop a single sign-on that waits on the browser.
+    /// Sign in with a QR code that a phone scans.
+    SignInWithPhone,
+    /// Stop a sign-in that waits on the browser or a phone.
     CancelSignIn,
     /// Sign out of the account.
     SignOut,
@@ -63,6 +65,8 @@ user_actions! {
     NextUnreadRoom,
     /// Step to the previous room with unread messages.
     PreviousUnreadRoom,
+    /// Step to the next room with a mention or an unread direct message.
+    NextMention,
     /// Go back to the room that was open before.
     RoomBack,
     /// Go forward again, to the room that going back left.
@@ -71,10 +75,14 @@ user_actions! {
     OpenSwitcher,
     /// Show the rooms of a space, Home or People from the rail.
     PickSpace,
+    /// Put spaces in folders on the rail.
+    ArrangeSpaces,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
     /// Order the room list by newest message or by name.
     SortRooms,
+    /// Fold a section of the room list away under its heading, or show it again.
+    FoldSection,
     /// Hide the bar of spaces, or show it again.
     HideSpaces,
     /// Show or fold the room list.
@@ -134,6 +142,8 @@ user_actions! {
     LearnWord,
     /// Send the draft.
     Send,
+    /// Put the draft aside to send later, or change what waits.
+    SendLater,
     /// Try to send a message again after its send failed.
     RetrySend,
     /// Drop a message whose send failed, so it is never sent.
@@ -162,12 +172,20 @@ user_actions! {
     AttachFile,
     /// Paste a picture into the draft.
     PastePicture,
+    /// Record a voice message, stop, send it or discard it.
+    RecordVoice,
+    /// Draw on, crop or turn an attached picture before it is sent.
+    EditPicture,
+    /// Take a picture of the screen, or a part of it, into the draft.
+    TakeScreenshot,
     /// Save a file or picture from the timeline.
     SaveFile,
     /// Play a video, pause it, or move to another place in it.
     PlayVideo,
     /// Play a voice message, pause it, or move to another place in it.
     PlayVoice,
+    /// Read a text file in the chat, without saving it.
+    ReadFile,
     /// Show a saved file in its folder.
     ShowSavedFile,
     /// View a picture full size.
@@ -186,6 +204,8 @@ user_actions! {
     LoadNewer,
     /// Go back from an older message to the newest ones.
     ShowLatest,
+    /// Pick a message with the keyboard, to act on it with single keys.
+    PickMessage,
     /// Go to a day in the open room.
     JumpToDate,
     /// Search the messages of a room or of every room.
@@ -193,6 +213,8 @@ user_actions! {
     /// List the messages that mention the user, from every room.
     ShowMentions,
     // Calls and sharing.
+    /// List the calls of the past, to call back from.
+    ShowPastCalls,
     /// Join the open room's call, go back to it, or leave it.
     JoinOrLeaveCall,
     /// Check the microphone, camera and speaker before joining a call.
@@ -201,6 +223,8 @@ user_actions! {
     AnswerCall,
     /// Decline the call that rings.
     DeclineCall,
+    /// Receive a person's stream again that was paused for crashing the decoder.
+    RetryPausedMedia,
     /// Ring one more person into the call.
     RingPerson,
     /// Raise a hand in the call, or lower it.
@@ -215,14 +239,20 @@ user_actions! {
     ToggleDeafen,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
+    /// Record the call's sound to a file.
+    RecordCall,
     /// Turn the camera on or off.
     ToggleCamera,
     /// Hide the emoji one participant sends, for the user only, or show them again.
     HideCallReactions,
+    /// Say what the call is about.
+    SetCallTopic,
     /// Open the device picker.
     PickDevice,
     /// Share a screen or window, or stop.
     ToggleScreenShare,
+    /// Share only a part of a screen or window, or mark another part of the live share.
+    SharePart,
     /// Share what OBS streams, or stop.
     ToggleObsShare,
     /// Step to the next share audio source.
@@ -248,6 +278,8 @@ user_actions! {
     ListThreads,
     /// Pin a message of the open room, or unpin it.
     PinMessage,
+    /// Mark the open room unread from one of its messages.
+    MarkUnreadFrom,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
     /// Save a message for later, or take it off the list.
@@ -262,10 +294,16 @@ user_actions! {
     ToggleRoomFiles,
     /// See the JSON a message came as.
     ViewSource,
+    /// Ask again for the key of a message that will not decrypt.
+    AskForKey,
     /// Change the open room's name, topic or picture.
     EditRoom,
+    /// Add, remove or choose the open room's addresses, or list it for anyone to find.
+    ChangeAddresses,
     /// Choose which of a room's messages notify.
     SetRoomNotify,
+    /// Add, remove or move a room of a space.
+    ArrangeSpace,
     /// Make a space, which groups rooms.
     CreateSpace,
     /// Invite someone to the open room.

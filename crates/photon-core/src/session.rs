@@ -92,6 +92,11 @@ impl SessionShared {
         self.stop_sso(true);
     }
 
+    /// The attempt that is being given up makes way for another sign-in.
+    pub fn make_way(&self) {
+        self.replacing.store(true, Ordering::Release);
+    }
+
     fn stop_sso(&self, replacing: bool) {
         let handle = self
             .sso
@@ -160,7 +165,7 @@ impl SessionShared {
     }
 
     pub fn cancelled(&self, signing: Session<SigningIn>) -> SignInFailed {
-        tracing::info!("single sign-on cancelled while waiting on the browser");
+        tracing::info!("sign-in cancelled while waiting on the browser or a phone");
         if !self.replacing.swap(false, Ordering::AcqRel) {
             self.show(SessionState::SignedOut, None);
         }
@@ -218,6 +223,23 @@ fn failure_of(error: &ClientPortError, operation: &'static str) -> SessionFailur
         ClientPortError::Homeserver { homeserver, .. } => SessionFailure::Homeserver {
             homeserver: homeserver.clone(),
         },
+        ClientPortError::HomeserverCertificate {
+            homeserver,
+            problem,
+            ..
+        } => SessionFailure::HomeserverCertificate {
+            homeserver: homeserver.clone(),
+            problem: problem.to_string(),
+        },
+        ClientPortError::Proxy { reason, .. } => SessionFailure::Proxy {
+            reason: reason.clone(),
+        },
+        ClientPortError::HomeserverThroughProxy {
+            homeserver, proxy, ..
+        } => SessionFailure::HomeserverThroughProxy {
+            homeserver: homeserver.clone(),
+            proxy: proxy.clone(),
+        },
         ClientPortError::SignInRefused {
             homeserver,
             refusal,
@@ -227,6 +249,7 @@ fn failure_of(error: &ClientPortError, operation: &'static str) -> SessionFailur
         ClientPortError::BrowserNotOpened => SessionFailure::BrowserNotOpened,
         ClientPortError::SsoTimedOut => SessionFailure::SsoTimedOut,
         ClientPortError::SsoCancelled => SessionFailure::Cancelled,
+        ClientPortError::Phone(failure) => SessionFailure::Phone(*failure),
         ClientPortError::NoSavedSession => SessionFailure::NoSavedSession,
         ClientPortError::SecretStore { .. } => SessionFailure::SecretStore,
         ClientPortError::SessionEnded => SessionFailure::SessionEnded,

@@ -7,8 +7,10 @@ use iced::{Center, Fill};
 use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectEdit, CameraEffectVm};
+use photon_api::ids::UserId;
 use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
+use photon_api::recording::RecordingVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
 use photon_api::share::ShareFlow;
@@ -22,6 +24,7 @@ use crate::icons;
 use crate::icons::Icon;
 use crate::look;
 use crate::shell::Message;
+use crate::tile_chrome::fallback_name;
 
 /// What the user pressed in the bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +39,10 @@ pub enum CallBarMsg {
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
     ToggleShare,
+    /// Send all of the live share again.
+    ShareAll,
+    /// Mark a part of the live share, or start a share of a part.
+    SharePart,
     /// Switch the live share's audio to the next choice.
     NextShareAudio,
     /// Pause the own share, or go on with it.
@@ -56,6 +63,10 @@ pub enum CallBarMsg {
     React(CallEmoji),
     /// Play this sound into the call.
     PlaySound(BoardSound),
+    /// Start recording the call, or stop.
+    Record(bool),
+    /// Put away what the last recording came to.
+    ForgetRecording,
     /// Open `BarMenu`, or close it when it is the one open.
     Menu(BarMenu),
     /// Close the open menu: a click outside it, or on the ▾ that opened it.
@@ -71,17 +82,28 @@ pub enum BarMenu {
     Microphone,
     /// The emoji to react with.
     Reactions,
+    /// Why this device is silent: it is the user's second one in the call. Opens by itself.
+    SecondDevice,
+    /// How much of a screen to share.
+    Share,
     /// The sounds to play into the call.
     Soundboard,
+    /// What recording the call does, and the button that starts it.
+    Recording,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
 pub const MICROPHONE_MENU: &str = "call-bar-microphone-menu";
 /// The ▾ beside the camera, which opens its backgrounds.
 pub const BACKGROUND_MENU: &str = "call-bar-background-menu";
+/// The ▾ beside the share button, which opens how much of a screen to share.
+pub const SHARE_MENU: &str = "call-bar-share-menu";
 
 /// What the camera's background menu calls [`BackgroundPick::Brighten`].
 pub const BRIGHTEN: &str = "Brighten when dark";
+
+/// What the camera's background menu calls [`BackgroundPick::Soften`].
+pub const SOFTEN: &str = "Soft focus";
 
 /// A choice in the camera's background menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,20 +115,23 @@ pub enum BackgroundPick {
     Picture(usize),
     /// Brighten the picture when the room is dark, or stop; whatever is behind the person stays.
     Brighten(bool),
+    /// Soften skin, or stop.
+    Soften(bool),
 }
 
 impl BackgroundPick {
     /// The change this pick stands for in `effects`; `None` for a picture no longer offered.
     #[must_use]
     pub fn edit(self, effects: &CameraEffectVm) -> Option<CameraEffectEdit> {
-        if let Self::Brighten(on) = self {
-            return Some(CameraEffectEdit::Brighten(on));
+        match self {
+            Self::Brighten(on) => Some(CameraEffectEdit::Brighten(on)),
+            Self::Soften(on) => Some(CameraEffectEdit::Soften(on)),
+            _ => self.effect(effects).map(CameraEffectEdit::Effect),
         }
-        self.effect(effects).map(CameraEffectEdit::Effect)
     }
 
     /// The effect this pick stands for in `effects`; `None` for a picture no longer offered,
-    /// and for the brightening, which is beside the effect.
+    /// and for the brightening and softening, which are beside the effect.
     #[must_use]
     pub fn effect(self, effects: &CameraEffectVm) -> Option<CameraEffect> {
         match self {
@@ -117,14 +142,14 @@ impl BackgroundPick {
                 .backgrounds
                 .get(index)
                 .map(|choice| CameraEffect::Replace(choice.id.clone())),
-            Self::Brighten(_) => None,
+            Self::Brighten(_) | Self::Soften(_) => None,
         }
     }
 }
 
 /// Whether the call is up, so the control bar applies. While it is joining or leaving
 /// nothing in the bar can act.
-const fn is_up(status: &CallStatus) -> bool {
+pub(crate) const fn is_up(status: &CallStatus) -> bool {
     matches!(
         status,
         CallStatus::Connected | CallStatus::Reconnecting { .. }
@@ -254,7 +279,7 @@ fn menu_card<'a>(title: &'a str, items: Vec<(String, CallBarMsg, bool)>) -> Elem
 }
 
 /// The background menu's buttons for `effects`, as label and pick, the chosen one ticked; then
-/// brightening, ticked while it is on.
+/// softening and brightening, each ticked while it is on.
 #[must_use]
 pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPick)> {
     let fixed = [
@@ -267,8 +292,11 @@ pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPi
         .iter()
         .enumerate()
         .map(|(index, choice)| (&*choice.label, BackgroundPick::Picture(index)));
-    let brighten = effects.prefs.brighten;
-    let tick = if brighten { "\u{2713} " } else { "" };
+    let (soften, brighten) = (effects.prefs.soften, effects.prefs.brighten);
+    let ticked = |label: &str, on: bool| {
+        let tick = if on { "\u{2713} " } else { "" };
+        format!("{tick}{label}")
+    };
     fixed
         .into_iter()
         .chain(pictures)
@@ -279,10 +307,13 @@ pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPi
                 (label.to_owned(), pick)
             }
         })
-        .chain([(
-            format!("{tick}{BRIGHTEN}"),
-            BackgroundPick::Brighten(!brighten),
-        )])
+        .chain([
+            (ticked(SOFTEN, soften), BackgroundPick::Soften(!soften)),
+            (
+                ticked(BRIGHTEN, brighten),
+                BackgroundPick::Brighten(!brighten),
+            ),
+        ])
         .collect()
 }
 
@@ -327,12 +358,17 @@ fn ways_in<'a>(room: &RoomRow) -> Element<'a, Message> {
 /// comes once the core has shown `voice`, the background menu once it has shown `camera`;
 /// `menu` is the one open above the bar, if any.
 #[must_use]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is one thing the bar shows"
+)]
 pub fn view<'a>(
     call: &CallVm,
     open: Option<&RoomRow>,
     voice: Option<&VoiceVm>,
     camera: Option<&CameraEffectVm>,
     reactions: &CallReactionsVm,
+    recording: &RecordingVm,
     menu: Option<BarMenu>,
     keys: &KeymapVm,
 ) -> Element<'a, Message> {
@@ -341,6 +377,7 @@ pub fn view<'a>(
     if !up && let Some(line) = open.and_then(presence_line) {
         bar = bar.push(quiet(line));
     }
+    bar = bar.extend(crate::recording::outcome(recording));
     if let Some(room) = open
         && can_join(&call.status)
     {
@@ -358,7 +395,10 @@ pub fn view<'a>(
     )]
     .spacing(6)
     .align_y(Center);
-    controls = controls.push(deafen(call, keys));
+    controls = controls.push(crate::second_device::over(
+        deafen(call, keys),
+        menu == Some(BarMenu::SecondDevice),
+    ));
     controls = controls.push(with_menu(
         camera_control(call, keys),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
@@ -371,30 +411,25 @@ pub fn view<'a>(
         } else {
             control(Icon::MonitorUp, "Share screen", CallBarMsg::ToggleShare, Style::Quiet)
         };
-        controls = controls.push(key_tip(share, keys, Action::ToggleScreenShare));
+        let share = key_tip(share, keys, Action::ToggleScreenShare);
+        let card = (menu == Some(BarMenu::Share))
+            .then(|| menu_card("Share", crate::share_part::menu(call)));
+        controls = controls.push(with_menu(share, Some((BarMenu::Share, SHARE_MENU)), card));
     }
-    if call.obs_endpoint.is_some() && (stream || call.local_share.is_none()) {
-        let style = if stream { Style::On } else { Style::Quiet };
-        let button = control(
-            Icon::Radio,
-            obs_label(call),
-            CallBarMsg::ToggleObsShare,
-            style,
-        );
-        // Where to point OBS shows on hover, not as a line of its own over the bar.
-        controls = controls.push(match &call.obs_endpoint {
-            Some(endpoint) if call.local_share.is_none() => tip(button, obs_line(endpoint)),
-            _ => button,
-        });
-    }
+    controls = controls.extend(obs_share(call, stream));
     controls = controls.extend(call.local_share.iter().flat_map(share_controls));
+    if call.local_share.is_some() {
+        controls = controls.push(watchers(&call.share_watchers));
+    }
     controls = controls
         .push(crate::call_reactions::hand(reactions))
         .push(crate::call_reactions::react(menu == Some(BarMenu::Reactions)))
         .push(crate::soundboard::board(
             menu == Some(BarMenu::Soundboard),
             call.mute.microphone_muted,
+            &call.own_sounds,
         ))
+        .extend(crate::recording::record(recording, menu == Some(BarMenu::Recording)))
         .push(key_tip(
             icon_button(
                 Icon::Sliders,
@@ -411,14 +446,7 @@ pub fn view<'a>(
             keys,
             Action::JoinOrLeaveCall,
         ));
-    if let Some(failure) = reactions.failure {
-        bar = bar.push(
-            text(failure.to_string())
-                .size(look::size::SMALL)
-                .color(look::DANGER)
-                .boxed(),
-        );
-    }
+    bar = bar.extend(reactions.failure.as_ref().map(why_not));
     // The controls float as one card, centred at the foot of the stage. Where the stage is too
     // narrow for them they go on in a second line, so that none, Leave above all, is cut off.
     bar.push(
@@ -431,6 +459,30 @@ pub fn view<'a>(
         .center_x(Fill)
         .boxed(),
     )
+    .boxed()
+}
+
+/// Why a hand or an emoji did not reach the others.
+fn why_not<'a>(failure: &impl ToString) -> Element<'a, Message> {
+    text(failure.to_string())
+        .size(look::size::SMALL)
+        .color(look::DANGER)
+        .boxed()
+}
+
+/// The controls the small call window keeps: the microphone, the camera and Leave.
+pub(crate) fn small<'a>(
+    call: &CallVm,
+    voice: Option<&VoiceVm>,
+    keys: &KeymapVm,
+) -> Element<'a, Message> {
+    let leave = control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End);
+    row![
+        mic(call, voice, keys),
+        camera_control(call, keys),
+        key_tip(leave, keys, Action::JoinOrLeaveCall),
+    ]
+    .spacing(6)
     .boxed()
 }
 
@@ -447,6 +499,22 @@ fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Mes
         look::secondary,
     );
     Some(tip(button, "Go to the room this call is in"))
+}
+
+/// The control that shares from OBS, once that is set up and unless a screen is shared.
+fn obs_share<'a>(call: &CallVm, stream: bool) -> Option<Element<'a, Message>> {
+    let endpoint = call.obs_endpoint.as_ref()?;
+    if !stream && call.local_share.is_some() {
+        return None;
+    }
+    let style = if stream { Style::On } else { Style::Quiet };
+    let button = control(Icon::Radio, obs_label(call), CallBarMsg::ToggleObsShare, style);
+    // Where to point OBS shows on hover, not as a line of its own over the bar.
+    Some(if call.local_share.is_none() {
+        tip(button, obs_line(endpoint))
+    } else {
+        button
+    })
 }
 
 /// The controls of a live share: pausing it, its audio, when there is a choice, and following the tab.
@@ -473,6 +541,31 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
     std::iter::once(pause).chain(audio).chain([follow]).collect()
 }
 
+/// How many people watch the own share, and who on hover. It is there from the start of the
+/// share, so that no control moves when somebody begins to watch.
+fn watchers<'a>(users: &[UserId]) -> Element<'a, Message> {
+    let face = column![
+        icons::icon(Icon::Eye, ICON_SIZE, look::TEXT_2),
+        text(format!("{} watching", users.len()))
+            .size(look::size::CAPTION)
+            .color(look::TEXT_2)
+    ]
+    .spacing(4)
+    .align_x(Center)
+    .width(CONTROL_WIDTH);
+    tip(face.boxed(), watcher_names(users))
+}
+
+/// Who is known to watch. A client that sends no word is not counted, so nobody known is not
+/// nobody there.
+fn watcher_names(users: &[UserId]) -> String {
+    if users.is_empty() {
+        return "Nobody is known to be watching. People on other apps are not counted.".to_owned();
+    }
+    let names: Vec<String> = users.iter().map(fallback_name).collect();
+    format!("Watching: {}", names.join(", "))
+}
+
 /// The card of the `which` menu while it is the `open` one.
 fn open_card<'a>(
     which: BarMenu,
@@ -483,8 +576,9 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        // Each opens from its own control; see `call_reactions::react` and `soundboard::board`.
-        (_, BarMenu::Reactions | BarMenu::Soundboard) | (false, _) => None,
+        // Each opens from its own control; see `call_reactions`, `recording`, `second_device`,
+        // `share_part` and `soundboard`.
+        (_, BarMenu::Reactions | BarMenu::Recording | BarMenu::SecondDevice | BarMenu::Share | BarMenu::Soundboard) | (false, _) => None,
     }
 }
 
@@ -706,6 +800,7 @@ mod tests {
     use std::sync::Arc;
 
     use photon_api::share::SharedAudio;
+    use photon_api::share_cut::ShareCut;
 
     use super::*;
 
@@ -727,6 +822,7 @@ mod tests {
             follow_active_tab: false,
             transcoded,
             audio_can_change: false,
+            cut: ShareCut::default(),
             flow: ShareFlow::Running,
         }
     }
@@ -772,7 +868,15 @@ mod tests {
             .collect();
         assert_eq!(
             labels,
-            ["Off", "Blur", "Strong blur", "Dusk", "\u{2713} Ocean", BRIGHTEN]
+            [
+                "Off",
+                "Blur",
+                "Strong blur",
+                "Dusk",
+                "\u{2713} Ocean",
+                SOFTEN,
+                BRIGHTEN
+            ]
         );
         let off = camera_vm(CameraEffect::Off);
         assert_eq!(
@@ -781,6 +885,13 @@ mod tests {
                 .map(|(label, _)| label.as_str()),
             Some("\u{2713} Off")
         );
+    }
+
+    #[test]
+    fn the_watchers_are_named_and_nobody_known_says_why() {
+        assert!(watcher_names(&[]).contains("other apps"));
+        let users = [UserId::new("@amy:example.org"), UserId::new("@bob:example.org")];
+        assert_eq!(watcher_names(&users), "Watching: amy, bob");
     }
 
     #[test]
@@ -809,6 +920,20 @@ mod tests {
             assert_eq!(
                 BackgroundPick::Brighten(!on).edit(&vm),
                 Some(CameraEffectEdit::Brighten(!on))
+            );
+        }
+    }
+
+    #[test]
+    fn the_background_menu_turns_soft_focus_on_and_off() {
+        let mut vm = camera_vm(CameraEffect::Off);
+        for (on, label) in [(false, SOFTEN), (true, "\u{2713} Soft focus")] {
+            vm.prefs.soften = on;
+            let button = (label.to_owned(), BackgroundPick::Soften(!on));
+            assert!(background_buttons(&vm).contains(&button));
+            assert_eq!(
+                BackgroundPick::Soften(!on).edit(&vm),
+                Some(CameraEffectEdit::Soften(!on))
             );
         }
     }

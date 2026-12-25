@@ -9,11 +9,18 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use iced::window;
 use iced::widget::{Space, column, container, mouse_area, opaque, responsive, row, shader, slider, stack, text};
 use iced::{Element, Length, Padding};
 use photon_api::call_reactions::CallReactionsVm;
+use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::LinkQuality;
+use photon_api::calls::PausedVm;
+use photon_api::calls::UnsupportedTrack;
 use photon_api::calls::{ParticipantRow, SpeakingLook, UnsupportedVm, tile_notice};
+use photon_api::connection::ConnectionVm;
+use photon_api::connection::MEASURING;
+use photon_api::connection::picture_line;
 use photon_api::device_check::is_preview;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::parts::{TileKind, TileVm};
@@ -29,6 +36,7 @@ use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
 use crate::tile::VideoTile;
 use crate::tile_chrome::Faces;
 use crate::tile_chrome::{TILE_HEIGHT, TileChrome, fallback_name};
+use crate::tile_order::{Step, TileOrder};
 use crate::video::VideoFrames;
 use crate::windows::Windows;
 
@@ -48,7 +56,8 @@ pub enum Slot {
 }
 
 impl Slot {
-    const fn user(&self) -> &UserId {
+    #[must_use]
+    pub const fn user(&self) -> &UserId {
         match self {
             Self::Video(target) => &target.user,
             Self::Person(user) => user,
@@ -64,12 +73,18 @@ pub enum StageMsg {
     Focus(Slot),
     /// Show this tile large beside the one picked, or no longer.
     AlsoLarge(Slot),
+    /// Verify this person: their menu closes, and the encryption area does the rest.
+    Verify(UserId),
+    /// Swap this tile with the one before or after it.
+    Move(Slot, Step),
     /// Open this person's menu, or close it when it is open.
     ToggleMenu(UserId),
     /// The volume slider moved to this percent.
     SetVolume(UserId, u8),
     /// Silence this person for the user alone, or play them again.
     ToggleMute(UserId),
+    /// Receive this person's paused track again.
+    RetryPaused(UserId, UnsupportedTrack),
     /// Hide this person's emoji for the user alone, or show them again.
     HideReactions(UserId, bool),
     /// Zoom into, pan or fit this screen's picture.
@@ -81,6 +96,10 @@ pub enum StageMsg {
     /// Take this screen's window full screen, or out of it: the main window's, when the
     /// screen has none of its own.
     Fullscreen(FrameTarget),
+    /// Open the small window with the whole call in it, or close it.
+    CallWindow,
+    /// This window has the focus: if it is the small call window, let it be resized.
+    Focused(window::Id),
 }
 
 /// A volume for the core to apply to one person.
@@ -121,7 +140,10 @@ pub struct Stage {
     pinned: Option<Slot>,
     /// Shown large beside `pinned`, in the order they were picked.
     also_large: Vec<Slot>,
+    order: TileOrder,
     menu: Option<UserId>,
+    /// How the person whose card is open reaches this device.
+    connection: Option<ConnectionVm>,
     hidden: Hidden,
     levels: HashMap<UserId, Level>,
     look: SpeakingLook,
@@ -133,6 +155,10 @@ pub struct Stage {
     own_camera: Option<FrameTarget>,
     /// The hands that are up and the emoji that show, for the tiles.
     reactions: CallReactionsVm,
+    /// The tracks that are paused, for the tiles to say so.
+    paused: Arc<[PausedVm]>,
+    /// What is known about each other person, for the tiles and cards.
+    trust: CallTrustVm,
     /// Whose picture or sound cannot play, and why, for the tiles.
     notices: Arc<[UnsupportedVm]>,
 }
@@ -156,6 +182,14 @@ impl Stage {
                 } else {
                     self.also_large.push(slot);
                 }
+                None
+            }
+            StageMsg::Verify(_) => {
+                self.menu = None;
+                None
+            }
+            StageMsg::Move(slot, step) => {
+                self.order.step(&slot, step);
                 None
             }
             StageMsg::ToggleMenu(user) => {
@@ -189,10 +223,34 @@ impl Stage {
                 None
             }
             // The windows are the call area's: it opens or closes them and tells the stage.
-            // Whose emoji are hidden is the core's.
+            // Whose emoji are hidden, and a retry, are the core's.
             StageMsg::HideReactions(..)
-            | StageMsg::PopOut(_) | StageMsg::PutBack(_) | StageMsg::Fullscreen(_) => None,
+            | StageMsg::RetryPaused(..)
+            | StageMsg::PopOut(_)
+            | StageMsg::PutBack(_)
+            | StageMsg::Fullscreen(_)
+            | StageMsg::CallWindow
+            | StageMsg::Focused(_) => None,
         }
+    }
+
+    /// Whose card is open.
+    #[must_use]
+    pub const fn open_card(&self) -> Option<&UserId> {
+        self.menu.as_ref()
+    }
+
+    /// The open card says how its person's voice and pictures arrive.
+    pub fn show_connection(&mut self, connection: Option<&ConnectionVm>) {
+        self.connection = connection.cloned();
+    }
+
+    /// How `user` reaches this device, in the card's words.
+    fn connection_lines(&self, user: &UserId) -> Vec<String> {
+        self.connection
+            .as_ref()
+            .filter(|connection| &connection.user == user)
+            .map_or_else(|| vec![MEASURING.to_owned()], ConnectionVm::lines)
     }
 
     /// Lets go of the pin on `slot`, if that is what is pinned.
@@ -201,6 +259,38 @@ impl Stage {
         if self.pinned.as_ref() == Some(slot) {
             self.pinned = (!self.also_large.is_empty()).then(|| self.also_large.remove(0));
         }
+    }
+
+    /// The one cell the small call window shows, of `slots`: the user's pick, else a shared
+    /// screen, else whoever speaks or spoke last. This user's own camera only when it is all
+    /// there is.
+    #[must_use]
+    pub fn small_focus(&self, slots: &[Slot], people: &[ParticipantRow]) -> Option<Slot> {
+        if let Some(pinned) = self.pinned.as_ref().filter(|pin| slots.contains(pin)) {
+            return Some(pinned.clone());
+        }
+        let screen = slots
+            .iter()
+            .find(|slot| matches!(slot, Slot::Video(t) if t.track == VideoTrack::Screen));
+        if let Some(screen) = screen {
+            return Some(screen.clone());
+        }
+        let own = |slot: &&Slot| matches!(slot, Slot::Video(t) if self.mirrored(t));
+        let others: Vec<Slot> = slots.iter().filter(|slot| !own(slot)).cloned().collect();
+        let mut last = self.last_speaker.borrow_mut();
+        let shown = speaker_slot(&others, people, last.as_ref())
+            .or_else(|| others.first().cloned());
+        if shown.is_some() {
+            last.clone_from(&shown);
+        }
+        drop(last);
+        shown.or_else(|| slots.first().cloned())
+    }
+
+    /// How a speaking person's tile shows it.
+    #[must_use]
+    pub const fn look(&self) -> SpeakingLook {
+        self.look
     }
 
     fn pins(&self) -> impl Iterator<Item = &Slot> {
@@ -269,6 +359,16 @@ impl Stage {
         self.reactions.clone_from(reactions);
     }
 
+    /// The tracks that are paused now.
+    pub fn show_paused(&mut self, paused: &Arc<[PausedVm]>) {
+        self.paused.clone_from(paused);
+    }
+
+    /// What is known about each other person in the call.
+    pub fn show_trust(&mut self, trust: &CallTrustVm) {
+        self.trust.clone_from(trust);
+    }
+
     /// Whose picture or sound cannot play now, and why.
     pub fn show_notices(&mut self, notices: &Arc<[UnsupportedVm]>) {
         self.notices.clone_from(notices);
@@ -329,7 +429,7 @@ impl Stage {
         self.hidden = hidden;
     }
 
-    /// The cells to draw: those of [`slots`] without the ones the user hid.
+    /// The cells to draw, in the user's order: those of [`slots`] without the ones they hid.
     ///
     /// People without video stay until another person sends some, so the user's own camera or
     /// screen never hides the person they talk to. Their own camera stays while it is all there
@@ -350,6 +450,7 @@ impl Stage {
         if self.hidden.without_video && slots.iter().any(|slot| video(slot) && theirs(slot)) {
             slots.retain(video);
         }
+        self.order.arrange(&mut slots);
         slots
     }
 
@@ -419,6 +520,8 @@ pub const HIDE_REACTIONS: &str = "Hide their reactions";
 pub const SHOW_REACTIONS: &str = "Show their reactions";
 /// The speaker in the corner of each other person's tile, which opens their volume card.
 pub const VOLUME_BUTTON: &str = "stage-tile-volume";
+/// The button that receives a paused track again.
+pub const RETRY_PAUSED: &str = "Retry";
 /// Moves a screen or camera into a window of its own.
 const POP_OUT: &str = "Pop out";
 /// The speaker's gap from the tile's corner, and its height: its icon and padding.
@@ -427,6 +530,9 @@ const SPEAKER: f32 = 28.0;
 
 /// Room under each picture for a share's buttons and the gaps.
 const TILE_EXTRAS: f32 = 48.0;
+
+/// The button of a person's card that starts verifying them.
+pub const VERIFY: &str = "Verify";
 
 impl TileSizes {
     /// Pictures as large as a stage of `size` allows for `count` tiles, 16:9 where the width
@@ -473,7 +579,7 @@ fn popped_out<'a>(height: f32) -> Element<'a, StageMsg> {
 /// The tile for `slot`: a person's name, whether they speak, whether their microphone is off,
 /// whether they send music and how their connection holds up; on their face, not on their
 /// screen, their raised hand and the emoji they sent.
-fn tile_vm(slot: &Slot, people: &[ParticipantRow], reactions: &CallReactionsVm) -> TileVm {
+pub(crate) fn tile_vm(slot: &Slot, people: &[ParticipantRow], reactions: &CallReactionsVm) -> TileVm {
     let screen = matches!(slot, Slot::Video(target) if target.track == VideoTrack::Screen);
     let reactions = (!screen).then_some(reactions);
     let user = slot.user();
@@ -488,12 +594,54 @@ fn tile_vm(slot: &Slot, people: &[ParticipantRow], reactions: &CallReactionsVm) 
         },
         speaking: person.is_some_and(|person| person.speaking),
         microphone_muted: person.is_some_and(|person| person.microphone_muted),
+        deafened: person.is_some_and(|person| person.deafened),
         music: person.is_some_and(|person| person.music),
+        trust: None,
         connection: person.map_or_else(LinkQuality::default, |person| person.connection),
         unsupported: None,
+        paused: Arc::default(),
         hand: reactions.and_then(|now| now.place(user)),
         reaction: reactions.and_then(|now| now.reaction(user)).cloned(),
     }
+}
+
+/// Whether `slot` is the first of its person's cells.
+fn is_first(slot: &Slot, slots: &[Slot]) -> bool {
+    slots.iter().find(|other| other.user() == slot.user()) == Some(slot)
+}
+
+/// The words over a person's tile for each of their paused tracks, with a retry where one can
+/// help; `None` when nothing is paused.
+fn paused_card<'a>(paused: Vec<PausedVm>) -> Option<Element<'a, StageMsg>> {
+    if paused.is_empty() {
+        return None;
+    }
+    let lines = paused.into_iter().map(|paused| {
+        let words = text(String::from(&*paused.notice)).size(look::size::SMALL);
+        let mut line = column![words].spacing(6).align_x(iced::Center);
+        if paused.can_retry {
+            line = line.push(
+                focusable_button(
+                    text(RETRY_PAUSED).size(look::size::SMALL),
+                    StageMsg::RetryPaused(paused.user, paused.track),
+                )
+                .padding([4, 10])
+                .style(look::secondary)
+                .boxed(),
+            );
+        }
+        line.boxed()
+    });
+    let card = container(column(lines).spacing(10).align_x(iced::Center))
+        .padding(10)
+        .style(look::raised);
+    // Along the top, clear of the person's picture and of the speaker in the corner.
+    Some(
+        container(opaque(card))
+            .center_x(Length::Fill)
+            .padding([CORNER, CORNER + SPEAKER + 8.0])
+            .boxed(),
+    )
 }
 
 const fn change(user: UserId, level: Level) -> VolumeChange {
@@ -530,6 +678,29 @@ pub fn columns(count: usize) -> usize {
     (1..=count)
         .find(|c| c.saturating_mul(*c) >= count)
         .unwrap_or(1)
+}
+
+/// Where across the grid each person is, from -1 on the left to 1 on the right. Making one
+/// tile large moves nobody, so voices do not jump about while people take turns.
+#[must_use]
+pub fn places(slots: &[Slot]) -> Vec<(UserId, f32)> {
+    let share = |slot: &Slot| matches!(slot, Slot::Video(t) if t.track == VideoTrack::Screen);
+    let mut places: Vec<(UserId, f32)> = Vec::new();
+    // A person is where their face is; a share of theirs counts only without one.
+    for faces in [true, false] {
+        for row in slots.chunks(columns(slots.len()).max(1)) {
+            let count = f32::from(u16::try_from(row.len()).unwrap_or(u16::MAX));
+            let mut middle = -count.recip();
+            for slot in row {
+                middle += 2.0 / count;
+                let known = places.iter().any(|(user, _)| user == slot.user());
+                if share(slot) != faces && !known {
+                    places.push((slot.user().clone(), middle - 1.0));
+                }
+            }
+        }
+    }
+    places
 }
 
 /// The cell to show large for whoever speaks: `last` while its person still speaks or nobody
@@ -590,7 +761,7 @@ impl Stage {
         responsive(move |size| {
             let sizes = TileSizes::fit(size, slots.len(), large.len());
             let tile = |slot: &Slot, height: f32| {
-                self.tile(slot, people, frames, (windows, &faces), zoomable.as_ref(), height)
+                self.tile((slot, is_first(slot, &slots)), people, frames, (windows, &faces), zoomable.as_ref(), height)
             };
             let grid = |cells: &[Slot], per_row: usize| {
                 column(cells.chunks(per_row).map(|cells| {
@@ -625,15 +796,24 @@ impl Stage {
 
     fn tile<'a>(
         &self,
-        slot: &Slot,
+        (slot, first): (&Slot, bool),
         people: &[ParticipantRow],
         frames: &'a VideoFrames,
         (windows, faces): (&Windows, &Faces),
         zoomable: Option<&FrameTarget>,
         height: f32,
     ) -> Element<'a, StageMsg> {
+        // One tile of a person says what of theirs is paused: the paused track itself has no
+        // picture, so it may have no tile of its own.
+        let paused = if first {
+            self.paused.iter().filter(|paused| &paused.user == slot.user()).cloned().collect()
+        } else {
+            Arc::default()
+        };
         let tile = TileVm {
+            trust: self.trust.of(slot.user()),
             unsupported: self.notice(slot, frames),
+            paused,
             ..tile_vm(slot, people, &self.reactions)
         };
         let picture: Option<Element<'a, StageMsg>> = match slot {
@@ -662,7 +842,9 @@ impl Stage {
             }),
             Slot::Person(_) => None,
         };
-        let face = TileChrome::of(&tile).into_view(self.look, picture, faces.get(slot.user()), height);
+        let mut chrome = TileChrome::of(&tile);
+        let paused = paused_card(std::mem::take(&mut chrome.paused));
+        let face = chrome.into_view(self.look, picture, faces.get(slot.user()), height);
         let mut cell = column![].spacing(4).width(Length::Fill);
         if let Slot::Video(target) = slot
             && target.track == VideoTrack::Screen
@@ -701,7 +883,12 @@ impl Stage {
                 .on_right_press(StageMsg::ToggleMenu(user.clone()))
                 .boxed();
             cell = cell.push(
-                stack(std::iter::once(face).chain(self.volume_layers(slot, windows))).boxed(),
+                stack(
+                    std::iter::once(face)
+                        .chain(paused)
+                        .chain(self.volume_layers(slot, frames, windows)),
+                )
+                .boxed(),
             );
         } else {
             cell = cell.push(face);
@@ -724,7 +911,12 @@ impl Stage {
     /// The layers over a person's tile: a small speaker in its top right corner, and while
     /// it is open the card under it, with their volume and, for a camera, its own window. Nothing is stacked under the tile,
     /// so opening it moves no tile.
-    fn volume_layers<'a>(&self, slot: &Slot, windows: &Windows) -> Vec<Element<'a, StageMsg>> {
+    fn volume_layers<'a>(
+        &self,
+        slot: &Slot,
+        frames: &VideoFrames,
+        windows: &Windows,
+    ) -> Vec<Element<'a, StageMsg>> {
         let user = slot.user();
         let (volume, muted) = self.level(user);
         let open = self.menu.as_ref() == Some(user);
@@ -772,6 +964,7 @@ impl Stage {
         .spacing(10)
         .align_y(iced::Center);
         let mut card = column![card].spacing(6);
+        card = card.extend(self.trust_row(user));
         if let Slot::Video(target) = slot
             && target.track == VideoTrack::Camera
         {
@@ -785,7 +978,20 @@ impl Stage {
                 .style(look::ghost);
             card = card.push(window.boxed());
         }
+        let size = match slot {
+            Slot::Video(target) => frames.picture(target),
+            Slot::Person(_) => None,
+        }
+        .map(|picture| picture_line((picture.width, picture.height)));
+        let lines = self.connection_lines(user).into_iter().chain(size).map(|line| {
+            text(line)
+                .size(look::size::SMALL)
+                .color(look::TEXT_2)
+                .boxed()
+        });
+        let card = card.extend(lines);
         let card = card.extend(self.beside_button(slot));
+        let card = card.extend(self.order.buttons(slot));
         let card = opaque(
             container(card.push(self.reactions_button(user)))
                 .padding([6, 10])
@@ -804,6 +1010,28 @@ impl Stage {
                 .boxed(),
         );
         layers
+    }
+
+    /// What is known about `user`, for their card, with the way to verify them where that
+    /// would settle it.
+    fn trust_row<'a>(&self, user: &UserId) -> Option<Element<'a, StageMsg>> {
+        let trust = self.trust.of(user)?;
+        let words = text(trust.label())
+            .size(look::size::SMALL)
+            .color(if trust.badge().is_some() { look::DANGER } else { look::TEXT_2 });
+        let mut line = row![words].spacing(10).align_y(iced::Center);
+        if trust.can_verify() {
+            line = line.push(
+                focusable_button(
+                    text(VERIFY).size(look::size::SMALL),
+                    StageMsg::Verify(user.clone()),
+                )
+                .padding([4, 8])
+                .style(look::ghost)
+                .boxed(),
+            );
+        }
+        Some(line.boxed())
     }
 }
 
@@ -852,6 +1080,7 @@ mod tests {
             user: user(name),
             speaking,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: LinkQuality::Fine,
         }

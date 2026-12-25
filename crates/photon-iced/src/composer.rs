@@ -19,6 +19,7 @@
 use iced::Widget as _;
 use std::collections::HashMap;
 use std::fmt;
+use std::iter;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -39,7 +40,14 @@ use crate::focusable_button::opens_menu;
 use crate::look;
 use crate::media::handle_of;
 use crate::polls::POLL;
+use crate::picture_edit::PictureEditMsg;
 use crate::polls::PollsMsg;
+use crate::voice_recording::RECORD;
+use crate::voice_recording::VoiceRecordingMsg;
+use crate::send_later::SEE;
+use crate::send_later::SEND_LATER;
+use crate::send_later::SendLaterMsg;
+use crate::picture_edit;
 use crate::right_click::right_click;
 use crate::shell::Message;
 use crate::spelling::Marks;
@@ -85,6 +93,15 @@ pub enum ComposerMsg {
     Paste,
     /// The clipboard read ended.
     Pasted(Pasted),
+    /// Something about editing the attached picture.
+    EditPicture(PictureEditMsg),
+    /// The Screenshot button: ask the desktop for a picture of the screen.
+    Screenshot,
+    /// The desktop answered: the picture goes to `draft`, which was shown when it was asked.
+    ScreenshotTaken { draft: DraftId, taken: Pasted },
+    /// The words selected on screen when a reply to `event` began: quote them, if they are a
+    /// part of that message.
+    Quote { event: EventId, selected: String },
     /// Paste as text: put the long paste that waits as a file in the field instead.
     PasteAsText,
     /// Escape or Remove: drop the shown draft's attachment.
@@ -140,6 +157,8 @@ pub const EDITED_DELETED: &str =
     "The message you were editing was deleted. Sending posts this as a new message.";
 /// The button that opens the file chooser.
 pub const ATTACH: &str = "Attach";
+/// The button that takes a picture of the screen.
+pub const SCREENSHOT: &str = "Screenshot";
 /// The button that puts a long paste, which waits as a file, in the field after all.
 pub const PASTE_AS_TEXT: &str = "Paste as text";
 /// The attachment's button that drops it.
@@ -188,6 +207,8 @@ pub struct ComposerArea {
     reply: Option<ReplyVm>,
     /// The message being edited, with the draft the edit was started in.
     editing: Option<(DraftId, Editing)>,
+    /// What waits to be sent later, in any room; `None` when nothing does.
+    waiting: Option<String>,
     spelling: Checked,
 }
 
@@ -274,6 +295,19 @@ impl ComposerArea {
         let before = self.editor.text();
         self.load(body, body.len());
         diff(&before, body)
+    }
+
+    /// Say what waits to be sent later, or nothing with `None`.
+    pub fn show_waiting(&mut self, waiting: Option<String>) {
+        self.waiting = waiting;
+    }
+
+    /// Whether what is written can be put aside to send later.
+    #[must_use]
+    pub fn can_wait(&self) -> bool {
+        self.editing().is_none()
+            && self.attachment().is_none()
+            && !self.editor.text().trim().is_empty()
     }
 
     /// The message the next send replaces, if the shown draft is editing one.
@@ -481,9 +515,15 @@ impl ComposerArea {
         .boxed()
     }
 
-    /// The composer. `suggesting` says a suggestion list is open above it and takes its keys.
+    /// The composer. `suggesting` says a suggestion list is open above it and takes its keys,
+    /// `records` that a voice message can be started.
     #[must_use]
-    pub fn view(&self, suggesting: bool, hint: String) -> Element<'_, Message> {
+    pub fn view(
+        &self,
+        suggesting: bool,
+        records: bool,
+        hint: String,
+    ) -> Element<'_, Message> {
         if self.draft.is_none() {
             return Column::<Element<'_, Message>>::new().boxed();
         }
@@ -519,24 +559,20 @@ impl ComposerArea {
         if let Some(attachment) = self.attachment() {
             lines = lines.push(attachment_line(attachment));
         }
-        let attach = focusable_button(
-            text(ATTACH).size(look::size::SMALL),
-            Message::Composer(ComposerMsg::Attach),
-        )
-        .padding([8, 12])
-        .style(look::secondary);
-        let poll = focusable_button(
-            text(POLL).size(look::size::SMALL),
-            Message::Polls(PollsMsg::Open),
-        )
-        .padding([8, 12])
-        .style(look::secondary);
-        let mut lines = lines.push(
-            row![self.field(suggesting, hint), attach, poll]
-                .spacing(8)
-                .align_y(iced::Center)
-                .boxed(),
-        );
+        // Next to the field, which grows into its place: a second press then hits no other
+        // button.
+        let record =
+            records.then(|| tool(RECORD, Message::VoiceRecording(VoiceRecordingMsg::Record)));
+        // The last, so that no other button moves when it comes.
+        let later = self
+            .can_wait()
+            .then(|| tool(SEND_LATER, Message::SendLater(SendLaterMsg::Open)));
+        let field = Row::new()
+            .push(self.field(suggesting, hint))
+            .extend(record)
+            .extend(tools())
+            .extend(later);
+        let mut lines = lines.push(field.spacing(8).align_y(iced::Center).boxed());
         if self.sending {
             lines = lines.push(
                 text("Sending…")
@@ -552,8 +588,42 @@ impl ComposerArea {
                     .boxed(),
             );
         }
+        if let Some(waiting) = &self.waiting {
+            lines = lines.push(waiting_line(waiting));
+        }
         lines.boxed()
     }
+}
+
+/// What waits to be sent later, and the way to it.
+fn waiting_line(waiting: &str) -> Element<'_, Message> {
+    let see = Message::SendLater(SendLaterMsg::Open);
+    row![
+        text(waiting).size(look::size::SMALL).color(look::TEXT_2),
+        focusable_button(text(SEE).size(look::size::SMALL), see).style(look::ghost)
+    ]
+    .spacing(8)
+    .align_y(iced::Center)
+    .boxed()
+}
+
+/// The buttons beside the field.
+fn tools<'a>() -> impl Iterator<Item = Element<'a, Message>> {
+    let screenshot = photon_native::screenshot::AVAILABLE
+        .then_some((SCREENSHOT, Message::Composer(ComposerMsg::Screenshot)));
+    let attach = (ATTACH, Message::Composer(ComposerMsg::Attach));
+    let poll = (POLL, Message::Polls(PollsMsg::Open));
+    iter::once(attach)
+        .chain(screenshot)
+        .chain(iter::once(poll))
+        .map(|(label, message)| tool(label, message))
+}
+
+fn tool(label: &str, message: Message) -> Element<'_, Message> {
+    focusable_button(text(label).size(look::size::SMALL), message)
+        .padding([8, 12])
+        .style(look::secondary)
+        .boxed()
 }
 
 /// What waits to be sent before the text: its preview, its name, and what to do with it.
@@ -570,6 +640,9 @@ fn attachment_line(attachment: &DraftAttachment) -> Element<'_, Message> {
         );
     }
     pill = pill.push(text(attachment.label()).size(12).boxed());
+    if attachment.preview.is_some() {
+        pill = pill.push(picture_edit::edit_button());
+    }
     if attachment.pasted_text().is_some() {
         let as_text = Message::Composer(ComposerMsg::PasteAsText);
         pill = pill.push(
@@ -674,9 +747,12 @@ pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message
                 Binding::Custom(Message::Composer(ComposerMsg::Paste)),
             ]))
         }
+        // The shortcut that picks a message to act on.
+        Key::Named(Named::ArrowUp) if press.modifiers == Modifiers::COMMAND => None,
         // Alt with an arrow moves between rooms, except on a Mac, where Option moves by words.
         Key::Named(Named::ArrowUp | Named::ArrowDown | Named::ArrowLeft | Named::ArrowRight)
-            if press.modifiers.alt() && !press.modifiers.jump() =>
+            if press.modifiers.alt()
+                && (!cfg!(target_os = "macos") || press.modifiers.command()) =>
         {
             None
         }
@@ -1045,7 +1121,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let shows = |area: &ComposerArea, text: &str| {
-            iced_test::simulator(area.view(false, String::new())).find(text).is_ok()
+            iced_test::simulator(area.view(false, false, String::new())).find(text).is_ok()
         };
         assert!(!shows(&area, "Sending…"));
         area.sending();
@@ -1102,7 +1178,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         area.show_reply(Some(reply("$a")));
-        let mut ui = iced_test::simulator(area.view(false, String::new()));
+        let mut ui = iced_test::simulator(area.view(false, false, String::new()));
         assert!(
             ui.find("Replying to Bob: hello").is_ok(),
             "the reply is not named"
@@ -1264,7 +1340,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let _ = area.start_edit(editing("$a"), "lunch at 12?");
-        let mut ui = iced_test::simulator(area.view(false, String::new()));
+        let mut ui = iced_test::simulator(area.view(false, false, String::new()));
         assert!(
             ui.find("Editing: lunch at 12?").is_ok(),
             "the edit is not named"
@@ -1287,6 +1363,7 @@ mod tests {
                 cfg!(not(target_os = "macos")),
                 "{arrow:?}"
             );
+            assert!(pressed(Modifiers::ALT | Modifiers::COMMAND).is_none(), "{arrow:?}");
             assert!(pressed(Modifiers::empty()).is_some(), "{arrow:?}");
         }
     }

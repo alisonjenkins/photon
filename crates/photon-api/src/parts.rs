@@ -8,7 +8,9 @@
 
 use std::sync::Arc;
 
+use crate::call_trust::CallTrust;
 use crate::calls::LinkQuality;
+use crate::calls::PausedVm;
 use crate::capabilities::{CanEdit, CanEditRoom, CanModerate, CanRedact};
 use crate::drafts::MentionSpan;
 use crate::formatted::FormattedBody;
@@ -244,6 +246,10 @@ pub enum TileKind {
 
 /// One call tile, ready to draw.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is an independent part of one tile's look"
+)]
 pub struct TileVm {
     pub user: UserId,
     /// What the name pill says; the caller has already chosen the person's name.
@@ -252,12 +258,18 @@ pub struct TileVm {
     /// The person is speaking now.
     pub speaking: bool,
     pub microphone_muted: bool,
+    /// The person hears nobody. Their microphone is off with it.
+    pub deafened: bool,
     /// The person sends music (the Music and teaching profile), so others hear it unfiltered.
     pub music: bool,
+    /// What is known about the person and their device, once it was looked up.
+    pub trust: Option<CallTrust>,
     /// How the person's connection to the call holds up.
     pub connection: LinkQuality,
     /// Why the tile cannot show its media, when it cannot.
     pub unsupported: Option<Arc<str>>,
+    /// The person's tracks that are paused, for the tile to say so and offer a retry.
+    pub paused: Arc<[PausedVm]>,
     /// The person's hand is up: their place in line, from 1.
     pub hand: Option<usize>,
     /// The emoji they sent, while it shows.
@@ -272,8 +284,12 @@ pub trait TileParts {
     fn name(&mut self, name: &str);
     /// Not called unless the microphone is muted.
     fn mute_badge(&mut self);
+    /// Not called unless the person is deafened; then in place of the mute badge.
+    fn deafened_badge(&mut self);
     /// Not called unless the person sends music (spec 020 D6).
     fn music_badge(&mut self);
+    /// Not called unless the person or their device needs a look: `badge` says why.
+    fn trust_badge(&mut self, badge: &str);
     /// Not called unless the person's connection is poor or lost, which `connection` says.
     fn connection_badge(&mut self, connection: LinkQuality);
     /// Not called unless the person is speaking; the look of it is a setting.
@@ -282,6 +298,8 @@ pub trait TileParts {
     fn avatar_card(&mut self);
     /// The words that say why the media cannot be shown.
     fn unsupported(&mut self, notice: &str);
+    /// Called for each of the person's tracks that is paused.
+    fn paused(&mut self, paused: &PausedVm);
     /// Not called unless the person's hand is up; `place` is theirs in line, from 1.
     fn raised_hand(&mut self, place: usize);
     /// The emoji the person sent, while it shows.
@@ -297,19 +315,27 @@ impl TileVm {
             kind,
             speaking,
             microphone_muted,
+            deafened,
             music,
+            trust,
             connection,
             unsupported,
+            paused,
             hand,
             reaction,
         } = self;
         parts.tile(user, *kind);
         parts.name(name);
-        if *microphone_muted {
+        if *deafened {
+            parts.deafened_badge();
+        } else if *microphone_muted {
             parts.mute_badge();
         }
         if *music {
             parts.music_badge();
+        }
+        if let Some(badge) = trust.and_then(CallTrust::badge) {
+            parts.trust_badge(badge);
         }
         if *connection != LinkQuality::Fine {
             parts.connection_badge(*connection);
@@ -322,6 +348,9 @@ impl TileVm {
         }
         if let Some(notice) = unsupported {
             parts.unsupported(notice);
+        }
+        for paused in paused.iter() {
+            parts.paused(paused);
         }
         if let Some(place) = hand {
             parts.raised_hand(*place);
@@ -337,6 +366,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::calls::UnsupportedTrack;
     use crate::drafts::MentionTarget;
     use crate::ringing::CallKind;
 
@@ -517,6 +547,7 @@ mod tests {
                     kind: CallKind::Voice,
                     again: false,
                 }),
+                unlock: None,
                 report: true,
             },
             attachment: Some(Attachment::File {
@@ -536,6 +567,7 @@ mod tests {
                 start: 6,
                 end: 9,
                 href: Arc::from("https://a.b"),
+                name: None,
             }]),
             trust: Some(TrustIssue::UnsignedDevice),
             ..plain()
@@ -674,8 +706,14 @@ mod tests {
         fn mute_badge(&mut self) {
             self.0.push("mute_badge".to_owned());
         }
+        fn deafened_badge(&mut self) {
+            self.0.push("deafened_badge".to_owned());
+        }
         fn music_badge(&mut self) {
             self.0.push("music_badge".to_owned());
+        }
+        fn trust_badge(&mut self, badge: &str) {
+            self.0.push(format!("trust_badge {badge}"));
         }
         fn connection_badge(&mut self, connection: LinkQuality) {
             self.0.push(format!("connection_badge {connection:?}"));
@@ -688,6 +726,9 @@ mod tests {
         }
         fn unsupported(&mut self, notice: &str) {
             self.0.push(format!("unsupported {notice}"));
+        }
+        fn paused(&mut self, paused: &PausedVm) {
+            self.0.push(format!("paused {}", paused.notice));
         }
         fn raised_hand(&mut self, place: usize) {
             self.0.push(format!("raised_hand {place}"));
@@ -704,9 +745,12 @@ mod tests {
             kind,
             speaking: false,
             microphone_muted: false,
+            deafened: false,
             music: false,
+            trust: None,
             connection: LinkQuality::Fine,
             unsupported: None,
+            paused: Arc::default(),
             hand: None,
             reaction: None,
         }
@@ -727,13 +771,32 @@ mod tests {
     }
 
     #[test]
+    fn being_deafened_is_said_in_place_of_being_muted() {
+        let deafened = TileVm {
+            microphone_muted: true,
+            deafened: true,
+            ..tile(TileKind::Camera)
+        };
+        let drawn = tile_calls(&deafened);
+        assert!(drawn.contains(&"deafened_badge".to_owned()));
+        assert!(!drawn.contains(&"mute_badge".to_owned()));
+    }
+
+    #[test]
     fn a_full_avatar_tile_draws_every_part() {
         let full = TileVm {
             speaking: true,
             microphone_muted: true,
             music: true,
+            trust: Some(CallTrust::UnsignedDevice),
             connection: LinkQuality::Poor,
             unsupported: Some(Arc::from("This video cannot be shown")),
+            paused: Arc::from([PausedVm {
+                user: UserId::new("@alice:example.org"),
+                track: UnsupportedTrack::Camera,
+                notice: Arc::from("Paused"),
+                can_retry: true,
+            }]),
             hand: Some(2),
             reaction: Some(Arc::from("\u{1f389}")),
             ..tile(TileKind::Avatar)
@@ -745,10 +808,12 @@ mod tests {
                 "name Alice",
                 "mute_badge",
                 "music_badge",
+                "trust_badge Unverified device",
                 "connection_badge Poor",
                 "speaking",
                 "avatar_card",
                 "unsupported This video cannot be shown",
+                "paused Paused",
                 "raised_hand 2",
                 "reaction \u{1f389}",
             ]
