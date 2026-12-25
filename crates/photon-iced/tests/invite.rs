@@ -144,3 +144,18 @@ fn a_failed_answer_shows_why_and_keeps_the_card() {
         "the failure is not shown"
     );
 }
+
+#[test]
+fn the_card_says_who_sent_the_invite_and_that_they_may_be_a_stranger() {
+    let client = invited_to_party().with_inviter(PARTY, "@mal:example.org", Some("Bob"));
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Party");
+
+    assert!(shows(&shell, "From Bob (@mal:example.org)"));
+    assert!(shows(
+        &shell,
+        "No rooms you share with them were found. They may be a stranger."
+    ));
+}

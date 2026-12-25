@@ -35,6 +35,7 @@ impl<C: PhotonCore> Shell<C> {
                 event: Some(event),
             }) => self.show_message(room, &event),
             Some(LinkGo::Room { room, event: None }) => self.open_room(room),
+            Some(LinkGo::Call(room)) => self.open_call_link(&room),
             Some(LinkGo::Join(href)) => self.join_link(&href),
             Some(LinkGo::Person(user)) => self.open_profile(user),
             Some(LinkGo::Write(command)) => self.write_command(&command),

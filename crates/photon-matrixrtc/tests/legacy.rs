@@ -12,7 +12,7 @@ mod common;
 
 use common::{FakePort, entry};
 use photon_matrixrtc::membership::{
-    Parsed, Slot, StateEvent, parse_member_event, parse_slot_event,
+    MembershipError, Parsed, Slot, StateEvent, parse_member_event, parse_slot_event,
 };
 use photon_matrixrtc::membership_send::{JoinParams, SENT_EVENT_TYPE, send_join, send_leave};
 use serde_json::json;
@@ -139,5 +139,56 @@ async fn sending_only_ever_uses_the_captured_msc3401_form() {
         assert!(!req.url.contains("/m.call.member/"), "{}", req.url);
         assert!(!req.url.contains("msc4143"), "{}", req.url);
         assert!(!req.url.contains("m.rtc.member"), "{}", req.url);
+    }
+}
+
+/// The shape matrix-js-sdk sends in its Matrix 2.0 mode, after MSC4143 as merged.
+fn matrix_2_member(content: &serde_json::Value) -> Result<Parsed, MembershipError> {
+    parse_member_event(&StateEvent {
+        event_type: "m.rtc.member",
+        state_key: "uuid-1",
+        sender: "@u:x",
+        origin_server_ts: 7,
+        content,
+    })
+}
+
+#[test]
+fn a_matrix_2_membership_is_read_until_it_says_it_left() {
+    let joined = json!({
+        "slot_id": "m.call#ROOM",
+        "application": {"type": "m.call", "intent": "audio"},
+        "member": {"id": "uuid-1", "user_id": "@u:x", "device_id": "DEV", "membership": "join"},
+        "transports": {
+            "published": [{"type": "m.livekit", "livekit_service_url": "https://sfu.test"}],
+            "can_subscribe": ["m.livekit"],
+        },
+        "msc4354_sticky_key": "uuid-1",
+    });
+    let Parsed::Joined(m) = matrix_2_member(&joined).unwrap() else {
+        panic!("expected a join");
+    };
+    assert_eq!(m.device_id, "DEV");
+    assert_eq!(m.member_id.as_deref(), Some("uuid-1"));
+    assert_eq!(m.intent.as_deref(), Some("audio"));
+    let transport = m.livekit_transport().expect("a transport");
+    assert_eq!(transport.service_url.as_deref(), Some("https://sfu.test"));
+
+    let left = json!({
+        "slot_id": "m.call#ROOM",
+        "member": {"id": "uuid-1", "membership": "leave"},
+        "msc4354_sticky_key": "uuid-1",
+    });
+    assert_eq!(matrix_2_member(&left), Ok(Parsed::Left));
+}
+
+#[test]
+fn another_application_or_slot_is_not_this_call() {
+    let member = json!({"id": "m", "device_id": "DEV"});
+    for content in [
+        json!({"application": {"type": "org.example.game"}, "member": member}),
+        json!({"application": {"type": "m.call"}, "slot_id": "m.call#side", "member": member}),
+    ] {
+        assert!(matrix_2_member(&content).is_err(), "{content}");
     }
 }

@@ -142,7 +142,7 @@ fn preview_picture<'a>(user: &UserId, frames: &VideoFrames) -> Element<'a, Messa
         || {
             text("Waiting for the picture…")
                 .size(crate::look::size::BODY)
-                .color(crate::look::TEXT_2)
+                .style(crate::look::quiet_text)
                 .boxed()
         },
         |(target, picture)| {

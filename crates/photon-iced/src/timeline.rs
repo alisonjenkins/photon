@@ -88,6 +88,7 @@ use crate::video_messages::VideosArea;
 use crate::voice_messages::VoiceMessagesArea;
 use crate::link_previews;
 use crate::pins::PinsArea;
+use crate::read_aloud::ReadAloudArea;
 use crate::room_files::FILES;
 use crate::room_files::RoomFilesMsg;
 use crate::planned_calls;
@@ -106,6 +107,7 @@ use crate::text_file::file_line;
 use crate::transfers;
 use crate::trust;
 use crate::thread_list::ThreadListMsg;
+use crate::thread_window;
 use crate::typing::typing_view;
 use crate::unreadable;
 use crate::unsent;
@@ -341,6 +343,8 @@ pub struct TimelineArea {
     pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
+    /// What is being read aloud.
+    pub aloud: ReadAloudArea,
     /// The voice message that plays, if any.
     pub voice: VoiceMessagesArea,
     /// The video that plays, if any.
@@ -1000,16 +1004,11 @@ impl TimelineArea {
         with_keys(button, &self.keys, Action::SearchMessages)
     }
 
-    /// The open room, with `pictures` for its message pictures and `say` for its words.
-    #[must_use]
-    pub fn view<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Element<'a, Message> {
-        let vm = &self.timeline;
-        if vm.room.is_none() {
-            return text("Pick a room.").boxed();
-        }
-let look = Look {
+    fn look<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Look<'a> {
+        Look {
             pictures,
             pins: &self.pins,
+            aloud: &self.aloud,
             voice: &self.voice,
             videos: &self.videos,
             saved: &self.saved,
@@ -1017,7 +1016,44 @@ let look = Look {
             compact: self.compact,
             names: self.names,
             shift: self.shift,
-        };
+        }
+    }
+
+    /// The open thread by itself, for a window of its own. What plays, and how messages look,
+    /// is as in `main`, the main window's timeline.
+    #[must_use]
+    pub fn alone<'a>(
+        &'a self,
+        main: &'a Self,
+        pictures: &'a Pictures,
+        say: Words,
+    ) -> Element<'a, Message> {
+        let lines = Column::<Element<'_, Message>>::new()
+            .spacing(6)
+            .extend(self.thread.failure.map(|failure| text(failure.to_string()).boxed()));
+        let look = main.look(pictures, say);
+        let lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, false, look);
+        scrollable(lines)
+            .id("thread_window.rows")
+            .height(iced::Length::Fill)
+            .anchor_bottom()
+            .boxed()
+    }
+
+    /// The room shown.
+    #[must_use]
+    pub const fn room(&self) -> Option<&RoomId> {
+        self.timeline.room.as_ref()
+    }
+
+    /// The open room, with `pictures` for its message pictures and `say` for its words.
+    #[must_use]
+    pub fn view<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Element<'a, Message> {
+        let vm = &self.timeline;
+        if vm.room.is_none() {
+            return text("Pick a room.").boxed();
+        }
+        let look = self.look(pictures, say);
         if self.thread_root().is_some() {
             return self.thread_view(look);
         }
@@ -1104,6 +1140,11 @@ let look = Look {
         Some(container(line).center_x(iced::Length::Fill).boxed())
     }
 
+    /// Whether the open thread can move to a window of its own: once its messages are here.
+    const fn can_move(&self) -> bool {
+        !self.thread.loading && self.thread.failure.is_none()
+    }
+
     /// The open thread: a way back, then its root and replies.
     fn thread_view<'a>(&'a self, look: Look<'a>) -> Element<'a, Message> {
         let back = Message::Timeline(TimelineMsg::CloseThread);
@@ -1113,6 +1154,7 @@ let look = Look {
                 focusable_button(text(CLOSE_THREAD).size(look::size::SMALL), back)
                     .style(look::ghost)
             ]
+            .extend(self.can_move().then(thread_window::opener).flatten())
             .spacing(8)
         ]
         .spacing(6);
@@ -1235,6 +1277,9 @@ let look = Look {
             Some(Attachment::Voice { key, .. }) => Some(look.voice.sight(key)),
             _ => None,
         };
+        // A planned call says when it reminds.
+        let planned = row.event_id.as_ref().filter(|_| row.planned_call.is_some());
+        let reminds = planned.is_some_and(|event| look.saved.reminder(event).is_some());
         let video = match &row.attachment {
             Some(Attachment::Audio { key, .. } | Attachment::Video { key, .. }) => {
                 Some(look.videos.sight(key))
@@ -1246,12 +1291,12 @@ let look = Look {
         // A plain row in the room is most rows: it keeps its version as it is.
         let previewed = self.preview_of(row).map(|page| page.covered);
         let picking = acts && self.selection.is_on();
-        let more = voice.is_some() || video.is_some() || previewed.is_some();
+        let more = voice.is_some() || video.is_some() || previewed.is_some() || reminds;
         let plain = picture.is_none() && !more && !long;
         if acts && !bar && plain && !look.compact && !picking {
             return placed;
         }
-        let shown = (picture, voice, video, previewed);
+        let shown = (picture, voice, video, previewed, reminds);
         placed.with((acts, bar, shown, long, look.compact, picking))
     }
 
@@ -1871,6 +1916,7 @@ struct Page<'a> {
 struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
+    aloud: &'a ReadAloudArea,
     voice: &'a VoiceMessagesArea,
     videos: &'a VideosArea,
     saved: &'a SavedArea,
@@ -2287,7 +2333,8 @@ impl RowParts for RowLines<'_> {
         if self.bar_open {
             self.body = Some(Arc::from(body));
         }
-        self.push(planned_calls::planned_call(call, self.event));
+        let reminder = self.event.and_then(|event| self.look.saved.reminder(event));
+        self.push(planned_calls::planned_call(call, self.event, reminder));
     }
 
     fn poll(&mut self, poll: &PollRow, body: &str) {
@@ -2535,6 +2582,12 @@ impl<'a> RowLines<'a> {
                     }),
                 ));
             }
+        }
+        // Not while a spoiler is closed, as reading it would give it away.
+        if self.closed_spoiler.is_none()
+            && let Some((label, press)) = self.look.aloud.offer(event)
+        {
+            menu = menu.push(menu_line(label, press));
         }
         if let Some(hide) = self.hide.take() {
             menu = menu.push(menu_line(HIDE, hide));
@@ -3156,6 +3209,7 @@ pub(crate) mod tests {
                 shift: false,
                 pictures,
                 pins: &area.pins,
+                aloud: &area.aloud,
                 voice: &area.voice,
                 videos: &area.videos,
                 saved: &area.saved,
@@ -3234,7 +3288,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
+            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))

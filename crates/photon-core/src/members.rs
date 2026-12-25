@@ -154,6 +154,8 @@ impl MembersShared {
             Moderation::Remove { .. } | Moderation::Unban => None,
             Moderation::Ban { .. } => Some(MemberGroup::Banned),
             Moderation::SetLevel(level) => Some(group_of(*level)),
+            // Told as a level, once the list of timeouts says which.
+            Moderation::TimeOut { .. } | Moderation::EndTimeout => return,
         };
         let rows = list
             .groups

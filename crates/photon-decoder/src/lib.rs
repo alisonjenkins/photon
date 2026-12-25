@@ -26,6 +26,7 @@ pub mod link;
 #[cfg(target_os = "linux")]
 pub mod linux;
 mod on_card;
+mod spent;
 mod tally;
 pub mod wire;
 

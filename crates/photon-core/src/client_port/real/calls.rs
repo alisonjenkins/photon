@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::client_port::CallsPort;
+use futures_channel::mpsc::UnboundedReceiver;
 
 impl CallsPort for RealPort {
     fn call_account(&self) -> Result<photon_client::CallAccount, ClientPortError> {
@@ -38,6 +39,27 @@ impl CallsPort for RealPort {
                     operation: "Ringing the others",
                     source: cause(&error),
                 })
+        })
+    }
+
+    fn taken_out(
+        &self,
+        room_id: String,
+        mut told: UnboundedReceiver<String>,
+    ) -> BoxFuture<'static, bool> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let Some(signed_in) = signed_in else {
+                return false;
+            };
+            while let Some(user) = told.next().await {
+                match photon_client::may_be_removed_by(&signed_in, &room_id, &user).await {
+                    Ok(true) => return true,
+                    Ok(false) => tracing::warn!("told to leave by somebody who may not"),
+                    Err(error) => tracing::warn!(%error, "could not tell who may end this call"),
+                }
+            }
+            false
         })
     }
 

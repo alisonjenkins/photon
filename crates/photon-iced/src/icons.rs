@@ -197,7 +197,7 @@ pub fn icon<'a>(icon: Icon, size: f32, color: Color) -> Svg<'a> {
 
 /// `icon` in the colour that `pick` finds in the theme.
 #[must_use]
-pub fn tinted<'a>(icon: Icon, size: f32, pick: fn(&Theme) -> Color) -> Svg<'a> {
+pub fn tinted<'a>(icon: Icon, size: f32, pick: impl Fn(&Theme) -> Color + 'a) -> Svg<'a> {
     self::icon(icon, size, Color::TRANSPARENT).style(move |theme, _| svg::Style {
         color: Some(pick(theme)),
     })
