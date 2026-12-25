@@ -175,6 +175,7 @@ use settings::sections::account::AccountPage;
 use settings::sections::appearance as appearance_page;
 use settings::sections::calls::CallsPage;
 use settings::sections::telemetry as telemetry_page;
+use sounds::own::OwnSounds;
 use vault::VaultShared;
 
 /// The pages whose values the core itself reads: whether notices and sounds go out.
@@ -275,7 +276,7 @@ pub struct Core<P> {
     leave: Arc<leave::LeaveShared>,
     link_previews: Arc<link_previews::LinkPreviewsShared>,
     report: Arc<report::ReportShared>,
-    own_sounds: Arc<sounds::own::OwnSounds>,
+    own_sounds: Arc<OwnSounds>,
     status_end: Arc<status_end::StatusEndShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
@@ -325,7 +326,6 @@ impl<P> Core<P> {
         let background = Arc::new(background::BackgroundShared::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         let camera_page = Arc::new(settings::sections::camera::CameraPage::new(Arc::clone(&settings)));
-        let own_sounds = Arc::new(sounds::own::OwnSounds::new(Arc::clone(&settings)));
         let status_end = Arc::new(status_end::StatusEndShared::new(Arc::clone(&settings)));
         let voice_page = Arc::new(settings::sections::voice::VoicePage::new(Arc::clone(&settings)));
         voice_page.follow_upstream();
@@ -345,6 +345,7 @@ impl<P> Core<P> {
             runtime::unix_now_ms,
         ));
         let calls = call_service(&events, &calls_page, &voice_page, &camera_page);
+        let own_sounds = Arc::new(OwnSounds::new(Arc::clone(&settings), Arc::clone(&calls)));
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
         let tray = Arc::new(tray::TrayShared::new(Arc::clone(&events)));
