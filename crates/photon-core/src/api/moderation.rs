@@ -146,7 +146,7 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> Core<P> {
 }
 
 /// Ban `user` from `room` or lift the ban, unless that is how it is there already.
-async fn settle<P: RoomsPort>(
+async fn settle<P: RoomsPort + Sync>(
     port: &P,
     room: &RoomId,
     user: &UserId,
