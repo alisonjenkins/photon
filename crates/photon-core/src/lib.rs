@@ -51,6 +51,7 @@ mod link_disguise;
 mod link_names;
 mod link_previews;
 mod low_light;
+mod soft_focus;
 pub mod links;
 pub mod local_time;
 pub mod media;
