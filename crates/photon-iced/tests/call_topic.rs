@@ -74,7 +74,7 @@ impl CallMemberSource for RaidNight {
             "type": "org.matrix.msc3401.call.member",
             "state_key": "_@amy:example.org_AMYS_m.call",
             "sender": amy,
-            "origin_server_ts": u64::MAX >> 12,
+            "origin_server_ts": photon_core::runtime::unix_now_ms(),
             "content": {
                 "application": "m.call",
                 "call_id": "",
