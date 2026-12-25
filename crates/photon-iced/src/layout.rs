@@ -57,7 +57,7 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         // They come after the form, so that Tab goes to it first.
         let settings = container(areas.settings).align_right(Fill);
         let settings = settings.padding(space::CARD_PADDING);
-        return column![areas.banner, stack![form, settings]]
+        return column![areas.banner, stack![form, settings].height(Fill)]
             .spacing(GAP)
             .boxed();
     }
