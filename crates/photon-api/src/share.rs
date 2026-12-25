@@ -76,6 +76,9 @@ pub struct ShareMarkVm {
     pub line: Arc<[Point]>,
 }
 
+/// A place on a picture is never NaN, so equal lines are equal.
+impl Eq for ShareMarkVm {}
+
 /// Another person's screen share in the call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteShareVm {
