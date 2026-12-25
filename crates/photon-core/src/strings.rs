@@ -55,6 +55,7 @@ pub const fn text(id: MessageId) -> &'static str {
         MessageId::ReplyInThread => "Reply in thread",
         MessageId::SetUpBackup => "Set up key backup",
         MessageId::RestoreFromKey => "Restore from recovery key",
+        MessageId::CopyKey => "Copy key",
         MessageId::KeyWrittenDown => "I have written the key down",
         MessageId::Close => "Close",
         MessageId::SaveNewKeyHeadline => "Save your new recovery key",
@@ -152,7 +153,7 @@ mod tests {
     use super::{MessageId, text};
 
     /// What each id said in the views before the table moved here.
-    const PINNED: [(MessageId, &str); 108] = [
+    const PINNED: [(MessageId, &str); 109] = [
         (MessageId::SignInTitle, "Sign in to Matrix"),
         (MessageId::SignInServer, "Server"),
         (MessageId::SignInUserName, "User name"),
@@ -208,6 +209,7 @@ mod tests {
         (MessageId::ReplyInThread, "Reply in thread"),
         (MessageId::SetUpBackup, "Set up key backup"),
         (MessageId::RestoreFromKey, "Restore from recovery key"),
+        (MessageId::CopyKey, "Copy key"),
         (MessageId::KeyWrittenDown, "I have written the key down"),
         (MessageId::Close, "Close"),
         (MessageId::SaveNewKeyHeadline, "Save your new recovery key"),

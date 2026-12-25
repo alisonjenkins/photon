@@ -5,6 +5,7 @@ use futures_util::{FutureExt, Stream, StreamExt, stream};
 use matrix_sdk::Client;
 use matrix_sdk::encryption::backups::{BackupState, UploadState};
 use matrix_sdk::encryption::recovery::RecoveryError;
+use matrix_sdk::encryption::VerificationState;
 use matrix_sdk::encryption::recovery::RecoveryState;
 use matrix_sdk::ruma::api::client::backup::get_latest_backup_info;
 
@@ -110,6 +111,17 @@ pub mod mapping {
             }
             other => RecoveryRestoreError::Restore { source: other },
         }
+    }
+}
+
+/// Whether the account's own identity vouches for this session; `None` while the SDK does not
+/// know, as before the first sync.
+#[must_use]
+pub fn session_verified(client: &Client) -> Option<bool> {
+    match client.encryption().verification_state().get() {
+        VerificationState::Unknown => None,
+        VerificationState::Verified => Some(true),
+        VerificationState::Unverified => Some(false),
     }
 }
 

@@ -103,6 +103,8 @@ pub enum MessageId {
     SetUpBackup,
     /// "Restore from recovery key"
     RestoreFromKey,
+    /// "Copy key"
+    CopyKey,
     /// "I have written the key down"
     KeyWrittenDown,
     /// "Close"
@@ -241,7 +243,7 @@ pub enum MessageId {
 
 impl MessageId {
     /// Every id, in declaration order.
-    pub const ALL: [Self; 108] = [
+    pub const ALL: [Self; 109] = [
         Self::SignInTitle,
         Self::SignInServer,
         Self::SignInUserName,
@@ -285,6 +287,7 @@ impl MessageId {
         Self::ReplyInThread,
         Self::SetUpBackup,
         Self::RestoreFromKey,
+        Self::CopyKey,
         Self::KeyWrittenDown,
         Self::Close,
         Self::SaveNewKeyHeadline,

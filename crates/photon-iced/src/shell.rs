@@ -2293,6 +2293,14 @@ impl<C: PhotonCore> Shell<C> {
                     Message::Encryption(EncryptionMsg::SetUpFinished(Handoff::new(key)))
                 })
             }
+            EncryptionRequest::Copy(key) => {
+                Task::perform(photon_native::clipboard::write_secret(key), |result| {
+                    if let Err(error) = &result {
+                        tracing::warn!(%error, "the new key was not copied");
+                    }
+                    Message::Encryption(EncryptionMsg::KeyCopied(result.is_ok()))
+                })
+            }
             EncryptionRequest::Restore(key) => {
                 Task::perform(core.restore_recovery(session, key), |result| {
                     if let Err(failure) = result {
