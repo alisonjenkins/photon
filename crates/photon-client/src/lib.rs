@@ -229,7 +229,8 @@ pub use scheduled::keep_scheduled;
 pub use scheduled::kept_scheduled;
 pub use scheduled::send_to_room;
 pub use saved::{
-    MOST_SAVED, SAVED_TYPE, SavedError, SavedMessage, SavedRef, saved_messages, saved_refs, set_saved,
+    DueReminders, KeptReminders, MOST_SAVED, Reminder, SAVED_TYPE, SavedError, SavedMessage, SavedRef, reminders, saved_messages, saved_refs,
+    set_reminder, set_saved, take_reminders,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use search::{

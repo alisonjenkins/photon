@@ -424,9 +424,11 @@ impl Frontend for BevyFrontend {
             | UserAction::MarkUnreadFrom
             | UserAction::ToggleRoomInfo
             | UserAction::SaveMessage
+            | UserAction::RemindMe
             | UserAction::ListSaved
             | UserAction::SeeEdits
             | UserAction::ViewSource
+            | UserAction::PlayVideo
             | UserAction::PlayVoice
             | UserAction::RecordVoice
             | UserAction::ReadFile
@@ -444,9 +446,11 @@ impl Frontend for BevyFrontend {
             | UserAction::ModeratePerson
             | UserAction::IgnorePerson
             | UserAction::MutePerson
+            | UserAction::PreviewShare
             | UserAction::ManageSessions
             | UserAction::PauseShare
             | UserAction::AcceptSession
+            | UserAction::DrawOnShare
             | UserAction::RenameSession
             | UserAction::LinkDevice
             | UserAction::EndSession

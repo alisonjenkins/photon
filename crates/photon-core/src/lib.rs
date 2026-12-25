@@ -21,6 +21,7 @@ pub mod camera_effect;
 pub mod camera_upstream;
 pub mod chat_log;
 pub mod client_port;
+mod clip_in_hand;
 mod commands;
 pub mod device_check;
 pub mod download_name;
@@ -62,6 +63,7 @@ mod members;
 mod mentions;
 mod moderation;
 mod moving;
+mod mp4;
 mod navigation;
 mod new_sessions;
 pub mod network;
@@ -123,6 +125,7 @@ pub mod ringing;
 mod rooms;
 pub mod runtime;
 pub mod saved_file;
+mod reminders;
 mod scheduled;
 mod saved;
 mod search;
@@ -155,9 +158,9 @@ mod unread;
 pub mod unreadable;
 mod vault;
 pub mod verify_user;
+mod videos;
 mod visits;
 pub mod voice;
-mod voice_messages;
 mod voice_recording;
 pub mod watch_calm;
 
@@ -255,6 +258,7 @@ pub struct Core<P> {
     mark_all_read: Arc<mark_all_read::MarkAllReadShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
+    reminders: Arc<reminders::RemindersShared>,
     scheduled: Arc<scheduled::ScheduledShared>,
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
@@ -427,6 +431,7 @@ impl<P> Core<P> {
             room_info: Arc::new(room_info::RoomInfoShared::new()),
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
+            reminders: Arc::new(reminders::RemindersShared::new()),
             scheduled: Arc::new(scheduled::ScheduledShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
@@ -525,6 +530,7 @@ impl<P> Core<P> {
             .unwrap_or_default();
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
+        self.reminders.use_time(&prefs);
         self.scheduled.use_time(&prefs);
         self.thread_list.use_time(&prefs);
         self.search.use_time(&prefs);

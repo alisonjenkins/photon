@@ -515,3 +515,110 @@ async fn another_members_screen_share_does_not_stop_a_watched_share_subscribing(
         "alice's share is subscribed once, even though bob's screen is already held"
     );
 }
+
+fn share_volume(user_id: &str, percent: u16) -> PlaybackChange {
+    PlaybackChange::ShareVolume {
+        user_id: user_id.to_owned(),
+        gain: gain_of(percent),
+    }
+}
+
+fn share_heard(user_id: &str, heard: bool) -> PlaybackChange {
+    PlaybackChange::ShareAudioHeard {
+        user_id: user_id.to_owned(),
+        heard,
+    }
+}
+
+/// A joined session with alice and bob sharing, and bob's share at 40 percent.
+async fn sharing_rig() -> (Session, Handles) {
+    let (mut session, handles) = rig(Vec::new());
+    handles.fake.set_sharers(vec![alice(), bob()]);
+    session.join(NOW).await.unwrap();
+    session.set_share_volume(BOB, 40);
+    (session, handles)
+}
+
+#[tokio::test]
+async fn a_previewed_share_is_received_in_silence_and_let_go_after_a_while() {
+    let (mut session, handles) = sharing_rig().await;
+    let before = handles.fake.playback_changes().len();
+
+    session.preview_share(BOB, true, NOW).await;
+
+    assert_eq!(
+        handles.fake.playback_changes()[before..],
+        [share_volume(BOB, 0), share_heard(BOB, true)],
+        "silent before it is received"
+    );
+    assert_eq!(subscribed_users(&session), vec![BOB.to_owned()]);
+    assert_eq!(session.playback().previewing(), Some(BOB));
+    assert!(!session.playback().is_watching(BOB), "bob is not told");
+
+    session.set_share_volume(BOB, 60);
+    assert_eq!(
+        handles.fake.playback_changes().len(),
+        before + 2,
+        "a new volume does not make the preview heard"
+    );
+
+    assert!(!session.end_due_preview(Duration::from_secs(14)));
+    assert!(session.end_due_preview(Duration::from_secs(15)));
+    assert!(!session.end_due_preview(Duration::from_secs(16)), "once");
+    assert_eq!(
+        handles.fake.playback_changes()[before + 2..],
+        [share_heard(BOB, false), share_volume(BOB, 60)]
+    );
+    assert_eq!(session.playback().previewing(), None);
+}
+
+#[tokio::test]
+async fn watching_a_previewed_share_makes_it_heard_and_ends_the_preview() {
+    let (mut session, handles) = sharing_rig().await;
+    session.preview_share(BOB, true, NOW).await;
+
+    session.watch_share(BOB, true).await;
+
+    let changes = handles.fake.playback_changes();
+    assert_eq!(
+        changes[changes.len() - 2..],
+        [share_volume(BOB, 40), share_heard(BOB, true)]
+    );
+    assert_eq!(session.playback().previewing(), None);
+    assert!(!session.end_due_preview(Duration::from_mins(1)));
+    assert_eq!(subscribed_users(&session), vec![BOB.to_owned()], "subscribed once");
+
+    session.preview_share(BOB, true, NOW).await;
+    assert_eq!(
+        session.playback().previewing(),
+        None,
+        "a watched share needs no preview"
+    );
+}
+
+#[tokio::test]
+async fn one_share_is_previewed_at_a_time_and_only_its_own_stop_ends_it() {
+    let (mut session, handles) = sharing_rig().await;
+    session.preview_share(BOB, true, NOW).await;
+
+    session.preview_share(ALICE, true, NOW).await;
+    assert_eq!(session.playback().previewing(), Some(ALICE));
+    assert!(handles.fake.playback_changes().contains(&share_heard(BOB, false)));
+
+    session.preview_share(BOB, false, NOW).await;
+    assert_eq!(session.playback().previewing(), Some(ALICE));
+    session.preview_share(ALICE, false, NOW).await;
+    assert_eq!(session.playback().previewing(), None);
+}
+
+#[tokio::test]
+async fn a_preview_ends_with_its_share() {
+    let (mut session, handles) = sharing_rig().await;
+    session.preview_share(BOB, true, NOW).await;
+
+    handles.fake.set_sharers(vec![alice()]);
+
+    assert!(session.forget_ended_shares(), "the preview ended");
+    assert_eq!(session.playback().previewing(), None);
+    assert!(!session.forget_ended_shares());
+}

@@ -34,6 +34,8 @@ pub struct RemotePlayback {
     /// User id -> screen-share audio volume percent, for users not at
     /// [`FULL_VOLUME_PERCENT`].
     share_volumes: BTreeMap<String, u16>,
+    /// The user id whose share is looked at before it is watched: shown, and not heard.
+    previewing: Option<String>,
 }
 
 impl RemotePlayback {
@@ -83,6 +85,17 @@ impl RemotePlayback {
     #[must_use]
     pub fn is_watching(&self, user_id: &str) -> bool {
         self.watching.contains(user_id)
+    }
+
+    /// Records whose share is previewed, and returns whose was before.
+    pub fn set_previewing(&mut self, user_id: Option<&str>) -> Option<String> {
+        std::mem::replace(&mut self.previewing, user_id.map(str::to_owned))
+    }
+
+    /// Whose share is previewed.
+    #[must_use]
+    pub fn previewing(&self) -> Option<&str> {
+        self.previewing.as_deref()
     }
 
     /// User ids whose share is watched, sorted.
@@ -148,6 +161,8 @@ pub struct RemoteMedia {
     /// User id -> screen-share audio volume percent, for users not at
     /// [`FULL_VOLUME_PERCENT`], sorted.
     pub share_volumes: Vec<(String, u16)>,
+    /// The user id whose share is previewed.
+    pub previewing: Option<String>,
 }
 
 impl RemoteMedia {
@@ -159,6 +174,7 @@ impl RemoteMedia {
             watching: playback.watching().map(str::to_owned).collect(),
             volumes: owned(playback.volumes()),
             share_volumes: owned(playback.share_volumes()),
+            previewing: playback.previewing().map(str::to_owned),
         }
     }
 
@@ -207,14 +223,17 @@ fn listed_percent(percents: &[(String, u16)], user_id: &str) -> u16 {
         .map_or(FULL_VOLUME_PERCENT, |(_, percent)| *percent)
 }
 
-/// `tracks` without the remote screen shares nobody chose to watch. Our own share's preview
-/// always shows.
+/// `tracks` without the remote screen shares nobody chose to watch or to preview. Our own
+/// share's preview always shows.
 #[must_use]
 pub fn visible_tiles(tracks: Vec<TileTrack>, playback: &RemotePlayback) -> Vec<TileTrack> {
     tracks
         .into_iter()
         .filter(|track| match (&track.participant, track.kind) {
-            (Some(who), TrackKind::Screen) => playback.is_watching(&who.user_id),
+            (Some(who), TrackKind::Screen) => {
+                playback.is_watching(&who.user_id)
+                    || playback.previewing() == Some(who.user_id.as_str())
+            }
             _ => true,
         })
         .collect()
@@ -255,6 +274,17 @@ mod tests {
 
     fn ids(tracks: &[TileTrack]) -> Vec<&str> {
         tracks.iter().map(|t| t.track_id.0.as_str()).collect()
+    }
+
+    #[test]
+    fn a_previewed_share_shows_and_not_the_others() {
+        let mut playback = RemotePlayback::default();
+        playback.set_previewing(Some("@b:x"));
+        let tracks = vec![
+            track("b-screen", TrackKind::Screen, Some("@b:x")),
+            track("c-screen", TrackKind::Screen, Some("@c:x")),
+        ];
+        assert_eq!(ids(&visible_tiles(tracks, &playback)), ["b-screen"]);
     }
 
     #[test]
