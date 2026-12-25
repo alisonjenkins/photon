@@ -504,6 +504,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("ThreadWindowApi", "keep_thread", User(&[OpenThread])),
     ("ThreadWindowApi", "kept_thread", Gui(SHOWN)),
     ("ThreadWindowApi", "let_go_of_thread", Gui(CLOSES)),
+    ("ThreadWindowApi", "send_file_to_kept_thread", User(&[Send, AttachFile])),
     ("ThreadWindowApi", "send_to_kept_thread", User(&[Send])),
     ("TimelineApi", "close_thread", Gui(CLOSES)),
     ("TimelineApi", "delete_unsent", User(&[DeleteUnsent])),

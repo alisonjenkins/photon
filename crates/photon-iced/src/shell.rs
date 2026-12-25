@@ -137,6 +137,7 @@ use crate::saved::SavedMsg;
 use crate::saved_line;
 use crate::search::SearchMsg;
 use crate::selection::SelectionMsg;
+use crate::send_files::At;
 use crate::send_files::SendFilesMsg;
 use crate::remind::RemindMsg;
 use crate::send_later::SendLaterMsg;
@@ -1043,7 +1044,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Saved(message) => self.saved(message),
             Message::Search(message) => self.search(message),
             Message::Selection(message) => self.selection(message),
-            Message::SendFiles(message) => self.send_files(message),
+            Message::SendFiles(message) => self.send_files(At::Main, message),
             Message::SendLater(message) => self.send_later(message),
             Message::ServerPageFound(found) => self.server_page_found(found),
             Message::Sessions(message) => self.sessions(message),
@@ -1699,7 +1700,7 @@ impl<C: PhotonCore> Shell<C> {
         } else if self.gui.picture_edit.is_open() {
             return self.edit_picture(PictureEditMsg::Cancel);
         } else if self.gui.send_files.is_open() {
-            return self.send_files(SendFilesMsg::Cancel);
+            return self.send_files(At::Main, SendFilesMsg::Cancel);
         } else if self.gui.leave.is_open() {
             return self.leave(LeaveMsg::Keep);
         } else if self.gui.ring_ask.is_open() {
@@ -1869,15 +1870,18 @@ impl<C: PhotonCore> Shell<C> {
                 composer.show_draft(&draft, &self.core.draft(&draft));
                 self.typing()
             }
-            ComposerMsg::Attach => self.choose_file(),
-            ComposerMsg::Paste => self.paste(),
-            ComposerMsg::Pasted(pasted) => self.pasted(pasted),
+            ComposerMsg::Attach => self.choose_file(At::Main),
+            ComposerMsg::Paste => self.paste(At::Main),
+            ComposerMsg::Pasted(pasted) => self.pasted(At::Main, pasted),
             ComposerMsg::EditPicture(message) => self.edit_picture(message),
             ComposerMsg::Screenshot => self.take_screenshot(),
             ComposerMsg::ScreenshotTaken { draft, taken } => self.screenshot_taken(&draft, taken),
             ComposerMsg::Quote { event, selected } => self.quote(&event, &selected),
-            ComposerMsg::PasteAsText => self.paste_as_text(),
-            ComposerMsg::RemoveAttachment => self.remove_attachment(),
+            ComposerMsg::PasteAsText => self.paste_as_text(At::Main),
+            ComposerMsg::RemoveAttachment => {
+                self.remove_attachment(At::Main);
+                Task::none()
+            }
         }
     }
 
@@ -1893,7 +1897,7 @@ impl<C: PhotonCore> Shell<C> {
         let Some(draft) = self.gui.composer_area().draft().cloned() else {
             return Task::none();
         };
-        if self.long_paste(&draft, &action) {
+        if self.long_paste(At::Main, &draft, &action) {
             return Task::none();
         }
         let typed_colon = emoji_suggestions::types_colon(&action);
@@ -2716,7 +2720,7 @@ impl<C: PhotonCore> Shell<C> {
             self.calm_subscription(),
             self.held_call_window(),
             self.focus_changes(),
-            iced::event::listen_with(crate::send_files::dropped),
+            self.dropped_files(),
             iced::event::listen_with(crate::typed::key),
             self.receipt_retry(),
             self.drafts_due(),
