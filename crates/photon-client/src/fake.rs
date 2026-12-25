@@ -384,7 +384,8 @@ struct State {
     /// What was done with [`FakeClient::moderate`], as (room id, user id, what), oldest first.
     moderated: Vec<(String, String, Moderation)>,
     /// Who was invited, as (room id, user id), oldest first.
-    invited: Vec<(String, String)>,
+    /// The room, who, and the message that went along.
+    invited: Vec<(String, String, Option<String>)>,
     /// Rooms only their admins may invite to.
     no_invites: Vec<String>,
     /// Who sent the invites that say so, by room.
@@ -1562,12 +1563,21 @@ impl FakeClient {
     /// Who was invited with [`Self::invite_user`], as (room id, user id), oldest first.
     #[must_use]
     pub fn invited(&self) -> Vec<(String, String)> {
-        self.state().invited.clone()
+        let state = self.state();
+        let invited = state.invited.iter();
+        invited.map(|(room, user, _)| (room.clone(), user.clone())).collect()
+    }
+
+    /// What went with each invite sent with [`Self::invite_user`], oldest first.
+    #[must_use]
+    pub fn invite_messages(&self) -> Vec<Option<String>> {
+        let state = self.state();
+        state.invited.iter().map(|(.., message)| message.clone()).collect()
     }
 
     /// Have `user_id` be invited to `room_id`, by nobody in particular.
     pub fn set_invited(&self, room_id: &str, user_id: &str) {
-        let invite = (room_id.to_owned(), user_id.to_owned());
+        let invite = (room_id.to_owned(), user_id.to_owned(), None);
         self.state().invited.push(invite);
     }
 
@@ -1576,22 +1586,34 @@ impl FakeClient {
     /// # Errors
     /// The failure scripted for [`Operation::InviteUser`].
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
-    pub async fn invite_user(&self, room_id: &str, user_id: &str) -> Result<Invited, FakeError> {
+    pub async fn invite_user(
+        &self,
+        room_id: &str,
+        user_id: &str,
+        message: Option<&str>,
+    ) -> Result<Invited, FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::InviteUser)?;
         Self::signed_in(&state, Operation::InviteUser)?;
-        let invite = (room_id.to_owned(), user_id.to_owned());
+        let invited = state
+            .invited
+            .iter()
+            .any(|(room, user, _)| room == room_id && user == user_id);
         let joined = state
             .members
             .get(room_id)
             .is_some_and(|members| members.iter().any(|member| member.user_id == user_id));
-        if joined || state.invited.contains(&invite) {
+        if joined || invited {
             return Ok(Invited::AlreadyThere);
         }
         if let Some(asking) = state.asking.get_mut(room_id) {
             asking.retain(|person| person.user_id != user_id);
         }
-        state.invited.push(invite);
+        state.invited.push((
+            room_id.to_owned(),
+            user_id.to_owned(),
+            message.map(str::to_owned),
+        ));
         Ok(Invited::Sent)
     }
 
@@ -1672,7 +1694,7 @@ impl FakeClient {
         let invited = state
             .invited
             .iter()
-            .any(|(room, user)| room == room_id && user == user_id);
+            .any(|(room, user, _)| room == room_id && user == user_id);
         let own_level = find(&state.members, &own).unwrap_or(0);
         let level = joined.or(banned).unwrap_or(0);
         let moderates = own_level >= 50 && level < own_level;
@@ -1705,9 +1727,9 @@ impl FakeClient {
         let mut state = self.state();
         Self::check(&mut state, Operation::InvitedPeople)?;
         Self::signed_in(&state, Operation::InvitedPeople)?;
-        let invited = state.invited.iter().filter(|(room, _)| room == room_id);
+        let invited = state.invited.iter().filter(|(room, ..)| room == room_id);
         Ok(invited
-            .map(|(_, user_id)| RoomMember {
+            .map(|(_, user_id, _)| RoomMember {
                 user_id: user_id.clone(),
                 display_name: None,
                 avatar: None,
@@ -1770,7 +1792,7 @@ impl FakeClient {
         match moderation {
             Moderation::Remove { .. } => {
                 at.map(|at| members.remove(at));
-                invited.retain(|(room, user)| room != room_id || user != user_id);
+                invited.retain(|(room, user, _)| room != room_id || user != user_id);
                 if let Some(asking) = asking.get_mut(room_id) {
                     asking.retain(|person| person.user_id != user_id);
                 }
@@ -3452,9 +3474,19 @@ impl FakeClient {
             crate::Inviter {
                 user_id: user_id.to_owned(),
                 name: name.map(str::to_owned),
+                message: None,
                 shared: Vec::new(),
             },
         );
+        self
+    }
+
+    /// The invite to `room_id`, from [`Self::with_inviter`], says `message`.
+    #[must_use]
+    pub fn with_invite_message(self, room_id: &str, message: &str) -> Self {
+        if let Some(inviter) = self.state().inviters.get_mut(room_id) {
+            inviter.message = Some(message.to_owned());
+        }
         self
     }
 

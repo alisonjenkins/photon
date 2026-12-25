@@ -533,11 +533,12 @@ impl RoomsPort for RealPort {
         &self,
         room_id: String,
         user_id: String,
+        message: Option<String>,
     ) -> BoxFuture<'static, Result<Invited, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let signed_in = inner.signed_in()?;
-            invite_user(&signed_in, &room_id, &user_id)
+            invite_user(&signed_in, &room_id, &user_id, message.as_deref())
                 .await
                 .map_err(|error| match error {
                     InviteUserError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },

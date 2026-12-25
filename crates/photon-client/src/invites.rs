@@ -9,6 +9,7 @@ use matrix_sdk::ruma::{IdParseError, RoomId};
 
 use crate::SignedIn;
 use crate::profile::mutual_rooms;
+use crate::removed::one_line;
 use crate::slow_join::wait_for_join;
 
 /// Why an invite was not answered.
@@ -49,6 +50,8 @@ pub struct Inviter {
     pub user_id: String,
     /// The name they gave themselves in the invite, unchecked.
     pub name: Option<String>,
+    /// What they wrote with the invite, on one line.
+    pub message: Option<String>,
     /// The ids of the rooms they and the account have both joined, as far as this device knows.
     pub shared: Vec<String>,
 }
@@ -83,8 +86,10 @@ pub async fn inviter(signed_in: &SignedIn, room_id: &str) -> Result<Option<Invit
             tracing::warn!(%error, "rooms in common with who sent the invite were not read");
             Vec::new()
         });
+    let message = invite.invitee.event().reason().and_then(one_line);
     Ok(Some(Inviter {
         user_id,
+        message,
         name: invite
             .inviter
             .and_then(|member| member.display_name().map(str::to_owned)),

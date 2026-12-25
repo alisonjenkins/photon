@@ -541,6 +541,7 @@ impl RoomsShared {
         state.vm.inviter = Some(InviterVm {
             user: UserId::new(who.user_id),
             name: who.name.map(Arc::from),
+            message: who.message.map(Arc::from),
             chat,
             shared: names,
         });
