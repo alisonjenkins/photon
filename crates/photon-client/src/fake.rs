@@ -33,6 +33,7 @@ use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use photon_api::room_rules::RoomAction;
 use crate::{
+    LinkedPage,
     RoomThread,
     ThreadMessage,
     ThreadsPage,
@@ -123,6 +124,7 @@ pub enum Operation {
     Redact,
     Report,
     FetchMedia,
+    LinkPreview,
     MarkRead,
     Typing,
     CreateRoom,
@@ -294,6 +296,8 @@ struct State {
     /// An encryption status change not yet read.
     status_change: Option<EncryptionStatus>,
     sync_restarts: u32,
+    /// The event each room was marked unread from, by room id, until it is read.
+    unread_from: HashMap<String, String>,
     /// Read receipts sent, by room id.
     receipts: HashMap<String, u32>,
     /// The bytes of each file and room picture sent, oldest first.
@@ -308,6 +312,7 @@ struct State {
     dms: HashMap<String, String>,
     /// Uploaded files' bytes, by `mxc://` URI.
     media: HashMap<String, Vec<u8>>,
+    pages: HashMap<String, LinkedPage>,
     downloads_stop: bool,
     /// The last typing notice this account sent in each room.
     typing_sent: HashMap<String, bool>,
@@ -318,6 +323,8 @@ struct State {
     /// Who else is typing in each room, not yet read.
     others_typing: HashMap<String, Vec<String>>,
     members: HashMap<String, Vec<RoomMember>>,
+    /// The ids of the bots that keep each room going.
+    bots: HashMap<String, Vec<String>>,
     /// The ids of the people the account ignores, sorted.
     ignored: BTreeSet<String>,
     /// Whether every invite is refused; `None` for a homeserver that cannot.
@@ -460,6 +467,7 @@ impl FakeClient {
                 sync_status: None,
                 status_change: None,
                 sync_restarts: 0,
+                unread_from: HashMap::new(),
                 receipts: HashMap::new(),
                 uploads: Vec::new(),
                 read_in_private: HashSet::new(),
@@ -468,12 +476,14 @@ impl FakeClient {
                 next_unsent: None,
                 dms: HashMap::new(),
                 media: HashMap::new(),
+                pages: HashMap::new(),
                 downloads_stop: false,
                 typing_sent: HashMap::new(),
                 changed_identities: HashMap::new(),
                 unread_identities: HashSet::new(),
                 others_typing: HashMap::new(),
                 members: HashMap::new(),
+                bots: HashMap::new(),
                 identity_reset: identity_reset::ResetBy::default(),
                 ignored: BTreeSet::new(),
                 invites_blocked: Some(false),
@@ -811,6 +821,36 @@ impl FakeClient {
         self.state().media.insert(mxc.to_owned(), bytes);
     }
 
+    /// Say that `url` leads to `page`, for [`Self::link_preview`].
+    pub fn set_page(&self, url: &str, page: LinkedPage) {
+        self.state().pages.insert(url.to_owned(), page);
+    }
+
+    /// The page set for `url`, which `room_id` links to. An encrypted room is refused unless
+    /// `even_encrypted`.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::LinkPreview`], and [`FakeError::UnknownRoom`] for
+    /// a refused room.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn link_preview(
+        &self,
+        room_id: &str,
+        url: &str,
+        even_encrypted: bool,
+    ) -> Result<Option<LinkedPage>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::LinkPreview)?;
+        Self::signed_in(&state, Operation::LinkPreview)?;
+        let mut rooms = state.rooms.iter();
+        if !rooms.any(|room| room.room_id == room_id && (even_encrypted || !room.encrypted)) {
+            return Err(FakeError::UnknownRoom {
+                room_id: room_id.to_owned(),
+            });
+        }
+        Ok(state.pages.get(url).cloned())
+    }
+
     /// The stored file behind `media`. The fake has no thumbnails: every size is the file.
     ///
     /// # Errors
@@ -1025,7 +1065,11 @@ impl FakeClient {
             .ok_or_else(|| FakeError::UnknownRoom {
                 room_id: room_id.to_owned(),
             })?;
-        let people = state.members.get(room_id).map_or(0, Vec::len);
+        let bots = state.bots.get(room_id);
+        let is_bot = |member: &&RoomMember| bots.is_some_and(|ids| ids.contains(&member.user_id));
+        let members = state.members.get(room_id).map_or(&[][..], Vec::as_slice);
+        let bots = members.iter().filter(is_bot).count();
+        let people = members.len().saturating_sub(bots);
         Ok(RoomDetails {
             name: room.display_name.clone(),
             topic: state.topics.get(room_id).cloned(),
@@ -1039,6 +1083,7 @@ impl FakeClient {
                 .cloned()
                 .unwrap_or_else(|| new_levels(room.powers.edit_room)),
             people: u64::try_from(people).unwrap_or(u64::MAX),
+            bots: u64::try_from(bots).unwrap_or(u64::MAX),
             direct: room.kind == RoomKind::Direct,
             notify: RoomNotify {
                 chosen: state.room_notify.get(room_id).copied(),
@@ -1348,6 +1393,19 @@ impl FakeClient {
         }
         state.invited.push(invite);
         Ok(Invited::Sent)
+    }
+
+    /// Name the members of `room_id` that are bots which keep it going.
+    #[must_use]
+    pub fn with_bots(self, room_id: &str, bots: Vec<String>) -> Self {
+        self.state().bots.insert(room_id.to_owned(), bots);
+        self
+    }
+
+    /// The bots named with [`Self::with_bots`].
+    #[must_use]
+    pub fn bots(&self, room_id: &str) -> Vec<String> {
+        self.state().bots.get(room_id).cloned().unwrap_or_default()
     }
 
     /// Have these people ask to join `room_id`.
@@ -2128,6 +2186,7 @@ impl FakeClient {
             })?;
         room.unread = UnreadCounts::default();
         room.marks.unread = false;
+        state.unread_from.remove(room_id);
         if private {
             state.read_in_private.insert(room_id.to_owned());
         } else {
@@ -2144,7 +2203,28 @@ impl FakeClient {
     /// [`FakeError::UnknownRoom`] for a room that was not added.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn mark_unread(&self, room_id: &str) -> Result<(), FakeError> {
-        self.mark(Operation::MarkUnread, room_id, |marks| marks.unread = true)
+        self.mark(Operation::MarkUnread, room_id, |marks| marks.unread = true)?;
+        self.state().unread_from.remove(room_id);
+        Ok(())
+    }
+
+    /// Mark `room_id` unread from its event `event_id` on.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn mark_unread_from(&self, room_id: &str, event_id: &str) -> Result<(), FakeError> {
+        self.mark(Operation::MarkUnread, room_id, |marks| marks.unread = true)?;
+        self.state()
+            .unread_from
+            .insert(room_id.to_owned(), event_id.to_owned());
+        Ok(())
+    }
+
+    /// The event `room_id` was marked unread from; `None` once it is read.
+    #[must_use]
+    pub fn unread_from(&self, room_id: &str) -> Option<String> {
+        self.state().unread_from.get(room_id).cloned()
     }
 
     /// Give `room_id` the tag `tag`, in place of the one it has.

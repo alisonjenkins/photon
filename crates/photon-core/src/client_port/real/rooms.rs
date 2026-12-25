@@ -40,6 +40,7 @@ use photon_client::invited_members;
 use photon_client::pins;
 use photon_client::member_powers;
 use photon_client::moderate;
+use photon_client::room_bots;
 use photon_client::room_details;
 use photon_client::room_files;
 use photon_client::account_notify;
@@ -332,6 +333,17 @@ impl RoomsPort for RealPort {
             banned_members(&signed_in, &room_id)
                 .await
                 .map_err(|error| moderation_error(&error, "Reading who is banned", room_id))
+        })
+    }
+
+    fn room_bots(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            Ok(room_bots(&signed_in, &room_id).await)
         })
     }
 
@@ -754,6 +766,20 @@ impl RoomsPort for RealPort {
         Box::pin(async move {
             let signed_in = inner.signed_in()?;
             photon_client::mark_room_unread(&signed_in, &room_id)
+                .await
+                .map_err(|error| map_mark("Marking the room unread", error))
+        })
+    }
+
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::mark_unread_from(&signed_in, &room_id, &event_id)
                 .await
                 .map_err(|error| map_mark("Marking the room unread", error))
         })

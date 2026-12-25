@@ -19,6 +19,7 @@
 use iced::Widget as _;
 use std::collections::HashMap;
 use std::fmt;
+use std::iter;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -39,7 +40,9 @@ use crate::focusable_button::opens_menu;
 use crate::look;
 use crate::media::handle_of;
 use crate::polls::POLL;
+use crate::picture_edit::PictureEditMsg;
 use crate::polls::PollsMsg;
+use crate::picture_edit;
 use crate::right_click::right_click;
 use crate::shell::Message;
 use crate::spelling::Marks;
@@ -85,6 +88,12 @@ pub enum ComposerMsg {
     Paste,
     /// The clipboard read ended.
     Pasted(Pasted),
+    /// Something about editing the attached picture.
+    EditPicture(PictureEditMsg),
+    /// The Screenshot button: ask the desktop for a picture of the screen.
+    Screenshot,
+    /// The desktop answered: the picture goes to `draft`, which was shown when it was asked.
+    ScreenshotTaken { draft: DraftId, taken: Pasted },
     /// The words selected on screen when a reply to `event` began: quote them, if they are a
     /// part of that message.
     Quote { event: EventId, selected: String },
@@ -143,6 +152,8 @@ pub const EDITED_DELETED: &str =
     "The message you were editing was deleted. Sending posts this as a new message.";
 /// The button that opens the file chooser.
 pub const ATTACH: &str = "Attach";
+/// The button that takes a picture of the screen.
+pub const SCREENSHOT: &str = "Screenshot";
 /// The button that puts a long paste, which waits as a file, in the field after all.
 pub const PASTE_AS_TEXT: &str = "Paste as text";
 /// The attachment's button that drops it.
@@ -522,24 +533,8 @@ impl ComposerArea {
         if let Some(attachment) = self.attachment() {
             lines = lines.push(attachment_line(attachment));
         }
-        let attach = focusable_button(
-            text(ATTACH).size(look::size::SMALL),
-            Message::Composer(ComposerMsg::Attach),
-        )
-        .padding([8, 12])
-        .style(look::secondary);
-        let poll = focusable_button(
-            text(POLL).size(look::size::SMALL),
-            Message::Polls(PollsMsg::Open),
-        )
-        .padding([8, 12])
-        .style(look::secondary);
-        let mut lines = lines.push(
-            row![self.field(suggesting, hint), attach, poll]
-                .spacing(8)
-                .align_y(iced::Center)
-                .boxed(),
-        );
+        let field = Row::new().push(self.field(suggesting, hint)).extend(tools());
+        let mut lines = lines.push(field.spacing(8).align_y(iced::Center).boxed());
         if self.sending {
             lines = lines.push(
                 text("Sending…")
@@ -559,6 +554,23 @@ impl ComposerArea {
     }
 }
 
+/// The buttons beside the field.
+fn tools<'a>() -> impl Iterator<Item = Element<'a, Message>> {
+    let screenshot = photon_native::screenshot::AVAILABLE
+        .then_some((SCREENSHOT, Message::Composer(ComposerMsg::Screenshot)));
+    let attach = (ATTACH, Message::Composer(ComposerMsg::Attach));
+    let poll = (POLL, Message::Polls(PollsMsg::Open));
+    iter::once(attach)
+        .chain(screenshot)
+        .chain(iter::once(poll))
+        .map(|(label, message)| {
+            focusable_button(text(label).size(look::size::SMALL), message)
+                .padding([8, 12])
+                .style(look::secondary)
+                .boxed()
+        })
+}
+
 /// What waits to be sent before the text: its preview, its name, and what to do with it.
 fn attachment_line(attachment: &DraftAttachment) -> Element<'_, Message> {
     let remove = Message::Composer(ComposerMsg::RemoveAttachment);
@@ -573,6 +585,9 @@ fn attachment_line(attachment: &DraftAttachment) -> Element<'_, Message> {
         );
     }
     pill = pill.push(text(attachment.label()).size(12).boxed());
+    if attachment.preview.is_some() {
+        pill = pill.push(picture_edit::edit_button());
+    }
     if attachment.pasted_text().is_some() {
         let as_text = Message::Composer(ComposerMsg::PasteAsText);
         pill = pill.push(
@@ -679,7 +694,8 @@ pub fn composer_keys(press: KeyPress, state: KeyState) -> Option<Binding<Message
         }
         // Alt with an arrow moves between rooms, except on a Mac, where Option moves by words.
         Key::Named(Named::ArrowUp | Named::ArrowDown | Named::ArrowLeft | Named::ArrowRight)
-            if press.modifiers.alt() && !press.modifiers.jump() =>
+            if press.modifiers.alt()
+                && (!cfg!(target_os = "macos") || press.modifiers.command()) =>
         {
             None
         }
@@ -1290,6 +1306,7 @@ mod tests {
                 cfg!(not(target_os = "macos")),
                 "{arrow:?}"
             );
+            assert!(pressed(Modifiers::ALT | Modifiers::COMMAND).is_none(), "{arrow:?}");
             assert!(pressed(Modifiers::empty()).is_some(), "{arrow:?}");
         }
     }

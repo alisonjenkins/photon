@@ -236,3 +236,13 @@ fn the_hidden_rail_and_the_filter_are_both_kept_for_the_next_launch() {
     let nav = launch().navigation().snapshot();
     assert_eq!((nav.rail_hidden, nav.filter), (true, RoomFilter::Unread));
 }
+
+#[test]
+fn the_next_mention_is_found_in_any_space_and_through_any_filter() {
+    let (core, _) = started(&rooms());
+    core.filter_rooms(RoomFilter::People);
+    assert_eq!(
+        core.step_room(RoomStep::NextMention),
+        Some(RoomId::new(CLUB_ROOM))
+    );
+}

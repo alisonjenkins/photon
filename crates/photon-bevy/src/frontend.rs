@@ -367,6 +367,7 @@ impl Frontend for BevyFrontend {
             | UserAction::SignInWithPhone
             | UserAction::LeaveRoom
             | UserAction::ReportMessage
+            | UserAction::ArrangeSpaces
             | UserAction::FilterRooms
             | UserAction::SortRooms
             | UserAction::MarkAllRead
@@ -383,6 +384,7 @@ impl Frontend for BevyFrontend {
             | UserAction::VotePoll
             | UserAction::EndPoll
             | UserAction::CreatePoll
+            | UserAction::TakeScreenshot
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ShowPastCalls
@@ -398,6 +400,7 @@ impl Frontend for BevyFrontend {
             | UserAction::AnswerCall
             | UserAction::DeclineCall
             | UserAction::RingPerson
+            | UserAction::RecordCall
             | UserAction::RaiseHand
             | UserAction::ReactInCall
             | UserAction::HideCallReactions
@@ -405,14 +408,17 @@ impl Frontend for BevyFrontend {
             | UserAction::ListThreads
             | UserAction::CopyMessages
             | UserAction::PinMessage
+            | UserAction::EditPicture
             | UserAction::ToggleRoomFiles
             | UserAction::ExportChat
+            | UserAction::MarkUnreadFrom
             | UserAction::ToggleRoomInfo
             | UserAction::ReadAloud
             | UserAction::SaveMessage
             | UserAction::ListSaved
             | UserAction::SeeEdits
             | UserAction::ViewSource
+            | UserAction::ReadFile
             | UserAction::AskForKey
             | UserAction::EditRoom
             | UserAction::ToggleDeafen
@@ -439,6 +445,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ExportRoomKeys
             | UserAction::ImportRoomKeys
             | UserAction::ResetIdentity
+            | UserAction::NextMention
             | UserAction::RoomBack
             | UserAction::RoomForward => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
@@ -519,7 +526,8 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 4] = [
+    const DESKTOP_ONLY: [(Chord, UserAction); 5] = [
+        (Chord::NextMention, UserAction::NextMention),
         (Chord::RoomBack, UserAction::RoomBack),
         (Chord::RoomForward, UserAction::RoomForward),
         (Chord::SearchMessages, UserAction::SearchMessages),

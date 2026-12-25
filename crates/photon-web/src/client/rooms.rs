@@ -67,6 +67,15 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn room_bots(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.forward("Reading which members are bots", move |port| {
+            port.room_bots(room_id)
+        })
+    }
+
     fn invited_members(
         &self,
         room_id: String,
@@ -341,6 +350,16 @@ impl RoomsPort for WebClientPort {
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Marking the room unread", move |port| {
             port.mark_room_unread(room_id)
+        })
+    }
+
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Marking the room unread", move |port| {
+            port.mark_unread_from(room_id, event_id)
         })
     }
 
