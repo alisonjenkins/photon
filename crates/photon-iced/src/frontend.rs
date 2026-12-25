@@ -502,13 +502,9 @@ impl IcedFrontend {
         if let Some(card) = self.leave.card().or_else(|| self.ring_ask.card()) {
             return Some(card);
         }
-        if let Some(card) = self.link_warning.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.report.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.polls.card() {
+        let next = self.link_warning.card();
+        let next = next.or_else(|| self.report.card());
+        if let Some(card) = next.or_else(|| self.polls.card()) {
             return Some(card);
         }
         if let Some(card) = self.send_later.card(&self.room_list) {
@@ -517,13 +513,9 @@ impl IcedFrontend {
         if let Some(card) = self.forward.card(&self.pictures) {
             return Some(card);
         }
-        if let Some(card) = self.edits.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.source.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.text_file.card() {
+        let next = self.edits.card();
+        let next = next.or_else(|| self.source.card());
+        if let Some(card) = next.or_else(|| self.text_file.card()) {
             return Some(card);
         }
         if let Some(card) = self.space_folders.card(self.rail.items(), self.rail.folders()) {
