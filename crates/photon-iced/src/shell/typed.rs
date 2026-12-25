@@ -14,6 +14,7 @@ use super::Message;
 use super::Shell;
 use crate::composer;
 use crate::composer::ComposerMsg;
+use crate::send_files::At;
 use crate::shortcuts;
 use crate::shortcuts::Pressed;
 use crate::typed::TypedMsg;
@@ -41,7 +42,7 @@ impl<C: PhotonCore> Shell<C> {
                         Message::Composer(ComposerMsg::Edit(Action::Edit(Edit::Paste(text))))
                     })
                 });
-                Task::batch([focus(), text, self.paste()])
+                Task::batch([focus(), text, self.paste(At::Main)])
             }
         }
     }

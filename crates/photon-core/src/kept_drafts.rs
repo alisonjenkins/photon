@@ -63,6 +63,9 @@ struct KeptPerson {
     /// The other room it links to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     other: Option<String>,
+    /// The people of the group it means.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    group: Option<Vec<String>>,
     name: String,
 }
 
@@ -90,14 +93,19 @@ impl KeptDraft {
             people: people
                 .into_iter()
                 .map(|person| {
-                    let (user, other) = match person.target {
-                        MentionTarget::User(user) => (Some(user.to_string()), None),
-                        MentionTarget::Room => (None, None),
-                        MentionTarget::OtherRoom(other) => (None, Some(other.to_string())),
+                    let (user, other, group) = match person.target {
+                        MentionTarget::User(user) => (Some(user.to_string()), None, None),
+                        MentionTarget::Room => (None, None, None),
+                        MentionTarget::Group(members) => {
+                            let members = members.iter().map(ToString::to_string).collect();
+                            (None, None, Some(members))
+                        }
+                        MentionTarget::OtherRoom(other) => (None, Some(other.to_string()), None),
                     };
                     KeptPerson {
                         user,
                         other,
+                        group,
                         name: person.name.to_string(),
                     }
                 })
@@ -135,10 +143,13 @@ impl KeptDraft {
         self.people
             .iter()
             .map(|person| MentionCandidate {
-                target: match (&person.user, &person.other) {
-                    (Some(user), _) => MentionTarget::User(UserId::new(user.as_str())),
-                    (None, Some(other)) => MentionTarget::OtherRoom(RoomId::new(other.as_str())),
-                    (None, None) => MentionTarget::Room,
+                target: match (&person.user, &person.other, &person.group) {
+                    (Some(user), _, _) => MentionTarget::User(UserId::new(user.as_str())),
+                    (None, Some(other), _) => MentionTarget::OtherRoom(RoomId::new(other.as_str())),
+                    (None, None, Some(members)) => MentionTarget::Group(
+                        members.iter().map(|id| UserId::new(id.as_str())).collect(),
+                    ),
+                    (None, None, None) => MentionTarget::Room,
                 },
                 name: person.name.as_str().into(),
                 avatar: None,

@@ -44,6 +44,7 @@ pub mod formatted;
 mod forum;
 mod forward;
 mod friends;
+mod groups;
 mod hidden_words;
 mod ignore;
 mod space_rooms;
@@ -116,6 +117,7 @@ mod report;
 mod room_alerts;
 mod room_filter;
 mod room_files;
+mod room_habits;
 mod room_info;
 mod room_rules;
 pub mod room_label;
@@ -130,6 +132,7 @@ mod bot_commands;
 mod call_reactions;
 mod call_trust;
 mod recording;
+mod stage;
 mod removed;
 mod ring_in;
 pub mod ringing;
@@ -180,6 +183,7 @@ pub mod voice;
 mod voice_recording;
 mod voice_texts;
 pub mod watch_calm;
+mod watch_together;
 mod webm;
 
 use std::sync::Arc;
@@ -215,7 +219,9 @@ fn register_core_pages(settings: &SettingsService) {
     settings.register::<settings::sections::sounds::SoundPrefs>();
     settings.register::<settings::sections::streamer::StreamerPrefs>();
     settings.register::<settings::sections::time::TimePrefs>();
+    settings.keep::<settings::sections::search::KeepHistory>();
     settings.show(telemetry_page::page(None));
+    settings.keep::<room_habits::RoomHabits>();
 }
 
 /// Ask the UI for a frame. The `fn()` every `Observable` of the core is built with:
@@ -302,6 +308,7 @@ pub struct Core<P> {
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     friends: Arc<friends::FriendsShared>,
+    groups: Arc<groups::GroupsShared>,
     ignore: Arc<ignore::IgnoreShared>,
     space_rooms: Arc<space_rooms::SpaceRoomsShared>,
     invite_block: Arc<invite_block::InviteBlockShared>,
@@ -477,6 +484,7 @@ impl<P> Core<P> {
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             friends: Arc::new(friends::FriendsShared::new()),
+            groups: Arc::new(groups::GroupsShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
             space_rooms: Arc::new(space_rooms::SpaceRoomsShared::new()),
             invite_block: Arc::default(),
@@ -515,13 +523,16 @@ impl<P> Core<P> {
     }
 
     /// What goes on outside the windows the lock covers stops with it: a message read aloud,
-    /// and the list of the people in the call.
+    /// the list of the people in the call, and somebody else's use of the mouse and keyboard.
     fn go_quiet_while_locked(&self) {
         let read_aloud = Arc::clone(&self.read_aloud);
-        let calls = Arc::clone(&self.calls_page);
+        let page = Arc::clone(&self.calls_page);
+        let calls = Arc::clone(&self.calls);
         self.events.lock().tell(Box::new(move |locked| {
-            calls.locked(locked);
+            page.locked(locked);
             if locked {
+                // The card that takes it back is behind the lock.
+                calls.take_back_control();
                 read_aloud.stop();
             }
         }));

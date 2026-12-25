@@ -32,12 +32,14 @@ use thiserror::Error;
 use crate::voice::NoisyMic;
 use crate::voice::Overheard;
 
+use super::stage::Speakers;
 use super::door::DoorChange;
 use super::indicator::ShareIndicator;
 use crate::voice::SilentMic;
 use crate::voice::VoiceControl;
 use super::screen_control::ControlRequest;
 use super::session::{CallSession, CallSessionError, LeaveReport, MembershipPort};
+use super::watch_together::WatchRequest;
 
 /// What the user asked of the call controls. A UI writes these; whatever owns the
 /// [`CallControls`] applies them with [`CallControls::apply`].
@@ -125,8 +127,13 @@ pub enum CallControlRequest {
     TakeOut {
         user_id: String,
     },
+    /// Show a video to everybody in the call, or watch the one shown. The call owner sends it.
+    WatchTogether(WatchRequest),
     /// Let go of the asks to mute without muting. The call owner keeps them.
     DismissMuteAsks,
+    /// Hear nobody but these people. Whoever is not among them sends nothing. The call owner
+    /// keeps them.
+    SetSpeakers(Speakers),
     /// The host's network changed. Not the user's ask: the network watch sends it so a call
     /// that lost the SFU tries again on the new network at once. The call owner handles it.
     NetworkChanged,
@@ -1165,6 +1172,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             // The call owner runs these (`CallSession::network_changed`, `TopicControl::set`);
             // there is nothing for the controls themselves to do.
             CallControlRequest::NetworkChanged
+            | CallControlRequest::SetSpeakers(_)
             | CallControlRequest::MarkShare(_)
             | CallControlRequest::ControlScreen(_)
             | CallControlRequest::SetTopic(_)
@@ -1172,6 +1180,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             // The owner's as well: they are between people, not about this device's media.
             | CallControlRequest::AskToMute { .. }
             | CallControlRequest::TakeOut { .. }
+            | CallControlRequest::WatchTogether(_)
             | CallControlRequest::DismissMuteAsks => Ok(()),
             CallControlRequest::Leave => return self.leave(session, now).await.map(Some),
         }

@@ -26,8 +26,10 @@ pub struct ForumVm {
     pub on: bool,
     /// This user may make it a forum, or a chat again.
     pub may_change: bool,
-    /// The one with the newest message first.
+    /// The pinned ones first, then the one with the newest message.
     pub posts: Arc<[ForumPost]>,
+    /// The tags the posts have, in alphabetical order.
+    pub tags: Arc<[Arc<str>]>,
     /// Older posts are on their way.
     pub loading: bool,
     /// They could not be read; asking for more tries again.
@@ -47,8 +49,11 @@ pub struct ForumPost {
     /// The message, which opens the post's thread; `None` while it is on its way.
     pub root: Option<EventId>,
     pub sender: Arc<str>,
-    /// Its first line.
+    /// Its first line, without its tags.
     pub title: Arc<str>,
+    /// What it is about, written as `[Raid]` before the title. Each is spelled as
+    /// [`ForumVm::tags`] has it.
+    pub tags: Arc<[Arc<str>]>,
     /// How it goes on, on one line.
     pub text: Option<Arc<str>>,
     /// How many answers it has, in words.
@@ -59,6 +64,8 @@ pub struct ForumPost {
     pub when: Arc<str>,
     /// Somebody answered since this account, which took part, last read it.
     pub unread: bool,
+    /// It is pinned in the room.
+    pub pinned: bool,
     /// Why the post may not be from who it says, or was not private.
     pub trust: Option<TrustIssue>,
     /// The same of the newest answer.

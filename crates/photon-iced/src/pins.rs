@@ -100,6 +100,13 @@ impl PinsArea {
         Some((vm.messages.get(self.at)?, vm.messages.len()))
     }
 
+    /// Whether a message that `is_listed` does not know is pinned.
+    #[must_use]
+    pub fn any_but(&self, is_listed: impl Fn(&EventId) -> bool) -> bool {
+        let mut pins = self.vm.iter().flat_map(|vm| vm.messages.iter());
+        pins.any(|pin| !is_listed(&pin.event))
+    }
+
     /// The banner; `None` when nothing is pinned, and while it is put away.
     #[must_use]
     pub fn banner(&self) -> Option<Element<'_, Message>> {

@@ -11,8 +11,10 @@ use photon_api::rooms::RoomsApi;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use photon_api::thread_window::ThreadWindowApi;
+use photon_api::timeline::FileToSend;
 use photon_api::timeline::MessageStyle;
 use photon_api::timeline::OutgoingMessage;
+use photon_api::timeline::SendFileFailed;
 use photon_api::timeline::TimelineApi;
 use photon_api::timeline::TimelineError;
 use photon_client::ItemBody;
@@ -97,6 +99,41 @@ fn a_reply_reaches_the_kept_thread_from_another_room() {
     assert_eq!(sent, Ok(()));
     assert_eq!(kept(&core), ["plans?", "friday", "saturday"]);
     assert_eq!(core.timeline().snapshot().rows.len(), 1);
+}
+
+fn file() -> FileToSend {
+    FileToSend {
+        filename: "plan.txt".to_owned(),
+        bytes: b"at noon".to_vec(),
+        caption: None,
+        thread_root: None,
+        in_reply_to: None,
+    }
+}
+
+#[test]
+fn a_file_reaches_the_kept_thread_from_another_room() {
+    let (core, session) = in_a_thread();
+    core.pump();
+    core.keep_thread();
+    show(&core, OTHER);
+
+    let sent = block_on(core.send_file_to_kept_thread(&session, file()));
+    core.pump();
+
+    assert_eq!(sent, Ok(()));
+    assert_eq!(core.kept_thread().snapshot().rows.len(), 3);
+    assert_eq!(core.timeline().snapshot().rows.len(), 1, "it went to the open room");
+}
+
+#[test]
+fn with_no_thread_kept_a_file_goes_nowhere() {
+    let (core, session) = in_a_thread();
+    core.pump();
+
+    let sent = block_on(core.send_file_to_kept_thread(&session, file()));
+
+    assert_eq!(sent, Err(SendFileFailed::NoRoomOpen));
 }
 
 #[test]

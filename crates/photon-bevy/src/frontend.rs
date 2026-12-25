@@ -417,12 +417,16 @@ impl Frontend for BevyFrontend {
             | UserAction::ReactInCall
             | UserAction::HideCallReactions
             | UserAction::HearFirst
+            | UserAction::SetStage
+            | UserAction::LetSpeak
             | UserAction::PushToTalk
             | UserAction::ListThreads
             | UserAction::AskToMute
             | UserAction::LockCall
             | UserAction::LetIntoCall
             | UserAction::TakeOutOfCall
+            | UserAction::ShowVideoToCall
+            | UserAction::WatchTogether
             | UserAction::DismissMuteAsk
             | UserAction::CopyMessages
             | UserAction::PinMessage
@@ -457,6 +461,7 @@ impl Frontend for BevyFrontend {
             | UserAction::InvitePerson
             | UserAction::AnswerJoinRequest
             | UserAction::ModeratePerson
+            | UserAction::ChangeGroup
             | UserAction::IgnorePerson
             | UserAction::SetFriend
             | UserAction::OpenFriends

@@ -267,8 +267,16 @@ user_actions! {
     LetIntoCall,
     /// Take someone out of the call, as a moderator of its room.
     TakeOutOfCall,
+    /// Show everybody in the call a video of the chat.
+    ShowVideoToCall,
+    /// Watch the video shown to the call, or watch it no longer.
+    WatchTogether,
     /// Send away those who ask this user to mute, without muting.
     DismissMuteAsk,
+    /// Give the call a stage, on which only some are heard, or take it away.
+    SetStage,
+    /// Let someone speak on the stage of the call, or have them listen again.
+    LetSpeak,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
     /// Show what people in the call say, written down.
@@ -371,6 +379,8 @@ user_actions! {
     AnswerJoinRequest,
     /// Remove, ban or unban someone, or change their role in the open room.
     ModeratePerson,
+    /// Put someone in a group of a room's people, or take them out.
+    ChangeGroup,
     /// Ignore someone, or hear them again.
     IgnorePerson,
     /// Make someone a friend, or no longer one, from their card.

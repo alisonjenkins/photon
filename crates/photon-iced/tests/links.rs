@@ -17,6 +17,7 @@ use photon_iced::link_warning::LinkWarningMsg;
 use photon_iced::link_warning::OPEN_ANYWAY;
 use photon_iced::room_menu::{COPY_LINK, RoomMenuMsg};
 use photon_iced::shell::{LINK_NOT_OPENED, LINK_REFUSED, Message, PERMALINK_FAILED, Shell};
+use photon_iced::timeline::OPEN_IN_STEAM;
 use photon_iced::timeline::TimelineMsg;
 use photon_core::FakeCore;
 use support::{click, client, message_from_bob, room, send, shell, shows};
@@ -31,7 +32,10 @@ fn opened() -> (Shell<FakeCore>, Arc<Mutex<Vec<String>>>) {
             room(GENERAL, "General"),
             vec![message_from_bob("m1", "see https://a.org")],
         )
-        .with_room(room(RANDOM, "Random"), vec![message_from_bob("r1", "in random")]);
+        .with_room(room(RANDOM, "Random"), vec![
+            message_from_bob("r1", "in random"),
+            message_from_bob("r2", "play https://store.steampowered.com/app/504230/Celeste/ ?"),
+        ]);
     let opened = Arc::new(Mutex::new(Vec::new()));
     let record = Arc::clone(&opened);
     let mut shell = shell(client).with_link_opener(Arc::new(move |href: &str| {
@@ -74,6 +78,21 @@ fn a_link_to_a_joined_room_opens_it_here() {
     assert!(
         opened.lock().unwrap_or_else(PoisonError::into_inner).is_empty(),
         "a room this account is in went to the browser"
+    );
+}
+
+#[test]
+fn a_link_to_a_game_can_be_opened_in_steam() {
+    let (mut shell, opened) = opened();
+    assert!(!shows(&shell, OPEN_IN_STEAM));
+    click(&mut shell, "Random");
+    send(&mut shell, Message::CoreChanged);
+
+    click(&mut shell, OPEN_IN_STEAM);
+
+    assert_eq!(
+        *opened.lock().unwrap_or_else(PoisonError::into_inner),
+        ["steam://store/504230"]
     );
 }
 

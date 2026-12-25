@@ -7,6 +7,8 @@ mod support;
 use photon_api::room_info::RoomInfoApi as _;
 use photon_api::search::SearchApi as _;
 use photon_api::search::SearchVm;
+use photon_api::settings::Control;
+use photon_api::settings::SettingsApi as _;
 use photon_client::ItemBody;
 use photon_client::Mention;
 use photon_client::MentionTarget;
@@ -247,6 +249,33 @@ fn a_search_that_fails_says_so() {
     ));
     typed(&mut shell, "old ");
     assert_eq!(results(&shell), 3, "the next search does not work");
+}
+
+#[test]
+fn choosing_to_keep_more_history_reads_it_at_once() {
+    let client = rooms();
+    let mut shell = opened(client);
+    send(&mut shell, Message::Settings(SettingsMsg::Toggle));
+    click(&mut shell, "Message search");
+    assert!(shows(&shell, "Keep messages on this device"));
+    shell.core().port().take_requests();
+    let choose = photon_api::settings::Edit::Choose(1);
+    send(
+        &mut shell,
+        Message::Settings(SettingsMsg::Edit {
+            page: "search",
+            row: "keep",
+            edit: choose,
+        }),
+    );
+    send(&mut shell, Message::CoreChanged);
+    let settings = shell.core().settings().snapshot();
+    let chosen = settings.pages.iter().flat_map(|page| &page.rows).any(|row| {
+        row.id == "keep" && matches!(row.control, Control::Choice { selected: 1, .. })
+    });
+    assert!(chosen, "a year is not the choice shown");
+    let asked = shell.core().port().take_requests();
+    assert!(asked.contains(&"index_messages year"), "asked for {asked:?}");
 }
 
 #[test]

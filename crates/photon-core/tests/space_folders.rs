@@ -9,6 +9,7 @@ use std::sync::Arc;
 use photon_api::RoomId;
 use photon_api::navigation::NavigationApi;
 use photon_api::navigation::RailEntry;
+use photon_api::room_menu::DropAt;
 use photon_api::room_menu::RoomMove;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::Session;
@@ -202,4 +203,25 @@ fn a_move_that_is_refused_says_so_and_can_be_tried_again() {
     assert_eq!(block_on(up.expect("the first ended")), Ok(()));
     core.poll_room_list(&session);
     assert_eq!(on_rail(&core), "!b!a!c");
+}
+
+#[test]
+fn a_space_dragged_beside_one_in_a_folder_joins_it_there() {
+    let (_, core, session) = with_spaces();
+    let part = |space: &str| RailPart::Space(RoomId::new(space));
+    core.change_space_folders(FolderChange::Add);
+    let work = FolderId(1);
+    core.change_space_folders(FolderChange::Put(RoomId::new("!a"), Some(work)));
+
+    let drop = core.drop_on_rail(&session, &part("!c"), &part("!a"), DropAt::Above);
+    assert_eq!(block_on(drop.expect("the order changes")), Ok(()));
+    core.poll_room_list(&session);
+    assert_eq!(on_rail(&core), "!c!a!b");
+    let held = || core.space_folders().snapshot()[0].spaces.len();
+    assert_eq!(held(), 2);
+
+    // Out of it, and next to it: only the folder changes.
+    let drop = core.drop_on_rail(&session, &part("!a"), &part("!b"), DropAt::Above);
+    assert!(drop.is_none());
+    assert_eq!((held(), on_rail(&core)), (1, "!c!a!b".to_owned()));
 }

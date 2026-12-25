@@ -230,11 +230,12 @@ pub struct SwitcherRow {
 /// What the room switcher lists when asked for what was typed in it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SwitcherVm {
-    /// The rooms and direct chats that match what was typed, best first; every one, in list
-    /// order, while nothing is typed.
+    /// The rooms and direct chats that match what was typed, best first; every one while
+    /// nothing is typed. Among equal matches come the ones with a mention, then the unread ones,
+    /// the one looked at before, and the ones opened most; the open room goes last.
     pub rows: Vec<SwitcherRow>,
-    /// The row to highlight: the best match, or while nothing is typed the open room, else the
-    /// call's room, else the first row.
+    /// The row to highlight: the first. With no room open and nothing typed that is the call's
+    /// room, if there is a call.
     pub first: Option<RoomId>,
     /// The people [`PeopleApi`](crate::people::PeopleApi) found for the same text, listed after
     /// the rooms. Someone whose chat is plainly in `rows` already is left out.

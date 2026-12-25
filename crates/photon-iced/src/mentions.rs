@@ -199,6 +199,15 @@ fn row_content(candidate: &MentionCandidate) -> Element<'_, MentionMsg> {
         MentionTarget::Room => row![text(candidate.name.as_ref()), text(ROOM_HINT).size(12)]
             .spacing(8)
             .boxed(),
+        MentionTarget::Group(members) => {
+            let hint = match members.len() {
+                1 => "Notify 1 person".to_owned(),
+                many => format!("Notify {many} people"),
+            };
+            row![text(candidate.name.as_ref()), text(hint).size(12)]
+                .spacing(8)
+                .boxed()
+        }
         MentionTarget::OtherRoom(room) => row![
             disc(room.as_str(), &candidate.name),
             text(candidate.name.as_ref()),

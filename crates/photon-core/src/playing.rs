@@ -13,7 +13,7 @@ use futures_util::future::{Either, select};
 use photon_api::UserId;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use photon_platform::BoxFuture;
-use photon_platform::games::{GameWatch, Watching};
+use photon_platform::games::{Game, GameWatch, Watching};
 use photon_platform::music::{MusicWatch, Track};
 use serde::{Deserialize, Serialize};
 use tracing::Instrument as _;
@@ -147,6 +147,8 @@ struct Wired {
 struct State {
     wired: Option<Wired>,
     games: Source,
+    /// Asked for the game that runs now, whether or not others see it.
+    steam: Option<Arc<dyn GameWatch>>,
     music: Source,
     /// Counts the changes of the music, so only the last one is told once it has settled.
     music_changes: u64,
@@ -270,6 +272,15 @@ impl Playing {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The game that runs on this computer now, for the user to ask others to.
+    pub(crate) fn game_now(&self) -> BoxFuture<'static, Option<Game>> {
+        let steam = self.state().steam.clone();
+        steam.map_or_else(
+            || -> BoxFuture<'static, Option<Game>> { Box::pin(std::future::ready(None)) },
+            |steam| steam.now(),
+        )
+    }
+
     /// Offer the switch for `games`, and watch them if it is on. `spawn` runs what asks the
     /// homeserver.
     pub(crate) fn wire_games(
@@ -279,6 +290,7 @@ impl Playing {
         spawn: CallSpawn,
         settings: Arc<SettingsService>,
     ) {
+        self.state().steam = Some(Arc::clone(&games));
         let start: StartWatch = Arc::new(move |playing| {
             let playing = Arc::downgrade(playing);
             games.watch(Arc::new(move |game| {
