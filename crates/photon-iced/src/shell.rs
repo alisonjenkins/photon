@@ -87,6 +87,7 @@ use crate::events::Inbox;
 use crate::explore::ExploreMsg;
 use crate::export::ExportMsg;
 use crate::image_viewer::ViewerMsg;
+use crate::video_messages::VideoMsg;
 use crate::voice_messages::VoiceMessageMsg;
 use crate::voice_recording::VoiceRecordingMsg;
 use crate::image_viewer::viewer_key;
@@ -253,6 +254,7 @@ mod unread_from;
 mod unreadable;
 mod unsent;
 mod visibility;
+mod video_messages;
 mod visits;
 mod voice;
 mod voice_messages;
@@ -540,6 +542,7 @@ pub enum Message {
     /// Something about a message that will not decrypt.
     Unreadable(UnreadableMsg),
     /// Something on the picture viewer.
+    Video(VideoMsg),
     Viewer(ViewerMsg),
     /// The mouse's back or forward button, and the window it was pressed in.
     VisitButton(Visit, window::Id),
@@ -1002,6 +1005,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Typed(message) => self.typed(message),
             Message::UnreadFrom(event) => self.mark_unread_from(&event),
             Message::Unreadable(message) => self.unreadable(message),
+            Message::Video(message) => self.video_message(message),
             Message::Viewer(message) => self.viewer(message),
             Message::VisitButton(visit, window) => self.visit_button(visit, window),
             Message::VisitRoom(visit) => self.visit_room(visit),
@@ -2504,6 +2508,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             iced::keyboard::listen().filter_map(crate::shortcuts::shift_change),
             crate::sign_out::deadline(self.sign_out.wait),
+            self.gui.timeline.videos.subscription(),
             if self.gui.switcher.is_open() {
                 iced::event::listen_with(crate::switcher::key)
             } else {

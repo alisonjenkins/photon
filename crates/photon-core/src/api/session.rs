@@ -33,7 +33,7 @@ impl<P> Core<P> {
         self.identity_reset.close();
         self.key_check.forget();
         self.leave.clear();
-        self.media.voice.stop();
+        self.media.stop_playing();
         self.media.recorder.discard();
         self.link_previews.clear();
         self.report.close();

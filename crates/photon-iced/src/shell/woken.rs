@@ -26,6 +26,7 @@ impl<C: PhotonCore> Shell<C> {
     fn new_pictures(&mut self) -> Task<Message> {
         let before = self.gui.call.video().pictures().count();
         self.show_call_frames();
+        self.show_video_picture();
         self.show_tile_sights();
         if self.gui.call.video().pictures().count() == before {
             return Task::none();

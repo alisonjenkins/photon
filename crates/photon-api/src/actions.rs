@@ -184,6 +184,8 @@ user_actions! {
     TakeScreenshot,
     /// Save a file or picture from the timeline.
     SaveFile,
+    /// Play a video, pause it, or move to another place in it.
+    PlayVideo,
     /// Play a voice message, pause it, or move to another place in it.
     PlayVoice,
     /// Read a text file in the chat, without saving it.

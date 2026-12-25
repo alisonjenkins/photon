@@ -59,6 +59,7 @@ use photon_iced::phone_sign_in::PhoneSignInMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
+use photon_iced::video_messages::VideoMsg;
 use photon_iced::stage::RETRY_PAUSED;
 use photon_platform::call_media::ParticipantId;
 use photon_platform::call_media::PausedMedia;
@@ -465,6 +466,7 @@ impl GuiHarness for Iced {
             }
             UserAction::ListThreads
             | UserAction::PinMessage
+            | UserAction::PlayVideo
             | UserAction::PlayVoice
             | UserAction::RecordVoice
             | UserAction::ToggleRoomFiles
@@ -770,6 +772,10 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::UnreadFrom(event));
             }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::PlayVideo => {
+                let key = photon_api::media::MediaKey::new("mxc://example.org/video");
+                self.send(Message::Video(VideoMsg::Play(key)))?;
+            }
             UserAction::PlayVoice => {
                 let key = photon_api::media::MediaKey::new("mxc://example.org/voice");
                 self.send(Message::VoiceMessage(VoiceMessageMsg::Play { key, from: None }))?;
@@ -1028,6 +1034,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "VotePoll",
         "EndPoll",
         "CreatePoll",
+        "PlayVideo",
         "PlayVoice",
         "ReadFile",
         "ShowMessage",

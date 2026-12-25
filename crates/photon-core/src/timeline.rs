@@ -288,6 +288,7 @@ impl TimelineShared {
                 ItemContent::Image { media, .. }
                 | ItemContent::Sticker { media, .. }
                 | ItemContent::Voice { media, .. }
+                | ItemContent::Video { media, .. }
                 | ItemContent::File { media, .. }
                     if media.key() == key =>
                 {
@@ -795,7 +796,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         // A thread belongs to the room it was opened in.
         self.close_thread();
         if self.timeline.vm().snapshot().room.as_ref().map(RoomId::as_str) != room {
-            self.media.voice.stop();
+            self.media.stop_playing();
             self.media.recorder.stop();
         }
         self.timeline.show_room(room, unread);

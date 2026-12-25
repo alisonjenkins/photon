@@ -107,6 +107,7 @@ pub(super) struct Shown {
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
+    videos: Seen,
     voice: Seen,
     voice_messages: Seen,
     voice_recording: Seen,
@@ -213,6 +214,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_thread_list();
         self.show_timeline();
         self.show_vault();
+        self.show_videos();
         self.show_voice();
         self.show_voice_messages();
         self.show_voice_recording();
@@ -892,6 +894,16 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.voice.moved(voice.version()) {
             self.gui.voice().show_voice(&voice.snapshot());
         }
+    }
+
+    fn show_videos(&mut self) {
+        let playing = self.core.video_playing();
+        let area = &mut self.gui.timeline_area().videos;
+        area.can_play = self.core.plays_videos();
+        if self.shown.videos.moved(playing.version()) {
+            area.show(playing.snapshot().as_ref().as_ref());
+        }
+        self.show_video_picture();
     }
 
     fn show_voice_messages(&mut self) {

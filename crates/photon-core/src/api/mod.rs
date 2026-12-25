@@ -89,6 +89,7 @@ mod thread_list;
 mod unread_from;
 mod unreadable;
 mod voice;
+mod videos;
 mod voice_messages;
 mod voice_recording;
 
