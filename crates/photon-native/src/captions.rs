@@ -18,6 +18,8 @@ use photon_speech::{Listener, ModelBytes, RATE, SpeechModel, Thinner, files};
 use photon_types::AudioFrame;
 use sha2::{Digest as _, Sha256};
 
+use crate::voice_writer::SpeechWriter;
+
 /// Frames that wait at most, 20 ms each: enough for the reading of the model with several
 /// people talking. A computer that is too slow for the call loses words, not the call.
 const WAITING: usize = 1_500;
@@ -56,6 +58,12 @@ impl SpeechCaptioner {
                     .join("speech"),
             )
         })
+    }
+
+    /// Writes down voice messages with the same model.
+    #[must_use]
+    pub fn writer(&self) -> SpeechWriter {
+        SpeechWriter::new(self.dir.clone())
     }
 }
 
@@ -104,14 +112,18 @@ impl Captioner for SpeechCaptioner {
     }
 }
 
-fn offer(voices: &SyncSender<Voice>, user: &str, frame: &AudioFrame) {
-    let channels = usize::from(frame.channels.max(1));
+/// The sound of `frame`, its channels put together.
+pub(crate) fn one_channel(frame: &AudioFrame) -> impl Iterator<Item = f32> {
     let share = 1.0 / f32::from(frame.channels.max(1));
-    let samples = frame.data.chunks_exact(channels);
+    let samples = frame.data.chunks_exact(usize::from(frame.channels.max(1)));
+    samples.map(move |all| all.iter().sum::<f32>() * share)
+}
+
+fn offer(voices: &SyncSender<Voice>, user: &str, frame: &AudioFrame) {
     let voice = Voice {
         user: Arc::from(user),
         rate: frame.sample_rate,
-        sound: samples.map(|all| all.iter().sum::<f32>() * share).collect(),
+        sound: one_channel(frame).collect(),
     };
     if let Err(TrySendError::Full(_)) = voices.try_send(voice) {
         tracing::trace!("the captions are behind, and lose a frame");
@@ -133,7 +145,7 @@ fn listen(dir: &Path, heard: &Receiver<Voice>, tell: &TellCaptions) {
     }
 }
 
-fn load(dir: &Path) -> Result<SpeechModel, String> {
+pub(crate) fn load(dir: &Path) -> Result<SpeechModel, String> {
     let read = |file: files::ModelFile| {
         fs::read(dir.join(file.name)).map_err(|error| format!("{}: {error}", file.name))
     };

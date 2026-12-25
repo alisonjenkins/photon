@@ -24,7 +24,7 @@ fn in_a_call(captioner: Option<&FakeCaptioner>) -> (Shell<FakeCore>, FakePort) {
     let client = client().with_room(room(GENERAL, "General"), Vec::new());
     let (mut shell, port) = shell_with_port(client);
     if let Some(captioner) = captioner {
-        shell.core().use_captioner(Arc::new(captioner.clone()));
+        shell.core().use_speech_model(Arc::new(captioner.clone()), None);
     }
     support::sign_in(&mut shell);
     click(&mut shell, "General");

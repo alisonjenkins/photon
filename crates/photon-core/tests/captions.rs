@@ -32,7 +32,7 @@ impl World {
         let (core, entry) = Core::new(port.clone());
         core.calls()
             .wire(Arc::new(port.call_builder()), spawn_here());
-        core.use_captioner(Arc::new(captioner.clone()));
+        core.use_speech_model(Arc::new(captioner.clone()), None);
         let session = signed_in(&core, entry, USER, SECRET);
         Self {
             core,

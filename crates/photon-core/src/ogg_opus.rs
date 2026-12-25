@@ -29,16 +29,18 @@ pub enum Unreadable {
     TooLong,
 }
 
-struct Page<'a> {
-    serial: &'a [u8],
+pub struct Page<'a> {
+    pub serial: &'a [u8],
     /// Its first packet goes on from the page before.
-    continued: bool,
-    lengths: &'a [u8],
-    body: &'a [u8],
+    pub continued: bool,
+    /// How many samples there are up to the last packet that ends on it.
+    pub samples: u64,
+    pub lengths: &'a [u8],
+    pub body: &'a [u8],
 }
 
 /// The first page of `file`, and what follows it.
-fn page(file: &[u8]) -> Option<(Page<'_>, &[u8])> {
+pub fn page(file: &[u8]) -> Option<(Page<'_>, &[u8])> {
     let (header, rest) = file.split_at_checked(PAGE_HEADER)?;
     if !header.starts_with(b"OggS\0") {
         return None;
@@ -49,6 +51,7 @@ fn page(file: &[u8]) -> Option<(Page<'_>, &[u8])> {
     let page = Page {
         serial: header.get(14..18)?,
         continued: header.get(5)? & 1 == 1,
+        samples: u64::from_le_bytes(*header.get(6..)?.first_chunk()?),
         lengths,
         body,
     };

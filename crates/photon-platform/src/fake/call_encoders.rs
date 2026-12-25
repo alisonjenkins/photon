@@ -91,6 +91,7 @@ const fn codec_from_byte(byte: u8) -> Option<VideoCodec> {
 pub struct FakeCallEncoders {
     decodes: Arc<AtomicU64>,
     gpu_jpeg: GpuJpeg,
+    no_h264: bool,
 }
 
 /// What the fake's encoders do with a camera JPEG.
@@ -108,6 +109,15 @@ impl FakeCallEncoders {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Encoders for VP8 alone.
+    #[must_use]
+    pub fn without_h264() -> Self {
+        Self {
+            no_h264: true,
+            ..Self::default()
+        }
     }
 
     /// Encoders on a GPU that takes a camera's JPEG as it is.
@@ -158,6 +168,9 @@ impl CallEncoders for FakeCallEncoders {
         config: CallVideoConfig,
     ) -> Result<Box<dyn CallVideoEncoder>, EncoderError> {
         match config.codec {
+            codec @ VideoCodec::H264 if self.no_h264 => {
+                return Err(EncoderError::UnsupportedCodec { codec });
+            }
             VideoCodec::Vp8 | VideoCodec::H264 => {}
             codec @ (VideoCodec::Vp9 | VideoCodec::Av1) => {
                 return Err(EncoderError::UnsupportedCodec { codec });

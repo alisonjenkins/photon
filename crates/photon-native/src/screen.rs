@@ -27,6 +27,7 @@
 use std::sync::Arc;
 
 use photon_core::call::video_quality::VideoQualityControl;
+use photon_platform::ScreenCaptureBackend;
 use photon_platform::call_media::TrackKind;
 use photon_types::CorrelationId;
 
@@ -43,6 +44,13 @@ pub fn backends(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> Screen
         return synthetic::backends();
     }
     platform(id, quality)
+}
+
+/// Captures the screen for a video that is sent to a chat. `None` on X11, which has nothing that
+/// lets the user pick a screen.
+#[must_use]
+pub fn for_recording(quality: Arc<VideoQualityControl>) -> Option<Arc<dyn ScreenCaptureBackend>> {
+    crate::wayland_session().then(|| backends(&CorrelationId::default(), quality).capture)
 }
 
 fn platform(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> ScreenBackends {

@@ -13,6 +13,7 @@ use photon_client::TimelineItem;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
 use photon_iced::composer::ComposerMsg;
+use photon_iced::jump::BACK_TO_REPLY;
 use photon_iced::jump::LOAD_NEWER;
 use photon_iced::jump::SHOW_LATEST;
 use photon_iced::shell::MESSAGE_NOT_FOUND;
@@ -102,6 +103,26 @@ fn the_pill_goes_back_to_the_newest_messages() {
 
     assert!(shows(&shell, "that one"), "the newest messages do not show");
     assert!(!shows(&shell, SHOW_LATEST), "the pill stays");
+}
+
+#[test]
+fn after_a_quote_there_is_a_way_back_to_the_reply() {
+    let mut shell = opened(rooms("4"), "General");
+    click(&mut shell, QUOTE);
+
+    click(&mut shell, BACK_TO_REPLY);
+
+    assert!(shows(&shell, "that one"), "the reply is not on screen");
+    assert!(!shows(&shell, "old 4"));
+    assert!(!shows(&shell, BACK_TO_REPLY), "there is nothing more to go back to");
+}
+
+#[test]
+fn a_link_to_a_message_has_no_reply_to_go_back_to() {
+    let mut shell = opened(rooms("4"), "General");
+    send(&mut shell, open_link("https://matrix.to/#/!general:example.org/$m4"));
+    assert!(shows(&shell, SHOW_LATEST));
+    assert!(!shows(&shell, BACK_TO_REPLY));
 }
 
 #[test]

@@ -35,6 +35,7 @@ impl<P> Core<P> {
         self.leave.clear();
         self.media.stop_playing();
         self.media.recorder.discard();
+        self.media.texts.clear();
         self.link_previews.clear();
         self.report.close();
         self.moderation.close();
@@ -83,6 +84,7 @@ impl<P> Core<P> {
         self.ringing.offer_cut_off(None);
         self.outgoing.over();
         drop(self.device_check.close());
+        self.media.films.discard();
     }
 }
 

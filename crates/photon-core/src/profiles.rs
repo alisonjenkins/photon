@@ -8,6 +8,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use photon_client::SeenPresence;
+use photon_api::profiles::GameAccount;
 use photon_api::profiles::{MutualRoom, Presence, ProfileCardVm, StatusVm};
 use photon_api::rooms::{RoomKind, RoomRow};
 use photon_api::{Observable, RoomId, UserId};
@@ -443,6 +444,14 @@ fn card_of(state: &State) -> Option<ProfileCardVm> {
         card.avatar = profile.avatar.as_deref().map(Into::into);
         card.banner = profile.banner.as_deref().map(Into::into);
         card.about = profile.about.as_deref().map(Into::into);
+        card.game_accounts = profile
+            .game_accounts
+            .iter()
+            .map(|account| GameAccount {
+                service: account.service.as_str().into(),
+                name: account.name.as_str().into(),
+            })
+            .collect();
         card.pronouns = profile.pronouns.as_deref().map(Into::into);
         card.time_zone = profile.time_zone.as_deref().map(Into::into);
         card.local_time = profile

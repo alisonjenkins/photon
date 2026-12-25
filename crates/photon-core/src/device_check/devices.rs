@@ -222,7 +222,7 @@ impl Preview {
             .name("camera-check".to_owned())
             .spawn(move || {
                 while let Some(picture) = queue.pop() {
-                    if let Some(picture) = shown(&*encoders, &mut effect, picture) {
+                    if let Some(picture) = camera_picture(&*encoders, &mut effect, picture) {
                         slot.put(picture);
                     }
                 }
@@ -252,7 +252,7 @@ impl Drop for Preview {
 }
 
 /// `picture` as the call would send it; `None` for a JPEG that is corrupt.
-fn shown(
+pub fn camera_picture(
     encoders: &dyn CallEncoders,
     effect: &mut CameraEffectRunner,
     picture: VideoPicture,

@@ -40,6 +40,7 @@ mod export;
 pub mod export_file;
 pub mod file_uri;
 mod find_server;
+mod flac;
 pub mod formatted;
 mod forum;
 mod forward;
@@ -81,6 +82,7 @@ pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
 mod ogg_opus;
+mod ogg_vorbis;
 pub mod outside_keys;
 mod online_waits;
 mod own_reactions;
@@ -160,6 +162,7 @@ pub mod sounds;
 mod source;
 mod space_folders;
 pub mod speakers;
+mod speech_model;
 mod spelling;
 pub mod store_lock;
 mod status_end;
@@ -177,11 +180,14 @@ mod unread;
 pub mod unreadable;
 mod vault;
 pub mod verify_user;
+mod video_recording;
 mod videos;
 mod visits;
 pub mod voice;
 mod voice_recording;
+mod voice_texts;
 pub mod watch_calm;
+mod wav;
 mod watch_together;
 mod webm;
 
@@ -699,15 +705,15 @@ impl<P> Core<P> {
         self.calls.recording().use_recorder(recorder);
     }
 
-    /// Write down calls with `captioner`, and offer to.
-    pub fn use_captioner(&self, captioner: Arc<dyn photon_platform::captions::Captioner>) {
-        let settings = Arc::clone(&self.settings);
-        self.calls.captions().use_captioner(captioner, settings);
-    }
-
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Record videos of the screen with `screen`, and offer to.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn use_screen_recording(&self, screen: Arc<dyn photon_platform::ScreenCaptureBackend>) {
+        self.media.films.use_screen(screen);
     }
 
     /// Turn down what `apps` play while people in a call speak, and offer to.

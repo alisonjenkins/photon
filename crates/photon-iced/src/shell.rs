@@ -87,6 +87,7 @@ use crate::explore::ExploreMsg;
 use crate::export::ExportMsg;
 use crate::image_viewer::ViewerMsg;
 use crate::video_messages::VideoMsg;
+use crate::video_recording::VideoRecordingMsg;
 use crate::voice_messages::VoiceMessageMsg;
 use crate::voice_recording::VoiceRecordingMsg;
 use crate::image_viewer::viewer_key;
@@ -279,6 +280,7 @@ mod unreadable;
 mod unsent;
 mod visibility;
 mod video_messages;
+mod video_recording;
 mod visits;
 mod voice;
 mod voice_messages;
@@ -346,6 +348,8 @@ pub enum Message {
     Composer(ComposerMsg),
     /// Copy a link to the call this device is in.
     CopyCallLink,
+    /// Copy what someone is called on a game service, from their profile card.
+    CopyGameName(Arc<str>),
     /// The core published something new.
     CoreChanged,
     /// Make a new account on the homeserver's own page.
@@ -601,6 +605,7 @@ pub enum Message {
     Unreadable(UnreadableMsg),
     /// Something on the picture viewer.
     Video(VideoMsg),
+    VideoRecording(VideoRecordingMsg),
     Viewer(ViewerMsg),
     /// The mouse's back or forward button, and the window it was pressed in.
     VisitButton(Visit, window::Id),
@@ -964,6 +969,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Command(message) => self.command(message),
             Message::Composer(message) => self.compose(message),
             Message::CopyCallLink => self.copy_call_link(),
+            Message::CopyGameName(name) => iced::clipboard::write(name.to_string()).discard(),
             Message::CoreChanged => self.core_changed(),
             Message::CreateAccount => self.submit_sso(true),
             Message::DeclineCall(room) => self.decline_call(&room),
@@ -1090,6 +1096,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::UnreadFrom(event) => self.mark_unread_from(&event),
             Message::Unreadable(message) => self.unreadable(message),
             Message::Video(message) => self.video_message(message),
+            Message::VideoRecording(message) => self.video_recording(message),
             Message::Viewer(message) => self.viewer(message),
             Message::VisitButton(visit, window) => self.visit_button(visit, window),
             Message::VisitRoom(visit) => self.visit_room(visit),

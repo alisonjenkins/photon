@@ -70,6 +70,7 @@ impl<P: CallsPort> CallApi for Core<P> {
     fn show_frames(&self, sink: &mut impl FrameSink) {
         self.calls.show_frames(sink);
         self.device_check.show_frames(sink);
+        self.media.films.show_frames(sink);
     }
 
     fn show_tile_sights(&self, sights: &[(FrameTarget, TileSight)]) {

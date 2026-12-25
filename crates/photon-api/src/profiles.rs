@@ -59,6 +59,23 @@ pub struct MutualRoom {
     pub name: Arc<str>,
 }
 
+/// An account someone says they have on a game service. Nobody checks that it is theirs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameAccount {
+    /// Such as `Steam`.
+    pub service: Arc<str>,
+    /// What they are called there.
+    pub name: Arc<str>,
+}
+
+impl GameAccount {
+    /// The account as a card shows it and the editor takes it: `Steam: Ada`.
+    #[must_use]
+    pub fn line(&self) -> String {
+        format!("{}: {}", self.service, self.name)
+    }
+}
+
 /// The open profile card. Fields the person has not set are `None`; a GUI leaves no space
 /// for them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,6 +98,8 @@ pub struct ProfileCardVm {
     /// is nothing to wait for, as when they are online or their server will not say.
     pub tell_when_online: Option<bool>,
     pub about: Option<Arc<str>>,
+    /// The game accounts they list, in their order.
+    pub game_accounts: Arc<[GameAccount]>,
     /// Plain text such as `she/her`.
     pub pronouns: Option<Arc<str>>,
     /// An IANA zone name such as `Europe/London`.
@@ -111,6 +130,7 @@ impl ProfileCardVm {
             presence: None,
             tell_when_online: None,
             about: None,
+            game_accounts: Arc::new([]),
             pronouns: None,
             time_zone: None,
             local_time: None,
@@ -140,6 +160,8 @@ pub enum ProfileEdit {
     /// An IANA zone name such as `Europe/London`.
     TimeZone(Option<String>),
     About(Option<String>),
+    /// One or more of `Steam: Ada`, with commas between them.
+    GameAccounts(Option<String>),
     /// Plain text such as `she/her`, at most 40 characters.
     Pronouns(Option<String>),
     /// Both parts unset removes the status.
@@ -159,6 +181,7 @@ impl fmt::Debug for ProfileEdit {
             Self::DisplayName(_) => "DisplayName",
             Self::TimeZone(_) => "TimeZone",
             Self::About(_) => "About",
+            Self::GameAccounts(_) => "GameAccounts",
             Self::Pronouns(_) => "Pronouns",
             Self::Status { .. } => "Status",
             Self::Picture(_) => "Picture",
@@ -175,17 +198,19 @@ pub enum ProfileDraftField {
     StatusEmoji,
     StatusText,
     About,
+    GameAccounts,
     TimeZone,
 }
 
 impl ProfileDraftField {
     /// The fields in the order the editor lists them.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Name,
         Self::Pronouns,
         Self::StatusEmoji,
         Self::StatusText,
         Self::About,
+        Self::GameAccounts,
         Self::TimeZone,
     ];
 
@@ -198,6 +223,7 @@ impl ProfileDraftField {
             Self::StatusEmoji => "Status emoji",
             Self::StatusText => "Status",
             Self::About => "About me",
+            Self::GameAccounts => "Game accounts",
             Self::TimeZone => "Time zone",
         }
     }
@@ -211,6 +237,7 @@ impl ProfileDraftField {
             Self::StatusEmoji => "🌴",
             Self::StatusText => "What are you up to?",
             Self::About => "A little about you",
+            Self::GameAccounts => "Steam: Ada, Xbox: Ada99",
             Self::TimeZone => "Europe/London",
         }
     }
@@ -225,6 +252,7 @@ pub struct ProfileDraft {
     pub status_emoji: String,
     pub status_text: String,
     pub about: String,
+    pub game_accounts: String,
     pub time_zone: String,
 }
 
@@ -242,6 +270,12 @@ impl ProfileDraft {
             status_emoji: own(status.and_then(|status| status.emoji.as_ref())),
             status_text: own(status.and_then(|status| status.text.as_ref())),
             about: own(card.about.as_ref()),
+            game_accounts: card
+                .game_accounts
+                .iter()
+                .map(GameAccount::line)
+                .collect::<Vec<_>>()
+                .join(", "),
             time_zone: own(card.time_zone.as_ref()),
         }
     }
@@ -255,6 +289,7 @@ impl ProfileDraft {
             ProfileDraftField::StatusEmoji => &self.status_emoji,
             ProfileDraftField::StatusText => &self.status_text,
             ProfileDraftField::About => &self.about,
+            ProfileDraftField::GameAccounts => &self.game_accounts,
             ProfileDraftField::TimeZone => &self.time_zone,
         }
     }
@@ -267,6 +302,7 @@ impl ProfileDraft {
             ProfileDraftField::StatusEmoji => &mut self.status_emoji,
             ProfileDraftField::StatusText => &mut self.status_text,
             ProfileDraftField::About => &mut self.about,
+            ProfileDraftField::GameAccounts => &mut self.game_accounts,
             ProfileDraftField::TimeZone => &mut self.time_zone,
         }
     }
@@ -291,6 +327,9 @@ impl ProfileDraft {
         }
         if self.about != shown.about {
             edits.push(ProfileEdit::About(some(&self.about)));
+        }
+        if self.game_accounts != shown.game_accounts {
+            edits.push(ProfileEdit::GameAccounts(some(&self.game_accounts)));
         }
         if self.time_zone != shown.time_zone {
             edits.push(ProfileEdit::TimeZone(some(&self.time_zone)));
@@ -324,6 +363,8 @@ pub enum ProfileSaveFailure {
     },
     /// The time zone is not a zone name. Never sent.
     NotATimeZone,
+    /// A game account is not a service and a name. Never sent.
+    NotGameAccounts,
     /// The day a status is to end is not a day ahead. Never sent.
     NotADayAhead,
     /// The file is not a picture other clients show. Never sent.
@@ -344,6 +385,9 @@ impl std::fmt::Display for ProfileSaveFailure {
         match self {
             Self::TooLong { field, max } => write!(f, "{field} is longer than {max} allows"),
             Self::NotATimeZone => f.write_str("That is not a time zone, such as Europe/London"),
+            Self::NotGameAccounts => {
+                f.write_str("Write each game account as Steam: Ada, with a comma between them")
+            }
             Self::NotADayAhead => {
                 f.write_str("Write the day you are back as 2027-01-04, and after today")
             }
@@ -572,6 +616,26 @@ mod draft_tests {
                 },
                 ProfileEdit::TimeZone(Some(String::new())),
             ]
+        );
+    }
+
+    #[test]
+    fn game_accounts_are_edited_as_one_line() {
+        let account = |service: &str, name: &str| GameAccount {
+            service: service.into(),
+            name: name.into(),
+        };
+        let card = ProfileCardVm {
+            game_accounts: Arc::new([account("Steam", "Ali"), account("Xbox", "Ali99")]),
+            ..me()
+        };
+        let shown = ProfileDraft::of(&card);
+        assert_eq!(shown.game_accounts, "Steam: Ali, Xbox: Ali99");
+        let mut typed = shown.clone();
+        typed.field_mut(ProfileDraftField::GameAccounts).clear();
+        assert_eq!(
+            typed.edits_from(&shown),
+            [ProfileEdit::GameAccounts(Some(String::new()))]
         );
     }
 
