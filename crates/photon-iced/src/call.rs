@@ -67,6 +67,7 @@ impl CallView for CallArea {
         }
         self.stage.show_marks(&call.share_marks);
         self.stage.show_notices(&call.unsupported);
+        self.stage.set_previewed(call.share_preview.clone());
         self.stage.show_volumes(&call.volumes);
         self.stage.show_paused(&call.paused);
         self.stage.set_own_camera(call.own_camera.clone());

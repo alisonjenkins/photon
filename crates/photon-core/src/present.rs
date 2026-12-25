@@ -117,9 +117,15 @@ pub fn content_text(content: &ItemContent, sender: &str) -> String {
             name,
             caption: Some(caption),
             ..
+        }
+        | ItemContent::Video {
+            name,
+            caption: Some(caption),
+            ..
         } => format!("{name}: {caption}"),
         ItemContent::Sticker { body, .. } => format!("Sticker: {body}"),
         ItemContent::Voice { .. } => "Voice message".to_owned(),
+        ItemContent::Video { name, .. } => format!("Video: {name}"),
         ItemContent::File { name, .. } => format!("File: {name}"),
         ItemContent::Poll(poll) => crate::polls::poll_text(poll),
         ItemContent::Unsupported { event_type } if event_type == "redacted" => {
@@ -162,6 +168,9 @@ fn known_text(event_type: &str, sender: &str) -> Option<String> {
 const OPEN_NEW_ROOM: &str = "Open the new room";
 /// The end of the first notice in a room that replaced another, which links to that one.
 const OPEN_OLD_ROOM: &str = "See older messages";
+
+/// The largest video that plays, in bytes: all of it is in memory while it does.
+const LARGEST_VIDEO: u64 = 200 * 1024 * 1024;
 
 /// How much of a new topic its notice quotes, in characters.
 const TOPIC_CHARS: usize = 80;
@@ -470,7 +479,32 @@ pub fn attachment_of(content: &ItemContent) -> Option<Attachment> {
             length: *length,
             loudness: loudness.iter().copied().map(Loudness::new).collect(),
         }),
-        ItemContent::File {
+        ItemContent::Video {
+            name,
+            caption,
+            size,
+            media,
+            width,
+            height,
+            length,
+        } if size.is_none_or(|size| size <= LARGEST_VIDEO) => Some(Attachment::Video {
+            name: name.as_str().into(),
+            size: *size,
+            key: media.key().into(),
+            caption: caption.as_deref().map(Into::into),
+            width: *width,
+            height: *height,
+            length: *length,
+            pictured: media.has_thumbnail(),
+        }),
+        ItemContent::Video {
+            name,
+            caption,
+            size,
+            media,
+            ..
+        }
+        | ItemContent::File {
             name,
             size,
             media,

@@ -42,6 +42,11 @@ const LONGEST_WAIT: Duration = Duration::from_mins(1);
 /// The shortest wait, as no timer can wait for nothing.
 const SHORTEST_WAIT: Duration = Duration::from_millis(50);
 
+/// How long to wait at `now` before looking whether what is due `at` is.
+pub(super) fn until(at: u64, now: u64) -> Duration {
+    Duration::from_millis(at.saturating_sub(now)).clamp(SHORTEST_WAIT, LONGEST_WAIT)
+}
+
 /// Write down what waits. `false` when that failed; an account that signed out needs nothing.
 async fn write_down<P: ScheduledPort + Sync>(shared: &ScheduledShared, port: &P, session: u64) -> bool {
     let writing = shared.writing.lock().await;
@@ -223,8 +228,7 @@ impl<P: ScheduledPort + Clone + Send + Sync + 'static> ScheduledApi for Core<P> 
     }
 
     fn next_scheduled(&self) -> Option<Duration> {
-        let left = self.scheduled.next()?.saturating_sub(self.scheduled.now());
-        Some(Duration::from_millis(left).clamp(SHORTEST_WAIT, LONGEST_WAIT))
+        Some(until(self.scheduled.next()?, self.scheduled.now()))
     }
 
     fn send_due(&self, _: &Session<SignedIn>) -> BoxFuture<()> {

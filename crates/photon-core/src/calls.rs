@@ -762,6 +762,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         second_device: detail.second_device,
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
+        share_preview: detail.remote.previewing.as_deref().map(UserId::new),
         share_watchers: detail
             .share_watchers
             .iter()

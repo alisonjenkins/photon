@@ -96,6 +96,14 @@ impl<P> ShareApi for Core<P> {
             watched,
         });
     }
+
+    #[tracing::instrument(name = "share.preview", skip_all, fields(%user, on = on))]
+    fn preview_share(&self, _call: &Call<Joined>, user: &UserId, on: bool) {
+        self.calls.send(CallControlRequest::PreviewShare {
+            user_id: user.as_str().to_owned(),
+            on,
+        });
+    }
 }
 
 /// The kind of audio scope, for the log: an application's name stays out of it.

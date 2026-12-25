@@ -92,6 +92,11 @@ pub enum CallControlRequest {
         user_id: String,
         watched: bool,
     },
+    /// Show `user_id`'s screen share without its sound for a moment, or stop.
+    PreviewShare {
+        user_id: String,
+        on: bool,
+    },
     /// Receive the paused `track` of `user_id` again, on each of their devices.
     RetryPaused {
         user_id: String,
@@ -1087,6 +1092,10 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             }
             CallControlRequest::WatchShare { user_id, watched } => {
                 session.watch_share(&user_id, watched).await;
+                Ok(())
+            }
+            CallControlRequest::PreviewShare { user_id, on } => {
+                session.preview_share(&user_id, on, now).await;
                 Ok(())
             }
             CallControlRequest::RetryPaused { user_id, track } => {

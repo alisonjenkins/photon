@@ -175,6 +175,10 @@ impl ShareApi for Fake {
         self.core.watch_share(call, user, watched);
     }
 
+    fn preview_share(&self, call: &Call<Joined>, user: &UserId, on: bool) {
+        self.core.preview_share(call, user, on);
+    }
+
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool) {
         self.core.set_follow_active_tab(call, on);
     }

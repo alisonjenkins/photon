@@ -295,6 +295,9 @@ pub struct CallVm {
     pub obs_endpoint: Option<ObsEndpointVm>,
     /// The screens other people share now, sorted by user.
     pub remote_shares: Arc<[RemoteShareVm]>,
+    /// Whose share is shown for a look before it is watched. Its picture arrives like that of a
+    /// watched one, and belongs beside the offer to watch it and not among the tiles.
+    pub share_preview: Option<UserId>,
     /// Low bandwidth mode is on in the running call: nobody else's camera is received.
     pub cameras_held: bool,
     /// Who watches this device's own share, sorted; empty while nothing is shared. Only

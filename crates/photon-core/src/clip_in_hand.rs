@@ -1,4 +1,4 @@
-//! The voice message in hand: fetched, read, and played by the platform's player.
+//! The voice message or the video in hand: fetched, read, and played by the platform's player.
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -10,6 +10,7 @@ use photon_api::Observable;
 use photon_api::media::MediaKey;
 use photon_api::voice_messages::VoicePlaying;
 use photon_api::voice_messages::VoiceState;
+use photon_platform::voice_player::TellVoice;
 use photon_platform::voice_player::VoiceClip;
 use photon_platform::voice_player::VoicePlayer;
 use photon_platform::voice_player::VoiceProgress;
@@ -17,37 +18,72 @@ use photon_platform::voice_player::VoiceRun;
 
 use crate::request_ui_wake;
 
-struct InHand {
+/// What can be in hand.
+pub trait Clip: Clone + Send + 'static {
+    type Player: ?Sized + Send + Sync;
+
+    /// What it is called in the log.
+    const NAME: &'static str;
+
+    fn lasts(&self) -> Duration;
+
+    fn play(self, player: &Self::Player, from: Duration, tell: TellVoice) -> VoiceRun;
+}
+
+impl Clip for VoiceClip {
+    type Player = dyn VoicePlayer;
+
+    const NAME: &'static str = "voice message";
+
+    fn lasts(&self) -> Duration {
+        Self::lasts(self)
+    }
+
+    fn play(self, player: &Self::Player, from: Duration, tell: TellVoice) -> VoiceRun {
+        player.play(self, from, tell)
+    }
+}
+
+struct InHand<C> {
     /// Which asking this is: what an earlier one still says is not heard.
     turn: u64,
     shown: VoicePlaying,
-    clip: Option<VoiceClip>,
-    /// The sound, which stops when this goes.
+    clip: Option<C>,
+    /// The playing, which stops when this goes.
     run: Option<VoiceRun>,
 }
 
-#[derive(Default)]
-struct Held {
+struct Held<C: Clip> {
     turns: u64,
-    in_hand: Option<InHand>,
-    player: Option<Arc<dyn VoicePlayer>>,
+    in_hand: Option<InHand<C>>,
+    player: Option<Arc<C::Player>>,
+}
+
+impl<C: Clip> Default for Held<C> {
+    fn default() -> Self {
+        Self {
+            turns: 0,
+            in_hand: None,
+            player: None,
+        }
+    }
 }
 
 /// What an asking to play leads to.
 pub enum Asked {
     /// It plays already, or cannot.
     Done,
-    /// Its file is wanted, for [`VoiceMessages::fetched`] with this turn.
+    /// Its file is wanted, for [`ClipInHand::fetched`] with this turn.
     Fetch(u64),
 }
 
-/// The one voice message in hand, and what plays it.
-pub struct VoiceMessages {
-    held: Mutex<Held>,
+/// The one voice message or video in hand, and what plays it.
+pub struct ClipInHand<C: Clip> {
+    held: Mutex<Held<C>>,
     seen: Arc<Observable<Option<VoicePlaying>>>,
 }
 
-impl Default for VoiceMessages {
+impl<C: Clip> Default for ClipInHand<C> {
     fn default() -> Self {
         Self {
             held: Mutex::default(),
@@ -56,13 +92,13 @@ impl Default for VoiceMessages {
     }
 }
 
-impl VoiceMessages {
-    fn held(&self) -> MutexGuard<'_, Held> {
+impl<C: Clip> ClipInHand<C> {
+    fn held(&self) -> MutexGuard<'_, Held<C>> {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Change what is in hand, and show it when it differs.
-    fn change<T>(&self, change: impl FnOnce(&mut Held) -> T) -> T {
+    fn change<T>(&self, change: impl FnOnce(&mut Held<C>) -> T) -> T {
         let mut held = self.held();
         let value = change(&mut held);
         let shown = held.in_hand.as_ref().map(|in_hand| in_hand.shown.clone());
@@ -74,7 +110,7 @@ impl VoiceMessages {
         value
     }
 
-    pub fn use_player(&self, player: Arc<dyn VoicePlayer>) {
+    pub fn use_player(&self, player: Arc<C::Player>) {
         self.held().player = Some(player);
     }
 
@@ -119,7 +155,7 @@ impl VoiceMessages {
     }
 
     /// The file asked for in `turn` is here and read, or is not to be had.
-    pub fn fetched(this: &Arc<Self>, turn: u64, clip: Option<VoiceClip>) {
+    pub fn fetched(this: &Arc<Self>, turn: u64, clip: Option<C>) {
         this.for_turn(turn, |in_hand| {
             if let Some(clip) = clip {
                 in_hand.shown.length = Some(clip.lasts());
@@ -132,7 +168,7 @@ impl VoiceMessages {
     }
 
     /// Change what is in hand, if it is still the one asked for in `turn`.
-    fn for_turn(&self, turn: u64, change: impl FnOnce(&mut InHand)) {
+    fn for_turn(&self, turn: u64, change: impl FnOnce(&mut InHand<C>)) {
         self.change(|held| {
             if let Some(in_hand) = held.in_hand.as_mut().filter(|now| now.turn == turn) {
                 change(in_hand);
@@ -154,8 +190,8 @@ impl VoiceMessages {
         };
         let weak = Arc::downgrade(this);
         // Not under the lock: a player may tell of its progress before it returns.
-        let run = player.play(
-            clip,
+        let run = clip.play(
+            &player,
             from,
             Arc::new(move |progress| {
                 if let Some(this) = weak.upgrade() {
@@ -181,7 +217,7 @@ impl VoiceMessages {
         self.for_turn(turn, |in_hand| match progress {
             VoiceProgress::At(at) => in_hand.shown.at = at,
             VoiceProgress::Failed | VoiceProgress::Ended => {
-                tracing::warn!("a voice message could not be played");
+                tracing::warn!("a {} could not be played", C::NAME);
                 in_hand.shown.state = VoiceState::Failed;
                 in_hand.run = None;
             }
@@ -202,6 +238,14 @@ impl VoiceMessages {
                 }
             }
         });
+    }
+
+    /// What is in hand, with its clip once that is here.
+    pub fn now(&self) -> Option<(MediaKey, Option<C>)> {
+        self.held()
+            .in_hand
+            .as_ref()
+            .map(|in_hand| (in_hand.shown.key.clone(), in_hand.clip.clone()))
     }
 
     /// Stop, and hold none.

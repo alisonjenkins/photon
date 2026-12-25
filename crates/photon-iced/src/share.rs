@@ -7,19 +7,27 @@
 
 use iced::Element;
 use iced::Widget as _;
-use iced::widget::{column, container, row, text};
+use iced::widget::{column, container, row, shader, text};
 use photon_api::UserId;
 use photon_api::calls::CallVm;
+use photon_api::frames::VideoTrack;
 use photon_api::frontend::ScreenShareView;
 use photon_api::share::{RemoteShareVm, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
 use photon_api::share_cut::ShareSends;
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
+use crate::tile::VideoTile;
+use crate::video::VideoFrames;
+
+/// The size a previewed share is drawn in on its card: enough to tell what is shared.
+const PREVIEW_SIZE: (f32, f32) = (400.0, 225.0);
 
 /// What the user pressed in a share prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShareMsg {
+    /// Look at the share of this person before watching it, or stop.
+    Preview(UserId, bool),
     /// Start or stop watching the share of this person.
     Watch(UserId, bool),
 }
@@ -45,12 +53,13 @@ impl ShareArea {
     }
 
     /// A card for each of `call`'s shares to watch, why the user's share is not live, and what
-    /// it sends: or nothing at all.
+    /// it sends: or nothing at all. `frames` has the picture of a share being previewed.
     #[must_use]
-    pub fn view<'a>(&self, call: &CallVm) -> Element<'a, Message> {
+    pub fn view<'a>(&self, call: &CallVm, frames: &VideoFrames) -> Element<'a, Message> {
         let mut area = column![].spacing(8);
         for share in call.remote_shares.iter() {
-            area = area.push(offer(share));
+            let previewed = call.share_preview.as_ref() == Some(&share.user);
+            area = area.push(offer(share, previewed.then_some(frames)));
         }
         if let Some(line) = self.prompt.as_ref().map(prompt_line) {
             area = area.push(text(line).boxed());
@@ -72,8 +81,9 @@ impl ScreenShareView for ShareArea {
     }
 }
 
-/// A card above the stage, because a new share must not be missed.
-fn offer<'a>(share: &RemoteShareVm) -> Element<'a, Message> {
+/// A card above the stage, because a new share must not be missed. `preview` has the share's
+/// picture while it is previewed.
+fn offer<'a>(share: &RemoteShareVm, preview: Option<&VideoFrames>) -> Element<'a, Message> {
     let (line, label, watch) = if share.sound_only {
         sound_offer(share)
     } else if share.watching {
@@ -89,19 +99,65 @@ fn offer<'a>(share: &RemoteShareVm) -> Element<'a, Message> {
             true,
         )
     };
-    let button = focusable_button(
+    let watch_button = focusable_button(
         text(label),
         Message::Share(ShareMsg::Watch(share.user.clone(), watch)),
     )
     .padding([6, 14])
     .style(crate::look::primary);
-    container(
-        row![text(line).size(crate::look::size::TITLE), button]
-            .spacing(16)
-            .align_y(iced::Alignment::Center),
-    )
-    .padding(12)
-    .style(crate::look::raised)
+    let mut line = row![text(line).size(crate::look::size::TITLE)]
+        .spacing(16)
+        .align_y(iced::Alignment::Center);
+    // A share that is only sound has no picture to preview.
+    if !(share.watching || share.sound_only) {
+        let (label, on) = if preview.is_some() {
+            ("Stop preview", false)
+        } else {
+            ("Preview", true)
+        };
+        let press = Message::Share(ShareMsg::Preview(share.user.clone(), on));
+        line = line.push(
+            focusable_button(text(label), press)
+                .padding([6, 14])
+                .style(crate::look::secondary)
+                .boxed(),
+        );
+    }
+    let mut card = column![line.push(watch_button.boxed())].spacing(12);
+    if let Some(frames) = preview {
+        card = card.push(preview_picture(&share.user, frames));
+    }
+    container(card)
+        .padding(12)
+        .style(crate::look::raised)
+        .boxed()
+}
+
+/// What `user` shares now, or that its picture is on the way.
+fn preview_picture<'a>(user: &UserId, frames: &VideoFrames) -> Element<'a, Message> {
+    let picture = frames
+        .pictures()
+        .find(|(target, _)| target.track == VideoTrack::Screen && &target.user == user);
+    let inside: Element<'a, Message> = picture.map_or_else(
+        || {
+            text("Waiting for the picture…")
+                .size(crate::look::size::BODY)
+                .color(crate::look::TEXT_2)
+                .boxed()
+        },
+        |(target, picture)| {
+            let tile = VideoTile::new(target.clone(), picture.clone(), frames.gpu().clone());
+            shader(tile)
+                .width(iced::Length::Fill)
+                .height(iced::Length::Fill)
+                .boxed()
+        },
+    );
+    let (width, height) = PREVIEW_SIZE;
+    container(inside)
+        .center_x(width)
+        .center_y(height)
+        .style(crate::look::island)
         .boxed()
 }
 
@@ -220,7 +276,7 @@ mod tests {
         assert_eq!(area.shown_share(), Some(&live));
         assert_eq!(area.shown_prompt(), Some(&SharePromptVm::StartFailed));
         {
-            let mut ui = simulator(area.view(&call));
+            let mut ui = simulator(area.view(&call, &VideoFrames::default()));
             assert!(ui.find(indicator_line(&live).as_str()).is_ok());
             assert!(ui.find(prompt_line(&SharePromptVm::StartFailed)).is_ok());
         }
@@ -228,7 +284,7 @@ mod tests {
         area.show_share_prompt(None);
         assert_eq!(area.shown_share(), None);
         assert_eq!(area.shown_prompt(), None);
-        let mut ui = simulator(area.view(&call));
+        let mut ui = simulator(area.view(&call, &VideoFrames::default()));
         assert!(ui.find(indicator_line(&live).as_str()).is_err());
         assert!(ui.find(prompt_line(&SharePromptVm::StartFailed)).is_err());
     }
@@ -260,7 +316,7 @@ mod tests {
             .into(),
             ..CallVm::default()
         };
-        let mut ui = simulator(area.view(&call));
+        let mut ui = simulator(area.view(&call, &VideoFrames::default()));
         assert!(ui.find("@bob:example.org is sharing their screen").is_ok());
         assert!(ui.find("Watch").is_ok());
     }
