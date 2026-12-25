@@ -75,7 +75,7 @@ impl VideoPlayer for SandboxedVideoPlayer {
             .name("video".to_owned())
             .spawn(move || {
                 let _alone = speaker.lock().unwrap_or_else(PoisonError::into_inner);
-                let decoders = SandboxedDecoders::for_this_system();
+                let decoders = SandboxedDecoders::for_files();
                 let played = Playing {
                     clip: &clip,
                     from,

@@ -1,7 +1,6 @@
 //! How much of the decoders' time one track takes.
 //!
-//! A packet that is slow to decode crashes nothing and may well be refused, so counting
-//! crashes never catches a stream made of them. While it shares a child, everyone else waits.
+//! While a track shares a child, everyone else waits for its packets.
 
 use std::time::{Duration, Instant};
 

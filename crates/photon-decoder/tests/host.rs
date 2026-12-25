@@ -590,6 +590,17 @@ fn a_track_that_takes_all_the_time_gets_its_own_child_and_is_then_paused() {
     assert!(shows(&mut slow, KEYFRAME));
 }
 
+/// A file is decoded as fast as it goes up to where playing starts.
+#[test]
+fn a_file_may_take_all_the_time() {
+    let bench = Bench::new();
+    let mut file = bench.host.for_files().track(TrackCodec::H264File);
+    for _ in 0..100 {
+        let _ = file.decode(SLOW);
+    }
+    assert_eq!(file.state(), TrackState::Shared);
+}
+
 #[test]
 fn publishing_again_does_not_give_a_slow_stream_more_time() {
     let bench = Bench::new();

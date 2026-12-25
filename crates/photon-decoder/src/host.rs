@@ -373,6 +373,8 @@ struct Kit {
     sandbox: Arc<dyn DecoderSandbox>,
     clock: Clock,
     tally: Arc<Tally>,
+    /// Whether a track may take only its share of the time: see [`Spent`].
+    timed: bool,
 }
 
 struct Host {
@@ -612,7 +614,7 @@ impl Kit {
                 answer,
                 Answer::Decoded(Output::Picture(_) | Output::Lent(_))
             );
-        if track.spent.add(self.kind, took, picture_alone, now) {
+        if self.timed && track.spent.add(self.kind, took, picture_alone, now) {
             let was = track.state;
             track.overspent(now);
             tracing::warn!(
@@ -791,6 +793,16 @@ impl DecoderHost {
         Self::with_clock(sandbox, kind, Instant::now)
     }
 
+    /// This host for files the user plays. They are decoded as fast as it goes, to get to
+    /// where playing starts, and nobody else waits for them: no track is held to a share of
+    /// the time.
+    #[must_use]
+    pub fn for_files(mut self) -> Self {
+        self.lock().kit.timed = false;
+        self.kit.timed = false;
+        self
+    }
+
     /// A host that takes the time from `clock`.
     #[must_use]
     pub fn with_clock(
@@ -803,6 +815,7 @@ impl DecoderHost {
             sandbox,
             clock: Arc::new(clock),
             tally: Arc::default(),
+            timed: true,
         };
         let host = Host {
             kit: kit.clone(),
