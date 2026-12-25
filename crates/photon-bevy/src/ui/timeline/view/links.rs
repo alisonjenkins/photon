@@ -271,6 +271,7 @@ mod tests {
             start,
             end,
             href: "https://a.org".into(),
+            name: None,
         }
     }
 

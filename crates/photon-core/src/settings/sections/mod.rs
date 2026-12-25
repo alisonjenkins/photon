@@ -17,6 +17,7 @@ pub mod obs;
 #[cfg(not(target_arch = "wasm32"))]
 mod own_certificate;
 pub mod privacy;
+pub mod ring_ask;
 pub mod ring_speaker;
 pub mod search;
 pub mod shortcuts;

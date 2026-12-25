@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::sync::Weak;
 
 use matrix_sdk::Client;
 use matrix_sdk::ruma::push::{
@@ -24,6 +25,30 @@ pub struct PushRules(Arc<OnceCell<NotificationSettings>>);
 impl PushRules {
     async fn of(&self, client: &Client) -> &NotificationSettings {
         self.0.get_or_init(|| client.notification_settings()).await
+    }
+
+    /// These rules, for an event handler of the client they belong to. The handler must not keep
+    /// them, as they keep the client, and the client keeps the handler.
+    pub(crate) fn for_handler(&self) -> HandlerRules {
+        HandlerRules(Arc::downgrade(&self.0))
+    }
+}
+
+/// [`PushRules`] that end with their session.
+#[derive(Debug, Clone)]
+pub struct HandlerRules(Weak<OnceCell<NotificationSettings>>);
+
+impl HandlerRules {
+    /// Whether the user of `client` muted `user`.
+    pub async fn mute(&self, client: &Client, user: &str) -> bool {
+        let Some(rules) = self.0.upgrade().map(PushRules) else {
+            return false;
+        };
+        let rules = rules.of(client).await.ruleset().await;
+        rules
+            .override_
+            .iter()
+            .any(|rule| rule.enabled && mutes(rule) == Some(user))
     }
 }
 

@@ -37,6 +37,7 @@ impl<P> Core<P> {
         }
         self.replies.clear();
         self.kept_drafts.forget();
+        self.scheduled.forget();
     }
 }
 

@@ -16,6 +16,7 @@ use matrix_sdk::{Client, ThreadingSupport};
 use matrix_sdk_base::crypto::CollectStrategy;
 
 mod account_notify;
+mod addresses;
 mod ask_for_key;
 mod attachment;
 pub mod auth;
@@ -85,6 +86,7 @@ pub mod room_keys;
 mod room_marks;
 mod room_notify;
 mod rooms;
+mod scheduled;
 mod saved;
 mod search;
 mod send_queue;
@@ -109,6 +111,9 @@ pub use connection::{CertificateProblem, Connection};
 pub use own_certificate::{OwnCertificate, OwnCertificateError};
 pub use account_notify::{
     AccountNotifyError, PushRules, account_notify, change_account_notify,
+};
+pub use addresses::{
+    AddressChange, AddressEdit, AddressError, RoomAddresses, change_addresses, room_addresses,
 };
 pub use ask_for_key::KeyAsked;
 pub use ask_for_key::ask_for_key;
@@ -211,6 +216,12 @@ pub use rooms::{
     RoomVersions, ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
     map_sync_state,
 };
+pub use scheduled::KeptScheduledError;
+pub use scheduled::RoomText;
+pub use scheduled::SendToRoomError;
+pub use scheduled::keep_scheduled;
+pub use scheduled::kept_scheduled;
+pub use scheduled::send_to_room;
 pub use saved::{
     MOST_SAVED, SAVED_TYPE, SavedError, SavedMessage, SavedRef, saved_messages, saved_refs, set_saved,
 };

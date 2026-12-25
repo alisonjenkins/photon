@@ -16,10 +16,13 @@ use photon_client::{
 };
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionTarget;
+use crate::link_names::LinkNames;
 use crate::links::room_link;
 use crate::links::server_of;
 use photon_api::jump::Jump;
 use photon_api::jump::Past;
+use photon_api::observable::ObservableList;
+use photon_api::rooms::RoomRow;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::timeline::{
     EditFailed, FileToSend, MarkRead, MessageStyle, OutgoingMessage, OutgoingStatus, SendFileFailed,
@@ -143,6 +146,8 @@ struct State {
     held_unread: bool,
     /// Kept across rooms: a send outlives the room it started in.
     outgoing: OutgoingStatus,
+    /// What links to rooms read as.
+    names: LinkNames,
     /// The rows last published, so an unchanged message keeps its strings.
     rows: present::RowCache,
     /// How the rows tell the time.
@@ -229,6 +234,7 @@ impl TimelineShared {
         state.rows.set_clock(clock);
         state.rows.hide(state.hidden);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
+        state.names.tell(&mut rows);
         crate::call_story::tell(&mut rows, &state.items, state.direct, state.around.is_none());
         // An older part of the room says nothing about what is new, unless the user marked the
         // room unread from a message in it.
@@ -281,6 +287,7 @@ impl TimelineShared {
             ItemBody::Event(event) => match &event.content {
                 ItemContent::Image { media, .. }
                 | ItemContent::Sticker { media, .. }
+                | ItemContent::Voice { media, .. }
                 | ItemContent::File { media, .. }
                     if media.key() == key =>
                 {
@@ -308,11 +315,20 @@ impl TimelineShared {
             unread_at_open,
             outgoing: std::mem::take(&mut state.outgoing),
             asked: state.asked.saturating_add(1),
+            names: std::mem::take(&mut state.names),
             time: std::mem::take(&mut state.time),
             hidden: state.hidden,
             ..State::default()
         };
         self.publish(&mut state);
+    }
+
+    /// Name the links to the rooms of `list`. The rows are published again when a name changes.
+    pub fn name_links(&self, list: &ObservableList<RoomRow>) {
+        let mut state = self.lock();
+        if state.names.update(list) {
+            self.publish(&mut state);
+        }
     }
 
     /// Whether the account may delete other people's messages in the open room. Rows are built
@@ -700,8 +716,8 @@ impl TimelinePort for crate::client_port::RealPort {
 }
 
 impl<P: TimelinePort + Clone + Send + 'static> Core<P> {
-    /// Give the open room's rows what the room list knows for it: the account's power, and
-    /// whether it is a direct chat.
+    /// Give the open room's rows what the room list knows for it: the account's power, whether
+    /// it is a direct chat, and the names of the rooms its messages link to.
     fn sync_powers(&self) {
         let open = self.timeline.open();
         let redact_others = open
@@ -711,6 +727,8 @@ impl<P: TimelinePort + Clone + Send + 'static> Core<P> {
             .set_direct(open.is_some_and(|showing| self.rooms.is_direct(&showing.room)));
         self.timeline.set_redact_others(redact_others);
         self.thread.set_redact_others(redact_others);
+        self.timeline.name_links(self.rooms.list());
+        self.thread.name_links(self.rooms.list());
     }
 }
 
@@ -732,6 +750,40 @@ impl<P> Core<P> {
     }
 }
 
+/// `message` for `room`, as the client takes it.
+#[must_use]
+pub fn outgoing_text(room: String, message: OutgoingMessage) -> OutgoingText {
+    OutgoingText {
+        room_id: room,
+        body: message.body,
+        thread_root: message.thread_root.map(|id| id.to_string()),
+        in_reply_to: message.in_reply_to.map(|id| id.to_string()),
+        mentions: message
+            .mentions
+            .into_iter()
+            .map(|span| Mention {
+                target: match span.target {
+                    MentionTarget::User(user) => ClientMentionTarget::User(user.to_string()),
+                    MentionTarget::Room => ClientMentionTarget::Room,
+                    // The client finds a better way in when it knows the room.
+                    MentionTarget::OtherRoom(room) => {
+                        let via = server_of(room.as_str()).map(ToOwned::to_owned);
+                        ClientMentionTarget::RoomLink(room_link(room.as_str(), via.as_slice()))
+                    }
+                },
+                start: span.start,
+                end: span.end,
+            })
+            .collect(),
+        style: match message.style {
+            MessageStyle::Action => photon_client::MessageStyle::Action,
+            MessageStyle::Markdown => photon_client::MessageStyle::Markdown,
+            MessageStyle::Plain => photon_client::MessageStyle::Plain,
+            MessageStyle::Silent => photon_client::MessageStyle::Silent,
+        },
+    }
+}
+
 impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn timeline(&self) -> &Observable<TimelineVm> {
         self.timeline.vm()
@@ -742,6 +794,9 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         let unread = room.map_or(0, |room| self.rooms.unread_in(room));
         // A thread belongs to the room it was opened in.
         self.close_thread();
+        if self.timeline.vm().snapshot().room.as_ref().map(RoomId::as_str) != room {
+            self.media.voice.stop();
+        }
         self.timeline.show_room(room, unread);
         self.sync_powers();
     }
@@ -769,35 +824,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         let Some(showing) = self.timeline.open() else {
             return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
         };
-        let sent = self.port.send_message(OutgoingText {
-            room_id: showing.room.clone(),
-            body: message.body,
-            thread_root: message.thread_root.map(|id| id.to_string()),
-            in_reply_to: message.in_reply_to.map(|id| id.to_string()),
-            mentions: message
-                .mentions
-                .into_iter()
-                .map(|span| Mention {
-                    target: match span.target {
-                        MentionTarget::User(user) => ClientMentionTarget::User(user.to_string()),
-                        MentionTarget::Room => ClientMentionTarget::Room,
-                        // The client finds a better way in when it knows the room.
-                        MentionTarget::OtherRoom(room) => {
-                            let via = server_of(room.as_str()).map(ToOwned::to_owned);
-                            ClientMentionTarget::RoomLink(room_link(room.as_str(), via.as_slice()))
-                        }
-                    },
-                    start: span.start,
-                    end: span.end,
-                })
-                .collect(),
-            style: match message.style {
-                MessageStyle::Action => photon_client::MessageStyle::Action,
-                MessageStyle::Markdown => photon_client::MessageStyle::Markdown,
-                MessageStyle::Plain => photon_client::MessageStyle::Plain,
-                MessageStyle::Silent => photon_client::MessageStyle::Silent,
-            },
-        });
+        let sent = self.port.send_message(outgoing_text(showing.room.clone(), message));
         let pending = PendingSend::begin(Arc::clone(&self.timeline));
         Box::pin(
             async move { pending.finish(&showing.room, sent.await) }

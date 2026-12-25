@@ -2,8 +2,10 @@
 
 use crate::Core;
 use crate::client_port::RoomsPort;
+use crate::room_alerts;
 use photon_api::RoomId;
 use photon_api::room_notify::NotifyMode;
+use photon_api::room_notify::RoomAlerts;
 use photon_api::room_notify::RoomNotifyApi;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
@@ -33,5 +35,10 @@ impl<P: RoomsPort> RoomNotifyApi for Core<P> {
             }
             .instrument(span),
         ))
+    }
+
+    fn set_room_alerts(&self, room: &RoomId, alerts: RoomAlerts) {
+        room_alerts::set(&self.settings, room, alerts);
+        self.room_info.show_alerts(room, alerts);
     }
 }

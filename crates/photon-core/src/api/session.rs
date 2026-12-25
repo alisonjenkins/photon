@@ -101,6 +101,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.identity_reset.close();
         self.key_check.forget();
         self.leave.clear();
+        self.media.voice.stop();
         self.link_previews.clear();
         self.report.close();
         self.moderation.close();
@@ -119,6 +120,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.source.close();
         self.account_notify.clear();
         self.events.snoozer().forget_rooms();
+        crate::room_alerts::forget(&self.settings);
         self.room_menu.close();
         self.explore.close();
         self.saved.clear();
@@ -166,6 +168,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.identity_reset.close();
                 self.key_check.forget();
                 self.leave.clear();
+                self.media.voice.stop();
                 self.link_previews.clear();
                 self.report.close();
                 self.moderation.close();
@@ -184,6 +187,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.source.close();
                 self.account_notify.clear();
         self.events.snoozer().forget_rooms();
+        crate::room_alerts::forget(&self.settings);
                 self.room_menu.close();
                 self.explore.close();
                 self.saved.clear();

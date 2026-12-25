@@ -18,6 +18,8 @@ pub struct LinkSpan {
     pub start: usize,
     pub end: usize,
     pub href: Arc<str>,
+    /// What to show in place of the address, such as `#General` for a link to that room.
+    pub name: Option<Arc<str>>,
 }
 
 // The address can say what the message is about, so it stays out of logs.
@@ -109,6 +111,7 @@ mod tests {
             start: 3,
             end: 20,
             href: Arc::from("https://example.org/secret"),
+            name: None,
         };
         let outside = LinkGo::Outside(Arc::from("https://example.org/secret"));
         let room = LinkGo::Room {
