@@ -16,16 +16,16 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 
 | # | Missing in Photon | Photon on 2026-12-22 | Size | Phase | Spec | Status |
 |---|---|---|---|---|---|---|
-| C1 | Ring people and be rung, with Join and Decline | Reads call notifications as a timeline line; never sends one | M | 1 | 015 US1 | – |
-| C2 | Calls with people on other homeservers | Joins only its own server’s media server; Element Call joins everyone’s | L | 1 | S2 | – |
-| C3 | Drop out of the call list after a crash | Lingers for up to 4 hours; no delayed leave | M | 1 | S2 | – |
-| C4 | Check microphone, camera and speaker before joining | Microphone and camera picked in a call; no speaker choice | M | 1 | 015 US5 | – |
-| C5 | Raise hand and emoji reactions | None | M | 2 | 015 US16 | – |
-| C6 | Voice-only calls | Every call is announced as video | S | 2 | S1 | – |
-| C7 | Push to talk | None; Element Call uses the space bar | M | 2 | 015 US7 | – |
-| C8 | Low bandwidth mode | None | S | 3 | S1 | – |
-| C9 | Choose camera and share resolution, frame rate, bitrate and codec | Camera fixed at up to 720p | M | 3 | S1 | – |
-| C10 | Small floating call window | Screens pop out, the call does not | M | 3 | S1 | – |
+| C1 | Ring people and be rung, with Join and Decline | Reads call notifications as a timeline line; never sends one | M | 1 | 015 US1 | done (#1010, #1033, #1238, #1240, #1270) |
+| C2 | Calls with people on other homeservers | Joins only its own server’s media server; Element Call joins everyone’s | L | 1 | S2 | done (#1013, #1028, #1046) |
+| C3 | Drop out of the call list after a crash | Lingers for up to 4 hours; no delayed leave | M | 1 | S2 | done (#1014) |
+| C4 | Check microphone, camera and speaker before joining | Microphone and camera picked in a call; no speaker choice | M | 1 | 015 US5 | done (#1020, #1034) |
+| C5 | Raise hand and emoji reactions | None | M | 2 | 015 US16 | done (#1118) |
+| C6 | Voice-only calls | Every call is announced as video | S | 2 | S1 | done (#1133) |
+| C7 | Push to talk | None; Element Call uses the space bar | M | 2 | 015 US7 | done (#1102, #1383) |
+| C8 | Low bandwidth mode | None | S | 3 | S1 | done (#1373) |
+| C9 | Choose camera and share resolution, frame rate, bitrate and codec | Camera fixed at up to 720p | M | 3 | S1 | part (#1233 size, frame rate and bitrate, #1375 sharp text; no choice of codec) |
+| C10 | Small floating call window | Screens pop out, the call does not | M | 3 | S1 | done (#1374) |
 | C11 | Matrix 2.0 calls (sticky events) | Sends the older membership, still Element Call’s default | M | 3 | S1 | – |
 
 ## Messages

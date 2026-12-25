@@ -35,6 +35,8 @@ use photon_api::media::{MediaKey, PictureSize};
 use photon_api::links::COMMAND_SCHEME;
 use photon_api::links::LinkSpan;
 use photon_api::parts::{RowActions, RowParts};
+use photon_api::room_files::RoomFile;
+use photon_api::show_media::ShowMediaVm;
 use photon_api::strings::MessageId;
 use photon_api::timeline::CallBack;
 use photon_api::timeline::{
@@ -44,6 +46,7 @@ use photon_api::timeline::{
 use photon_api::link_previews::LinkPreview;
 use photon_api::link_previews::LinkPreviewsVm;
 use photon_api::readers::ReadersRow;
+use photon_api::planned_calls::PlannedCallRow;
 use photon_api::polls::PollRow;
 use photon_api::emoji::QUICK_REACTIONS;
 use photon_api::emoji::QuickReactions;
@@ -87,6 +90,7 @@ use crate::link_previews;
 use crate::pins::PinsArea;
 use crate::room_files::FILES;
 use crate::room_files::RoomFilesMsg;
+use crate::planned_calls;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
 use crate::remind::REMIND_ME;
@@ -165,6 +169,8 @@ pub enum TimelineMsg {
     DeleteReason(String),
     /// The delete card's Cancel, Escape, or a click outside it.
     CancelDelete,
+    /// Show the covered picture `key` of the row `row`.
+    ShowPicture { row: Arc<str>, key: Arc<str> },
     /// Open the thread that starts at this message.
     OpenThread(EventId),
     /// Open the emoji picker to react to this message with any emoji.
@@ -184,8 +190,8 @@ pub enum TimelineMsg {
     ToggleLong(Arc<str>),
     /// Open the fold of notices that starts at the row with this id, or close it.
     ToggleFold(Arc<str>),
-    /// Show the picture of the row with this id, or hide it.
-    TogglePicture(Arc<str>),
+    /// Hide the picture of the row with this id.
+    HidePicture(Arc<str>),
     /// A link in a message was pressed: open it in Photon or outside.
     OpenLink(Arc<str>),
     /// Copy a permalink to `event` of the open room.
@@ -248,6 +254,8 @@ pub enum TimelineRequest {
     OpenThread { root: EventId },
     /// Close the open thread, in the core.
     CloseThread,
+    /// Uncover the picture `key`, in the core.
+    ShowPicture { key: Arc<str> },
     /// Open `href`, which the core classifies: a room this account is in, or outside.
     OpenLink { href: Arc<str> },
     /// Put a permalink to `event` in `room` on the clipboard, from the core.
@@ -309,6 +317,8 @@ pub const LOADING_THREAD: &str = "Loading the thread…";
 #[derive(Debug, Default)]
 pub struct TimelineArea {
     timeline: TimelineVm,
+    /// Which pictures are covered; `None`, until the shell says, covers none.
+    covers: Option<Covers>,
     /// The row under the pointer, whose action bar shows.
     hovered: Option<Arc<str>>,
     /// The row whose action bar was opened with its button; it stays open until closed.
@@ -325,8 +335,8 @@ pub struct TimelineArea {
     shift: bool,
     /// The open thread, of whichever room it is in.
     thread: ThreadVm,
-    /// The pictures left out until they are asked for.
-    pub hidden_pictures: HiddenPictures,
+    /// The pictures hidden one at a time.
+    hidden_pictures: HiddenPictures,
     /// The row whose picture has its menu open.
     pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
@@ -659,12 +669,18 @@ impl TimelineArea {
         }
     }
 
-    /// Show the picture of `row`, or hide it, which changes what is to be fetched.
-    fn toggle_picture(&mut self, row: Arc<str>) -> TimelineRequest {
+    /// Hide the picture of `row`, which changes what is to be fetched.
+    fn hide_picture(&mut self, row: Arc<str>) -> TimelineRequest {
         self.pinned = None;
         self.menu = None;
-        self.hidden_pictures.toggle(row);
+        self.hidden_pictures.hide(row);
         TimelineRequest::Pictures
+    }
+
+    /// Show the covered picture `key` of `row`.
+    fn show_picture(&mut self, row: &str, key: Arc<str>) -> TimelineRequest {
+        self.hidden_pictures.show(row);
+        TimelineRequest::ShowPicture { key }
     }
 
     /// Ask on a card whether to delete `event`, or delete it at once while Shift is held.
@@ -751,7 +767,7 @@ impl TimelineArea {
                 self.line_above = false;
                 return self.has_line().then_some(TimelineRequest::JumpToLine);
             }
-            TimelineMsg::TogglePicture(row) => return Some(self.toggle_picture(row)),
+            TimelineMsg::HidePicture(row) => return Some(self.hide_picture(row)),
             TimelineMsg::ToggleFold(first) => {
                 if !self.open_folds.remove(&first) {
                     self.open_folds.insert(first);
@@ -761,6 +777,7 @@ impl TimelineArea {
             TimelineMsg::ToggleLong(row) => {
                 return self.toggle_long(row);
             }
+            TimelineMsg::ShowPicture { row, key } => return Some(self.show_picture(&row, key)),
             TimelineMsg::OpenLink(href) => {
                 self.pinned = None;
                 self.menu = None;
@@ -890,9 +907,10 @@ impl TimelineArea {
             .any(|open| **open == *row)
     }
 
-    /// The animated picture or sticker of `row`, while its actions are open.
+    /// The animated picture or sticker of `row`, while its actions are open and it is not
+    /// covered.
     fn plays<'a>(&self, row: &'a TimelineRow) -> Option<&'a Arc<str>> {
-        if self.hidden_pictures.hides(&row.id) {
+        if self.covered(row) {
             return None;
         }
         match &row.attachment {
@@ -933,11 +951,14 @@ impl TimelineArea {
             .flat_map(|row| {
                 let picture = match &row.attachment {
                     Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. })
-                        if !self.hidden_pictures.hides(&row.id) =>
+                        if !self.covered(row) =>
                     {
                         Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
                     }
-                    Some(Attachment::Video { key, pictured: true, .. }) if self.videos.can_play => {
+                    // A covered one stays black until it is played.
+                    Some(Attachment::Video { key, pictured: true, .. })
+                        if self.videos.can_play && !self.covers_sender(row) =>
+                    {
                         Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
                     }
                     _ => None,
@@ -954,7 +975,8 @@ impl TimelineArea {
                 let readers = row.readers.iter().flat_map(readers::wanted);
                 let page = self
                     .preview_of(row)
-                    .and_then(|(_, page)| link_previews::wanted(page));
+                    .filter(|page| !page.covered)
+                    .and_then(|page| link_previews::wanted(page.preview));
                 picture
                     .into_iter()
                     .chain(playing)
@@ -1058,7 +1080,7 @@ let look = Look {
         if vm.at_start {
             return None;
         }
-        let words = |words| text(words).size(look::size::SMALL).color(look::TEXT_3);
+        let words = |words| text(words).size(look::size::SMALL).style(look::faint_text);
         let load = || Message::Timeline(TimelineMsg::LoadOlder);
         let line = if vm.older_failed {
             row![
@@ -1149,9 +1171,44 @@ let look = Look {
         lines.push(NearRows::new(sized, build).mark(mark).boxed())
     }
 
+    /// Take which pictures are covered.
+    pub fn show_covers(&mut self, covers: Covers) {
+        self.covers = Some(covers);
+    }
+
+    /// The picture of `row` waits to be asked for, and must not be fetched.
+    #[must_use]
+    pub fn covered(&self, row: &TimelineRow) -> bool {
+        self.hidden_pictures.hides(&row.id)
+            || self.covers.as_ref().is_some_and(|covers| covers.covers(row))
+    }
+
+    /// What the sender of `row` sends is covered, whichever pictures were asked for.
+    fn covers_sender(&self, row: &TimelineRow) -> bool {
+        self.covers
+            .as_ref()
+            .is_some_and(|covers| covers.media.covers_from(&row.sender_id, covers.public_room))
+    }
+
+    /// What shows the picture of `row`, if it is covered.
+    fn uncover(&self, row: &TimelineRow) -> Option<Message> {
+        let Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) = &row.attachment
+        else {
+            return None;
+        };
+        self.covered(row).then(|| {
+            Message::Timeline(TimelineMsg::ShowPicture {
+                row: Arc::clone(&row.id),
+                key: Arc::clone(key),
+            })
+        })
+    }
+
     /// What the link in `row` leads to, once looked up.
-    fn preview_of(&self, row: &TimelineRow) -> Option<(&Arc<str>, &LinkPreview)> {
-        self.previews.of(self.timeline.room.as_ref(), row)
+    fn preview_of(&self, row: &TimelineRow) -> Option<Page<'_>> {
+        let (href, preview) = self.previews.of(self.timeline.room.as_ref(), row)?;
+        let covered = self.covers_sender(row);
+        Some(Page { href, preview, covered })
     }
 
     /// `placed`, the line of `row`, with what its height hangs on besides the row itself: its
@@ -1160,7 +1217,7 @@ let look = Look {
     fn with_look(&self, placed: Row, row: &TimelineRow, acts: bool, look: Look<'_>) -> Row {
         let picture = match &row.attachment {
             Some(Attachment::Image { .. } | Attachment::Sticker { .. })
-                if self.hidden_pictures.hides(&row.id) =>
+                if self.covered(row) =>
             {
                 Some((0, u32::MAX))
             }
@@ -1185,9 +1242,9 @@ let look = Look {
         let bar = acts && self.bar_open(&row.id);
         let long = self.open_long.contains(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
-        let previewed = self.preview_of(row).is_some();
+        let previewed = self.preview_of(row).map(|page| page.covered);
         let picking = acts && self.selection.is_on();
-        let more = voice.is_some() || video.is_some() || previewed;
+        let more = voice.is_some() || video.is_some() || previewed.is_some();
         let plain = picture.is_none() && !more && !long;
         if acts && !bar && plain && !look.compact && !picking {
             return placed;
@@ -1209,7 +1266,6 @@ let look = Look {
             event: message.event_id.as_ref().filter(|_| acts),
             bar_open: acts && self.bar_open(&message.id),
             menu_open: acts && self.menu_open(&message.id),
-            hidden_pictures: &self.hidden_pictures,
             picture_menu: self.picture_menu.as_ref(),
             quick: self.quick.unwrap_or(QUICK_REACTIONS),
             bar: None,
@@ -1221,6 +1277,7 @@ let look = Look {
             hide: None,
             copy: None,
             avatar: None,
+            uncover: self.uncover(message),
             look,
             links: Vec::new(),
             open_long: self.open_long.contains(&message.id),
@@ -1586,9 +1643,9 @@ fn menu_line<'a>(label: impl text::IntoFragment<'a>, press: Message) -> Element<
 }
 
 /// The faint frost behind the row under the pointer or with its bar open.
-fn hovered_style(_theme: &Theme) -> container::Style {
+fn hovered_style(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(look::color(photon_api::style::HOVER).into()),
+        background: Some(look::hover(theme).into()),
         border: iced::Border::default().rounded(look::radius::ROW),
         ..container::Style::default()
     }
@@ -1597,16 +1654,16 @@ fn hovered_style(_theme: &Theme) -> container::Style {
 /// A rule in the hairline colour.
 fn hairline_rule(theme: &Theme) -> rule::Style {
     rule::Style {
-        color: look::color(photon_api::style::LINE_2),
+        color: look::edge(theme),
         ..rule::default(theme)
     }
 }
 
 /// A sender's name: no frame, a faint frost under the pointer.
-fn bare(_theme: &Theme, status: button::Status) -> button::Style {
+fn bare(theme: &Theme, status: button::Status) -> button::Style {
     button::Style {
         background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-            .then(|| look::color(photon_api::style::HOVER).into()),
+            .then(|| look::hover(theme).into()),
         border: iced::Border::default().rounded(look::radius::ROW),
         ..button::Style::default()
     }
@@ -1623,16 +1680,16 @@ enum Names {
 }
 
 /// The colour of `sender`'s name when names are coloured as `names` says.
-fn name_colour(sender: &UserId, names: Names) -> iced::Color {
+fn name_colour(sender: &UserId, names: Names, theme: &Theme) -> iced::Color {
     match names {
-        Names::Coloured => lighter(look::color(photon_api::style::avatar_color(sender.as_str()))),
-        Names::Plain => look::TEXT,
+        Names::Coloured => readable(look::color(photon_api::style::avatar_color(sender.as_str())), theme),
+        Names::Plain => look::main(theme),
     }
 }
 
-/// A sender's avatar colour lifted towards white, so the name reads on the dark card.
-fn lighter(colour: iced::Color) -> iced::Color {
-    colour.mix(look::TEXT, 0.35)
+/// A sender's avatar colour moved towards that of the words, so the name reads on the card.
+fn readable(colour: iced::Color, theme: &Theme) -> iced::Color {
+    colour.mix(look::main(theme), 0.35)
 }
 
 /// `pill`, a reaction's chip, which says who reacted while the pointer rests on it.
@@ -1657,10 +1714,8 @@ fn who_reacted<'a>(pill: Element<'a, Message>, chip: &ReactionChip) -> Element<'
 pub(crate) fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme, status| {
         let frost = match status {
-            button::Status::Hovered | button::Status::Pressed => photon_api::style::BADGE,
-            button::Status::Active | button::Status::Disabled => {
-                photon_api::style::FIELD_BACKGROUND
-            }
+            button::Status::Hovered | button::Status::Pressed => look::badge(theme),
+            button::Status::Active | button::Status::Disabled => look::field_fill(theme),
         };
         let (fill, edge) = if mine {
             (
@@ -1668,11 +1723,11 @@ pub(crate) fn chip_style(mine: bool) -> impl Fn(&Theme, button::Status) -> butto
                 look::accent(theme).scale_alpha(0.7),
             )
         } else {
-            (look::color(frost), look::color(photon_api::style::LINE_2))
+            (frost, look::edge(theme))
         };
         button::Style {
             background: Some(fill.into()),
-            text_color: look::TEXT,
+            text_color: look::main(theme),
             border: iced::Border {
                 color: edge,
                 width: 1.0,
@@ -1778,6 +1833,37 @@ pub fn link_label(href: &str) -> String {
     format!("Open {label}")
 }
 
+/// Which pictures of the open room are covered.
+#[derive(Debug, Clone)]
+pub struct Covers {
+    pub media: Arc<ShowMediaVm>,
+    /// Anyone can join the room.
+    pub public_room: bool,
+}
+
+impl Covers {
+    #[must_use]
+    pub fn covers(&self, row: &TimelineRow) -> bool {
+        self.media.covers(row, self.public_room)
+    }
+
+    /// The same for a file on the files page.
+    #[must_use]
+    pub fn covers_file(&self, file: &RoomFile) -> bool {
+        self.media
+            .covers_sent(&file.attachment, &file.sender_id, self.public_room)
+    }
+}
+
+/// What a row's link leads to.
+#[derive(Clone, Copy)]
+struct Page<'a> {
+    href: &'a Arc<str>,
+    preview: &'a LinkPreview,
+    /// Its picture is covered, so it is neither fetched nor shown.
+    covered: bool,
+}
+
 /// What drawing a row needs from outside the timeline.
 #[derive(Clone, Copy)]
 struct Look<'a> {
@@ -1805,8 +1891,6 @@ struct RowLines<'a> {
     bar_open: bool,
     /// The row's action menu, with the actions past the bar's, is open.
     menu_open: bool,
-    /// The pictures left out until they are asked for.
-    hidden_pictures: &'a HiddenPictures,
     /// The row whose picture has its menu open.
     picture_menu: Option<&'a Arc<str>>,
     /// The reactions the bar offers.
@@ -1833,9 +1917,11 @@ struct RowLines<'a> {
     /// Who has read up to the message, at the name line's end.
     readers: Option<Element<'a, Message>>,
     /// What the row's link leads to, and its address.
-    preview: Option<(&'a Arc<str>, &'a LinkPreview)>,
+    preview: Option<Page<'a>>,
     /// The sender's picture, which the header draws.
     avatar: Option<MediaKey>,
+    /// What shows the row's picture, while it is covered.
+    uncover: Option<Message>,
     look: Look<'a>,
     /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
     links: Vec<Arc<str>>,
@@ -1985,11 +2071,15 @@ impl RowParts for RowLines<'_> {
             .and_then(|key| self.look.pictures.get(key, PictureSize::Avatar));
         let compact = self.look.compact;
         self.face = (!compact).then(|| sender_avatar(sender, sender_id, picture));
-        let name_colour = name_colour(sender_id, self.look.names);
+        let (id, names) = (sender_id.clone(), self.look.names);
+        let name_style = move |theme: &Theme| text::Style {
+            color: Some(name_colour(&id, names, theme)),
+            ..text::default(theme)
+        };
         let name = text(sender.to_owned())
             .size(look::size::BODY)
             .font(mention_font())
-            .color(name_colour);
+            .style(name_style);
         let name = if compact {
             // A long name takes more lines, not the room of what is said.
             container(name).width(iced::Fit.max(COMPACT_NAME))
@@ -2002,7 +2092,7 @@ impl RowParts for RowLines<'_> {
             .boxed();
         let time = text(time.to_owned())
             .size(look::size::SMALL)
-            .color(look::TEXT_3);
+            .style(look::faint_text);
         self.head = Some(if compact {
             // As tall as a line of the words, so the small time stands level with them.
             let line = look::size::BODY * 1.3;
@@ -2031,7 +2121,7 @@ impl RowParts for RowLines<'_> {
                 .style(|theme| container::Style::default().background(look::accent(theme))),
             text(quote.to_owned())
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
         ]
         .spacing(8)
         .align_y(iced::Alignment::Center);
@@ -2065,7 +2155,7 @@ impl RowParts for RowLines<'_> {
             let words = link.map_or(body, |(words, ..)| words.trim_end());
             let words = text(format!("{words}   {time}"))
                 .size(size)
-                .color(look::TEXT_2);
+                .style(look::quiet_text);
             self.push(match link {
                 Some((_, label, link)) => {
                     let go = TimelineMsg::OpenLink(Arc::clone(&link.href));
@@ -2091,7 +2181,7 @@ impl RowParts for RowLines<'_> {
                 body,
                 text(body.to_owned())
                     .size(look::size::MESSAGE)
-                    .color(look::TEXT)
+                    .style(look::main_text)
                     .selectable(true)
                     .boxed(),
             );
@@ -2114,7 +2204,7 @@ impl RowParts for RowLines<'_> {
             body,
             rich_text(spans)
                 .size(look::size::MESSAGE)
-                .color(look::TEXT)
+                .style(look::main_text)
                 .selectable(true)
                 .on_link_click(|href| Message::Timeline(TimelineMsg::OpenLink(href)))
                 .boxed(),
@@ -2168,10 +2258,10 @@ impl RowParts for RowLines<'_> {
             self.clip_or_file(attachment, name);
             return;
         }
-        if self.hidden_pictures.hides(self.id) {
-            let show = Message::Timeline(TimelineMsg::TogglePicture(Arc::clone(self.id)));
+        if let Some(show) = self.uncover.take() {
+            let words = text(show_label(name)).size(look::size::SMALL);
             self.push(
-                focusable_button(text(show_label(name)).size(look::size::SMALL), show)
+                focusable_button(words, show)
                     .padding([4, 10])
                     .style(look::secondary)
                     .boxed(),
@@ -2179,10 +2269,17 @@ impl RowParts for RowLines<'_> {
             return;
         }
         if self.bar_open {
-            let hide = TimelineMsg::TogglePicture(Arc::clone(self.id));
+            let hide = TimelineMsg::HidePicture(Arc::clone(self.id));
             self.hide = Some(Message::Timeline(hide));
         }
         self.sight(attachment, name, key, &media);
+    }
+
+    fn planned_call(&mut self, call: &PlannedCallRow, body: &str) {
+        if self.bar_open {
+            self.body = Some(Arc::from(body));
+        }
+        self.push(planned_calls::planned_call(call, self.event));
     }
 
     fn poll(&mut self, poll: &PollRow, body: &str) {
@@ -2247,7 +2344,7 @@ impl RowParts for RowLines<'_> {
             }
             SendStatus::Sending => text(status.label())
                 .size(look::size::SMALL)
-                .color(look::TEXT_3)
+                .style(look::faint_text)
                 .boxed(),
             SendStatus::NotSent(unsent) => unsent::line(unsent),
         };
@@ -2258,7 +2355,7 @@ impl RowParts for RowLines<'_> {
     }
 
     fn edited(&mut self) {
-        let mark = text(EDITED).size(look::size::SMALL).color(look::TEXT_3);
+        let mark = text(EDITED).size(look::size::SMALL).style(look::faint_text);
         // Only the room's own rows know their event.
         let mark = if let Some(event) = self.event {
             let see = Message::Edits(EditsMsg::Open(event.clone()));
@@ -2339,8 +2436,9 @@ impl<'a> RowLines<'a> {
 
     /// The card of the page the row links to, if it is known.
     fn push_preview(&mut self) {
-        if let Some((href, preview)) = self.preview {
-            let card = link_previews::card(href, preview, self.look.pictures);
+        if let Some(page) = self.preview {
+            let pictures = (!page.covered).then_some(self.look.pictures);
+            let card = link_previews::card(page.href, page.preview, pictures);
             self.push(card);
         }
     }
@@ -2491,6 +2589,7 @@ pub(crate) mod tests {
             acts: photon_api::timeline::MessageActs::default(),
             attachment: None,
             poll: None,
+            planned_call: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
@@ -3345,9 +3444,10 @@ pub(crate) mod tests {
     #[test]
     fn plain_names_are_all_the_colour_of_the_words() {
         let [ada, bob] = ["@ada:example.org", "@bob:example.org"].map(UserId::new);
-        assert_ne!(name_colour(&ada, Names::Coloured), name_colour(&bob, Names::Coloured));
-        assert_eq!(name_colour(&ada, Names::Plain), look::TEXT);
-        assert_eq!(name_colour(&bob, Names::Plain), look::TEXT);
+        let theme = look::theme();
+        assert_ne!(name_colour(&ada, Names::Coloured, &theme), name_colour(&bob, Names::Coloured, &theme));
+        assert_eq!(name_colour(&ada, Names::Plain, &theme), look::main(&theme));
+        assert_eq!(name_colour(&bob, Names::Plain, &theme), look::main(&theme));
     }
 
     #[test]

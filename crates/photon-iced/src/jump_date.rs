@@ -126,7 +126,7 @@ impl JumpDateArea {
         .spacing(10);
         match card {
             Card::Asking => {}
-            Card::Finding => lines = lines.push(text(FINDING).color(look::TEXT_2).boxed()),
+            Card::Finding => lines = lines.push(text(FINDING).style(look::quiet_text).boxed()),
             Card::Failed(why) => {
                 lines = lines.push(text(why.to_string()).style(text::danger).boxed());
             }

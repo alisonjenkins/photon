@@ -13,11 +13,14 @@ use photon_api::session::Session;
 use photon_api::session::SessionState;
 use photon_api::session::SignedIn;
 use photon_api::session::SignedOut;
+use photon_api::sounds::SoundId;
 use tracing::Instrument;
 
 use crate::Core;
 use crate::client_port::SessionPort;
+use crate::runtime::unix_now_ms;
 use crate::settings::sections::calls::holds_call;
+use crate::settings::sections::notifications::NotificationPrefs;
 
 impl<P: SessionPort + Clone + Send + Sync + 'static> AccountsApi for Core<P> {
     fn accounts(&self) -> &Observable<AccountsVm> {
@@ -37,6 +40,32 @@ impl<P: SessionPort + Clone + Send + Sync + 'static> AccountsApi for Core<P> {
 
     fn close_accounts(&self) {
         self.accounts.set_open(false);
+    }
+
+    fn poll_other_accounts(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
+        let mut heard = false;
+        while let Some(news) = self.port.poll_other_account() {
+            let account = news.account;
+            if let Some(notice) = self.accounts.heard(news, unix_now_ms()) {
+                tracing::debug!(account = account.get(), kind = ?notice.kind, "news for an account not in use");
+                heard |= self.events.is_heard(&notice);
+                self.events.notify_other(account, notice);
+            }
+        }
+        // However many came in at once, one sound.
+        if heard {
+            self.events.play(SoundId::Mention);
+        }
+        let prefs = self.settings.value::<NotificationPrefs>();
+        let wanted = prefs.unwrap_or_default().other_accounts;
+        let (work, span) = if self.accounts.follow(wanted)? {
+            let span = tracing::info_span!("accounts.follow_others");
+            (self.port.follow_other_accounts(), span)
+        } else {
+            let span = tracing::info_span!("accounts.leave_others");
+            (self.port.leave_other_accounts(), span)
+        };
+        Some(Box::pin(work.instrument(span)))
     }
 
     fn leave_account(

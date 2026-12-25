@@ -9,6 +9,7 @@ use std::sync::Arc;
 use crate::EventId;
 use crate::Observable;
 use crate::RoomId;
+use crate::UserId;
 use crate::session::BoxFuture;
 use crate::session::Session;
 use crate::session::SignedIn;
@@ -42,6 +43,7 @@ pub enum RoomFilesState {
 pub struct RoomFile {
     pub event: EventId,
     pub sender: Arc<str>,
+    pub sender_id: UserId,
     /// The day and time it was sent.
     pub when: Arc<str>,
     pub attachment: Attachment,

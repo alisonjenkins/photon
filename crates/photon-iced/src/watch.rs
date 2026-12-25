@@ -537,6 +537,7 @@ mod tests {
             acts: photon_api::timeline::MessageActs::default(),
             attachment: None,
             poll: None,
+            planned_call: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),

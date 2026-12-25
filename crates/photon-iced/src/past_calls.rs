@@ -76,7 +76,7 @@ impl PastCallsArea {
         let mut buttons = row![focusable_button(text("Close"), send(PastCallsMsg::Close))]
             .spacing(8);
         let calls: Element<'_, Message> = if list.is_empty() {
-            text(NONE).color(look::TEXT_2).boxed()
+            text(NONE).style(look::quiet_text).boxed()
         } else {
             buttons = buttons.push(
                 focusable_button(text(CLEAR), send(PastCallsMsg::Clear))
@@ -102,10 +102,10 @@ fn call_row(call: &PastCallVm) -> Element<'_, Message> {
         row![
             text(call.line.as_ref())
                 .size(look::size::SMALL)
-                .color(if call.missed { look::DANGER } else { look::TEXT_2 }),
+                .style(if call.missed { look::alarm_text } else { look::quiet_text }),
             text(call.when.as_ref())
                 .size(look::size::SMALL)
-                .color(look::TEXT_3),
+                .style(look::faint_text),
         ]
         .spacing(8),
     ]

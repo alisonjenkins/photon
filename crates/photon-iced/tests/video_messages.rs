@@ -8,9 +8,11 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use photon_api::media::MediaKey;
+use photon_api::media::PictureSize;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
 use photon_client::Media;
+use photon_client::ShowMedia;
 use photon_core::FakeCore;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
@@ -30,6 +32,8 @@ use support::send;
 use support::shows;
 
 const CLIP: &str = "mxc://example.org/clip";
+/// The still picture its sender sent with it.
+const POSTER: &str = "mxc://example.org/poster";
 const NAME: &str = "clip.mp4";
 const CAPTION: &str = "Look at this";
 
@@ -61,19 +65,26 @@ impl Recorder {
 
 /// General, open on a video, with `player` to play it.
 fn opened(player: Option<Arc<Recorder>>) -> Shell<FakeCore> {
+    opened_showing(player, ShowMedia::Always)
+}
+
+/// The same for an account that chose `choice`.
+fn opened_showing(player: Option<Arc<Recorder>>, choice: ShowMedia) -> Shell<FakeCore> {
     let mut item = message_from_bob("v1", "");
     if let ItemBody::Event(event) = &mut item.body {
         event.content = ItemContent::Video {
             name: NAME.to_owned(),
             caption: Some(CAPTION.to_owned()),
             size: Some(9),
-            media: Media::plain(CLIP),
+            media: Media::plain_with_thumbnail(CLIP, POSTER),
             width: Some(64),
             height: Some(48),
             length: Some(Duration::from_secs(65)),
         };
     }
-    let client = client().with_room(room("!general:example.org", "General"), vec![item]);
+    let client = client()
+        .with_room(room("!general:example.org", "General"), vec![item])
+        .with_show_media(choice);
     let file = include_bytes!("../../photon-core/tests/data/small.mp4");
     client.set_media(CLIP, file.to_vec());
     let (mut shell, _port) = support::shell_with_port(client);
@@ -137,4 +148,14 @@ fn it_is_a_file_where_it_cannot_play() {
     let shell = opened(None);
     assert!(shows(&shell, NAME) && shows(&shell, CAPTION));
     assert!(!shows(&shell, "1:05"));
+}
+
+#[test]
+fn the_still_picture_of_a_covered_video_is_not_fetched() {
+    for choice in [ShowMedia::Always, ShowMedia::Never] {
+        let mut shell = opened_showing(Some(Arc::new(Recorder::default())), choice);
+        assert!(shows(&shell, "1:05"), "{choice:?}: it can be played");
+        let held = shell.gui().pictures().get(&MediaKey::new(CLIP), PictureSize::Thumbnail);
+        assert_eq!(held.is_some(), choice == ShowMedia::Always, "{choice:?}");
+    }
 }
