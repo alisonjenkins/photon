@@ -356,3 +356,13 @@ fn an_archived_favourite_is_not_added_to_the_other_lists() {
     core.show_favourites_everywhere(true);
     assert_eq!(listed(&core), [PLAIN]);
 }
+
+#[test]
+fn the_next_mention_is_found_in_any_space_and_through_any_filter() {
+    let (core, _) = started(&rooms());
+    core.filter_rooms(RoomFilter::People);
+    assert_eq!(
+        core.step_room(RoomStep::NextMention),
+        Some(RoomId::new(CLUB_ROOM))
+    );
+}
