@@ -32,6 +32,7 @@ use photon_api::frontend::TimelineView;
 use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
 use photon_api::media::{MediaKey, PictureSize};
+use photon_api::links::COMMAND_SCHEME;
 use photon_api::links::LinkSpan;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::strings::MessageId;
@@ -1755,6 +1756,9 @@ const LINK_LABEL_CHARS: usize = 32;
 /// The bar button that opens `href`: the link without its scheme, cut short.
 #[must_use]
 pub fn link_label(href: &str) -> String {
+    if let Some(command) = href.strip_prefix(COMMAND_SCHEME) {
+        return format!("Write {command}");
+    }
     let bare = href.split_once("://").map_or(href, |(_, rest)| rest);
     let mut label: String = bare.chars().take(LINK_LABEL_CHARS).collect();
     if bare.chars().nth(LINK_LABEL_CHARS).is_some() {
