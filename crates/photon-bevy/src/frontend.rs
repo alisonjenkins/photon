@@ -461,6 +461,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ChangeRecoveryKey
             | UserAction::CheckRecoveryKey
             | UserAction::PutOffKeyCheck
+            | UserAction::ShareCamera
             | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
             | UserAction::ImportRoomKeys

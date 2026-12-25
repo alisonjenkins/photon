@@ -300,6 +300,9 @@ pub struct CallVm {
     pub share_preview: Option<UserId>,
     /// Low bandwidth mode is on in the running call: nobody else's camera is received.
     pub cameras_held: bool,
+    /// The cameras that can be shared beside the user's own, of those found by the last
+    /// [`CallApi::list_devices`].
+    pub share_cameras: Arc<[CallDevice]>,
     /// Who watches this device's own share, sorted; empty while nothing is shared. Only
     /// people whose client says so are here: another client may watch and send no word.
     pub share_watchers: Arc<[UserId]>,

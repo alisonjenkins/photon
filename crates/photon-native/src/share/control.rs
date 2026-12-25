@@ -35,11 +35,12 @@ use std::time::Duration;
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_platform::call_media::{CallMediaBackend, TrackKind};
 use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
-use photon_platform::devices::{AudioDevices, CameraBackend};
+use photon_platform::devices::{AudioDevices, CameraBackend, CameraError};
 use photon_platform::encoded_share::EncodedShareOpenError;
 use photon_platform::StreamActivity;
 use photon_platform::{AudioScope, MaybeSend, ScreenCaptureBackend, ShareAudioBackend};
 use photon_core::call::controls::ControlsStatus;
+use photon_types::MediaDevice;
 use thiserror::Error;
 
 use super::audio;
@@ -71,6 +72,8 @@ pub enum ShareError {
     ShareAudioNotOffered { scope: AudioScope },
     #[error("switching the share's audio failed")]
     ShareAudio(#[source] audio::ShareAudioStartError),
+    #[error("the camera to share did not open")]
+    Camera(#[source] CameraError),
     #[error("sharing the sound failed")]
     Sound(#[source] audio::ShareAudioStartError),
     #[error("this call cannot share a stream from another app")]
@@ -231,6 +234,44 @@ impl AppShare {
     /// Whether anything goes out: a picture, or sound alone.
     const fn is_sharing(&self) -> bool {
         self.share.is_some() || self.sound.is_some()
+    }
+
+    async fn start_camera_share<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        cameras: &impl CameraBackend,
+        device: &MediaDevice,
+    ) -> Result<(), ShareError>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
+        if self.is_sharing() || self.streams.as_ref().is_some_and(StreamShares::waiting) {
+            return Ok(());
+        }
+        let Some((sink, _)) = self.screen_sinks() else {
+            return Err(ShareError::ScreenUnavailable);
+        };
+        // Up before the first frame: the user is told what goes out before it does.
+        self.indicator.show(ShareIndicator::for_camera(&device.label));
+        let opened = cameras.start(Some(device.id.clone()), sink).await;
+        let started = match opened {
+            Ok(capture) => ScreenShare::start_camera(session, capture)
+                .await
+                .map_err(ShareError::ScreenStart),
+            Err(error) => Err(ShareError::Camera(error)),
+        };
+        match started {
+            Ok(share) => {
+                self.share = Some(share);
+                Ok(())
+            }
+            Err(error) => {
+                self.indicator.clear();
+                Err(error)
+            }
+        }
     }
 
     async fn start_sound_share<M, G, S>(
@@ -515,6 +556,15 @@ where
 
     async fn start_screen(&mut self, session: &mut CallSession<M, G, S>) -> Result<(), ShareError> {
         self.start_screen_share(session).await
+    }
+
+    async fn start_camera<C: CameraBackend>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        cameras: &C,
+        device: &MediaDevice,
+    ) -> Result<(), ShareError> {
+        self.start_camera_share(session, cameras, device).await
     }
 
     async fn start_sound(
