@@ -220,6 +220,8 @@ user_actions! {
     LoadOlder,
     /// Go to a message, such as the one a reply answers.
     ShowMessage,
+    /// Go back to the reply that the message shown was gone to from.
+    BackToReply,
     /// Load the messages after the ones shown around an older message.
     LoadNewer,
     /// Go back from an older message to the newest ones.
