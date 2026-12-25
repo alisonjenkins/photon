@@ -5,7 +5,7 @@
 //! run code are opened afterwards. Lines carry the file's name and the cause of a failure,
 //! never its contents.
 
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
@@ -34,9 +34,24 @@ pub fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf
     write_as(dir, name, bytes, 0o600)
 }
 
+/// An empty file in `dir` under `name`, or the first free variant of it, open to write, and
+/// where it is.
+///
+/// # Errors
+/// As [`write_new`].
+pub fn create_new(dir: &Path, name: &str) -> io::Result<(File, PathBuf)> {
+    create_as(dir, name, 0o644)
+}
+
+fn write_as(dir: &Path, name: &str, bytes: &[u8], mode: u32) -> io::Result<PathBuf> {
+    let (mut file, path) = create_as(dir, name, mode)?;
+    file.write_all(bytes)?;
+    Ok(path)
+}
+
 /// Unix takes `mode` for the new file; other systems have no such thing.
 #[cfg_attr(not(unix), allow(unused_variables))]
-fn write_as(dir: &Path, name: &str, bytes: &[u8], mode: u32) -> io::Result<PathBuf> {
+fn create_as(dir: &Path, name: &str, mode: u32) -> io::Result<(File, PathBuf)> {
     std::fs::create_dir_all(dir)?;
     for n in 0..=MAX_VARIANTS {
         let path = dir.join(variant(name, n));
@@ -48,10 +63,7 @@ fn write_as(dir: &Path, name: &str, bytes: &[u8], mode: u32) -> io::Result<PathB
             options.mode(mode);
         }
         match options.open(&path) {
-            Ok(mut file) => {
-                file.write_all(bytes)?;
-                return Ok(path);
-            }
+            Ok(file) => return Ok((file, path)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }

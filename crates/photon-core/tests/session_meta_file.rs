@@ -126,6 +126,7 @@ fn a_port_gives_back_the_homeserver_of_the_last_sign_in() {
         store: dir.path().join("store"),
         device_name: "Photon".to_owned(),
         session_file: Some(file),
+        proxy: photon_core::proxy::ProxySettings::system(),
     })
     .expect("a port");
     assert_eq!(port.last_homeserver().as_deref(), Some(HOMESERVER));
