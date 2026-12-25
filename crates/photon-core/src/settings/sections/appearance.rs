@@ -7,7 +7,7 @@
 use emojis::SkinTone;
 use photon_api::accent::Accent;
 use photon_api::emoji::QUICK_REACTIONS;
-use photon_api::looks::Look;
+use photon_api::looks::LookChoice;
 use photon_api::settings::{Appearance, Edit, PageInfo, Row};
 use serde::{Deserialize, Serialize};
 
@@ -66,7 +66,7 @@ const TONES: [(SkinTone, &str); 6] = [
 pub struct AppearancePrefs {
     /// The colours of the window.
     #[serde(with = "look_id")]
-    pub look: Look,
+    pub look: LookChoice,
     /// The colour of buttons, selections and highlights.
     #[serde(with = "accent_id")]
     pub accent: Accent,
@@ -97,7 +97,7 @@ pub struct AppearancePrefs {
 impl Default for AppearancePrefs {
     fn default() -> Self {
         Self {
-            look: Look::default(),
+            look: LookChoice::default(),
             accent: Accent::default(),
             compact: Appearance::default().compact,
             show_deleted: true,
@@ -194,8 +194,8 @@ impl SettingsPage for AppearancePrefs {
             Row::choice(
                 LOOK,
                 "Look",
-                Look::ALL.map(Look::label),
-                Look::ALL
+                LookChoice::ALL.map(LookChoice::label),
+                LookChoice::ALL
                     .iter()
                     .position(|look| *look == self.look)
                     .unwrap_or(0),
@@ -255,7 +255,7 @@ impl SettingsPage for AppearancePrefs {
                 .map_or(Applied::NotMine, |(size, _)| {
                     Applied::of(&mut self.text_size, *size)
                 }),
-            (LOOK, Edit::Choose(index)) => Look::ALL
+            (LOOK, Edit::Choose(index)) => LookChoice::ALL
                 .get(*index)
                 .map_or(Applied::NotMine, |look| Applied::of(&mut self.look, *look)),
             (ACCENT, Edit::Choose(index)) => Accent::ALL
@@ -302,17 +302,17 @@ mod accent_id {
 /// A look is kept by its id. One this version does not know is the usual one,
 /// so that the page's other choices still count.
 mod look_id {
-    use photon_api::looks::Look;
+    use photon_api::looks::LookChoice;
     use serde::{Deserialize, Deserializer, Serializer};
 
     #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
-    pub(super) fn serialize<S: Serializer>(look: &Look, to: S) -> Result<S::Ok, S::Error> {
+    pub(super) fn serialize<S: Serializer>(look: &LookChoice, to: S) -> Result<S::Ok, S::Error> {
         to.serialize_str(look.id())
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Look, D::Error> {
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<LookChoice, D::Error> {
         let id = String::deserialize(from)?;
-        Ok(Look::of_id(&id).unwrap_or_default())
+        Ok(LookChoice::of_id(&id).unwrap_or_default())
     }
 }
 

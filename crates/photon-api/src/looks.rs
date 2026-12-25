@@ -113,17 +113,38 @@ const HIGH_CONTRAST: Colours = Colours {
     mention_badge: Rgba::rgb(0.840, 0.130, 0.380),
 };
 
-impl Look {
-    /// Every look, in the order they are offered.
-    pub const ALL: [Self; 3] = [Self::Dark, Self::Light, Self::HighContrast];
+/// The look the user asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LookChoice {
+    /// This one.
+    Always(Look),
+    /// Dark or light, as the rest of the computer is.
+    Follow,
+}
+
+impl Default for LookChoice {
+    fn default() -> Self {
+        Self::Always(Look::default())
+    }
+}
+
+impl LookChoice {
+    /// Every choice, in the order they are offered.
+    pub const ALL: [Self; 4] = [
+        Self::Always(Look::Dark),
+        Self::Always(Look::Light),
+        Self::Always(Look::HighContrast),
+        Self::Follow,
+    ];
 
     /// Its name on the settings page.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Dark => "Dark",
-            Self::Light => "Light",
-            Self::HighContrast => "High contrast",
+            Self::Always(Look::Dark) => "Dark",
+            Self::Always(Look::Light) => "Light",
+            Self::Always(Look::HighContrast) => "High contrast",
+            Self::Follow => "Same as the computer",
         }
     }
 
@@ -131,17 +152,33 @@ impl Look {
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
-            Self::Dark => "dark",
-            Self::Light => "light",
-            Self::HighContrast => "high-contrast",
+            Self::Always(Look::Dark) => "dark",
+            Self::Always(Look::Light) => "light",
+            Self::Always(Look::HighContrast) => "high-contrast",
+            Self::Follow => "follow",
         }
     }
 
-    /// The look whose [`Self::id`] is `id`.
+    /// The choice whose [`Self::id`] is `id`.
     #[must_use]
     pub fn of_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|look| look.id() == id)
+        Self::ALL.into_iter().find(|choice| choice.id() == id)
     }
+
+    /// The look to draw in, on a computer that is `light` or not.
+    #[must_use]
+    pub const fn on(self, light: bool) -> Look {
+        match self {
+            Self::Always(look) => look,
+            Self::Follow if light => Look::Light,
+            Self::Follow => Look::Dark,
+        }
+    }
+}
+
+impl Look {
+    /// Every look.
+    pub const ALL: [Self; 3] = [Self::Dark, Self::Light, Self::HighContrast];
 
     /// Its colours.
     #[must_use]
@@ -239,10 +276,20 @@ mod tests {
     }
 
     #[test]
-    fn every_look_is_found_by_its_id() {
-        for look in Look::ALL {
-            assert_eq!(Look::of_id(look.id()), Some(look));
+    fn every_choice_is_found_by_its_id() {
+        for choice in LookChoice::ALL {
+            assert_eq!(LookChoice::of_id(choice.id()), Some(choice));
         }
-        assert_eq!(Look::of_id("plaid"), None);
+        assert_eq!(LookChoice::of_id("plaid"), None);
+    }
+
+    #[test]
+    fn only_the_choice_that_follows_the_computer_changes_with_it() {
+        for look in Look::ALL {
+            let choice = LookChoice::Always(look);
+            assert_eq!([choice.on(true), choice.on(false)], [look; 2]);
+        }
+        assert_eq!(LookChoice::Follow.on(true), Look::Light);
+        assert_eq!(LookChoice::Follow.on(false), Look::Dark);
     }
 }

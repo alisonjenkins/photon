@@ -5,6 +5,7 @@
 //! line to `refresh` and its own method, each at its sorted place, so lanes that add areas
 //! touch different lines.
 
+use iced::Task;
 use iced::time::Instant;
 use photon_api::Frontend;
 use photon_api::PhotonCore;
@@ -207,6 +208,20 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.pictures().settle();
     }
 
+    /// Light or dark windows were chosen for the whole computer.
+    pub(super) fn system_theme(&mut self, mode: iced::theme::Mode) -> Task<super::Message> {
+        self.light_computer = mode == iced::theme::Mode::Light;
+        self.colour();
+        Task::none()
+    }
+
+    /// Draw in the look and the accent that are chosen.
+    fn colour(&mut self) {
+        let chosen = *self.core.appearance().snapshot();
+        let look = chosen.look.on(self.light_computer);
+        self.theme = crate::look::theme_with(look, chosen.accent);
+    }
+
     /// Larger text leaves room for less in the same window: the panels are placed again.
     fn show_appearance(&mut self) {
         let appearance = *self.core.appearance().snapshot();
@@ -214,7 +229,7 @@ impl<C: PhotonCore> Shell<C> {
         if !self.shown.appearance.moved(appearance) {
             return;
         }
-        self.theme = crate::look::theme_with(appearance.look, appearance.accent);
+        self.colour();
         self.gui.timeline_area().show_compact(appearance.compact);
         self.gui
             .timeline_area()

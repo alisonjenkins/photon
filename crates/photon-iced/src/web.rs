@@ -42,7 +42,7 @@ fn main() {
     let signed_out = Handoff::new(signed_out);
     let result = iced::application(
         move || {
-            signed_out.take().map_or_else(
+            let (shell, started) = signed_out.take().map_or_else(
                 || {
                     (
                         Shell::without_session(Arc::clone(&core)),
@@ -50,7 +50,9 @@ fn main() {
                     )
                 },
                 |session| Shell::restoring(Arc::clone(&core), session),
-            )
+            );
+            let coloured = iced::system::theme().map(photon_iced::shell::Message::SystemTheme);
+            (shell, iced::Task::batch([started, coloured]))
         },
         Shell::update,
         Shell::view,
