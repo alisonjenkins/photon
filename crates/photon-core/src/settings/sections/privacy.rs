@@ -1,8 +1,10 @@
-//! The privacy page: what other people learn about this account, and who may reach it.
+//! The privacy page: what other people learn about this account, who may reach it, and who at
+//! this computer may read along.
 //!
 //! Who is ignored is kept by the homeserver, so its button asks the frontend to open a card
-//! that talks to it.
+//! that talks to it. The rows of the lock are [`crate::app_lock`]'s, shown below it.
 
+use photon_api::app_lock::PinChange;
 use photon_api::events::Surface;
 use photon_api::settings::Edit;
 use photon_api::settings::PageInfo;
@@ -26,10 +28,26 @@ pub const PAGE: PageInfo = PageInfo {
 /// The button that opens the card of ignored people.
 pub const OPEN_IGNORED: &str = "open-ignored";
 
+/// The row about the PIN, and its buttons.
+pub const PIN: &str = "pin";
+pub const SET_PIN: &str = "set-pin";
+pub const CHANGE_PIN: &str = "change-pin";
+pub const REMOVE_PIN: &str = "remove-pin";
+/// The row that says when Photon locks by itself.
+pub const LOCK_AFTER: &str = "lock-after";
+/// The row, and its button, that locks at once.
+pub const LOCK_NOW: &str = "lock-now";
+
 /// The surface a button of this page opens; `None` for an id that is not one of its buttons.
 #[must_use]
 pub fn surface_of(action: &str) -> Option<Surface> {
-    (action == OPEN_IGNORED).then_some(Surface::IgnoredPeople)
+    match action {
+        OPEN_IGNORED => Some(Surface::IgnoredPeople),
+        SET_PIN => Some(Surface::Pin(PinChange::Set)),
+        CHANGE_PIN => Some(Surface::Pin(PinChange::Replace)),
+        REMOVE_PIN => Some(Surface::Pin(PinChange::TurnOff)),
+        _ => None,
+    }
 }
 
 /// The switch that refuses every invite.
