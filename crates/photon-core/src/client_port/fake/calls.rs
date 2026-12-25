@@ -13,6 +13,8 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use photon_api::call_trust::CallTrust;
 use photon_api::share_cut::ShareCut;
 use photon_platform::call_media::ParticipantId;
+use photon_platform::call_media::PausedMedia;
+use photon_platform::call_media::TrackKind;
 use photon_platform::{AudioScope, BoxFuture, ShareSource};
 use photon_types::{MediaDevice, MediaDeviceKind};
 use futures_channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
@@ -68,6 +70,10 @@ pub enum FakeCallCommand {
     WatchShare {
         user_id: String,
         watched: bool,
+    },
+    RetryPaused {
+        user_id: String,
+        track: TrackKind,
     },
     ListDevices,
     /// `None` is the system default.
@@ -130,6 +136,8 @@ enum ConnectionEvent {
     Ended,
     /// These people share a screen now.
     Sharing(Vec<String>),
+    /// This person's track is paused now; they are in the call.
+    Paused(PausedMedia),
     /// These devices of others are in the call now.
     Others(Vec<ParticipantId>),
 }
@@ -279,6 +287,11 @@ impl FakePort {
         let mut users: Vec<String> = users.iter().map(|user| (*user).to_owned()).collect();
         users.sort();
         self.script(ConnectionEvent::Sharing(users));
+    }
+
+    /// Tell the running call that this track of someone in it is paused.
+    pub fn pause_call_media(&self, media: PausedMedia) {
+        self.script(ConnectionEvent::Paused(media));
     }
 
     /// Give the running call its connection back: it reports connected again.
@@ -478,7 +491,7 @@ impl CallBuilder for FakeCallBuilder {
     ) -> BoxFuture<'static, ()> {
         self.port.log_request("join_call");
         Box::pin(run_fake_call(
-            Arc::clone(&self.port.calls),
+            self.port.clone(),
             room_id,
             requests,
             status,
@@ -537,6 +550,13 @@ fn apply_connection(detail: &mut CallDetail, event: ConnectionEvent) {
         ConnectionEvent::Restored => detail.call.state = CallState::Connected,
         ConnectionEvent::Ended => detail.call.state = CallState::Idle,
         ConnectionEvent::Sharing(users) => set_sharers(detail, users),
+        ConnectionEvent::Paused(media) => {
+            let others = &mut detail.members.others;
+            if !others.contains(&media.participant) {
+                others.push(media.participant.clone());
+            }
+            detail.paused.push(media);
+        }
         ConnectionEvent::Others(others) => detail.members.others = others,
     }
 }
@@ -556,11 +576,12 @@ fn end_share(detail: &mut CallDetail) {
     reason = "one arm per control the fake call answers"
 )]
 async fn run_fake_call(
-    calls: Arc<Mutex<FakeCalls>>,
+    port: FakePort,
     room_id: String,
     requests: UnboundedReceiver<CallControlRequest>,
     status: Arc<CallShared>,
 ) {
+    let calls = Arc::clone(&port.calls);
     let (connection, events) = mpsc::unbounded();
     let failure = {
         let mut calls = lock(&calls);
@@ -675,6 +696,14 @@ async fn run_fake_call(
             }
             Input::Request(CallControlRequest::WatchShare { user_id, watched }) => {
                 watch_share(&calls, &mut detail, user_id, watched);
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::RetryPaused { user_id, track }) => {
+                detail
+                    .paused
+                    .retain(|it| it.participant.user_id != user_id || it.track != track);
+                port.log_request("retry_paused");
+                record(FakeCallCommand::RetryPaused { user_id, track });
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::ListDevices) => {

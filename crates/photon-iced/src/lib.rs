@@ -116,6 +116,7 @@ pub mod sign_in;
 mod soundboard;
 pub mod source;
 pub mod space_folders;
+pub mod space_rooms;
 pub mod spelling;
 pub mod stage;
 mod status_end;
@@ -140,6 +141,7 @@ pub mod video;
 pub mod visibility;
 pub mod voice;
 pub mod voice_messages;
+pub mod voice_recording;
 pub mod watch;
 pub mod windows;
 
