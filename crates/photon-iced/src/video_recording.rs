@@ -23,6 +23,7 @@ use photon_api::video_recording::LONGEST;
 use photon_api::video_recording::VideoRecording;
 use photon_api::video_recording::preview;
 use photon_api::voice_messages::clock;
+use photon_text::tr;
 
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
@@ -131,7 +132,7 @@ impl FilmingArea {
 fn picture(source: FilmSource, frames: &VideoFrames) -> Element<'_, Message> {
     let target = preview();
     let inside = frames.picture(&target).map_or_else(
-        || note(OPENING),
+        || note(tr(OPENING)),
         |picture| {
             let video = VideoTile::new(target.clone(), Arc::clone(picture), frames.gpu().clone());
             shader(video.mirrored(source == FilmSource::Camera)).width(Fill).height(Fill).boxed()
@@ -165,8 +166,8 @@ fn button<'a>(label: &'static str, message: VideoRecordingMsg) -> Element<'a, Me
 pub fn film_buttons<'a>(sources: &[FilmSource]) -> impl Iterator<Item = Element<'a, Message>> {
     sources.iter().map(|source| {
         let label = match source {
-            FilmSource::Camera => FILM,
-            FilmSource::Screen => FILM_SCREEN,
+            FilmSource::Camera => tr(FILM),
+            FilmSource::Screen => tr(FILM_SCREEN),
         };
         button(label, VideoRecordingMsg::Record(*source))
     })
@@ -175,33 +176,37 @@ pub fn film_buttons<'a>(sources: &[FilmSource]) -> impl Iterator<Item = Element<
 fn line_of<'a>(recording: &VideoRecording, say: Words) -> Element<'a, Message> {
     let line = Row::<Element<'_, Message>>::new().spacing(8).align_y(Center);
     let length = clock(recording.length);
-    let discard = button(DISCARD, VideoRecordingMsg::Discard);
+    let discard = button(tr(DISCARD), VideoRecordingMsg::Discard);
     let line = match recording.state {
         FilmingState::Starting => {
             let opening = match recording.source {
-                FilmSource::Camera => OPENING,
-                FilmSource::Screen => PICKING,
+                FilmSource::Camera => tr(OPENING),
+                FilmSource::Screen => tr(PICKING),
             };
             line.push(note(opening)).push(discard)
         }
         FilmingState::Recording => line
-            .push(note(format!("Recording {length} of {}", clock(LONGEST))))
-            .push(button(ATTACH, VideoRecordingMsg::Attach))
+            .push(note(tr!(
+                "Recording {length} of {longest}",
+                length = length,
+                longest = clock(LONGEST)
+            )))
+            .push(button(tr(ATTACH), VideoRecordingMsg::Attach))
             .push(discard),
         FilmingState::Ended => line
-            .push(note(format!("Video, {length}")))
-            .push(button(ATTACH_ENDED, VideoRecordingMsg::Attach))
+            .push(note(tr!("Video, {length}", length = length)))
+            .push(button(tr(ATTACH_ENDED), VideoRecordingMsg::Attach))
             .push(discard),
-        FilmingState::Finishing => line.push(note(FINISHING)),
+        FilmingState::Finishing => line.push(note(tr(FINISHING))),
         FilmingState::Failed(why) => line
             .push(note(say(why)))
-            .push(button(CLOSE, VideoRecordingMsg::Discard)),
+            .push(button(tr(CLOSE), VideoRecordingMsg::Discard)),
         FilmingState::NoScreen => line
-            .push(note(NO_SCREEN))
-            .push(button(CLOSE, VideoRecordingMsg::Discard)),
+            .push(note(tr(NO_SCREEN)))
+            .push(button(tr(CLOSE), VideoRecordingMsg::Discard)),
     };
     let silent = recording
         .no_sound
-        .map(|why| note(format!("Without sound: {}", say(why))));
+        .map(|why| note(tr!("Without sound: {why}", why = say(why))));
     line.extend(silent).wrap().vertical_spacing(4).boxed()
 }

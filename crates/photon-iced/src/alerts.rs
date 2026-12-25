@@ -23,6 +23,7 @@ use photon_api::accounts::AccountId;
 use photon_api::sounds::SoundId;
 use photon_api::timeline::NotificationKind;
 use photon_api::timeline::NotificationVm;
+use photon_text::tr;
 pub use photon_native::notify::{Notice, Notifier, OnClick, Pressed};
 pub use photon_native::sounds::SoundPlayer;
 
@@ -58,7 +59,7 @@ pub struct Alerts {
 
 impl std::fmt::Debug for Alerts {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Alerts")
+        f.debug_struct(tr!("Alerts"))
             .field("notifier", &self.notifier.is_some())
             .field("sounds", &self.sounds.is_some())
             .finish_non_exhaustive()
@@ -112,8 +113,8 @@ impl Alerts {
         if let Some(notifier) = &self.notifier {
             notifier.show(Notice {
                 room_id: room.as_str().to_owned(),
-                title: REPLY_NOT_SENT.to_owned(),
-                body: "It is in the message box of its room.".to_owned(),
+                title: tr(REPLY_NOT_SENT).to_owned(),
+                body: tr!("It is in the message box of its room.").to_owned(),
                 can_mark_read: false,
                 can_reply: false,
             });
@@ -167,7 +168,7 @@ impl Alerts {
         };
         notifier.show(Notice {
             room_id: NEW_SESSION.to_owned(),
-            title: "New sign-in".to_owned(),
+            title: tr!("New sign-in").to_owned(),
             body: words,
             can_mark_read: false,
             can_reply: false,

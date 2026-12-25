@@ -8,6 +8,7 @@ use iced::Element;
 use iced::Widget as _;
 use iced::widget::row;
 use iced::widget::text;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -29,8 +30,8 @@ pub(crate) fn view(line: &str, about_a_file: bool) -> Element<'_, Message> {
     let mut shown = row![text(line)].spacing(8).align_y(Center);
     if about_a_file {
         shown = shown
-            .push(button(OPEN, FilesMsg::OpenSaved))
-            .push(button(SHOW, FilesMsg::ShowSaved));
+            .push(button(tr(OPEN), FilesMsg::OpenSaved))
+            .push(button(tr(SHOW), FilesMsg::ShowSaved));
     }
-    shown.push(button(DISMISS, FilesMsg::Dismiss)).boxed()
+    shown.push(button(tr(DISMISS), FilesMsg::Dismiss)).boxed()
 }

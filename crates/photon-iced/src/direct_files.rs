@@ -14,6 +14,7 @@ use photon_api::direct_files::DirectFileState;
 use photon_api::direct_files::DirectFileVm;
 use photon_api::direct_files::SEE_EACH_OTHER;
 use photon_api::media::SavedFile;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -76,23 +77,23 @@ fn card(file: &DirectFileVm) -> Element<'_, Message> {
     buttons = match &file.state {
         DirectFileState::Offered => buttons
             .push(
-                button(ACCEPT_FILE, DirectFileMsg::Accept(file.id.clone()))
+                button(tr(ACCEPT_FILE), DirectFileMsg::Accept(file.id.clone()))
                     .style(look::primary)
                     .boxed(),
             )
-            .push(button(DECLINE_FILE, end()).style(look::secondary).boxed()),
+            .push(button(tr(DECLINE_FILE), end()).style(look::secondary).boxed()),
         DirectFileState::Waiting | DirectFileState::Connecting | DirectFileState::Moving(_) => {
-            buttons.push(button(STOP_FILE, end()).style(look::secondary).boxed())
+            buttons.push(button(tr(STOP_FILE), end()).style(look::secondary).boxed())
         }
         DirectFileState::Done(saved) => {
             if let Some(saved) = saved {
-                let show = button(SHOW_FILE, DirectFileMsg::Show(saved.clone()));
+                let show = button(tr(SHOW_FILE), DirectFileMsg::Show(saved.clone()));
                 buttons = buttons.push(show.style(look::secondary).boxed());
             }
-            buttons.push(button(FILE_SEEN, end()).style(look::secondary).boxed())
+            buttons.push(button(tr(FILE_SEEN), end()).style(look::secondary).boxed())
         }
         DirectFileState::Failed(_) => {
-            buttons.push(button(FILE_SEEN, end()).style(look::secondary).boxed())
+            buttons.push(button(tr(FILE_SEEN), end()).style(look::secondary).boxed())
         }
     };
     container(lines.push(buttons.boxed()))

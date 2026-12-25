@@ -4,6 +4,7 @@ use iced::Task;
 use photon_api::EventId;
 use photon_api::PhotonCore;
 use photon_api::planned_calls::Attendance;
+use photon_text::tr;
 
 use super::Held;
 use super::Message;
@@ -65,7 +66,7 @@ impl<C: PhotonCore> Shell<C> {
         self.notice = None;
         tracing::info!(%event, ?answer, "answering a planned call");
         Task::perform(answering, |result| Message::TimelineActed {
-            failed: "Your answer was not sent. The log has details.",
+            failed: tr!("Your answer was not sent. The log has details."),
             result,
         })
     }

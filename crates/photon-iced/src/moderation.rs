@@ -10,6 +10,7 @@ use iced::Widget as _;
 use iced::widget::{column, row, text, text_input};
 use photon_api::UserId;
 use photon_api::moderation::{ModerationStep, ModerationVm, TimeoutLength};
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -87,12 +88,12 @@ impl ModerationArea {
     pub fn section(&self, user: &UserId) -> Option<Element<'_, Message>> {
         let vm = self.of(user)?;
         let mut lines = column![
-            text(format!("In {}", vm.room_name)).size(14),
+            text(tr!("In {room}", room = vm.room_name)).size(14),
             text(vm.standing.to_string()).size(12)
         ]
         .spacing(4);
         if let Some(until) = &vm.timed_out {
-            lines = lines.push(text(format!("Timed out until {until}")).size(12).boxed());
+            lines = lines.push(text(tr!("Timed out until {until}", until = until)).size(12).boxed());
         }
         if !vm.steps.is_empty() {
             let buttons = vm.steps.iter().fold(row![].spacing(6), |buttons, &step| {
@@ -136,12 +137,12 @@ impl ModerationArea {
             lines = lines.push(text(failure.to_string()).boxed());
         }
         if asking.busy {
-            lines = lines.push(text(WORKING).boxed());
+            lines = lines.push(text(tr(WORKING)).boxed());
             return Some(lines.padding(16).width(360).boxed());
         }
         if asking.step.takes_reason() {
             lines = lines.push(
-                text_input(REASON_HINT, &self.reason)
+                text_input(tr(REASON_HINT), &self.reason)
                     .on_input(move |reason| send(ModerationMsg::Reason(reason)))
                     .on_submit(send(ModerationMsg::Confirm))
                     .boxed(),
@@ -156,7 +157,7 @@ impl ModerationArea {
             | ModerationStep::DeleteMessages => yes.style(look::danger),
             _ => yes,
         };
-        let no = focusable_button(text(CANCEL), send(ModerationMsg::Drop));
+        let no = focusable_button(text(tr(CANCEL)), send(ModerationMsg::Drop));
         lines = lines.push(row![yes, no].spacing(8).boxed());
         Some(lines.padding(16).width(360).boxed())
     }

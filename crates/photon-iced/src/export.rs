@@ -15,6 +15,7 @@ use photon_api::export::ExportRange;
 use photon_api::export::ExportState;
 use photon_api::export::ExportVm;
 use photon_api::export::NOT_ENCRYPTED;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -62,7 +63,7 @@ impl ExportArea {
     #[must_use]
     pub fn opener(room: RoomId) -> Element<'static, Message> {
         focusable_button(
-            text(EXPORT_CHAT).size(look::size::BODY),
+            text(tr(EXPORT_CHAT)).size(look::size::BODY),
             Message::Export(ExportMsg::Open(room)),
         )
         .style(look::secondary)
@@ -73,7 +74,7 @@ impl ExportArea {
     #[must_use]
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let card = self.card.as_ref()?;
-        let mut lines = column![text(format!("Export {}", card.name)).size(20).boxed()].spacing(12);
+        let mut lines = column![text(tr!("Export {room}", room = card.name)).size(20).boxed()].spacing(12);
         let button = |label, message, primary| {
             focusable_button(text(label), Message::Export(message))
                 .style(if primary {
@@ -86,13 +87,13 @@ impl ExportArea {
         match &card.state {
             ExportState::Reading(so_far) => {
                 lines = lines
-                    .push(text(format!("Reading the chat… {so_far} messages so far")).boxed())
-                    .push(button(STOP, ExportMsg::Close, false));
+                    .push(text(tr!("Reading the chat… {so_far} messages so far", so_far = so_far)).boxed())
+                    .push(button(tr(STOP), ExportMsg::Close, false));
             }
             ExportState::Done(line) => {
                 lines = lines
                     .push(text(line.to_string()).boxed())
-                    .push(button("Done", ExportMsg::Close, true));
+                    .push(button(tr!("Done"), ExportMsg::Close, true));
             }
             ExportState::Choosing | ExportState::Failed(_) => {
                 lines = lines
@@ -102,8 +103,8 @@ impl ExportArea {
                     lines = lines.push(text(why.to_string()).style(text::danger).boxed());
                 }
                 let buttons = row![
-                    button(EXPORT, ExportMsg::Start, true),
-                    button("Cancel", ExportMsg::Close, false),
+                    button(tr(EXPORT), ExportMsg::Start, true),
+                    button(tr!("Cancel"), ExportMsg::Close, false),
                 ];
                 lines = lines.push(buttons.spacing(8).boxed());
             }

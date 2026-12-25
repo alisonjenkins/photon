@@ -8,6 +8,7 @@ use iced::widget::container;
 use iced::widget::popover;
 use iced::widget::row;
 use iced::widget::text;
+use photon_text::tr;
 
 use crate::call_bar::CallBarMsg;
 use crate::call_bar::MENU_GAP;
@@ -39,10 +40,10 @@ fn card<'a>() -> Element<'a, Message> {
     };
     let buttons = row![
         press("OK", CallBarMsg::CloseMenu).style(look::primary),
-        press(USE_THIS, CallBarMsg::ToggleDeafen).style(look::ghost),
+        press(tr(USE_THIS), CallBarMsg::ToggleDeafen).style(look::ghost),
     ]
     .spacing(8);
-    container(column![text(WHY).size(look::size::BODY), buttons].spacing(8))
+    container(column![text(tr(WHY)).size(look::size::BODY), buttons].spacing(8))
         .padding(10)
         .width(280)
         .style(look::raised)

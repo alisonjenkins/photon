@@ -5,6 +5,7 @@ use photon_api::DraftId;
 use photon_api::PhotonCore;
 use photon_api::commands::CommandAct;
 use photon_api::commands::CommandRead;
+use photon_text::tr;
 
 use super::Message;
 use super::Shell;
@@ -65,7 +66,7 @@ impl<C: PhotonCore> Shell<C> {
         let written = composer.text();
         let is_message = !written.trim().is_empty() && !written.starts_with('!');
         if is_message || composer.editing().is_some() {
-            self.notice = Some(COMPOSER_IN_USE);
+            self.notice = Some(tr(COMPOSER_IN_USE));
             return Task::none();
         }
         tracing::info!("a bot's command goes in the composer");

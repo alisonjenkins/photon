@@ -2,6 +2,7 @@
 
 use iced::Task;
 use photon_api::PhotonCore;
+use photon_text::tr;
 
 use super::Handoff;
 use super::Held;
@@ -120,7 +121,7 @@ impl<C: PhotonCore> Shell<C> {
         self.attachments.choose_ended();
         let files = chosen.unwrap_or_else(|error| {
             tracing::warn!(%error, "the file chooser did not open");
-            self.notice = Some("The file chooser could not be opened.");
+            self.notice = Some(tr!("The file chooser could not be opened."));
             Vec::new()
         });
         // None when the user changed their mind.

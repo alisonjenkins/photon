@@ -18,6 +18,7 @@ use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::forum::ForumPost;
 use photon_api::forum::ForumVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -121,7 +122,7 @@ impl ForumArea {
         };
         let tags = forum.tags.iter();
         let tags = tags.map(|name| tag(name, Some(Arc::clone(name))));
-        let all = std::iter::once(tag(EVERY_TAG, None));
+        let all = std::iter::once(tag(tr(EVERY_TAG), None));
         Some(Row::with_children(all.chain(tags)).spacing(6).wrap().boxed())
     }
 
@@ -141,7 +142,7 @@ impl ForumArea {
     #[must_use]
     pub fn back(&self, room: Option<&RoomId>) -> Option<Element<'_, Message>> {
         self.of(room)?;
-        Some(small(AS_POSTS, ForumMsg::AsChat(false)))
+        Some(small(tr(AS_POSTS), ForumMsg::AsChat(false)))
     }
 
     /// Whether the message at `event` is one of the posts.
@@ -168,13 +169,13 @@ impl ForumArea {
                 post.root.is_none() || tag.is_none_or(|tag| post.tags.contains(tag))
             }).map(post));
             if forum.loading || loading {
-                lines = lines.push(quiet("Loading older posts…"));
+                lines = lines.push(quiet(tr!("Loading older posts…")));
             } else if forum.failed {
-                lines = lines.push(small(RETRY_POSTS, ForumMsg::More));
+                lines = lines.push(small(tr(RETRY_POSTS), ForumMsg::More));
             } else if forum.more || more_messages {
-                lines = lines.push(small(OLDER_POSTS, ForumMsg::More));
+                lines = lines.push(small(tr(OLDER_POSTS), ForumMsg::More));
             } else if forum.posts.is_empty() {
-                lines = lines.push(quiet(NO_POSTS));
+                lines = lines.push(quiet(tr(NO_POSTS)));
             }
         }
         // Beside the posts, not over them.
@@ -182,7 +183,7 @@ impl ForumArea {
             .width(Fill)
             .padding(iced::Padding::ZERO.right(SCROLLBAR));
         // Where a chat has the button back.
-        let other = small(AS_CHAT, ForumMsg::AsChat(true));
+        let other = small(tr(AS_CHAT), ForumMsg::AsChat(true));
         column![other, head]
             .extend(self.tags())
             .push(scrollable(lines).height(Fill).boxed())
@@ -198,14 +199,14 @@ impl ForumArea {
         if !forum.may_change {
             return None;
         }
-        let label = if forum.on { MAKE_CHAT } else { MAKE_FORUM };
+        let label = if forum.on { tr(MAKE_CHAT) } else { tr(MAKE_FORUM) };
         let button = focusable_button(
             text(label).size(look::size::SMALL),
             Message::Forum(ForumMsg::Set(!forum.on)),
         )
         .style(look::secondary);
         let said = if forum.changing {
-            Some(quiet("Saving…"))
+            Some(quiet(tr!("Saving…")))
         } else {
             forum.failure.as_ref().map(|failure| {
                 text(failure.to_string())
@@ -214,7 +215,7 @@ impl ForumArea {
                     .boxed()
             })
         };
-        let words = said.unwrap_or_else(|| quiet(WHAT_IT_IS));
+        let words = said.unwrap_or_else(|| quiet(tr(WHAT_IT_IS)));
         Some(column![button, words].spacing(4).boxed())
     }
 }
@@ -274,7 +275,7 @@ fn post(post: &ForumPost) -> Element<'_, Message> {
     );
     lines = lines.push(line(&facts));
     let marks = post.tags.iter().map(ToString::to_string);
-    let marks: Vec<String> = post.pinned.then(|| PINNED.to_owned()).into_iter().chain(marks).collect();
+    let marks: Vec<String> = post.pinned.then(|| tr(PINNED).to_owned()).into_iter().chain(marks).collect();
     if !marks.is_empty() {
         lines = lines.push(line(&marks.join(" \u{b7} ")));
     }

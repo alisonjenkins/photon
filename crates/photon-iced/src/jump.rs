@@ -16,6 +16,7 @@ use photon_api::RoomId;
 use photon_api::jump::JumpFailed;
 use photon_api::jump::Past;
 use photon_api::timeline::TimelineVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -240,14 +241,14 @@ pub fn newer_line<'a>(past: Past) -> iced::Element<'a, Message> {
         .style(look::ghost)
     };
     let line = if past.loading {
-        words(LOADING_NEWER).boxed()
+        words(tr(LOADING_NEWER)).boxed()
     } else if past.failed {
-        row![words(NEWER_FAILED), load(RETRY_NEWER)]
+        row![words(tr(NEWER_FAILED)), load(tr(RETRY_NEWER))]
             .spacing(8)
             .align_y(iced::Alignment::Center)
             .boxed()
     } else {
-        load(LOAD_NEWER).boxed()
+        load(tr(LOAD_NEWER)).boxed()
     };
     container(line).center_x(Length::Fill).boxed()
 }
@@ -259,19 +260,19 @@ pub fn newer_line<'a>(past: Past) -> iced::Element<'a, Message> {
 #[must_use]
 pub fn pill<'a>(vm: &TimelineVm, away: bool) -> Option<iced::Element<'a, Message>> {
     let pill = if vm.finding {
-        container(text(FINDING).size(look::size::SMALL).style(look::main_text))
+        container(text(tr(FINDING)).size(look::size::SMALL).style(look::main_text))
             .padding([4, 10])
             .style(finding_style)
             .boxed()
     } else if away || vm.past.is_some() {
         let latest = focusable_button(
-            text(SHOW_LATEST).size(look::size::SMALL),
+            text(tr(SHOW_LATEST)).size(look::size::SMALL),
             Message::Jump(JumpMsg::ShowLatest),
         )
         .style(look::primary);
         let back = vm.back.then(|| {
             focusable_button(
-                text(BACK_TO_REPLY).size(look::size::SMALL),
+                text(tr(BACK_TO_REPLY)).size(look::size::SMALL),
                 Message::Jump(JumpMsg::BackToReply),
             )
             .style(look::primary)

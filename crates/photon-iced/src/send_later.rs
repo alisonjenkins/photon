@@ -23,6 +23,7 @@ use photon_api::scheduled::ScheduledState;
 use photon_api::scheduled::ScheduledVm;
 use photon_api::scheduled::SendAt;
 use photon_api::scheduled::SendChoice;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -148,7 +149,7 @@ impl SendLaterArea {
     pub fn card<'a>(&'a self, rooms: &'a RoomListArea) -> Option<Element<'a, Message>> {
         let card = self.card.as_ref()?;
         let mut lines = Column::<Element<'_, Message>>::new().spacing(10);
-        lines = lines.push(text(TITLE).size(20).boxed());
+        lines = lines.push(text(tr(TITLE)).size(20).boxed());
         if !card.choices.is_empty() {
             lines = lines.push(times(TimePicker {
                 choices: &card.choices,
@@ -161,7 +162,7 @@ impl SendLaterArea {
         if let Some(why) = card.refused {
             lines = lines.push(text(why.to_string()).style(text::danger).boxed());
         }
-        lines = lines.push(text(HOW).size(look::size::SMALL).style(look::quiet_text).boxed());
+        lines = lines.push(text(tr(HOW)).size(look::size::SMALL).style(look::quiet_text).boxed());
         if !self.vm.rows.is_empty() {
             let mut waiting = Column::<Element<'_, Message>>::new().spacing(12).width(Fill);
             for one in self.vm.rows.iter() {
@@ -169,11 +170,11 @@ impl SendLaterArea {
                 waiting = waiting.push(message_row(one, room));
             }
             lines = lines
-                .push(text(WAITING).size(look::size::BODY).boxed())
+                .push(text(tr(WAITING)).size(look::size::BODY).boxed())
                 .push(scrollable(waiting).height(Fit.max(LIST_HEIGHT)).boxed());
         }
         lines = lines.push(
-            focusable_button(text("Close"), send(SendLaterMsg::Close))
+            focusable_button(text(tr!("Close")), send(SendLaterMsg::Close))
                 .style(look::ghost)
                 .boxed(),
         );
@@ -220,12 +221,12 @@ pub(crate) fn times(picker: TimePicker<'_>) -> Element<'_, Message> {
     column![
         offered,
         row![
-            text_input("Or a time: 17:30, or 2026-12-25 09:00", typed)
+            text_input(tr!("Or a time: 17:30, or 2026-12-25 09:00"), typed)
                 .id(field)
                 .on_input(on_type)
                 .on_submit(pick())
                 .width(Fill),
-            focusable_button(text("Set"), pick()),
+            focusable_button(text(tr!("Set")), pick()),
         ]
         .spacing(8)
         .align_y(Center),
@@ -236,7 +237,7 @@ pub(crate) fn times(picker: TimePicker<'_>) -> Element<'_, Message> {
 
 fn message_row(one: &ScheduledRow, room: Option<String>) -> Element<'_, Message> {
     let quiet = |line: String| text(line).size(look::size::SMALL).style(look::quiet_text);
-    let place = room.unwrap_or_else(|| "A room you are not in".to_owned());
+    let place = room.unwrap_or_else(|| tr!("A room you are not in").to_owned());
     let mut about = Column::<Element<'_, Message>>::new()
         .spacing(2)
         .width(Fill)
@@ -254,9 +255,9 @@ fn message_row(one: &ScheduledRow, room: Option<String>) -> Element<'_, Message>
         return about.push(quiet("Sending…".to_owned()).boxed()).boxed();
     }
     let buttons = row![
-        small(SEND_NOW, SendLaterMsg::SendNow(one.id)),
-        small(EDIT, SendLaterMsg::Edit(one.id)),
-        small(DELETE, SendLaterMsg::Delete(one.id)),
+        small(tr(SEND_NOW), SendLaterMsg::SendNow(one.id)),
+        small(tr(EDIT), SendLaterMsg::Edit(one.id)),
+        small(tr(DELETE), SendLaterMsg::Delete(one.id)),
     ]
     .spacing(8);
     about.push(buttons.boxed()).boxed()

@@ -53,6 +53,7 @@ use photon_api::polls::PollRow;
 use photon_api::emoji::QUICK_REACTIONS;
 use photon_api::emoji::QuickReactions;
 use photon_api::{EventId, RoomId, UnsentId, UserId};
+use photon_text::tr;
 
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
@@ -930,17 +931,17 @@ impl TimelineArea {
         let delete = Message::Timeline(TimelineMsg::ConfirmDelete);
         let cancel = Message::Timeline(TimelineMsg::CancelDelete);
         let card = column![
-            text(DELETE_TITLE).size(18),
+            text(tr(DELETE_TITLE)).size(18),
             text(pending.preview.to_string()),
-            text_input(DELETE_REASON_HINT, &pending.reason)
+            text_input(tr(DELETE_REASON_HINT), &pending.reason)
                 .on_input(|reason| Message::Timeline(TimelineMsg::DeleteReason(reason)))
                 .on_submit(delete.clone()),
             row![
-                focusable_button(text("Delete"), delete).style(look::danger),
-                focusable_button(text("Cancel"), cancel).style(look::secondary),
+                focusable_button(text(tr!("Delete")), delete).style(look::danger),
+                focusable_button(text(tr!("Cancel")), cancel).style(look::secondary),
             ]
             .spacing(8),
-            text(DELETE_HINT).size(12),
+            text(tr(DELETE_HINT)).size(12),
         ]
         .spacing(12);
         Some(
@@ -1058,11 +1059,11 @@ impl TimelineArea {
     #[must_use]
     pub fn openers(&self) -> Element<'static, Message> {
         row![
-            opener("Room info", Message::RoomInfo(RoomInfoMsg::Toggle)),
-            opener("Members", Message::OpenMembers),
+            opener(tr!("Room info"), Message::RoomInfo(RoomInfoMsg::Toggle)),
+            opener(tr!("Members"), Message::OpenMembers),
             opener(FILES, Message::RoomFiles(RoomFilesMsg::Toggle)),
             self.search_opener(),
-            opener("Threads", Message::ThreadList(ThreadListMsg::Toggle)),
+            opener(tr!("Threads"), Message::ThreadList(ThreadListMsg::Toggle)),
         ]
         .spacing(4)
         .boxed()
@@ -1082,7 +1083,7 @@ impl TimelineArea {
 
     /// The button that opens the search of messages.
     fn search_opener(&self) -> Element<'static, Message> {
-        let button = opener("Search", Message::Search(SearchMsg::Open));
+        let button = opener(tr!("Search"), Message::Search(SearchMsg::Open));
         with_keys(button, &self.keys, Action::SearchMessages)
     }
 
@@ -1160,7 +1161,7 @@ impl TimelineArea {
     pub fn view<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Element<'a, Message> {
         let vm = &self.timeline;
         if vm.room.is_none() {
-            return text("Pick a room.").boxed();
+            return text(tr!("Pick a room.")).boxed();
         }
         let look = self.look(pictures, say);
         if self.thread_root().is_some() {
@@ -1228,8 +1229,8 @@ impl TimelineArea {
         let load = || Message::Timeline(TimelineMsg::LoadOlder);
         let line = if vm.older_failed {
             row![
-                words(OLDER_FAILED),
-                focusable_button(text(RETRY_OLDER).size(look::size::SMALL), load())
+                words(tr(OLDER_FAILED)),
+                focusable_button(text(tr(RETRY_OLDER)).size(look::size::SMALL), load())
                     .style(look::ghost)
             ]
             .spacing(8)
@@ -1237,13 +1238,13 @@ impl TimelineArea {
             .boxed()
         } else if vm.wants_older() {
             // A new key asks again, so a page that did not fill the view brings the next.
-            sensor(words(LOADING_OLDER))
+            sensor(words(tr(LOADING_OLDER)))
                 .key(self.shown)
                 .anticipate(LOAD_AHEAD)
                 .on_show(move |_| load())
                 .boxed()
         } else {
-            words(LOADING_OLDER).boxed()
+            words(tr(LOADING_OLDER)).boxed()
         };
         Some(container(line).center_x(iced::Length::Fill).boxed())
     }
@@ -1258,8 +1259,8 @@ impl TimelineArea {
         let back = Message::Timeline(TimelineMsg::CloseThread);
         let mut lines = column![
             row![
-                text("Thread").size(16),
-                focusable_button(text(CLOSE_THREAD).size(look::size::SMALL), back)
+                text(tr!("Thread")).size(16),
+                focusable_button(text(tr(CLOSE_THREAD)).size(look::size::SMALL), back)
                     .style(look::ghost)
             ]
             .extend(self.can_move().then(|| thread_window::opener(OwnWindow::Thread)).flatten())
@@ -1269,7 +1270,7 @@ impl TimelineArea {
         if let Some(failure) = self.thread.failure {
             lines = lines.push(text(failure.to_string()).boxed());
         } else if self.thread.loading {
-            lines = lines.push(text(LOADING_THREAD).boxed());
+            lines = lines.push(text(tr(LOADING_THREAD)).boxed());
         }
         lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, Place::Thread, look);
         scrollable(beside_bar(lines)).id(jump::thread_scroll_id()).boxed()
@@ -1605,7 +1606,7 @@ fn new_messages_line<'a>() -> Element<'a, Message> {
     container(
         row![
             rule::horizontal(1).style(new_messages_rule),
-            text(NEW_MESSAGES).size(12).font(mention_font()).style(text::primary)
+            text(tr(NEW_MESSAGES)).size(12).font(mention_font()).style(text::primary)
         ]
         .spacing(8)
         .align_y(iced::Alignment::Center),
@@ -2028,14 +2029,14 @@ const LINK_LABEL_CHARS: usize = 32;
 #[must_use]
 pub fn link_label(href: &str) -> String {
     if let Some(command) = href.strip_prefix(COMMAND_SCHEME) {
-        return format!("Write {command}");
+        return tr!("Write {command}", command = command);
     }
     let bare = href.split_once("://").map_or(href, |(_, rest)| rest);
     let mut label: String = bare.chars().take(LINK_LABEL_CHARS).collect();
     if bare.chars().nth(LINK_LABEL_CHARS).is_some() {
         label.push('…');
     }
-    format!("Open {label}")
+    tr!("Open {label}", label = label)
 }
 
 /// Which pictures of the open room are covered.
@@ -2229,7 +2230,7 @@ impl RowLines<'_> {
                     text((self.look.say)(MessageId::ImageUnavailable)).boxed()
                 }
                 Some(Shown::Moving { .. } | Shown::Loading) | None => {
-                    text(LOADING_PICTURE).boxed()
+                    text(tr(LOADING_PICTURE)).boxed()
                 }
             };
         let moves = matches!(attachment, Attachment::Image { moves: true, .. });
@@ -2651,7 +2652,7 @@ impl RowParts for RowLines<'_> {
                     event: event.clone(),
                     sender: self.sender.clone().unwrap_or_else(|| Arc::from("")),
                 });
-                let label = text("Reply").size(look::size::SMALL).boxed();
+                let label = text(tr!("Reply")).size(look::size::SMALL).boxed();
                 quick = quick.push(bar_button(label, reply));
             }
         }
@@ -2708,7 +2709,7 @@ impl<'a> RowLines<'a> {
         if let Some(href) = self.leads.steam.take() {
             let open = Message::Timeline(TimelineMsg::OpenLink(href.into()));
             self.push(
-                focusable_button(text(OPEN_IN_STEAM).size(look::size::SMALL), open)
+                focusable_button(text(tr(OPEN_IN_STEAM)).size(look::size::SMALL), open)
                     .padding([4, 8])
                     .style(look::secondary)
                     .boxed(),
@@ -2738,7 +2739,7 @@ impl<'a> RowLines<'a> {
             return Vec::new();
         };
         let copy = self.copy.take();
-        let copy = copy.map(|copy| menu_line(picture_menu::COPY, copy));
+        let copy = copy.map(|copy| menu_line(tr(picture_menu::COPY), copy));
         let kept = [(MessageId::SaveFile, false), (MessageId::OpenFile, true)];
         let kept = kept.map(|(label, open)| {
             let save = FilesMsg::Save {
@@ -2757,7 +2758,7 @@ impl<'a> RowLines<'a> {
         let mut menu = Column::<Element<'a, Message>>::new().spacing(2);
         if let Some(cap) = actions.edit {
             menu = menu.push(menu_line(
-                "Edit",
+                tr!("Edit"),
                 Message::Timeline(TimelineMsg::Edit {
                     event: event.clone(),
                     body: self.body.clone().unwrap_or_else(|| Arc::from("")),
@@ -2768,16 +2769,16 @@ impl<'a> RowLines<'a> {
         let in_room = self.place == Place::Room;
         if in_room || self.place == Place::RoomWindow {
             menu = menu.push(menu_line(
-                REPLY_IN_THREAD,
+                tr(REPLY_IN_THREAD),
                 Message::Timeline(TimelineMsg::OpenThread(event.clone())),
             ));
         }
         menu = menu.push(menu_line(
-            COPY_LINK,
+            tr(COPY_LINK),
             Message::Timeline(TimelineMsg::CopyLink(event.clone())),
         ));
         if in_room {
-            menu = menu.push(menu_line(UNREAD_FROM, Message::UnreadFrom(event.clone())));
+            menu = menu.push(menu_line(tr(UNREAD_FROM), Message::UnreadFrom(event.clone())));
         }
         // A window of its own may show another room than the one whose pins are known.
         if !matches!(self.place, Place::RoomWindow | Place::Window)
@@ -2794,7 +2795,7 @@ impl<'a> RowLines<'a> {
         menu = menu.push(menu_line(REMIND_ME, Message::Remind(remind)));
         if actions.acts.forward {
             let forward = Message::Forward(ForwardMsg::Open(event.clone()));
-            menu = menu.push(menu_line(FORWARD, forward));
+            menu = menu.push(menu_line(tr(FORWARD), forward));
         }
         if in_room {
             let select = Message::Selection(SelectionMsg::Start(event.clone()));
@@ -2805,7 +2806,7 @@ impl<'a> RowLines<'a> {
         if let Some(index) = self.closed_spoiler {
             let row = Arc::clone(self.id);
             menu = menu.push(menu_line(
-                SHOW_SPOILER,
+                tr(SHOW_SPOILER),
                 Message::Timeline(TimelineMsg::RevealSpoiler { row, index }),
             ));
         }
@@ -2834,13 +2835,13 @@ impl<'a> RowLines<'a> {
         }
         if actions.acts.report {
             let report = Message::Report(ReportMsg::Open(event.clone()));
-            menu = menu.push(menu_line(REPORT, report));
+            menu = menu.push(menu_line(tr(REPORT), report));
         }
         let source = Message::Source(SourceMsg::Open(event.clone()));
-        menu = menu.push(menu_line(VIEW_SOURCE, source));
+        menu = menu.push(menu_line(tr(VIEW_SOURCE), source));
         if let Some(cap) = actions.redact {
             menu = menu.push(menu_line(
-                if self.look.shift { DELETE_NOW } else { "Delete" },
+                if self.look.shift { tr(DELETE_NOW) } else { tr!("Delete") },
                 Message::Timeline(TimelineMsg::AskDelete {
                     event: event.clone(),
                     preview: self.body.clone().unwrap_or_else(|| Arc::from("")),
@@ -3062,10 +3063,10 @@ pub(crate) mod tests {
 
     #[test]
     fn the_loading_line_shows_until_the_start_of_the_room() {
-        assert!(shows(&opened(false, false), LOADING_OLDER));
-        assert!(shows(&opened(false, true), LOADING_OLDER));
-        assert!(!shows(&opened(true, false), LOADING_OLDER), "loading past the start");
-        assert!(!shows(&opened(false, false), RETRY_OLDER), "a button with no failure");
+        assert!(shows(&opened(false, false), tr(LOADING_OLDER)));
+        assert!(shows(&opened(false, true), tr(LOADING_OLDER)));
+        assert!(!shows(&opened(true, false), tr(LOADING_OLDER)), "loading past the start");
+        assert!(!shows(&opened(false, false), tr(RETRY_OLDER)), "a button with no failure");
     }
 
     #[test]
@@ -3074,9 +3075,9 @@ pub(crate) mod tests {
         let mut vm = area.timeline.clone();
         vm.older_failed = true;
         area.show_timeline(&vm);
-        assert!(shows(&area, OLDER_FAILED));
-        assert!(shows(&area, RETRY_OLDER), "no way to try again");
-        assert!(!shows(&area, LOADING_OLDER), "loading after it failed");
+        assert!(shows(&area, tr(OLDER_FAILED)));
+        assert!(shows(&area, tr(RETRY_OLDER)), "no way to try again");
+        assert!(!shows(&area, tr(LOADING_OLDER)), "loading after it failed");
         assert_eq!(asks(&area, 300.0), 0, "asked again with nobody asking");
         assert_eq!(
             area.update(TimelineMsg::LoadOlder),
@@ -3100,10 +3101,10 @@ pub(crate) mod tests {
         area.show_timeline(&vm);
         let starts: Vec<bool> = vm.rows.iter().map(|row| starts_new(&vm, row)).collect();
         assert_eq!(starts, [false, true]);
-        assert!(shows(&area, NEW_MESSAGES));
+        assert!(shows(&area, tr(NEW_MESSAGES)));
         vm.new_messages_line = None;
         area.show_timeline(&vm);
-        assert!(!shows(&area, NEW_MESSAGES), "a line with nothing new");
+        assert!(!shows(&area, tr(NEW_MESSAGES)), "a line with nothing new");
     }
 
     #[test]
@@ -3112,7 +3113,7 @@ pub(crate) mod tests {
         let pictures = Pictures::default();
         let mut ui = simulator(area.view(&pictures, say));
         let right = ui
-            .find(NEW_MESSAGES)
+            .find(tr(NEW_MESSAGES))
             .map(|line| line.bounds().x + line.bounds().width);
         assert!(
             right.as_ref().is_ok_and(|right| *right <= 1024.0 - 10.0),
@@ -3123,12 +3124,12 @@ pub(crate) mod tests {
     #[test]
     fn a_fold_has_the_new_messages_line_only_when_it_starts_there() {
         let area = folded_area(false);
-        assert!(!shows(&area, NEW_MESSAGES), "a line above a fold with nothing new");
+        assert!(!shows(&area, tr(NEW_MESSAGES)), "a line above a fold with nothing new");
         let mut area = folded_area(false);
         let mut vm = area.timeline.clone();
         vm.new_messages_line = Some(EventId::new("$s0"));
         area.show_timeline(&vm);
-        assert!(shows(&area, NEW_MESSAGES), "no line above the fold it starts");
+        assert!(shows(&area, tr(NEW_MESSAGES)), "no line above the fold it starts");
     }
 
     /// An open room of `count` messages whose "New messages" line sits above message `line`,
@@ -3258,10 +3259,10 @@ pub(crate) mod tests {
     #[test]
     fn scrolled_away_from_the_newest_message_there_is_a_way_back() {
         let mut area = numbered(0..60);
-        assert!(!shows(&area, jump::SHOW_LATEST));
+        assert!(!shows(&area, tr(jump::SHOW_LATEST)));
         area.update(TimelineMsg::Scrolled { away: true });
         assert_eq!(
-            click(&area, jump::SHOW_LATEST),
+            click(&area, tr(jump::SHOW_LATEST)),
             [Message::Jump(JumpMsg::ShowLatest)]
         );
         let other = TimelineVm {
@@ -3269,7 +3270,7 @@ pub(crate) mod tests {
             ..area.timeline.clone()
         };
         area.show_timeline(&other);
-        assert!(!shows(&area, jump::SHOW_LATEST), "another room starts at its newest");
+        assert!(!shows(&area, tr(jump::SHOW_LATEST)), "another room starts at its newest");
     }
 
     /// How tall everything in `ui`'s timeline is, and how far it is scrolled up from the newest
@@ -3319,7 +3320,7 @@ pub(crate) mod tests {
     fn the_view_stays_where_it_was_scrolled_to_when_the_way_back_shows() {
         let mut away = numbered(0..60);
         away.update(TimelineMsg::Scrolled { away: true });
-        assert!(shows(&away, jump::SHOW_LATEST));
+        assert!(shows(&away, tr(jump::SHOW_LATEST)));
         let up = scrolled_then(&numbered(0..60), &away);
         assert!((up - 600.0).abs() < 1.0, "the view went to {up}");
         let up = scrolled_then(&away, &numbered(0..60));
@@ -3502,7 +3503,7 @@ pub(crate) mod tests {
                 PictureSize::Thumbnail
             )]
         );
-        assert!(shows(&area, LOADING_PICTURE));
+        assert!(shows(&area, tr(LOADING_PICTURE)));
         assert!(!shows(&area, "Sticker: wave"), "its words show as a message");
     }
 
@@ -3752,7 +3753,7 @@ pub(crate) mod tests {
         let _ = area.update(TimelineMsg::Hover(Arc::from("item-e1")));
         assert!(shows(&area, "😂"), "hovering showed no bar");
         assert_eq!(places(&area), before, "a message moved");
-        let reply = bounds_of(&area, "Reply");
+        let reply = bounds_of(&area, tr!("Reply"));
         assert!(
             before.iter().flatten().all(|words| reply
                 .is_some_and(|reply| words.intersection(&reply).is_none())),
@@ -3873,7 +3874,7 @@ pub(crate) mod tests {
             return assert!(area.is_deleting(), "no delete card");
         };
         let mut ui = simulator(card);
-        assert!(ui.find(DELETE_TITLE).is_ok(), "the card has no title");
+        assert!(ui.find(tr(DELETE_TITLE)).is_ok(), "the card has no title");
         assert!(
             ui.find("oops, wrong room").is_ok(),
             "the card does not show the message"
@@ -3916,7 +3917,7 @@ pub(crate) mod tests {
             cap: CanRedact::granted(),
         };
         assert_eq!(
-            click(&area, DELETE_NOW),
+            click(&area, tr(DELETE_NOW)),
             vec![Message::Timeline(ask.clone())]
         );
         assert_eq!(
@@ -4075,7 +4076,7 @@ pub(crate) mod tests {
             "a thread's message offers no actions"
         );
         assert_eq!(
-            click(&area, CLOSE_THREAD),
+            click(&area, tr(CLOSE_THREAD)),
             vec![Message::Timeline(TimelineMsg::CloseThread)]
         );
         assert_eq!(
@@ -4103,7 +4104,7 @@ pub(crate) mod tests {
             loading: true,
             ..thread_of("!room:example.org", Vec::new())
         });
-        assert!(shows(&area, LOADING_THREAD));
+        assert!(shows(&area, tr(LOADING_THREAD)));
         area.show_thread(&ThreadVm {
             loading: false,
             failure: Some(photon_api::timeline::ThreadFailed::Failed),
@@ -4113,7 +4114,7 @@ pub(crate) mod tests {
             &area,
             "Opening the thread failed. The log has details."
         ));
-        assert!(!shows(&area, LOADING_THREAD));
+        assert!(!shows(&area, tr(LOADING_THREAD)));
     }
 
     fn notice(id: &str, body: &str) -> TimelineRow {
@@ -4399,7 +4400,7 @@ pub(crate) mod tests {
     #[test]
     fn the_menu_opens_a_link_and_copies_a_permalink_from_the_keyboard() {
         let mut area = area_with(vec![linked("e1")]);
-        assert!(click(&area, COPY_LINK).is_empty(), "no bar yet");
+        assert!(click(&area, tr(COPY_LINK)).is_empty(), "no bar yet");
         let _ = area.update(TimelineMsg::ToggleMenu(Arc::from("item-e1")));
         assert_eq!(
             click(&area, "Open a.org"),
@@ -4408,7 +4409,7 @@ pub(crate) mod tests {
             )))]
         );
         let copy = TimelineMsg::CopyLink(EventId::new("$e1"));
-        assert_eq!(click(&area, COPY_LINK), vec![Message::Timeline(copy.clone())]);
+        assert_eq!(click(&area, tr(COPY_LINK)), vec![Message::Timeline(copy.clone())]);
         assert_eq!(
             area.update(copy),
             Some(TimelineRequest::CopyPermalink {

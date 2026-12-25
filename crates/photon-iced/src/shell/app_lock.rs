@@ -6,6 +6,7 @@ use iced::Subscription;
 use iced::Task;
 use photon_api::PhotonCore;
 use photon_api::session::SessionState;
+use photon_text::tr;
 
 use super::Message;
 use super::Shell;
@@ -19,7 +20,7 @@ impl<C: PhotonCore> Shell<C> {
         let task = match message {
             AppLockMsg::Lock => {
                 if !self.core.lock_app() {
-                    self.notice = Some("Set a PIN first: Settings, Privacy.");
+                    self.notice = Some(tr!("Set a PIN first: Settings, Privacy."));
                 }
                 Task::none()
             }

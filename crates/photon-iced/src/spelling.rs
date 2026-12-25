@@ -19,6 +19,7 @@ use iced::widget::column;
 use iced::widget::text;
 use photon_api::DraftId;
 use photon_api::spelling::SpellingFixes;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -112,7 +113,7 @@ impl SpellingMenu {
         let Some((_, fixes)) = &self.list else {
             return Vec::new();
         };
-        let add = format!("Add \u{201c}{}\u{201d} to my words", fixes.word);
+        let add = tr!("Add “{word}” to my words", word = fixes.word);
         let words = fixes.words.iter().map(ToString::to_string);
         words
             .chain([add])
@@ -126,7 +127,7 @@ impl SpellingMenu {
     pub fn view(&self, draft: Option<&DraftId>) -> Option<Element<'_, SpellingMsg>> {
         let (_, fixes) = self.list.as_ref().filter(|_| self.is_open(draft))?;
         let none = fixes.words.is_empty().then(|| {
-            text("No corrections found")
+            text(tr!("No corrections found"))
                 .size(look::size::SMALL)
                 .style(look::quiet_text)
                 .boxed()

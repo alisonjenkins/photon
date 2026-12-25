@@ -17,6 +17,7 @@ use photon_api::video_recording::FilmSource;
 use photon_api::voice_messages::clock;
 use photon_api::voice_recording::RecordingState;
 use photon_api::voice_recording::VoiceRecording;
+use photon_text::tr;
 
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
@@ -128,9 +129,9 @@ impl RecordingArea {
         }
         (self.asked_in.as_ref() == Some(draft)).then(|| {
             row![
-                note(ELSEWHERE),
-                button(START_OVER, VoiceRecordingMsg::StartOver),
-                button(KEEP, VoiceRecordingMsg::Keep),
+                note(tr(ELSEWHERE)),
+                button(tr(START_OVER), VoiceRecordingMsg::StartOver),
+                button(tr(KEEP), VoiceRecordingMsg::Keep),
             ]
             .spacing(8)
             .align_y(Center)
@@ -164,36 +165,36 @@ fn line_of<'a>(
 ) -> Element<'a, Message> {
     let mut line = Row::<Element<'_, Message>>::new().spacing(8).align_y(Center);
     let length = clock(recording.length);
-    let discard = button(DISCARD, VoiceRecordingMsg::Discard);
+    let discard = button(tr(DISCARD), VoiceRecordingMsg::Discard);
     let begun = matches!(
         recording.state,
         RecordingState::Starting | RecordingState::Recording | RecordingState::Failed(_)
     );
     let line = match recording.state {
-        RecordingState::Starting => line.push(note(OPENING)).push(discard),
+        RecordingState::Starting => line.push(note(tr(OPENING))).push(discard),
         RecordingState::Recording => {
             let level = progress_bar(0.0..=100.0, f32::from(recording.level))
                 .length(Length::Fixed(LEVEL_WIDTH))
                 .girth(8);
             line = line
-                .push(note(format!("Recording {length}")))
+                .push(note(tr!("Recording {length}", length = length)))
                 .push(level.boxed());
-            line.push(button(STOP, VoiceRecordingMsg::Stop))
-                .push(button(SEND, VoiceRecordingMsg::Send))
+            line.push(button(tr(STOP), VoiceRecordingMsg::Stop))
+                .push(button(tr(SEND), VoiceRecordingMsg::Send))
                 .push(discard)
         }
         RecordingState::Stopped => line
-            .push(note(format!("Voice message, {length}")))
-            .push(button(SEND, VoiceRecordingMsg::Send))
+            .push(note(tr!("Voice message, {length}", length = length)))
+            .push(button(tr(SEND), VoiceRecordingMsg::Send))
             .push(discard),
-        RecordingState::Sending => line.push(note(SENDING)),
+        RecordingState::Sending => line.push(note(tr(SENDING))),
         RecordingState::NotSent => line
-            .push(note(NOT_SENT))
-            .push(button(SEND_AGAIN, VoiceRecordingMsg::Send))
+            .push(note(tr(NOT_SENT)))
+            .push(button(tr(SEND_AGAIN), VoiceRecordingMsg::Send))
             .push(discard),
         RecordingState::Failed(why) => line
             .push(note(say(why)))
-            .push(button(CLOSE, VoiceRecordingMsg::Discard)),
+            .push(button(tr(CLOSE), VoiceRecordingMsg::Discard)),
     };
     // The last, so that no other button moves when they go.
     line.extend(film_buttons(if begun { videos } else { &[] }))

@@ -8,6 +8,7 @@ use photon_api::DraftId;
 use photon_api::PhotonCore;
 use photon_api::timeline::FileToSend;
 use photon_native::files::ChosenFile;
+use photon_text::tr;
 
 use super::Held;
 use super::Message;
@@ -208,7 +209,7 @@ impl<C: PhotonCore> Shell<C> {
             At::Window(_) => now == place,
         });
         if !stayed {
-            self.files_at(at).failed(ROOM_CHANGED.to_owned());
+            self.files_at(at).failed(tr(ROOM_CHANGED).to_owned());
             return Task::none();
         }
         let Held::SignedIn(session) = &self.session else {

@@ -4,6 +4,7 @@
 use iced::Task;
 use photon_api::PhotonCore;
 use photon_api::UnsentId;
+use photon_text::tr;
 
 use super::Held;
 use super::Message;
@@ -19,18 +20,18 @@ impl<C: PhotonCore> Shell<C> {
         tracing::info!("sending an unsent message again");
         Task::perform(self.core.retry_send(session, message), |result| {
             Message::TimelineActed {
-                failed: "Sending the message again failed. The log has details.",
+                failed: tr!("Sending the message again failed. The log has details."),
                 result,
             }
         })
     }
 
     pub(super) fn cancel_send(&mut self, message: &UnsentId) -> Task<Message> {
-        self.drop_queued(message, "The message has already been sent.")
+        self.drop_queued(message, tr!("The message has already been sent."))
     }
 
     pub(super) fn delete_unsent(&mut self, message: &UnsentId) -> Task<Message> {
-        self.drop_queued(message, "Deleting the message failed. The log has details.")
+        self.drop_queued(message, tr!("Deleting the message failed. The log has details."))
     }
 
     /// Take `message` out of the queue; `failed` is shown when that cannot be done.

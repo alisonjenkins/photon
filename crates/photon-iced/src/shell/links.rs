@@ -8,6 +8,7 @@ use photon_api::PhotonCore;
 use photon_api::RoomId;
 use photon_api::links::LinkGo;
 use photon_api::links::PermalinkFailed;
+use photon_text::tr;
 
 use super::Message;
 use super::Shell;
@@ -27,7 +28,7 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn open_link(&mut self, href: &str) -> Task<Message> {
         match self.core.classify_link(href) {
             None => {
-                self.notice = Some(LINK_REFUSED);
+                self.notice = Some(tr(LINK_REFUSED));
                 Task::none()
             }
             Some(LinkGo::Room {
@@ -42,7 +43,7 @@ impl<C: PhotonCore> Shell<C> {
             Some(LinkGo::Outside(href)) => {
                 if let Err(error) = (self.open_link)(&href) {
                     tracing::warn!(%error, "link not opened");
-                    self.notice = Some(LINK_NOT_OPENED);
+                    self.notice = Some(tr(LINK_NOT_OPENED));
                 }
                 Task::none()
             }
@@ -96,7 +97,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             Err(failure) => {
                 tracing::warn!(?failure, "permalink not made");
-                self.notice = Some(PERMALINK_FAILED);
+                self.notice = Some(tr(PERMALINK_FAILED));
                 Task::none()
             }
         }

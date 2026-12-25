@@ -11,6 +11,7 @@ use iced::widget::text;
 use iced::widget::text_input;
 use photon_api::UserId;
 use photon_api::groups::GroupsVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -75,7 +76,7 @@ impl GroupsArea {
         if vm.within.is_empty() && !vm.may_change {
             return None;
         }
-        let mut lines = column![text(TITLE).size(14)].spacing(4);
+        let mut lines = column![text(tr(TITLE)).size(14)].spacing(4);
         let within = vm.within.iter().fold(row![].spacing(6), |row, name| {
             row.push(if vm.may_change && !vm.busy {
                 press(format!("@{name} ×"), set(name, false)).boxed()
@@ -84,10 +85,10 @@ impl GroupsArea {
             })
         });
         let may_add = vm.may_change && !vm.busy && !self.offering;
-        let add = may_add.then(|| press(ADD.to_owned(), GroupsMsg::Offer(true)).boxed());
+        let add = may_add.then(|| press(tr(ADD).to_owned(), GroupsMsg::Offer(true)).boxed());
         lines = lines.push(within.extend(add).wrap().boxed());
         if vm.busy {
-            lines = lines.push(text(WORKING).size(12).boxed());
+            lines = lines.push(text(tr(WORKING)).size(12).boxed());
         } else if self.offering {
             lines = lines.push(self.offers(vm));
         }
@@ -108,16 +109,16 @@ impl GroupsArea {
         column![]
             .extend(others)
             .push(
-                text_input(NEW, &self.typed)
+                text_input(tr(NEW), &self.typed)
                     .on_input(|typed| Message::Groups(GroupsMsg::Typed(typed)))
                     .on_submit(Message::Groups(start.clone()))
                     .boxed(),
             )
-            .push(text(HINT).size(12).style(look::quiet_text).boxed())
+            .push(text(tr(HINT)).size(12).style(look::quiet_text).boxed())
             .push(
                 row![
-                    press(START.to_owned(), start),
-                    press(CANCEL.to_owned(), GroupsMsg::Offer(false)),
+                    press(tr(START).to_owned(), start),
+                    press(tr(CANCEL).to_owned(), GroupsMsg::Offer(false)),
                 ]
                 .spacing(6)
                 .boxed(),

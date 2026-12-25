@@ -12,6 +12,7 @@ use photon_api::RoomId;
 use photon_api::jump::JumpFailed;
 use photon_api::session::BoxFuture;
 use photon_api::timeline::NotificationKind;
+use photon_text::tr;
 
 use super::Held;
 use super::Message;
@@ -170,7 +171,7 @@ impl<C: PhotonCore> Shell<C> {
 
     fn message_shown(&mut self, result: Result<(), JumpFailed>) -> Task<Message> {
         if result == Err(JumpFailed::NotFound) {
-            self.notice = Some(MESSAGE_NOT_FOUND);
+            self.notice = Some(tr(MESSAGE_NOT_FOUND));
         }
         self.drain();
         self.refresh();

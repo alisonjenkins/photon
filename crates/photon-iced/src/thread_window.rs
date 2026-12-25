@@ -20,6 +20,7 @@ use photon_api::frontend::TimelineView;
 use photon_api::rooms::RoomRow;
 use photon_api::timeline::ThreadVm;
 use photon_api::timeline::TimelineVm;
+use photon_text::tr;
 use std::fmt;
 
 use crate::composer::ComposerArea;
@@ -130,7 +131,7 @@ pub fn settings() -> window::Settings {
 pub fn opener<'a>(which: OwnWindow) -> Option<Element<'a, Message>> {
     (!cfg!(target_arch = "wasm32")).then(|| {
         focusable_button(
-            text(OPEN).size(look::size::SMALL),
+            text(tr(OPEN)).size(look::size::SMALL),
             which.message(ThreadWindowMsg::Open),
         )
         .style(look::ghost)
@@ -264,7 +265,7 @@ impl ThreadWindowArea {
             (OwnWindow::Room, "") => "Photon".to_owned(),
             (OwnWindow::Room, room) => format!("{room} \u{b7} Photon"),
             (OwnWindow::Thread, "") => "Thread \u{b7} Photon".to_owned(),
-            (OwnWindow::Thread, room) => format!("Thread in {room} \u{b7} Photon"),
+            (OwnWindow::Thread, room) => tr!("Thread in {room} \u{b7} Photon", room = room),
         }
     }
 

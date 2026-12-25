@@ -26,6 +26,7 @@ use photon_api::formatted::RunLink;
 use photon_api::formatted::Spoiler;
 use photon_api::formatted::Table;
 use photon_api::formatted::TextRun;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::link_warning::LinkWarningMsg;
@@ -72,7 +73,7 @@ pub fn spoiler_label(spoiler: &Spoiler) -> String {
     spoiler
         .reason
         .as_ref()
-        .map_or_else(|| SPOILER.to_owned(), |why| format!("{SPOILER}: {why}"))
+        .map_or_else(|| tr(SPOILER).to_owned(), |why| format!("{}: {why}", tr(SPOILER)))
 }
 
 /// The first spoiler of `body` still closed.
@@ -205,7 +206,7 @@ fn code_block<'a>(block: &CodeBlock, scale: f32) -> Element<'a, Message> {
             .size(look::size::SMALL)
             .style(look::faint_text),
         iced::widget::Space::new().width(Length::Fill),
-        focusable_button(text(COPY_CODE).size(look::size::SMALL), copy)
+        focusable_button(text(tr(COPY_CODE)).size(look::size::SMALL), copy)
             .padding([2, 8])
             .style(look::ghost),
     ]

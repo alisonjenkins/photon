@@ -14,6 +14,7 @@ use photon_api::DraftId;
 use photon_api::commands::CommandRead;
 use photon_api::commands::CommandSuggestions;
 use photon_api::commands::Offer;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -145,7 +146,7 @@ impl CommandArea {
             return Some(line.boxed());
         }
         let send = focusable_button(
-            text(SEND_ANYWAY).size(look::size::SMALL),
+            text(tr(SEND_ANYWAY)).size(look::size::SMALL),
             CommandMsg::SendAnyway,
         )
         .padding([4, 8])

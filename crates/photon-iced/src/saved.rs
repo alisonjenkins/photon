@@ -20,6 +20,7 @@ use photon_api::reminders::RemindersVm;
 use photon_api::saved::SaveFailed;
 use photon_api::saved::SavedRow;
 use photon_api::saved::SavedVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -106,7 +107,7 @@ impl SavedArea {
             event: event.clone(),
             saved: !is_saved,
         };
-        (if is_saved { UNSAVE } else { SAVE }, send(set))
+        (if is_saved { tr(UNSAVE) } else { tr(SAVE) }, send(set))
     }
 
     /// The list, or `None` while it is closed.
@@ -122,15 +123,15 @@ impl SavedArea {
         if let Some(line) = self.vm.status() {
             rows = rows.push(text(line).style(look::quiet_text).boxed());
         }
-        let mut card = column![text(SAVED_MESSAGES).size(20)].spacing(10);
+        let mut card = column![text(tr(SAVED_MESSAGES)).size(20)].spacing(10);
         if let Some(failed) = self.failed {
             card = card.push(text(failed.to_string()).boxed());
         }
         let mut buttons = row![].spacing(8);
         if self.vm.failed {
-            buttons = buttons.push(focusable_button(text("Try again"), send(SavedMsg::Open)));
+            buttons = buttons.push(focusable_button(text(tr!("Try again")), send(SavedMsg::Open)));
         }
-        buttons = buttons.push(focusable_button(text("Close"), send(SavedMsg::Close)));
+        buttons = buttons.push(focusable_button(text(tr!("Close")), send(SavedMsg::Close)));
         let card = card
             .push(scrollable(rows).height(Fit.max(LIST_HEIGHT)).boxed())
             .push(buttons.boxed());
@@ -167,7 +168,7 @@ fn saved_row<'a>(saved: &'a SavedRow, reminder: Option<&'a ReminderRow>) -> Elem
     .padding([6, 10])
     .style(look::plain_row);
     let remove = focusable_button(
-        text(REMOVE).size(look::size::SMALL),
+        text(tr(REMOVE)).size(look::size::SMALL),
         send(SavedMsg::Remove {
             room: saved.room.clone(),
             event: saved.event.clone(),

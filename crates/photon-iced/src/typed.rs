@@ -11,6 +11,7 @@ use iced::keyboard::Key;
 use iced::keyboard::key::Code;
 use iced::keyboard::key::Physical;
 use iced::window;
+use photon_text::tr;
 
 use crate::shell::Message;
 
@@ -33,7 +34,7 @@ impl std::fmt::Debug for TypedMsg {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Text { .. } => "Text",
-            Self::Paste(_) => "Paste",
+            Self::Paste(_) => tr!("Paste"),
         })
     }
 }

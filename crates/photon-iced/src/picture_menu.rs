@@ -21,6 +21,7 @@ use photon_api::media::MediaKey;
 use photon_api::media::Picture;
 use photon_api::media::PictureState;
 use photon_api::session::BoxFuture;
+use photon_text::tr;
 
 use crate::focusable_button::FocusableButton;
 use crate::focusable_button::focusable_button;
@@ -58,19 +59,19 @@ pub const NOT_THERE: &str = "the picture isn't available.";
 /// "Copied cat.png."
 #[must_use]
 pub fn copied_line(name: &str) -> String {
-    format!("Copied {name}.")
+    tr!("Copied {name}.", name = name)
 }
 
 /// "Copying cat.png…"
 #[must_use]
 pub fn copying_line(name: &str) -> String {
-    format!("Copying {name}…")
+    tr!("Copying {name}…", name = name)
 }
 
 /// "Couldn't copy cat.png: the reason".
 #[must_use]
 pub fn failed_line(name: &str, why: &str) -> String {
-    format!("Couldn't copy {name}: {why}")
+    tr!("Couldn't copy {name}: {why}", name = name, why = why)
 }
 
 type WritePicture = dyn Fn(Picture) -> BoxFuture<Result<(), String>> + Send + Sync;
@@ -167,7 +168,7 @@ impl PictureCopies {
             }
             // The core has logged why.
             PictureState::Failed(_) => {
-                let line = failed_line(&copying.name, NOT_THERE);
+                let line = failed_line(&copying.name, tr(NOT_THERE));
                 self.copying = None;
                 Step::Failed(line)
             }
@@ -214,9 +215,9 @@ fn card<'a>(key: &MediaKey, name: &Arc<str>) -> Element<'a, Message> {
     };
     let lines = Column::new()
         .spacing(2)
-        .push(line(COPY, copy(key, name)).id(FIRST_LINE).boxed())
-        .push(line(SAVE, save(false)).boxed())
-        .push(line(OPEN, save(true)).boxed());
+        .push(line(tr(COPY), copy(key, name)).id(FIRST_LINE).boxed())
+        .push(line(tr(SAVE), save(false)).boxed())
+        .push(line(tr(OPEN), save(true)).boxed());
     container(lines)
         .width(WIDTH)
         .padding(4)

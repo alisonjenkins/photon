@@ -34,6 +34,7 @@ use photon_api::picture_edit::Part;
 use photon_api::picture_edit::PictureEdit;
 use photon_api::picture_edit::Spot;
 use photon_api::picture_edit::line_reach;
+use photon_text::tr;
 
 use crate::composer::ComposerMsg;
 use crate::focusable_button::focusable_button;
@@ -314,7 +315,7 @@ impl PictureEditArea {
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let open = self.open.as_ref()?;
         let small = |label: &'static str| text(label).size(look::size::SMALL);
-        let cancel = focusable_button(small(CANCEL), send(PictureEditMsg::Cancel))
+        let cancel = focusable_button(small(tr(CANCEL)), send(PictureEditMsg::Cancel))
             .style(look::secondary);
         if let Some(why) = open.failed {
             let lines = column![text(why.to_string()).size(look::size::BODY), cancel].spacing(12);
@@ -326,16 +327,16 @@ impl PictureEditArea {
         };
         let inks = Ink::ALL.map(|ink| ink_button(ink, open.tool == Tool::Draw && open.ink == ink));
         let tools = row![
-            tool(DRAW, Tool::Draw),
+            tool(tr(DRAW), Tool::Draw),
             iced::widget::Row::with_children(inks).spacing(4),
-            tool(BLACK_OUT, Tool::Cover),
-            tool(CROP, Tool::Crop),
-            focusable_button(small(TURN), send(PictureEditMsg::Turn)).style(look::row(false)),
+            tool(tr(BLACK_OUT), Tool::Cover),
+            tool(tr(CROP), Tool::Crop),
+            focusable_button(small(tr(TURN)), send(PictureEditMsg::Turn)).style(look::row(false)),
         ]
         .spacing(8)
         .align_y(iced::Center);
         let foot = row![
-            focusable_button(small(DONE), send(PictureEditMsg::Done)).style(look::primary),
+            focusable_button(small(tr(DONE)), send(PictureEditMsg::Done)).style(look::primary),
             cancel,
         ]
         .spacing(8);
@@ -343,14 +344,14 @@ impl PictureEditArea {
             foot
         } else {
             foot.push(
-                focusable_button(small(UNDO), send(PictureEditMsg::Undo))
+                focusable_button(small(tr(UNDO)), send(PictureEditMsg::Undo))
                     .style(look::ghost)
                     .boxed(),
             )
         };
         let picture = responsive(move |room| {
             open.shown.as_ref().map_or_else(
-                || container(text("Opening the picture…")).center(Fill).boxed(),
+                || container(text(tr!("Opening the picture…"))).center(Fill).boxed(),
                 |shown| container(open.pad(shown, room)).center(Fill).boxed(),
             )
         });
@@ -562,7 +563,7 @@ fn ink_button<'a>(ink: Ink, used: bool) -> Element<'a, Message> {
 /// The button beside an attached picture.
 #[must_use]
 pub fn edit_button<'a>() -> Element<'a, Message> {
-    focusable_button(text(EDIT).size(look::size::SMALL), send(PictureEditMsg::Open))
+    focusable_button(text(tr(EDIT)).size(look::size::SMALL), send(PictureEditMsg::Open))
         .style(look::ghost)
         .boxed()
 }

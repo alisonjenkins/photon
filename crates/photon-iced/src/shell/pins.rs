@@ -3,6 +3,7 @@
 use iced::Task;
 use photon_api::EventId;
 use photon_api::PhotonCore;
+use photon_text::tr;
 
 use super::Held;
 use super::Message;
@@ -30,7 +31,7 @@ impl<C: PhotonCore> Shell<C> {
             PinsMsg::Set { event, pinned } => self.set_pinned(&event, pinned),
             PinsMsg::Changed(taken) => {
                 if !taken {
-                    self.notice = Some(PINS_NOT_CHANGED);
+                    self.notice = Some(tr(PINS_NOT_CHANGED));
                 }
                 self.follow_pins()
             }

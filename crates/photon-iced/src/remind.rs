@@ -12,6 +12,7 @@ use photon_api::RoomId;
 use photon_api::reminders::ReminderFailed;
 use photon_api::scheduled::SendAt;
 use photon_api::scheduled::SendChoice;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -128,7 +129,7 @@ impl RemindArea {
         let small = |line: &'static str| text(line).size(look::size::SMALL).style(look::quiet_text);
         let mut lines = Column::<Element<'_, Message>>::new()
             .spacing(10)
-            .push(text(TITLE).size(20).boxed());
+            .push(text(tr(TITLE)).size(20).boxed());
         if let Some(set) = &card.set {
             lines = lines.push(text(&**set).size(look::size::BODY).boxed());
         }
@@ -142,14 +143,14 @@ impl RemindArea {
         if let Some(why) = card.failed {
             lines = lines.push(text(why.to_string()).style(text::danger).boxed());
         }
-        lines = lines.push(small(HOW).boxed());
+        lines = lines.push(small(tr(HOW)).boxed());
         let mut buttons = row![].spacing(8);
         if card.set.is_some() {
             buttons = buttons.push(
-                focusable_button(text(FORGET), send(RemindMsg::Forget)).style(look::secondary),
+                focusable_button(text(tr(FORGET)), send(RemindMsg::Forget)).style(look::secondary),
             );
         }
-        let close = focusable_button(text("Close"), send(RemindMsg::Close)).style(look::ghost);
+        let close = focusable_button(text(tr!("Close")), send(RemindMsg::Close)).style(look::ghost);
         Some(
             container(lines.push(buttons.push(close).boxed()))
                 .padding(16)

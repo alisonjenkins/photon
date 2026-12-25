@@ -5,6 +5,7 @@ use iced::Widget as _;
 use iced::widget::{Column, column, container, text};
 use photon_api::RoomId;
 use photon_api::removed::RemovedVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -36,7 +37,7 @@ fn card(notice: &RemovedVm) -> Element<'_, Message> {
     let mut lines = column![text(notice.line.as_ref()).size(look::size::SMALL)].spacing(4);
     if let Some(reason) = &notice.reason {
         lines = lines.push(
-            text(format!("Reason: {reason}"))
+            text(tr!("Reason: {reason}", reason = reason))
                 .size(look::size::SMALL)
                 .style(look::faint_text)
                 .boxed(),
@@ -44,7 +45,7 @@ fn card(notice: &RemovedVm) -> Element<'_, Message> {
     }
     lines = lines.push(
         focusable_button(
-            text(DISMISS).size(look::size::SMALL),
+            text(tr(DISMISS)).size(look::size::SMALL),
             Message::DismissRemoved(room_of(notice)),
         )
         .boxed(),

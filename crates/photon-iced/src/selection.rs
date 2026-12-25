@@ -15,6 +15,8 @@ use iced::widget::text;
 use iced::widget::text_input;
 use photon_api::EventId;
 use photon_api::delete_several::SomeNotDeleted;
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_checkbox;
@@ -128,16 +130,20 @@ impl SelectionArea {
         let picked = self.picked().len();
         let card = if asking.may == 0 {
             column![
-                text(NONE_DELETABLE),
-                answer(KEEP_THEM, SelectionMsg::Keep).style(look::secondary),
+                text(tr(NONE_DELETABLE)),
+                answer(tr(KEEP_THEM), SelectionMsg::Keep).style(look::secondary),
             ]
         } else {
-            let title = match asking.may {
-                1 => "Delete 1 message?".to_owned(),
-                many => format!("Delete {many} messages?"),
-            };
+            let title = trn!(asking.may, tr!("Delete 1 message?"), "Delete {n} messages?");
             let others = (asking.may < picked)
-                .then(|| text(format!("You picked {picked}. You can't delete the others.")));
+                .then(|| {
+                    trn!(
+                        picked,
+                        tr!("You picked 1. You can't delete the others."),
+                        "You picked {n}. You can't delete the others."
+                    )
+                })
+                .map(text);
             column![
                 text(title).size(18),
                 others,
@@ -145,11 +151,11 @@ impl SelectionArea {
                     .on_input(|reason| Message::Selection(SelectionMsg::Reason(reason)))
                     .on_submit(Message::Selection(SelectionMsg::Delete)),
                 row![
-                    answer(DELETE_THEM, SelectionMsg::Delete).style(look::danger),
-                    answer(KEEP_THEM, SelectionMsg::Keep).style(look::secondary),
+                    answer(tr(DELETE_THEM), SelectionMsg::Delete).style(look::danger),
+                    answer(tr(KEEP_THEM), SelectionMsg::Keep).style(look::secondary),
                 ]
                 .spacing(8),
-                text("Deleting cannot be undone.").size(12),
+                text(tr!("Deleting cannot be undone.")).size(12),
             ]
         };
         Some(card.spacing(12).width(420).boxed())
@@ -187,9 +193,8 @@ impl SelectionArea {
     #[must_use]
     pub fn bar(&self) -> Option<Element<'_, Message>> {
         let count = match self.picked.as_ref()?.len() {
-            0 => "Tick the messages to copy or delete".to_owned(),
-            1 => "1 message picked".to_owned(),
-            many => format!("{many} messages picked"),
+            0 => tr!("Tick the messages to copy or delete").to_owned(),
+            many => trn!(many, tr!("1 message picked"), "{n} messages picked"),
         };
         let button = |label, message| {
             focusable_button(
@@ -199,9 +204,9 @@ impl SelectionArea {
         };
         let bar = row![
             text(count).size(look::size::BODY).width(Fill),
-            button(COPY_SELECTED, SelectionMsg::Copy).style(look::secondary),
-            button(DELETE_SELECTED, SelectionMsg::AskDelete).style(look::secondary),
-            button(STOP_SELECTING, SelectionMsg::Stop).style(look::ghost),
+            button(tr(COPY_SELECTED), SelectionMsg::Copy).style(look::secondary),
+            button(tr(DELETE_SELECTED), SelectionMsg::AskDelete).style(look::secondary),
+            button(tr(STOP_SELECTING), SelectionMsg::Stop).style(look::ghost),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
