@@ -63,12 +63,19 @@ impl ShowMediaVm {
         let (Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) = sent else {
             return false;
         };
+        self.covers_from(sender, public_room) && !self.asked.contains(key)
+    }
+
+    /// Whether pictures from `sender` are covered until asked for. This also holds for the
+    /// picture of a page that `sender` links to.
+    #[must_use]
+    pub fn covers_from(&self, sender: &UserId, public_room: bool) -> bool {
         let covered = match self.choice {
             Some(ShowMedia::Always) => false,
             Some(ShowMedia::Private) => public_room,
             Some(ShowMedia::Never) | None => true,
         };
-        covered && self.me.as_ref() != Some(sender) && !self.asked.contains(key)
+        covered && self.me.as_ref() != Some(sender)
     }
 }
 

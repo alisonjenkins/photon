@@ -330,11 +330,13 @@ pub async fn call_member(room: &Room, user_id: &UserId) -> CallMember {
     }
 }
 
-/// The picture of the first person a direct message is with, for a DM with none of its own.
+/// The picture of the first person a direct message is with, for a DM with none of its own. A bot
+/// that keeps the room going, such as a bridge's, is not that person.
 /// A store failure gives none and a debug line.
 async fn partner_avatar(room: &Room) -> Option<OwnedMxcUri> {
+    let bots = room.service_members().unwrap_or_default();
     for target in room.direct_targets() {
-        let Some(user_id) = target.as_user_id() else {
+        let Some(user_id) = target.as_user_id().filter(|id| !bots.contains(*id)) else {
             continue;
         };
         match room.get_member_no_sync(user_id).await {

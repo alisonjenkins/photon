@@ -8,6 +8,7 @@ use crate::session::BoxFuture;
 
 /// A homeserver one can sign in to.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools, reason = "each is a way in that a server has or not")]
 pub struct FoundServer {
     /// What the user knows it by, such as `example.org`.
     pub name: Arc<str>,
@@ -21,6 +22,8 @@ pub struct FoundServer {
     pub sso: bool,
     /// That page can make a new account.
     pub sign_up: bool,
+    /// It signs this window in with a QR code that a phone scans.
+    pub phone: bool,
 }
 
 /// Why no homeserver was found. The `Display` text is what the user reads.
@@ -30,6 +33,15 @@ pub enum FindServerFailure {
     NotAServer,
     NotFound {
         server: Arc<str>,
+    },
+    NotFoundThroughProxy {
+        server: Arc<str>,
+        /// The proxy as shown, without its password.
+        proxy: Arc<str>,
+    },
+    /// The proxy chosen on the network settings page cannot be used, so nothing was asked.
+    Proxy {
+        reason: Arc<str>,
     },
     /// It would be sent the password in the clear.
     NotSecure {
@@ -53,6 +65,14 @@ impl fmt::Display for FindServerFailure {
                     "No Matrix server answers at {server}. Check the name and your connection."
                 )
             }
+            Self::NotFoundThroughProxy { server, proxy } => write!(
+                f,
+                "No Matrix server answers at {server} through {proxy}. Check the name, and that the proxy is running."
+            ),
+            Self::Proxy { reason } => write!(
+                f,
+                "Photon did not connect, because {reason}. Check Settings, then Network."
+            ),
             Self::NotSecure { server } => {
                 write!(
                     f,

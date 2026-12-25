@@ -11,6 +11,17 @@ pub enum ClientError {
         #[source]
         source: matrix_sdk::ClientBuildError,
     },
+    /// Requests are never sent directly instead.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error("setting up connections with {proxy}")]
+    HttpClient {
+        proxy: String,
+        #[source]
+        source: reqwest::Error,
+    },
+    #[cfg(target_arch = "wasm32")]
+    #[error("a page in a browser always uses the browser's own proxy settings")]
+    ProxyInBrowser,
 }
 
 /// Why a stored session could not be restored.
@@ -368,6 +379,12 @@ pub enum TimelineError {
         event_id: String,
         #[source]
         source: Box<matrix_sdk::Error>,
+    },
+    #[error("asking the account's other sessions for a key of {room_id}")]
+    AskForKey {
+        room_id: String,
+        #[source]
+        source: Box<matrix_sdk::HttpError>,
     },
     #[error("paginating the timeline of {room_id}")]
     Paginate {

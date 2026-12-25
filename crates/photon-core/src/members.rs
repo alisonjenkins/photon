@@ -1,7 +1,7 @@
 //! The open member list, served through `MembersApi` (spec 018 US2).
 //!
 //! Opening a list publishes it at once, loading, and the room's members arrive and fill it
-//! in, grouped by role. Each open bumps a generation, so an answer for a list that was closed
+//! in, grouped by role, with the bots that keep the room going apart from the people. Each open bumps a generation, so an answer for a list that was closed
 //! or replaced is dropped. Once the members are in, the first [`PRESENCE_LIMIT`] of them, in
 //! list order, have their presence asked for, and again once a minute while the list is open.
 
@@ -34,6 +34,8 @@ struct State {
     generation: u64,
     open: Option<MembersVm>,
     open_generation: u64,
+    /// The bots of the room listed.
+    bots: Vec<UserId>,
     /// The list whose presence refresh is on its way.
     refreshing: Option<u64>,
     /// How long a presence refresh waits; a minute unless a test says otherwise.
@@ -72,9 +74,19 @@ impl MembersShared {
         let list = MembersVm::opening(room);
         state.open = Some(list.clone());
         state.open_generation = generation;
+        state.bots.clear();
         drop(state);
         self.vm.publish(Some(list));
         generation
+    }
+
+    /// `bots` keep the room of the list opened as `generation` going, and are listed apart once its
+    /// members arrive.
+    pub fn bots_arrived(&self, generation: u64, bots: Vec<UserId>) {
+        let mut state = self.state();
+        if state.open_generation == generation {
+            state.bots = bots;
+        }
     }
 
     /// The members of the list opened as `generation` arrived, or could not be read. `others` are
@@ -90,13 +102,14 @@ impl MembersShared {
         if state.open_generation != generation {
             return;
         }
+        let bots = std::mem::take(&mut state.bots);
         let Some(list) = state.open.as_mut() else {
             return;
         };
         list.loading = false;
         match answer {
             Ok(members) => {
-                place(list, rows_of(members, others, own));
+                place(list, rows_of(members, &bots, others, own));
                 list.failed = false;
             }
             Err(error) => {
@@ -151,6 +164,11 @@ impl MembersShared {
                     return Some((group, row));
                 }
                 let presence = row.presence.filter(|_| to != Some(MemberGroup::Banned));
+                // A bot stays one whatever its role.
+                let to = to.map(|to| match group {
+                    MemberGroup::Bots if to != MemberGroup::Banned => group,
+                    _ => to,
+                });
                 to.map(|to| (to, MemberRow { presence, ..row }))
             })
             .collect();
@@ -273,9 +291,10 @@ const fn group_of(power_level: i64) -> MemberGroup {
     }
 }
 
-/// A row for each of `members`, in the group their role puts them in, and of `others`.
+/// A row for each of `members`, in the group their role puts them in or among the `bots`, and of `others`.
 fn rows_of(
     members: Vec<RoomMember>,
+    bots: &[UserId],
     others: Vec<(MemberGroup, RoomMember)>,
     own: &UserId,
 ) -> Vec<(MemberGroup, MemberRow)> {
@@ -297,7 +316,12 @@ fn rows_of(
     };
     members
         .into_iter()
-        .map(|member| (group_of(member.power_level), row(member)))
+        .map(|member| {
+            let role = group_of(member.power_level);
+            let row = row(member);
+            let is_bot = !row.is_me && bots.contains(&row.user);
+            (if is_bot { MemberGroup::Bots } else { role }, row)
+        })
         .chain(
             others
                 .into_iter()
@@ -306,7 +330,7 @@ fn rows_of(
         .collect()
 }
 
-/// Show `rows` in `list`, and count the members among them.
+/// Show `rows` in `list`, and count the people among them.
 fn place(list: &mut MembersVm, rows: Vec<(MemberGroup, MemberRow)>) {
     let groups = group(rows);
     list.count = groups
@@ -469,6 +493,35 @@ mod tests {
             shared.presence_targets(generation),
             Some(vec![UserId::new("@bob:example.org")])
         );
+    }
+
+    #[test]
+    fn a_rooms_bots_are_listed_apart_and_not_counted_whatever_their_role() {
+        let shared = MembersShared::new();
+        let generation = shared.open(room());
+        let bot = UserId::new("@bridge:example.org");
+        shared.bots_arrived(generation, vec![bot.clone(), me()]);
+        let members = vec![
+            member("@me:example.org", Some("Me"), 0),
+            member("@bridge:example.org", Some("Bridge bot"), 100),
+            member("@bob:example.org", Some("Bob"), 0),
+        ];
+        shared.arrived(generation, Ok(members), Vec::new(), &me());
+        let groups = || -> Vec<_> {
+            let shown = list(&shared);
+            assert_eq!(shown.count, 2);
+            shown.groups.iter().map(|group| (group.group, group.members.len())).collect()
+        };
+        let apart = [(MemberGroup::Members, 2), (MemberGroup::Bots, 1)];
+        assert_eq!(groups(), apart);
+        assert_eq!(
+            shared.presence_targets(generation),
+            Some(vec![UserId::new("@bob:example.org")])
+        );
+        shared.moderated(&room(), &bot, &Moderation::SetLevel(50));
+        assert_eq!(groups(), apart);
+        shared.moderated(&room(), &bot, &Moderation::Ban { reason: None });
+        assert_eq!(groups(), [(MemberGroup::Members, 2), (MemberGroup::Banned, 1)]);
     }
 
     #[test]

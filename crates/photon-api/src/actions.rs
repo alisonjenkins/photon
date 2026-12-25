@@ -44,7 +44,9 @@ user_actions! {
     SignInPassword,
     /// Sign in through the homeserver's single sign-on.
     SignInSso,
-    /// Stop a single sign-on that waits on the browser.
+    /// Sign in with a QR code that a phone scans.
+    SignInWithPhone,
+    /// Stop a sign-in that waits on the browser or a phone.
     CancelSignIn,
     /// Sign out of the account.
     SignOut,
@@ -63,6 +65,8 @@ user_actions! {
     NextUnreadRoom,
     /// Step to the previous room with unread messages.
     PreviousUnreadRoom,
+    /// Step to the next room with a mention or an unread direct message.
+    NextMention,
     /// Go back to the room that was open before.
     RoomBack,
     /// Go forward again, to the room that going back left.
@@ -71,6 +75,8 @@ user_actions! {
     OpenSwitcher,
     /// Show the rooms of a space, Home or People from the rail.
     PickSpace,
+    /// Put spaces in folders on the rail.
+    ArrangeSpaces,
     /// Show only the unread rooms of the list, or the people, favourites or mentions.
     FilterRooms,
     /// Order the room list by newest message or by name.
@@ -162,8 +168,14 @@ user_actions! {
     AttachFile,
     /// Paste a picture into the draft.
     PastePicture,
+    /// Draw on, crop or turn an attached picture before it is sent.
+    EditPicture,
+    /// Take a picture of the screen, or a part of it, into the draft.
+    TakeScreenshot,
     /// Save a file or picture from the timeline.
     SaveFile,
+    /// Read a text file in the chat, without saving it.
+    ReadFile,
     /// Show a saved file in its folder.
     ShowSavedFile,
     /// View a picture full size.
@@ -213,6 +225,8 @@ user_actions! {
     ToggleDeafen,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
+    /// Record the call's sound to a file.
+    RecordCall,
     /// Turn the camera on or off.
     ToggleCamera,
     /// Hide the emoji one participant sends, for the user only, or show them again.
@@ -246,6 +260,8 @@ user_actions! {
     ListThreads,
     /// Pin a message of the open room, or unpin it.
     PinMessage,
+    /// Mark the open room unread from one of its messages.
+    MarkUnreadFrom,
     /// Open or close the open room's panel.
     ToggleRoomInfo,
     /// Save a message for later, or take it off the list.
@@ -260,6 +276,8 @@ user_actions! {
     ToggleRoomFiles,
     /// See the JSON a message came as.
     ViewSource,
+    /// Ask again for the key of a message that will not decrypt.
+    AskForKey,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Choose which of a room's messages notify.

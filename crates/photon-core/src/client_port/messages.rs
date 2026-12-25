@@ -6,8 +6,10 @@
 )]
 
 use photon_client::FetchWatch;
+use photon_client::LinkedPage;
 use photon_client::MessageVersion;
 use photon_client::NewPoll;
+use photon_client::KeyAsked;
 use photon_client::MessageSource;
 use photon_platform::BoxFuture;
 
@@ -68,6 +70,21 @@ pub trait MessagesPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Reading a message's source",
+            })
+        })
+    }
+
+    /// Ask again for the key of the message `event_id` in the room `room_id`, which will not
+    /// decrypt.
+    fn ask_for_key(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<KeyAsked, ClientPortError>> {
+        drop((room_id, event_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Asking for a message's key",
             })
         })
     }
@@ -246,6 +263,22 @@ pub trait MessagesPort {
         })
     }
 
+    /// Ask the homeserver what `url`, a link in the room `room_id`, leads to. It is told of a
+    /// link in an encrypted room only `even_encrypted`.
+    fn link_preview(
+        &self,
+        room_id: String,
+        url: String,
+        even_encrypted: bool,
+    ) -> BoxFuture<'static, Result<Option<LinkedPage>, ClientPortError>> {
+        let _ = (room_id, url, even_encrypted);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Looking up a link",
+            })
+        })
+    }
+
     /// The bytes of `media` at `size`, decrypted. The client caches them, so asking again is
     /// cheap.
     fn fetch_media(
@@ -312,6 +345,14 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         event_id: String,
     ) -> BoxFuture<'static, Result<MessageSource, ClientPortError>> {
         (**self).message_source(room_id, event_id)
+    }
+
+    fn ask_for_key(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<KeyAsked, ClientPortError>> {
+        (**self).ask_for_key(room_id, event_id)
     }
 
     fn toggle_reaction(
@@ -407,6 +448,15 @@ impl<T: MessagesPort + ?Sized> MessagesPort for std::sync::Arc<T> {
         reason: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).delete_message(room_id, event_id, reason)
+    }
+
+    fn link_preview(
+        &self,
+        room_id: String,
+        url: String,
+        even_encrypted: bool,
+    ) -> BoxFuture<'static, Result<Option<LinkedPage>, ClientPortError>> {
+        (**self).link_preview(room_id, url, even_encrypted)
     }
 
     fn fetch_media(

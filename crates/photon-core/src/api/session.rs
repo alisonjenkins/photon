@@ -83,10 +83,14 @@ impl<P: SessionPort> SessionApi for Core<P> {
 
     fn cancel_sign_in(&self) {
         self.session.cancel_sso();
+        self.phone_sign_in.end();
     }
 
     fn replace_sign_in(&self) {
         self.session.replace_sso();
+        if self.phone_sign_in.end() {
+            self.session.make_way();
+        }
     }
 
     fn sign_out(&self, session: Session<SignedIn>) -> BoxFuture<SignedOutAgain> {
@@ -97,6 +101,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.identity_reset.close();
         self.key_check.forget();
         self.leave.clear();
+        self.link_previews.clear();
         self.report.close();
         self.moderation.close();
         self.ignore.clear();
@@ -106,6 +111,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
         self.thread_list.close();
         self.pins.close();
         self.forward.close();
+        self.text_file.close();
         self.join.close();
         self.room_files.close();
         self.room_info.close();
@@ -161,6 +167,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.identity_reset.close();
                 self.key_check.forget();
                 self.leave.clear();
+                self.link_previews.clear();
                 self.report.close();
                 self.moderation.close();
                 self.ignore.clear();
@@ -170,6 +177,7 @@ impl<P: SessionPort> SessionApi for Core<P> {
                 self.thread_list.close();
                 self.pins.close();
                 self.forward.close();
+                self.text_file.close();
                 self.join.close();
                 self.room_files.close();
                 self.room_info.close();

@@ -81,7 +81,7 @@ impl LinkWarning {
         let card = column![
             text(TITLE).size(18),
             text(format!("It reads {says}, but it opens:")),
-            text(href.to_string()).color(look::ACCENT),
+            text(href.to_string()).style(look::accent_text),
             row![
                 button(LEAVE_IT, LinkWarningMsg::Close),
                 button(OPEN_ANYWAY, LinkWarningMsg::Open).style(look::danger),

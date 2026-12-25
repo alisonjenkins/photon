@@ -33,6 +33,7 @@ use tokio::sync::mpsc;
 
 use crate::delete::Edits;
 use crate::media::Media;
+use crate::room_marks::{forget_unread_from, unread_from};
 use crate::rooms::{TaskGuard, spawn_guarded};
 use crate::unsent::{self, SendFailure, send_failure};
 use crate::{CorrelationId, ListDiff, ListUpdates, Mention, SignedIn, TimelineError, key_backfill, mention_names};
@@ -1049,6 +1050,8 @@ pub struct TimelineHandle {
     session_id: CorrelationId,
     /// The first batch is a `Reset` with the current items.
     pub updates: ListUpdates<TimelineItem>,
+    /// The event the account marked the room unread from, when it was opened with that mark.
+    pub unread_from: Option<String>,
     _task: TaskGuard,
     /// Fetches the keys of undecryptable messages from the key backup.
     _key_backfill: TaskGuard,
@@ -1084,7 +1087,9 @@ impl TimelineHandle {
                 room_id: room_id.clone(),
                 source,
             })?;
-        Ok(Self::subscribe(timeline, room_id, session_id).await)
+        let mut handle = Self::subscribe(timeline, room_id, session_id).await;
+        handle.unread_from = unread_from(room).await;
+        Ok(handle)
     }
 
     /// Open the thread of `room` that starts at `root_event_id`: the root, then its replies.
@@ -1244,6 +1249,7 @@ impl TimelineHandle {
             room_id,
             session_id: session_id.clone(),
             updates: ListUpdates::new(rx),
+            unread_from: None,
             _task: task,
             _key_backfill: key_backfill,
         }
@@ -1845,6 +1851,7 @@ pub async fn read_to_end(timeline: &Timeline, private: bool) -> matrix_sdk::Resu
     // The SDK clears the unread mark only along with a receipt it sends, and a room marked
     // unread by hand has often been read to its end already.
     timeline.room().set_unread_flag(false).await?;
+    forget_unread_from(timeline.room()).await?;
     Ok(latest.is_some())
 }
 
@@ -1900,7 +1907,7 @@ impl TimelinePager {
 }
 
 /// Fetch the key of Megolm session `session_id` in `room` from the key backup.
-async fn fetch_room_key(room: &Room, session_id: &str) -> key_backfill::Fetched {
+pub async fn fetch_room_key(room: &Room, session_id: &str) -> key_backfill::Fetched {
     match room
         .client()
         .encryption()

@@ -13,7 +13,7 @@ use photon_api::show_media::ShowMediaApi;
 use photon_api::timeline::Attachment;
 use photon_api::{EventId, RoomId, UserId};
 use photon_client::fake::{FakeClient, Operation};
-use photon_client::{ItemBody, ItemContent, Media, ShowMedia, TimelineItem};
+use photon_client::{ItemBody, ItemContent, LinkedPage, Media, ShowMedia, TimelineItem};
 use photon_core::FakeCore;
 use photon_iced::hidden_pictures::HIDE;
 use photon_iced::image_viewer::{Step, ViewerArea, ViewerMsg};
@@ -281,4 +281,27 @@ fn a_picture_asked_for_can_be_hidden_again() {
     assert!(!fetched(&mut shell), "a hidden picture is still held");
     click(&mut shell, SHOW_PICTURE);
     assert!(fetched(&mut shell), "it did not come back");
+}
+
+#[test]
+fn the_picture_of_a_linked_page_is_covered_too() {
+    for choice in [ShowMedia::Never, ShowMedia::Always] {
+        let film = "https://example.org/film";
+        let general = room("!general:example.org", "General");
+        let client = client()
+            .with_room(general, vec![message_from_bob("m1", &format!("watch {film}"))])
+            .with_show_media(choice);
+        client.set_media(CAT, png());
+        let page = LinkedPage {
+            title: "A film".to_owned(),
+            site: None,
+            description: None,
+            picture: Some(CAT.to_owned()),
+        };
+        client.set_page(film, page);
+        let mut shell = opened(client);
+        send(&mut shell, Message::CoreChanged);
+        assert!(shows(&shell, "A film"), "the page's card does not show");
+        assert_eq!(fetched(&mut shell), choice == ShowMedia::Always, "{choice:?}");
+    }
 }

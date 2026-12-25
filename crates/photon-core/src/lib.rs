@@ -45,6 +45,7 @@ mod keys;
 mod leave;
 mod link_device;
 mod link_disguise;
+mod link_previews;
 mod low_light;
 pub mod links;
 pub mod local_time;
@@ -65,10 +66,12 @@ mod online_waits;
 pub mod passphrase;
 pub mod paths;
 mod people;
+mod phone_sign_in;
 pub mod photo_details;
 mod pins;
 mod playing;
 pub mod picture;
+mod picture_edit;
 pub mod polls;
 mod presence;
 pub mod present;
@@ -79,6 +82,7 @@ mod readers;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+pub mod proxy;
 mod qr;
 pub mod quiet_hours;
 pub mod rail;
@@ -97,6 +101,8 @@ pub mod room_step;
 pub mod room_switcher;
 pub mod background;
 mod call_reactions;
+mod call_trust;
+mod recording;
 mod removed;
 mod ring_in;
 pub mod ringing;
@@ -116,6 +122,7 @@ mod snooze;
 mod smaller;
 pub mod sounds;
 mod source;
+mod space_folders;
 pub mod speakers;
 mod spelling;
 pub mod store_lock;
@@ -123,12 +130,14 @@ mod status_end;
 mod streamer;
 pub mod strings;
 pub mod sync;
+mod text_file;
 pub mod thread;
 mod thread_list;
 pub mod timeline;
 mod tray;
 mod typing;
 mod unread;
+pub mod unreadable;
 mod vault;
 pub mod verify_user;
 mod visits;
@@ -203,6 +212,7 @@ pub struct Core<P> {
     call_reactions: Arc<call_reactions::CallReactionsShared>,
     reacted: reacted::ReactedShared,
     outgoing: Arc<call::outgoing::OutgoingCall>,
+    call_trust: Arc<call_trust::CallTrustShared>,
     removed: removed::RemovedShared,
     ring_in: Arc<ring_in::RingInShared>,
     call_log: Arc<call_log::CallLog>,
@@ -216,6 +226,7 @@ pub struct Core<P> {
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
+    phone_sign_in: Arc<phone_sign_in::PhoneShared>,
     pins: Arc<pins::PinsShared>,
     saved: Arc<saved::SavedShared>,
     playing: Arc<playing::Playing>,
@@ -235,6 +246,8 @@ pub struct Core<P> {
     sign_out: Arc<sign_out::SignOutShared>,
     edits: Arc<edits::EditsShared>,
     source: Arc<source::SourceShared>,
+    text_file: Arc<text_file::TextFileShared>,
+    space_folders: space_folders::SpaceFoldersShared,
     explore: Arc<explore::ExploreShared>,
     export: Arc<export::ExportShared>,
     find_server: Arc<find_server::FindServerShared>,
@@ -248,12 +261,15 @@ pub struct Core<P> {
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
+    link_previews: Arc<link_previews::LinkPreviewsShared>,
     report: Arc<report::ReportShared>,
     own_sounds: Arc<sounds::own::OwnSounds>,
     status_end: Arc<status_end::StatusEndShared>,
     show_media: Arc<show_media::ShowMediaShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
+    #[cfg(not(target_arch = "wasm32"))]
+    network_page: Arc<settings::sections::network::NetworkPage>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
 }
@@ -308,6 +324,9 @@ impl<P> Core<P> {
             keymap::platform_style(),
             Arc::clone(&settings),
         ));
+        #[cfg(not(target_arch = "wasm32"))]
+        let network_page =
+            Arc::new(settings::sections::network::NetworkPage::new(Arc::clone(&settings)));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
         let call_log = Arc::new(call_log::CallLog::new(
@@ -351,6 +370,8 @@ impl<P> Core<P> {
             sign_out,
             edits: Arc::new(edits::EditsShared::new()),
             source: Arc::new(source::SourceShared::new()),
+            text_file: Arc::new(text_file::TextFileShared::new()),
+            space_folders: space_folders::SpaceFoldersShared::new(),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
@@ -359,6 +380,7 @@ impl<P> Core<P> {
             call_reactions: Arc::default(),
             reacted: reacted::ReactedShared::default(),
             outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
+            call_trust: Arc::default(),
             removed: removed::RemovedShared::new(),
             ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
@@ -375,6 +397,7 @@ impl<P> Core<P> {
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),
+            phone_sign_in: Arc::new(phone_sign_in::PhoneShared::new()),
             playing,
             pins: Arc::new(pins::PinsShared::new()),
             saved: Arc::new(saved::SavedShared::new()),
@@ -404,12 +427,15 @@ impl<P> Core<P> {
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),
+            link_previews: Arc::new(link_previews::LinkPreviewsShared::new()),
             report: Arc::new(report::ReportShared::new()),
             own_sounds,
             status_end,
             show_media: Arc::new(show_media::ShowMediaShared::new()),
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
+            #[cfg(not(target_arch = "wasm32"))]
+            network_page,
             #[cfg(target_os = "linux")]
             obs_page,
         };
@@ -446,6 +472,7 @@ impl<P> Core<P> {
         self.rooms.filter(filter);
         self.rooms.sort(sort);
         self.rooms.hide_rail(room_filter::rail_hidden_in(&settings));
+        self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
@@ -460,6 +487,8 @@ impl<P> Core<P> {
         self.own_sounds.use_settings(Arc::clone(&settings));
         self.status_end.use_settings(Arc::clone(&settings));
         self.voice_page.use_settings(Arc::clone(&settings));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.network_page.use_settings(Arc::clone(&settings));
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
         let core = Self { settings, ..self };
@@ -566,6 +595,11 @@ impl<P> Core<P> {
         &self.speakers
     }
 
+    /// Record calls with `recorder`, and offer to.
+    pub fn use_recorder(&self, recorder: Arc<dyn photon_platform::recording::CallRecorder>) {
+        self.calls.recording().use_recorder(recorder);
+    }
+
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
@@ -591,12 +625,26 @@ impl<P> Core<P> {
         self.calls_page.use_even_loudness(audio);
     }
 
+    /// Have the calls page turn `audio`, the places the platform's call audio plays people
+    /// from, on and off, and offer it to the user.
+    pub fn use_voice_places(&self, audio: photon_platform::voice_places::VoicePlaces) {
+        self.calls_page.use_voice_places(audio);
+    }
+
     /// Ask `desktop` whether Do Not Disturb is on before a mention or a call makes a sound.
     pub fn use_do_not_disturb(
         &self,
         desktop: Arc<dyn photon_platform::do_not_disturb::DoNotDisturb>,
     ) {
         self.events.use_desktop(desktop);
+    }
+
+    /// The network page. A frontend that offers the choice shows it with
+    /// [`settings::sections::network::NetworkPage::start`].
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub const fn network_page(&self) -> &Arc<settings::sections::network::NetworkPage> {
+        &self.network_page
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the
