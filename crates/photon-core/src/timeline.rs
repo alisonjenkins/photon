@@ -169,6 +169,8 @@ struct State {
     /// The user is told that going to a message, or back to the newest, is under way.
     past: Past,
     jump: Option<Jump>,
+    /// The replies the user went from to what they answer, the last one last.
+    replies: Vec<EventId>,
     /// Counts the jumps and the timelines asked for. Kept across rooms, so neither a jump's
     /// number nor a request's ticket is ever used twice.
     asked: u64,
@@ -289,6 +291,7 @@ impl TimelineShared {
             folds,
             past: state.around.is_some().then_some(state.past),
             jump: state.jump.clone(),
+            back: !state.replies.is_empty(),
             finding: state
                 .next
                 .as_ref()

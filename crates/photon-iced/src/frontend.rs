@@ -1113,7 +1113,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::LoadOlder => control("timeline.load_older"),
         // The quote above a reply, or a link to a message.
         UserAction::ShowMessage => control("timeline.quote"),
-        // The button after the last row of an older part of the room, and the pill over it.
+        // The button after the last row of an older part of the room, and the pills over it.
+        UserAction::BackToReply => control("timeline.back_to_reply"),
         UserAction::LoadNewer => control("timeline.load_newer"),
         UserAction::ShowLatest => control("timeline.latest"),
         // A day heading in the timeline, then a day on the card.

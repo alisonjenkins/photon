@@ -111,15 +111,8 @@ impl<P: RoomsPort + TimelinePort + Clone + Send + 'static> Core<P> {
             found
         })
     }
-}
 
-impl<P: RoomsPort + TimelinePort + Clone + Send + 'static> JumpApi for Core<P> {
-    fn show_message(
-        &self,
-        _: &Session<SignedIn>,
-        room: RoomId,
-        event: &EventId,
-    ) -> BoxFuture<Result<(), JumpFailed>> {
+    fn go_to(&self, room: RoomId, event: &EventId) -> BoxFuture<Result<(), JumpFailed>> {
         let span = tracing::info_span!("jump.show_message", %room, %event);
         if let Some(root) = self.thread.root_with(&room, event) {
             self.timeline.jump_in_thread(event, root);
@@ -137,6 +130,46 @@ impl<P: RoomsPort + TimelinePort + Clone + Send + 'static> JumpApi for Core<P> {
             }
             Jumping::OtherRoom => Box::pin(self.open_at(room, event).instrument(span)),
         }
+    }
+}
+
+impl<P: RoomsPort + TimelinePort + Clone + Send + 'static> JumpApi for Core<P> {
+    fn show_message(
+        &self,
+        _: &Session<SignedIn>,
+        room: RoomId,
+        event: &EventId,
+    ) -> BoxFuture<Result<(), JumpFailed>> {
+        self.timeline.forget_replies();
+        self.go_to(room, event)
+    }
+
+    fn show_answered(
+        &self,
+        _: &Session<SignedIn>,
+        room: RoomId,
+        reply: &EventId,
+        answered: &EventId,
+    ) -> BoxFuture<Result<(), JumpFailed>> {
+        self.timeline.leave_reply(&room, reply);
+        let timeline = Arc::clone(&self.timeline);
+        let reply = reply.clone();
+        let going = self.go_to(room, answered);
+        Box::pin(async move {
+            let shown = going.await;
+            if shown == Err(JumpFailed::NotFound) {
+                timeline.stayed_at(&reply);
+            }
+            shown
+        })
+    }
+
+    fn back_to_reply(
+        &self,
+        _: &Session<SignedIn>,
+    ) -> Option<BoxFuture<Result<(), JumpFailed>>> {
+        let (room, reply) = self.timeline.take_reply()?;
+        Some(self.go_to(room, &reply))
     }
 
     fn notified_message(&self, room: &RoomId, kind: NotificationKind) -> Option<EventId> {
@@ -178,6 +211,7 @@ impl<P: RoomsPort + TimelinePort + Clone + Send + 'static> JumpApi for Core<P> {
     }
 
     fn show_latest(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
+        self.timeline.forget_replies();
         let asked = self.timeline.begin_latest()?;
         let journey = self.journey();
         Some(Box::pin(
