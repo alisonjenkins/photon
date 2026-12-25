@@ -77,6 +77,12 @@ const RENEW_AHEAD: Duration = Duration::from_mins(10);
 /// How long the call waits to renew again after a renewal failed.
 const RENEW_RETRY: Duration = Duration::from_secs(30);
 
+/// How long a share is previewed before the preview ends by itself.
+///
+/// Decided: long enough to see what is shared, and short enough that a forgotten preview does
+/// not keep costing bandwidth.
+const PREVIEW: Duration = Duration::from_secs(15);
+
 /// Our join as last sent, which a renewal builds on. Clones share it.
 #[derive(Debug, Clone, Default)]
 pub struct SentJoin(Arc<Mutex<Option<SentRecord>>>);
@@ -376,6 +382,8 @@ pub struct CallSession<M, G, S> {
     local_previews: Vec<(TrackKind, FrameSlot)>,
     /// How the others play, kept so a later media session can be given it.
     playback: RemotePlayback,
+    /// When the preview of a share ends by itself.
+    preview_ends: Duration,
     /// Nobody is heard. Kept across media sessions like `playback`.
     deafened: bool,
     /// The SFU identities the members may join under, kept so a later media session can be
@@ -435,6 +443,7 @@ where
             leave_failures: Vec::new(),
             local_previews: Vec::new(),
             playback: RemotePlayback::default(),
+            preview_ends: Duration::ZERO,
             deafened: false,
             identities: Vec::new(),
             sfus: Vec::new(),
@@ -704,6 +713,10 @@ where
     pub fn set_share_volume(&mut self, user_id: &str, percent: u16) {
         let percent = self.playback.set_share_volume(user_id, percent);
         tracing::info!(call_id = %self.call_id, user_id, percent, "remote share volume set");
+        if self.playback.previewing() == Some(user_id) {
+            // A preview stays silent; the volume is put back when it ends.
+            return;
+        }
         if let Some(media) = self.media.as_ref() {
             media.set_share_volume(user_id, gain_of(percent));
         }
@@ -780,6 +793,9 @@ where
     /// Starts or stops watching `user_id`'s screen share: its tile and its audio. Watching
     /// subscribes to the share of each of their devices sharing now.
     pub async fn watch_share(&mut self, user_id: &str, watched: bool) {
+        if self.playback.previewing() == Some(user_id) {
+            self.end_preview();
+        }
         if !self.playback.set_watching(user_id, watched) {
             return;
         }
@@ -788,9 +804,16 @@ where
             return;
         };
         media.set_share_audio_heard(user_id, watched);
-        if !watched {
-            return;
+        if watched {
+            self.subscribe_shares(user_id).await;
         }
+    }
+
+    /// Subscribes to the share of each of `user_id`'s devices sharing now.
+    async fn subscribe_shares(&mut self, user_id: &str) {
+        let Some(media) = self.media.as_ref() else {
+            return;
+        };
         let devices: Vec<ParticipantId> = media
             .screen_sharers()
             .into_iter()
@@ -809,6 +832,58 @@ where
         }
     }
 
+    /// Shows `user_id`'s share without its sound, to look at before watching it, or stops. It
+    /// ends by itself after [`PREVIEW`]. One share is previewed at a time, and one that is
+    /// watched needs no preview.
+    pub async fn preview_share(&mut self, user_id: &str, on: bool, now: Duration) {
+        let previewed = self.playback.previewing() == Some(user_id);
+        if !on {
+            if previewed {
+                self.end_preview();
+            }
+            return;
+        }
+        if previewed || self.playback.is_watching(user_id) {
+            return;
+        }
+        self.end_preview();
+        tracing::info!(call_id = %self.call_id, user_id, "previewing a remote share");
+        self.playback.set_previewing(Some(user_id));
+        self.preview_ends = now.saturating_add(PREVIEW);
+        self.show_preview();
+        self.subscribe_shares(user_id).await;
+    }
+
+    /// Ends a preview that has run for [`PREVIEW`]. Returns whether one ended.
+    pub fn end_due_preview(&mut self, now: Duration) -> bool {
+        let due = self.playback.previewing().is_some() && now >= self.preview_ends;
+        if due {
+            self.end_preview();
+        }
+        due
+    }
+
+    /// Has the media receive the previewed share. The transport receives a share once its
+    /// sound may be heard, so the sound is turned all the way down first.
+    fn show_preview(&self) {
+        if let (Some(media), Some(user_id)) = (self.media.as_ref(), self.playback.previewing()) {
+            media.set_share_volume(user_id, 0.0);
+            media.set_share_audio_heard(user_id, true);
+        }
+    }
+
+    /// Lets go of the previewed share, if there is one, and puts its volume back.
+    fn end_preview(&mut self) {
+        let Some(user_id) = self.playback.set_previewing(None) else {
+            return;
+        };
+        tracing::info!(call_id = %self.call_id, user_id, "the preview of a remote share ended");
+        if let Some(media) = self.media.as_ref() {
+            media.set_share_audio_heard(&user_id, false);
+            media.set_share_volume(&user_id, gain_of(self.playback.share_volume(&user_id)));
+        }
+    }
+
     /// Stops watching the shares that ended, so the next share of theirs is opt in again.
     /// Returns whether anything was forgotten.
     pub fn forget_ended_shares(&mut self) -> bool {
@@ -818,6 +893,11 @@ where
             .chain(self.sound_sharers())
             .map(|sharer| sharer.user_id)
             .collect();
+        let previewed = self.playback.previewing();
+        let preview_ended = previewed.is_some_and(|user| !sharing.iter().any(|it| it == user));
+        if preview_ended {
+            self.end_preview();
+        }
         let ended = self.playback.forget_ended(&sharing);
         for user_id in &ended {
             tracing::info!(call_id = %self.call_id, user_id, "watched remote share ended");
@@ -825,7 +905,7 @@ where
                 media.set_share_audio_heard(user_id, false);
             }
         }
-        !ended.is_empty()
+        preview_ended || !ended.is_empty()
     }
 
     /// Drops the tracks held for `participant` after they left the call, so their tiles and
@@ -887,6 +967,7 @@ where
         for user_id in self.playback.watching() {
             media.set_share_audio_heard(user_id, true);
         }
+        self.show_preview();
         if !self.identities.is_empty() {
             media.set_participant_identities(self.identities.clone());
         }

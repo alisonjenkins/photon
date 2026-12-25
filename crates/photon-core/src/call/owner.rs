@@ -27,6 +27,7 @@ use std::time::Duration;
 
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_matrixrtc::peer_word::PeerWord;
+use photon_matrixrtc::share_mark::ShareMark;
 use photon_matrixrtc::to_device::{ReceivedToDevice, ToDeviceMessage, ToDevicePort};
 use photon_platform::call_media::PausedMedia;
 use photon_platform::call_media::{
@@ -55,6 +56,7 @@ use super::remote::{RemoteMedia, visible_tiles};
 use super::others_sharing::OthersSharing;
 use super::others_sharing::others_sharing;
 use super::running_time::CallLength;
+use super::share_marks::{self, ShareMarks};
 use super::session::{CallSession, CallSessionError, MembershipPort};
 use super::peer_words::{self, Said, Told};
 use super::state::{CallError, CallState, JoiningProgress, ReconnectPhase};
@@ -183,6 +185,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let mut look_for_own_until = None;
     let mute_asks = Mutex::new(MuteAsks::default());
     let length = Mutex::new(CallLength::default());
+    let marks = Mutex::new(ShareMarks::default());
     let report = |session: &CallSession<M, G, S>, controls: &CallControls<A, C, X>| {
         *shown_cameras.lock().unwrap_or_else(PoisonError::into_inner) = camera_senders(session);
         let (controls, members) = (controls.status(), members_of(session, &own));
@@ -233,6 +236,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             remote: others_sharing(session, &own).shown(session.playback()),
             cameras_held: session.cameras_held(),
             share_watchers,
+            share_marks: marks.lock().unwrap_or_else(PoisonError::into_inner).shown(),
             topic: status.topic().shown(),
             unsupported: unsupported
                 .lock()
@@ -381,6 +385,16 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     continue;
                 }
                 Heard::Key(Some(event)) => {
+                    if event.event_type == ShareMark::event_type() {
+                        let shows = marks
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .heard(&event, &known, keys.now());
+                        if shows {
+                            report(&session, &controls);
+                        }
+                        continue;
+                    }
                     let said = match PeerWord::of(&event.event_type) {
                         Some(PeerWord::Watching) => &watchers,
                         Some(PeerWord::Deafened) => &deafened,
@@ -439,8 +453,13 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     changed |= cameras_changed(&session, &shown_cameras);
                     changed |= missing_changed(&session, &mut missing);
                     changed |= paused_changed(&session, &mut paused);
+                    changed |= marks
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .fade(keys.now());
                     changed |= length_changed(&length, &joined, &members_of(&session, &own));
                     changed |= notices_changed(&session, &unsupported);
+                    changed |= session.end_due_preview(keys.now());
                     if changed {
                         report(&session, &controls);
                     }
@@ -467,6 +486,20 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             // The next tick sends the membership again with it.
             status.topic().set(text, unix_now_ms());
             report(&session, &controls);
+            continue;
+        }
+        if let CallControlRequest::MarkShare(mark) = &request {
+            let shows = marks
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .drew(&own.user_id, mark.clone(), keys.now());
+            if shows {
+                for message in share_marks::messages(&room_id, mark, &known) {
+                    // The receiver lives as long as this call.
+                    let _ = tell.unbounded_send(message);
+                }
+                report(&session, &controls);
+            }
             continue;
         }
         if request == CallControlRequest::NetworkChanged {
@@ -892,6 +925,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         remote: RemoteMedia::default(),
         cameras_held: false,
         share_watchers: Vec::new(),
+        share_marks: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
         unsupported: UnsupportedNotices::default(),
@@ -1203,6 +1237,7 @@ pub async fn fail_until_left(
         remote: RemoteMedia::default(),
         cameras_held: false,
         share_watchers: Vec::new(),
+        share_marks: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
         unsupported: UnsupportedNotices::default(),
@@ -1232,6 +1267,7 @@ pub async fn fail_until_left(
         remote: RemoteMedia::default(),
         cameras_held: false,
         share_watchers: Vec::new(),
+        share_marks: Vec::new(),
         deafened: Vec::new(),
         mute_asks: Vec::new(),
         unsupported: UnsupportedNotices::default(),

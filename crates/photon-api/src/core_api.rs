@@ -44,6 +44,7 @@ use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
 use crate::link_previews::LinkPreviewsApi;
 use crate::link_device::LinkDeviceApi;
+use crate::reminders::RemindersApi;
 use crate::report::ReportApi;
 use crate::links::LinksApi;
 use crate::mark_all_read::MarkAllReadApi;
@@ -95,6 +96,7 @@ use crate::unread_from::UnreadFromApi;
 use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
+use crate::videos::VideosApi;
 use crate::voice_messages::VoiceMessagesApi;
 use crate::voice_recording::VoiceRecordingApi;
 
@@ -174,6 +176,7 @@ pub trait PhotonCore:
     + UnreadableApi
     + VaultApi
     + VoiceApi
+    + VideosApi
     + VoiceMessagesApi
     + VoiceRecordingApi
     + JumpApi
@@ -182,6 +185,7 @@ pub trait PhotonCore:
     + LeaveApi
     + LinkPreviewsApi
     + LinkDeviceApi
+    + RemindersApi
     + ReportApi
     + LinksApi
     + EmojiApi
@@ -271,6 +275,7 @@ impl<T> PhotonCore for T where
         + UnreadableApi
         + VaultApi
     + VoiceApi
+    + VideosApi
     + VoiceMessagesApi
     + VoiceRecordingApi
         + JumpApi
@@ -279,6 +284,7 @@ impl<T> PhotonCore for T where
         + LeaveApi
         + LinkPreviewsApi
         + LinkDeviceApi
+        + RemindersApi
         + ReportApi
         + LinksApi
         + EmojiApi

@@ -80,6 +80,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::CopyRoomLink => Ok("room_permalink"),
         UserAction::TagRoom => Ok("set_room_tag"),
         UserAction::ArchiveRoom => Ok("set_room_archived"),
+        UserAction::SetOwnSection => Ok("set_own_section"),
         UserAction::FindPeople => Ok("find_people"),
         UserAction::OpenRoom | UserAction::ShowLatest => Ok("open_room"),
         UserAction::ShowMessage => Ok("open_room_at"),
@@ -109,12 +110,13 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::MarkUnreadFrom => Ok("mark_unread_from"),
         UserAction::ToggleRoomInfo => Ok("room_details"),
         UserAction::SaveMessage => Ok("set_saved"),
+        UserAction::RemindMe => Ok("set_reminder"),
         UserAction::ListSaved => Ok("saved_messages"),
         UserAction::ExportChat => Ok("chat_history"),
         UserAction::SeeEdits => Ok("message_edits"),
         UserAction::ToggleRoomFiles => Ok("room_files"),
         UserAction::ViewSource => Ok("message_source"),
-        UserAction::PlayVoice | UserAction::ReadFile => Ok("fetch_media"),
+        UserAction::PlayVideo | UserAction::PlayVoice | UserAction::ReadFile => Ok("fetch_media"),
         UserAction::AskForKey => Ok("ask_for_key"),
         UserAction::EditRoom => Ok("edit_room"),
         UserAction::ChangeAddresses => Ok("change_addresses"),
@@ -153,6 +155,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PauseShare
         | UserAction::PickEmoji
         | UserAction::PickMessage
+        | UserAction::DrawOnShare
         | UserAction::FixSpelling
         | UserAction::LearnWord
         | UserAction::PickSpace
@@ -162,6 +165,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::SortRooms
         | UserAction::FoldSection
         | UserAction::HideSpaces
+        | UserAction::PreviewShare
         | UserAction::PushToTalk
         | UserAction::AskToMute
         | UserAction::DismissMuteAsk
@@ -179,6 +183,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::RoomBack
         | UserAction::RoomForward
         | UserAction::NextMention
+        | UserAction::ShareCamera
         | UserAction::ShowPastCalls
         | UserAction::ShowShortcuts
         | UserAction::TakeScreenshot
@@ -417,6 +422,7 @@ mod tests {
                 UserAction::CopyRoomLink,
                 UserAction::TagRoom,
                 UserAction::ArchiveRoom,
+                UserAction::SetOwnSection,
                 UserAction::FindPeople,
                 UserAction::BrowseRooms,
                 UserAction::ExploreSpace,
@@ -430,6 +436,7 @@ mod tests {
                 UserAction::VotePoll,
                 UserAction::EndPoll,
                 UserAction::CreatePoll,
+                UserAction::PlayVideo,
                 UserAction::PlayVoice,
                 UserAction::ReadFile,
                 UserAction::ShowMessage,
@@ -450,6 +457,7 @@ mod tests {
                 UserAction::MarkUnreadFrom,
                 UserAction::ToggleRoomInfo,
                 UserAction::SaveMessage,
+                UserAction::RemindMe,
                 UserAction::ListSaved,
                 UserAction::ExportChat,
                 UserAction::SeeEdits,

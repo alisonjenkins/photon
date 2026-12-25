@@ -201,6 +201,8 @@ impl RoomRow {
             tag,
             // Only the menu says it; the row looks the same.
             archived: _,
+            // The heading over the row says it.
+            own_section: _,
             avatar,
             call,
             // Joining goes by it; the row looks the same.
@@ -432,6 +434,7 @@ mod tests {
             let name = match attachment {
                 Attachment::Image { name, .. }
                 | Attachment::Sticker { name, .. }
+                | Attachment::Video { name, .. }
                 | Attachment::Voice { name, .. }
                 | Attachment::File { name, .. } => name,
             };

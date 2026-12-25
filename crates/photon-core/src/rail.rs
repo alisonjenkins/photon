@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use photon_api::RoomId;
 use photon_api::navigation::{RoomFilter, RoomSection, RoomSort};
@@ -163,6 +164,31 @@ pub fn every_chat<'a>(
         .collect()
 }
 
+/// Add to `listed` the favourites of `rooms` that it leaves out.
+pub fn add_favourites<'a>(listed: &mut Vec<&'a RoomRow>, rooms: &'a [RoomRow]) {
+    let have: HashSet<&RoomId> = listed.iter().map(|room| &room.id).collect();
+    let more: Vec<&RoomRow> = rooms
+        .iter()
+        .filter(|room| {
+            room.tag == RoomTag::Favourite
+                && room.membership == Membership::Joined
+                && is_listed_chat(room)
+                && !room.archived
+                && !have.contains(&room.id)
+        })
+        .collect();
+    listed.extend(more);
+    // Back in room-list order, which the sections keep.
+    listed.sort_by_key(|room| room.order_key);
+}
+
+/// Where the user's own heading `name` comes among theirs: by its letters, and two that
+/// differ only in case beside each other.
+#[must_use]
+pub fn heading_order(name: &Arc<str>) -> (String, Arc<str>) {
+    (name.to_lowercase(), Arc::clone(name))
+}
+
 /// Which space inside the one shown each of its rooms belongs to: its place among them, and
 /// its id. A room that is also in the shown space itself is in none, and one in several is in
 /// the first.
@@ -198,30 +224,34 @@ impl<'a> Inside<'a> {
     /// The section of the list `room` is in.
     #[must_use]
     pub fn section(&self, room: &RoomRow) -> RoomSection {
-        match room.tag {
-            _ if room.membership == Membership::Invited => RoomSection::Invites,
-            RoomTag::Favourite => RoomSection::Favourites,
-            RoomTag::None => self
+        if room.membership == Membership::Invited {
+            return RoomSection::Invites;
+        }
+        match (room.tag, &room.own_section) {
+            (RoomTag::Favourite, _) => RoomSection::Favourites,
+            (_, Some(own)) => RoomSection::Own(Arc::clone(own)),
+            (RoomTag::None, None) => self
                 .0
                 .get(room.id.as_str())
                 .map_or(RoomSection::Rooms, |(_, space)| {
                     RoomSection::Space((*space).clone())
                 }),
-            RoomTag::LowPriority => RoomSection::LowPriority,
+            (RoomTag::LowPriority, None) => RoomSection::LowPriority,
         }
     }
 
     /// Where `room`'s section comes in the list.
-    fn rank(&self, room: &RoomRow) -> (u8, usize) {
+    fn rank(&self, room: &RoomRow) -> (u8, usize, Option<(String, Arc<str>)>) {
         match self.section(room) {
-            RoomSection::Invites => (0, 0),
-            RoomSection::Favourites => (1, 0),
-            RoomSection::Rooms => (2, 0),
+            RoomSection::Invites => (0, 0, None),
+            RoomSection::Favourites => (1, 0, None),
+            RoomSection::Own(name) => (2, 0, Some(heading_order(&name))),
+            RoomSection::Rooms => (3, 0, None),
             RoomSection::Space(_) => {
                 let place = self.0.get(room.id.as_str()).map_or(0, |(place, _)| *place);
-                (3, place)
+                (4, place, None)
             }
-            RoomSection::LowPriority => (4, 0),
+            RoomSection::LowPriority => (5, 0, None),
         }
     }
 }
@@ -230,7 +260,7 @@ impl<'a> Inside<'a> {
 pub fn in_order(rows: &mut [&RoomRow], inside: &Inside<'_>, sort: RoomSort) {
     match sort {
         // Stable, so each section keeps the list's order.
-        RoomSort::Newest => rows.sort_by_key(|row| inside.rank(row)),
+        RoomSort::Newest => rows.sort_by_cached_key(|row| inside.rank(row)),
         RoomSort::Name => {
             rows.sort_by_cached_key(|row| (inside.rank(row), row.name.to_lowercase()));
         }

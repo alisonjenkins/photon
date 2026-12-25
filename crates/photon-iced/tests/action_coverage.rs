@@ -36,6 +36,7 @@ use photon_iced::forward::ForwardMsg;
 use photon_iced::encryption::EncryptionMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::join::JoinMsg;
+use photon_iced::remind::RemindMsg;
 use photon_iced::report::ReportMsg;
 use photon_iced::space_folders::SpaceFoldersMsg;
 use photon_iced::polls::END_NOW;
@@ -58,6 +59,7 @@ use photon_iced::phone_sign_in::PhoneSignInMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Handoff, Message, Shell};
 use photon_iced::sign_in::Field;
+use photon_iced::video_messages::VideoMsg;
 use photon_iced::stage::RETRY_PAUSED;
 use photon_platform::call_media::ParticipantId;
 use photon_platform::call_media::PausedMedia;
@@ -307,6 +309,7 @@ impl GuiHarness for Iced {
             | UserAction::CopyRoomLink
             | UserAction::TagRoom
             | UserAction::ArchiveRoom
+            | UserAction::SetOwnSection
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ShowPastCalls => {
@@ -437,6 +440,7 @@ impl GuiHarness for Iced {
             }
             UserAction::MarkUnreadFrom
             | UserAction::SaveMessage
+            | UserAction::RemindMe
             | UserAction::SeeEdits
             | UserAction::ViewSource => {
                 let said = support::message_from_bob("said", "hello");
@@ -463,6 +467,7 @@ impl GuiHarness for Iced {
             }
             UserAction::ListThreads
             | UserAction::PinMessage
+            | UserAction::PlayVideo
             | UserAction::PlayVoice
             | UserAction::RecordVoice
             | UserAction::ToggleRoomFiles
@@ -689,6 +694,13 @@ impl GuiHarness for Iced {
             }
             UserAction::ArchiveRoom => self.pick_in_room_menu(photon_iced::room_menu::ARCHIVE)?,
             UserAction::CopyRoomLink => self.pick_in_room_menu(photon_iced::room_menu::COPY_LINK)?,
+            UserAction::SetOwnSection => {
+                self.pick_in_room_menu(photon_iced::room_menu::OWN_SECTION)?;
+                let shell = self.shell()?;
+                let typed = RoomMenuMsg::NewSection("Work".to_owned());
+                support::send(shell, Message::RoomMenu(typed));
+                support::click(shell, photon_iced::room_menu::ADD_SECTION);
+            }
             UserAction::TagRoom => self.pick_in_room_menu(photon_iced::room_menu::FAVOURITE)?,
             // The join is asked of the port by the task the click starts, so that runs too.
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
@@ -768,6 +780,10 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::UnreadFrom(event));
             }
             UserAction::ToggleRoomInfo => self.click("Room info")?,
+            UserAction::PlayVideo => {
+                let key = photon_api::media::MediaKey::new("mxc://example.org/video");
+                self.send(Message::Video(VideoMsg::Play(key)))?;
+            }
             UserAction::PlayVoice => {
                 let key = photon_api::media::MediaKey::new("mxc://example.org/voice");
                 self.send(Message::VoiceMessage(VoiceMessageMsg::Play { key, from: None }))?;
@@ -784,6 +800,13 @@ impl GuiHarness for Iced {
                 // The change waits its turn, so what this starts is run.
                 let save = SavedMsg::Set { event, saved: true };
                 support::send(self.shell()?, Message::Saved(save));
+            }
+            UserAction::RemindMe => {
+                let event = photon_api::EventId::new("$said");
+                let open = RemindMsg::Open { room: None, event };
+                self.send(Message::Remind(open))?;
+                let at = RemindMsg::Pick(SendAt::Typed("23:59".to_owned()));
+                support::send(self.shell()?, Message::Remind(at));
             }
             UserAction::ListSaved => self.click("Saved messages")?,
             UserAction::ExportChat => support::click(self.shell()?, "Export"),
@@ -941,6 +964,7 @@ impl GuiHarness for Iced {
             | UserAction::CheckDevices
             | UserAction::PickDevice
             | UserAction::ToggleScreenShare
+            | UserAction::ShareCamera
             | UserAction::SharePart
             | UserAction::ToggleObsShare
             | UserAction::NextShareAudio
@@ -948,7 +972,9 @@ impl GuiHarness for Iced {
             | UserAction::PauseShare
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
+            | UserAction::PreviewShare
             | UserAction::WatchShare
+            | UserAction::DrawOnShare
             | UserAction::SetParticipantVolume
             | UserAction::HideCallReactions
             | UserAction::HearFirst
@@ -1005,6 +1031,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "CopyRoomLink",
         "TagRoom",
         "ArchiveRoom",
+        "SetOwnSection",
         "FindPeople",
         "BrowseRooms",
         "ExploreSpace",
@@ -1018,6 +1045,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "VotePoll",
         "EndPoll",
         "CreatePoll",
+        "PlayVideo",
         "PlayVoice",
         "ReadFile",
         "ShowMessage",
@@ -1037,6 +1065,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "MarkUnreadFrom",
         "ToggleRoomInfo",
         "SaveMessage",
+        "RemindMe",
         "ListSaved",
         "ExportChat",
         "SeeEdits",

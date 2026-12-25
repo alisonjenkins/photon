@@ -19,8 +19,8 @@ use photon_api::strings::MessageId;
 
 use crate::Core;
 use crate::rail::{
-    Inside, every_chat, filtered_rooms, in_order, is_space, rail_entries, rail_moved, rail_title,
-    rail_unread, visible_rooms,
+    Inside, add_favourites, every_chat, filtered_rooms, in_order, is_space, rail_entries,
+    rail_moved, rail_title, rail_unread, visible_rooms,
 };
 use crate::room_label::can_be_marked;
 use crate::room_search::{FoundRoom, found_rooms};
@@ -53,6 +53,9 @@ pub fn nav_of(
         })
         .collect();
     let mut listed = filtered_rooms(rows, shown, how.filter, kept);
+    if how.favourites_everywhere && how.filter == RoomFilter::All && *shown != RailEntry::People {
+        add_favourites(&mut listed, rows);
+    }
     let inside = Inside::of(rows, shown);
     in_order(&mut listed, &inside, how.sort);
     let sections = sections_of(rows, &listed, &inside, how, open).into();
@@ -64,6 +67,7 @@ pub fn nav_of(
         shown: shown.clone(),
         filter: how.filter,
         sort: how.sort,
+        favourites_everywhere: how.favourites_everywhere,
         rail,
         rail_hidden: false,
         visible,
@@ -95,6 +99,7 @@ pub fn nav_without_rail(
     };
     NavVm {
         rail_hidden: true,
+        favourites_everywhere: how.favourites_everywhere,
         title: Arc::from("Rooms"),
         filter: how.filter,
         sort: how.sort,
@@ -289,6 +294,12 @@ impl<P> NavigationApi for Core<P> {
         tracing::debug!(?sort, "room list order");
         self.rooms.sort(sort);
         self.keep_sort(sort);
+    }
+
+    fn show_favourites_everywhere(&self, everywhere: bool) {
+        tracing::debug!(everywhere, "favourites in every list");
+        self.rooms.favourites_everywhere(everywhere);
+        self.keep_favourites_everywhere(everywhere);
     }
 
     fn fold_section(&self, section: RoomSection, folded: bool) {

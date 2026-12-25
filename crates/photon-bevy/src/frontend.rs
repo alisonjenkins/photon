@@ -382,6 +382,7 @@ impl Frontend for BevyFrontend {
             | UserAction::CopyRoomLink
             | UserAction::TagRoom
             | UserAction::ArchiveRoom
+            | UserAction::SetOwnSection
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::VotePoll
@@ -423,9 +424,11 @@ impl Frontend for BevyFrontend {
             | UserAction::MarkUnreadFrom
             | UserAction::ToggleRoomInfo
             | UserAction::SaveMessage
+            | UserAction::RemindMe
             | UserAction::ListSaved
             | UserAction::SeeEdits
             | UserAction::ViewSource
+            | UserAction::PlayVideo
             | UserAction::PlayVoice
             | UserAction::RecordVoice
             | UserAction::ReadFile
@@ -443,9 +446,11 @@ impl Frontend for BevyFrontend {
             | UserAction::ModeratePerson
             | UserAction::IgnorePerson
             | UserAction::MutePerson
+            | UserAction::PreviewShare
             | UserAction::ManageSessions
             | UserAction::PauseShare
             | UserAction::AcceptSession
+            | UserAction::DrawOnShare
             | UserAction::RenameSession
             | UserAction::LinkDevice
             | UserAction::EndSession
@@ -458,6 +463,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ChangeRecoveryKey
             | UserAction::CheckRecoveryKey
             | UserAction::PutOffKeyCheck
+            | UserAction::ShareCamera
             | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
             | UserAction::ImportRoomKeys

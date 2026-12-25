@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_matrixrtc::keys::EVENT_TYPE;
 use photon_matrixrtc::peer_word::PeerWord;
+use photon_matrixrtc::share_mark::ShareMark;
 use photon_matrixrtc::to_device::{
     ReceivedToDevice, ToDeviceError, ToDeviceMessage, ToDevicePort,
 };
@@ -242,10 +243,13 @@ impl CallKeyInbox {
     }
 }
 
-/// A decrypted call key event or a [`PeerWord`], or `None` for any other event or one that cannot be trusted.
+/// A decrypted call key event, a [`PeerWord`] or a [`ShareMark`], or `None` for any other event or one that cannot be trusted.
 fn call_key(raw: &Raw<AnyToDeviceEvent>, info: Option<EncryptionInfo>) -> Option<ReceivedToDevice> {
     let event_type = raw.get_field::<String>("type").ok().flatten()?;
-    if event_type != EVENT_TYPE && PeerWord::of(&event_type).is_none() {
+    let known = event_type == EVENT_TYPE
+        || PeerWord::of(&event_type).is_some()
+        || event_type == ShareMark::event_type();
+    if !known {
         return None;
     }
     let Some(info) = info else {

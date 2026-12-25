@@ -17,6 +17,7 @@ use photon_api::accounts::AccountChoice;
 use super::*;
 use crate::client_port::SessionPort;
 use crate::client_port::session::phone_failed;
+use crate::places::OtherNews;
 use crate::places::SavedAccount;
 
 impl SessionPort for RealPort {
@@ -143,9 +144,13 @@ impl SessionPort for RealPort {
     fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
+            let _opening = inner.opening.lock().await;
             let place = inner.places.current();
             if let Some(account) = inner.take_set_aside(place.id) {
                 tracing::info!(account = place.id.get(), "back to an account that was set aside");
+                if let Some(following) = account.following {
+                    following.sync.stop().await;
+                }
                 return inner.sync(account.signed_in, account.watch, place).await;
             }
             let meta = saved_meta(place.session_file.as_ref())?;
@@ -196,8 +201,10 @@ impl SessionPort for RealPort {
             .live()
             .as_ref()
             .map(|live| Arc::clone(&live.sync));
+        let syncs = sync.into_iter().chain(self.inner.other_syncs());
+        let syncs: Vec<_> = syncs.collect();
         Box::pin(async move {
-            if let Some(sync) = sync {
+            for sync in syncs {
                 sync.restart().await;
             }
         })
@@ -242,6 +249,7 @@ impl SessionPort for RealPort {
             let (signed_in, watch, place) = stop_live(live).await;
             tracing::info!(account = place.id.get(), "set the account in use aside");
             let account = SetAside {
+                following: None,
                 signed_in,
                 watch,
                 #[cfg(not(target_arch = "wasm32"))]
@@ -249,6 +257,50 @@ impl SessionPort for RealPort {
             };
             inner.set_aside().insert(place.id, account);
             Ok(())
+        })
+    }
+
+    fn follow_other_accounts(&self) -> BoxFuture<'static, ()> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            for place in inner.places.others() {
+                let _opening = inner.opening.lock().await;
+                // Another account may have been picked since the list was made.
+                if inner.places.current().id == place.id {
+                    continue;
+                }
+                let account = place.id.get();
+                match inner.follow(place).await {
+                    Ok(()) => tracing::info!(account, "following an account that is not in use"),
+                    Err(error) => {
+                        tracing::warn!(%error, account, "an account not in use is not followed");
+                    }
+                }
+            }
+        })
+    }
+
+    fn leave_other_accounts(&self) -> BoxFuture<'static, ()> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let _opening = inner.opening.lock().await;
+            let syncs = inner.other_syncs();
+            for account in inner.set_aside().values_mut() {
+                account.following = None;
+            }
+            for sync in syncs {
+                sync.stop().await;
+            }
+        })
+    }
+
+    fn poll_other_account(&self) -> Option<OtherNews> {
+        let mut set_aside = self.inner.set_aside();
+        set_aside.iter_mut().find_map(|(id, account)| {
+            Some(OtherNews {
+                account: *id,
+                news: account.following.as_mut()?.news.try_next()?,
+            })
         })
     }
 }

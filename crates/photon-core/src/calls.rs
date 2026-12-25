@@ -51,6 +51,7 @@ use crate::sounds::synth;
 use crate::voice::VoiceControl;
 use crate::call::topic::TopicControl;
 
+mod share_cameras;
 pub mod share_sounds;
 
 /// What a running call reports beyond [`CallVm`], and how often it changed.
@@ -331,6 +332,7 @@ impl CallShared {
         let next = Some(CallPresenceVm {
             room,
             people: reading.people,
+            topic: reading.topic.as_deref().map(Arc::from),
         });
         if presence.shown == next {
             return;
@@ -773,6 +775,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         microphone_silent: detail.controls.microphone_silent,
         devices: devices_of(&detail.controls),
         local_share: share_of(&detail.controls),
+        share_cameras: share_cameras::shown(&detail.controls),
         share_sounds: share_sounds::shown(&detail.controls),
         share_prompt: share_prompt_of(&detail.controls),
         // The open room's call is not the running call's; the service adds it.
@@ -788,12 +791,14 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         second_device: detail.second_device,
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
+        share_preview: detail.remote.previewing.as_deref().map(UserId::new),
         share_watchers: detail
             .share_watchers
             .iter()
             .map(|user| UserId::new(user.as_str()))
             .collect(),
         cameras_held: detail.cameras_held,
+        share_marks: crate::call::share_marks::vms(detail),
         own_camera: own_tile_of(&detail.tiles, TrackKind::Camera),
         own_screen: own_tile_of(&detail.tiles, TrackKind::Screen),
         volumes: volumes_of(&detail.remote),
@@ -888,6 +893,9 @@ fn share_of(controls: &ControlsStatus) -> Option<ShareVm> {
             },
             VideoIndicator::Window { title } => SharedVideo::Window {
                 title: title.as_str().into(),
+            },
+            VideoIndicator::Camera { name } => SharedVideo::Camera {
+                name: name.as_str().into(),
             },
             VideoIndicator::Stream { name } => SharedVideo::Stream {
                 name: name.as_str().into(),
@@ -1420,18 +1428,21 @@ mod tests {
         shared.heard_presence(&PresenceReading {
             room_id: "!left:example.test".to_owned(),
             people: 3,
+            topic: None,
         });
         assert_eq!(shared.vm().snapshot().presence, None, "a late reading of the room before");
 
         shared.heard_presence(&PresenceReading {
             room_id: "!open:example.test".to_owned(),
             people: 2,
+            topic: Some("Raid night".to_owned()),
         });
         assert_eq!(
             shared.vm().snapshot().presence,
             Some(CallPresenceVm {
                 room: RoomId::new("!open:example.test"),
                 people: 2,
+                topic: Some("Raid night".into()),
             })
         );
     }

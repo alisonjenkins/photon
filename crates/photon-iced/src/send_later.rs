@@ -150,7 +150,13 @@ impl SendLaterArea {
         let mut lines = Column::<Element<'_, Message>>::new().spacing(10);
         lines = lines.push(text(TITLE).size(20).boxed());
         if !card.choices.is_empty() {
-            lines = lines.push(times(card));
+            lines = lines.push(times(TimePicker {
+                choices: &card.choices,
+                typed: &card.typed,
+                field: TIME_FIELD,
+                on_type: |typed| send(SendLaterMsg::Typed(typed)),
+                on_pick: |at| send(SendLaterMsg::Pick(at)),
+            }));
         }
         if let Some(why) = card.refused {
             lines = lines.push(text(why.to_string()).style(text::danger).boxed());
@@ -181,27 +187,45 @@ impl SendLaterArea {
     }
 }
 
+/// The times to pick from, and what picking one does.
+#[derive(Clone, Copy)]
+pub(crate) struct TimePicker<'a> {
+    pub choices: &'a [SendChoice],
+    /// What is typed in the field for another time.
+    pub typed: &'a str,
+    /// The field's name, for focus.
+    pub field: &'static str,
+    pub on_type: fn(String) -> Message,
+    pub on_pick: fn(SendAt) -> Message,
+}
+
 /// The times to pick from, and the field for another.
-fn times(card: &Card) -> Element<'_, Message> {
-    let mut choices = Row::<Element<'_, Message>>::new().spacing(8);
-    for choice in &card.choices {
-        let pick = send(SendLaterMsg::Pick(choice.at.clone()));
-        choices = choices.push(
-            focusable_button(text(choice.label.to_string()), pick)
+pub(crate) fn times(picker: TimePicker<'_>) -> Element<'_, Message> {
+    let TimePicker {
+        choices,
+        typed,
+        field,
+        on_type,
+        on_pick,
+    } = picker;
+    let mut offered = Row::<Element<'_, Message>>::new().spacing(8);
+    for choice in choices {
+        offered = offered.push(
+            focusable_button(text(choice.label.to_string()), on_pick(choice.at.clone()))
                 .style(look::secondary)
                 .boxed(),
         );
     }
-    let typed = || send(SendLaterMsg::Pick(SendAt::Typed(card.typed.clone())));
+    let pick = || on_pick(SendAt::Typed(typed.to_owned()));
     column![
-        choices,
+        offered,
         row![
-            text_input("Or a time: 17:30, or 2026-12-25 09:00", &card.typed)
-                .id(TIME_FIELD)
-                .on_input(|time| send(SendLaterMsg::Typed(time)))
-                .on_submit(typed())
+            text_input("Or a time: 17:30, or 2026-12-25 09:00", typed)
+                .id(field)
+                .on_input(on_type)
+                .on_submit(pick())
                 .width(Fill),
-            focusable_button(text("Set"), typed()),
+            focusable_button(text("Set"), pick()),
         ]
         .spacing(8)
         .align_y(Center),

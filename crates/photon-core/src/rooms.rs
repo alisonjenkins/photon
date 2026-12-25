@@ -47,6 +47,7 @@ use crate::{Core, request_ui_wake};
 pub struct Arrangement {
     pub filter: RoomFilter,
     pub sort: RoomSort,
+    pub favourites_everywhere: bool,
     /// The sections whose rooms are folded away.
     pub folded: BTreeSet<RoomSection>,
     /// The user hid the rail, so the list shows every chat.
@@ -246,6 +247,16 @@ impl RoomsShared {
         let mut state = self.lock();
         if state.how.sort != sort {
             state.how.sort = sort;
+            self.publish_nav(&self.list.snapshot(), &mut state);
+        }
+        drop(state);
+    }
+
+    /// Show every favourite on Home and in each space, or only its own.
+    pub fn favourites_everywhere(&self, everywhere: bool) {
+        let mut state = self.lock();
+        if state.how.favourites_everywhere != everywhere {
+            state.how.favourites_everywhere = everywhere;
             self.publish_nav(&self.list.snapshot(), &mut state);
         }
         drop(state);
@@ -737,6 +748,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
             PortTag::LowPriority => RoomTag::LowPriority,
         },
         archived: summary.marks.archived,
+        own_section: summary.marks.own_section.as_deref().map(Arc::from),
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
         call_kind: match summary.call_intent {
