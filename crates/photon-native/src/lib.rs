@@ -76,6 +76,8 @@ pub mod tray;
 #[cfg(target_os = "linux")]
 pub mod upstream;
 #[cfg(target_os = "linux")]
+pub mod video_player;
+#[cfg(target_os = "linux")]
 pub mod voice;
 #[cfg(target_os = "linux")]
 pub mod voice_player;

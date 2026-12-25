@@ -184,6 +184,8 @@ user_actions! {
     TakeScreenshot,
     /// Save a file or picture from the timeline.
     SaveFile,
+    /// Play a video, pause it, or move to another place in it.
+    PlayVideo,
     /// Play a voice message, pause it, or move to another place in it.
     PlayVoice,
     /// Read a text file in the chat, without saving it.
@@ -271,8 +273,12 @@ user_actions! {
     FollowActiveTab,
     /// Show or fold the chat in a call.
     ToggleWatchChat,
+    /// Look at another person's shared screen before watching it, or stop.
+    PreviewShare,
     /// Watch another person's shared screen, or stop.
     WatchShare,
+    /// Draw on a shared screen, or point at a place on it, for everybody who watches.
+    DrawOnShare,
     /// Set how loud one participant is, for the user only.
     SetParticipantVolume,
     // People.
@@ -292,6 +298,8 @@ user_actions! {
     ToggleRoomInfo,
     /// Save a message for later, or take it off the list.
     SaveMessage,
+    /// Be reminded of a message later, or not any more.
+    RemindMe,
     /// List the messages saved for later.
     ListSaved,
     /// Save a chat to a file.
