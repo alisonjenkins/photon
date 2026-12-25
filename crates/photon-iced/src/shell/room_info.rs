@@ -67,6 +67,7 @@ impl<C: PhotonCore> Shell<C> {
                 let edit = self.gui.room_info.rules_mut().update(message);
                 self.save_picked(edit)
             }
+            RoomInfoMsg::Addresses(message) => self.addresses(message),
             RoomInfoMsg::Invite => {
                 self.core.forget_people();
                 if self.gui.room_info.is_inviting() {

@@ -25,6 +25,8 @@ use photon_api::room_notify::AlertSound;
 use photon_api::room_notify::NotifyMode;
 use photon_api::room_notify::RoomAlerts;
 
+use crate::addresses::AddressesArea;
+use crate::addresses::AddressesMsg;
 use crate::attach::Chosen;
 use crate::export::ExportArea;
 use crate::focusable_button::focusable_button;
@@ -98,6 +100,8 @@ pub enum RoomInfoMsg {
     Access(AccessMsg),
     /// Something about what each role may do.
     Rules(RulesMsg),
+    /// Something about the room's addresses.
+    Addresses(AddressesMsg),
     /// Open the search for someone to invite, or close it.
     Invite,
     /// Text typed into that search.
@@ -148,6 +152,8 @@ pub struct RoomInfoArea {
     access: AccessArea,
     /// The list of what each role may do.
     rules: RulesArea,
+    /// The room's addresses.
+    addresses: AddressesArea,
 }
 
 impl RoomInfoArea {
@@ -161,6 +167,7 @@ impl RoomInfoArea {
             self.choose_failure = None;
             self.access = AccessArea::default();
             self.rules = RulesArea::default();
+            self.addresses = AddressesArea::default();
         }
         self.panel = panel.cloned();
     }
@@ -264,6 +271,11 @@ impl RoomInfoArea {
     /// The list of what each role may do.
     pub const fn rules_mut(&mut self) -> &mut RulesArea {
         &mut self.rules
+    }
+
+    /// The room's addresses.
+    pub const fn addresses_mut(&mut self) -> &mut AddressesArea {
+        &mut self.addresses
     }
 
     /// The name and topic as typed, each only if this account may change it.
@@ -400,7 +412,12 @@ impl RoomInfoArea {
             lines = lines.push(quiet(panel.encryption_line().to_owned()));
         }
         lines = lines.extend(self.access.view(panel, self.space));
+        if panel.access.is_some() {
+            let openers = row![RulesArea::opener(), AddressesArea::opener()].spacing(8);
+            lines = lines.push(openers.boxed());
+        }
         lines = lines.extend(self.rules.view(panel, self.space));
+        lines = lines.extend(self.addresses.view(panel));
         if let Some(people) = panel.people_line().filter(|_| self.space) {
             lines = lines.push(quiet(people));
         } else if let Some(people) = panel.people_line() {
@@ -613,6 +630,7 @@ fn form_lines<'a>(form: &'a Form, panel: &'a RoomInfoVm) -> Vec<Element<'a, Mess
 mod tests {
     use std::sync::Arc;
 
+    use photon_api::addresses::AddressesVm;
     use photon_api::edit_room::RoomEditPowers;
     use photon_api::invite::InviteState;
     use photon_api::join_requests::JoinRequestsVm;
@@ -632,6 +650,7 @@ mod tests {
             access: None,
             spaces: Arc::default(),
             rules: Arc::default(),
+            addresses: AddressesVm::default(),
             people: Some(3),
             bots: 0,
             direct: false,

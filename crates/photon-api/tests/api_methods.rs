@@ -38,6 +38,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("AccountNotifyApi", "mute_person", User(&[MutePerson])),
     ("AccountNotifyApi", "muted_people", Gui(SHOWN)),
     ("AccountNotifyApi", "poll_account_notify", Gui(LOOP)),
+    ("AddressesApi", "change_addresses", User(&[ChangeAddresses])),
+    ("AddressesApi", "load_addresses", User(&[ChangeAddresses])),
     ("CallApi", "call", Gui(SHOWN)),
     ("CallApi", "choose_device", User(&[PickDevice])),
     ("CallApi", "idle_call", Gui(START)),

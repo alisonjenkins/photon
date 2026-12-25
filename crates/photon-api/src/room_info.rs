@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use crate::addresses::AddressesVm;
 use crate::edit_room::{RoomEditFailure, RoomEditPowers};
 use crate::invite::InviteState;
 use crate::join_requests::JoinRequestsVm;
@@ -39,6 +40,8 @@ pub struct RoomInfoVm {
     pub spaces: Arc<[AccessSpace]>,
     /// Which role each action needs; empty until the room is read.
     pub rules: Arc<[RoomRule]>,
+    /// The room's addresses, once the user asks for them.
+    pub addresses: AddressesVm,
     /// How many people have joined; `None` until the room is read.
     pub people: Option<u64>,
     /// How many bots that keep the room going have joined, such as a bridge's; `people` leaves
@@ -156,6 +159,7 @@ mod tests {
             access: None,
             spaces: Arc::default(),
             rules: Arc::default(),
+            addresses: AddressesVm::default(),
             people: None,
             bots: 0,
             direct: false,
