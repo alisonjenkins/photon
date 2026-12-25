@@ -751,6 +751,7 @@ pub fn outgoing_text(room: String, message: OutgoingMessage) -> OutgoingText {
             MessageStyle::Action => photon_client::MessageStyle::Action,
             MessageStyle::Markdown => photon_client::MessageStyle::Markdown,
             MessageStyle::Plain => photon_client::MessageStyle::Plain,
+            MessageStyle::Silent => photon_client::MessageStyle::Silent,
         },
     }
 }

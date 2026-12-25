@@ -65,6 +65,8 @@ user_actions! {
     NextUnreadRoom,
     /// Step to the previous room with unread messages.
     PreviousUnreadRoom,
+    /// Step to the next room with a mention or an unread direct message.
+    NextMention,
     /// Go back to the room that was open before.
     RoomBack,
     /// Go forward again, to the room that going back left.
