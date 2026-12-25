@@ -27,6 +27,7 @@ fn user_of(target: &MentionTarget) -> &str {
     match target {
         MentionTarget::User(user) => user.as_str(),
         MentionTarget::Room => "@room",
+        MentionTarget::Group(_) => "@group",
         MentionTarget::OtherRoom(room) => room.as_str(),
     }
 }
@@ -68,16 +69,16 @@ fn matches_rank_name_starts_then_word_starts_then_ids() {
         candidate("@w:example.org", "Albert"),
     ];
     assert_eq!(
-        names(&matching(&members, "Al")),
+        names(&matching(members.iter(), "Al")),
         ["Albert", "alice", "Bob Alder", "Zara", "Hal"]
     );
-    assert_eq!(names(&matching(&members, "nobody")), Vec::<&str>::new());
+    assert_eq!(names(&matching(members.iter(), "nobody")), Vec::<&str>::new());
     assert_eq!(
-        names(&matching(&members, "example")),
+        names(&matching(members.iter(), "example")),
         Vec::<&str>::new(),
         "the server part of an id matches nobody"
     );
-    assert_eq!(matching(&members, "").len(), members.len());
+    assert_eq!(matching(members.iter(), "").len(), members.len());
 }
 
 #[test]
@@ -85,7 +86,7 @@ fn matches_stop_at_the_row_limit() {
     let members: Vec<MentionCandidate> = (0..20)
         .map(|n| candidate(&format!("@p{n}:example.org"), &format!("Person {n:02}")))
         .collect();
-    let found = matching(&members, "p");
+    let found = matching(members.iter(), "p");
     assert_eq!(found.len(), MENTION_ROWS);
     assert_eq!(&*found[0].name, "Person 00");
 }
@@ -330,4 +331,47 @@ fn the_room_picked_last_is_meant_when_two_share_a_name() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].target, MentionTarget::OtherRoom(RoomId::new("!b:x")));
     assert_eq!(found[0].start..found[0].end, 3..11);
+}
+
+/// A room where Raiders are Amy, Bob, who left, and this account; the caret is at the end of
+/// `text`.
+fn names_offered(text: &str) -> Vec<MentionCandidate> {
+    let shared = MentionsShared::new();
+    let room = RoomId::new("!r:example.org");
+    let id = DraftId::Composer(room.clone());
+    drop(shared.caret(&id, text.into(), text.len(), false, Vec::new));
+    let own = UserId::new("@me:example.org");
+    let members = [
+        member("@amy:example.org", Some("Amy")),
+        member("@me:example.org", Some("Me")),
+        member("@ray:example.org", Some("Ray")),
+    ];
+    shared.members_read(&room, &own, Ok(members.into()));
+    let group = |name: &str, members: &[&str]| Group {
+        name: name.to_owned(),
+        members: members.iter().map(|id| (*id).to_owned()).collect(),
+    };
+    let raiders = ["@amy:example.org", "@bob:example.org", "@me:example.org"];
+    let groups = vec![
+        group("Raiders", &raiders),
+        group("Rangers", &["@me:example.org"]),
+    ];
+    shared.groups_read(&room, groups);
+    shared.vm().snapshot().results.to_vec()
+}
+
+#[test]
+fn a_group_is_offered_with_its_people_who_are_in_the_room() {
+    let found = names_offered("@ra");
+    assert_eq!(names(&found), ["@Raiders", "Ray"]);
+    let amy: Arc<[UserId]> = [UserId::new("@amy:example.org")].into();
+    assert_eq!(
+        found.first().map(|group| &group.target),
+        Some(&MentionTarget::Group(amy))
+    );
+}
+
+#[test]
+fn a_bare_at_offers_no_group() {
+    assert_eq!(names(&names_offered("@")), ["Amy", "Ray"]);
 }

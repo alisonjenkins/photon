@@ -25,6 +25,7 @@ use crate::rail::{
     Inside, add_favourites, every_chat, filtered_rooms, in_order, is_space, rail_entries,
     rail_moved, rail_title, rail_unread, visible_rooms,
 };
+use crate::room_habits::Likely;
 use crate::room_label::can_be_marked;
 use crate::room_search::{FoundRoom, found_rooms};
 use crate::room_step::step_room;
@@ -241,27 +242,19 @@ fn people_found(rows: &[FoundRoom<'_>], query: &str, search: &PeopleVm) -> Vec<F
 }
 
 /// The rooms and direct chats `query` finds, marked where the call is, the people `search`
-/// found for it, and the row to start on. A blank query lists every room and starts on the
-/// open one.
+/// found for it, and the row to start on, the first. A blank query lists every room, the
+/// `likely` ones first.
 pub fn switcher_of(
     rows: &[RoomRow],
     query: &str,
-    open: Option<&RoomId>,
     call: &CallVm,
     search: &PeopleVm,
+    mut likely: Likely,
 ) -> SwitcherVm {
     let call_room = held_call_room(call);
-    let found = found_rooms(rows, query);
-    let listed = |id: &&RoomId| found.iter().any(|found| &found.row.id == *id);
-    let best = found.first().map(|found| &found.row.id);
-    let first = if query.trim().is_empty() {
-        open.filter(listed)
-            .or_else(|| call_room.filter(listed))
-            .or(best)
-    } else {
-        best
-    }
-    .cloned();
+    likely.call = call_room.cloned();
+    let found = found_rooms(rows, query, |row| likely.place(row));
+    let first = found.first().map(|found| found.row.id.clone());
     let people = people_found(&found, query, search);
     let same_text = *search.query == *query.trim();
     let address = crate::join::parse(query).is_some();
@@ -352,7 +345,7 @@ impl<P> NavigationApi for Core<P> {
     fn switcher(&self, query: &str) -> SwitcherVm {
         let call = self.calls.vm().snapshot();
         self.rooms
-            .switcher(query, &call, &self.people.vm().snapshot())
+            .switcher(query, &call, &self.people.vm().snapshot(), self.likely())
     }
 }
 
@@ -492,17 +485,17 @@ mod tests {
     fn the_switcher_starts_on_the_calls_room_when_none_is_open() {
         let rows = rows();
         let call = call_in("!team", CallStatus::Connected);
-        let switcher = switcher_of(&rows, "", None, &call, &nobody());
+        let switcher = switcher_of(&rows, "", &call, &nobody(), Likely::default());
         assert_eq!(switcher.first, Some(RoomId::new("!team")));
         let labels: Vec<&str> = switcher.rows.iter().map(|row| &*row.label).collect();
-        assert_eq!(labels, ["lone", "team  (in call)", "ana"]);
+        assert_eq!(labels, ["team  (in call)", "lone", "ana"]);
     }
 
     #[test]
     fn a_call_on_its_way_out_marks_nothing() {
         let rows = rows();
         for status in [CallStatus::Idle, CallStatus::Leaving] {
-            let switcher = switcher_of(&rows, "", None, &call_in("!team", status), &nobody());
+            let switcher = switcher_of(&rows, "", &call_in("!team", status), &nobody(), Likely::default());
             assert_eq!(switcher.first, Some(RoomId::new("!lone")));
             assert_eq!(&*switcher.rows[1].label, "team");
         }
@@ -511,47 +504,46 @@ mod tests {
             CallStatus::Reconnecting { attempt: 1 },
             CallStatus::Failed(CallFailure::Busy),
         ] {
-            let switcher = switcher_of(&rows, "", None, &call_in("!team", status), &nobody());
-            assert_eq!(&*switcher.rows[1].label, "team  (in call)");
+            let switcher = switcher_of(&rows, "", &call_in("!team", status), &nobody(), Likely::default());
+            assert_eq!(&*switcher.rows[0].label, "team  (in call)");
         }
     }
 
-    #[test]
-    fn the_open_room_beats_the_calls_room_and_an_unlisted_one_is_skipped() {
-        let rows = rows();
-        let call = call_in("!team", CallStatus::Connected);
-        let ana = RoomId::new("!ana");
-        assert_eq!(
-            switcher_of(&rows, "", Some(&ana), &call, &nobody()).first,
-            Some(ana)
-        );
-        let work = RoomId::new("!work");
-        assert_eq!(
-            switcher_of(&rows, "", Some(&work), &call, &nobody()).first,
-            Some(RoomId::new("!team"))
-        );
-        assert_eq!(switcher_of(&[], "", None, &call, &nobody()).first, None);
+    /// `room` is on screen.
+    fn in_room(room: &str) -> Likely {
+        let mut likely = Likely::default();
+        likely.open = Some(RoomId::new(room));
+        likely
     }
 
     #[test]
-    fn typing_starts_on_the_best_match_not_the_open_room() {
+    fn the_open_room_goes_last_and_the_calls_room_stays_in_its_place() {
         let rows = rows();
-        let lone = RoomId::new("!lone");
+        let call = call_in("!team", CallStatus::Connected);
+        let switcher = switcher_of(&rows, "", &call, &nobody(), in_room("!lone"));
+        let labels: Vec<&str> = switcher.rows.iter().map(|row| &*row.label).collect();
+        assert_eq!(labels, ["team  (in call)", "ana", "lone"]);
+        assert_eq!(switcher.first, Some(RoomId::new("!team")));
+        let none = switcher_of(&[], "", &call, &nobody(), Likely::default());
+        assert_eq!(none.first, None);
+    }
+
+    #[test]
+    fn typing_starts_on_the_best_match_even_if_it_is_open() {
+        let rows = rows();
         let call = call_in("!lone", CallStatus::Connected);
-        let found = switcher_of(&rows, "an", Some(&lone), &call, &nobody());
+        let found = switcher_of(&rows, "an", &call, &nobody(), in_room("!lone"));
         assert_eq!(found.first, Some(RoomId::new("!ana")));
         assert_eq!(found.rows.len(), 1);
-        assert_eq!(
-            switcher_of(&rows, "  ", Some(&lone), &call, &nobody()).first,
-            Some(lone)
-        );
+        let found = switcher_of(&rows, "lone", &call, &nobody(), in_room("!lone"));
+        assert_eq!(found.first, Some(RoomId::new("!lone")));
     }
 
     #[test]
     fn a_row_names_its_space_and_carries_its_picture() {
         let mut rows = rows();
         rows[2].avatar = Some("mxc://example.org/team".into());
-        let listed = switcher_of(&rows, "", None, &CallVm::default(), &nobody());
+        let listed = switcher_of(&rows, "", &CallVm::default(), &nobody(), Likely::default());
         let spaces: Vec<Option<&str>> =
             listed.rows.iter().map(|row| row.space.as_deref()).collect();
         assert_eq!(spaces, [None, Some("work"), None]);
@@ -578,7 +570,7 @@ mod tests {
     }
 
     fn typed(rows: &[RoomRow], query: &str, search: &PeopleVm) -> SwitcherVm {
-        switcher_of(rows, query, None, &CallVm::default(), search)
+        switcher_of(rows, query, &CallVm::default(), search, Likely::default())
     }
 
     #[test]

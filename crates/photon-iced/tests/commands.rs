@@ -2,6 +2,8 @@
 
 mod support;
 
+use std::sync::Arc;
+
 use iced::widget::text_editor::Action;
 use iced::widget::text_editor::Edit;
 use photon_api::DraftId;
@@ -22,6 +24,11 @@ use photon_iced::shell::COMPOSER_IN_USE;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
 use photon_iced::timeline::TimelineMsg;
+use photon_platform::BoxFuture;
+use photon_platform::games::Game;
+use photon_platform::games::GameSink;
+use photon_platform::games::GameWatch;
+use photon_platform::games::Watching;
 use support::USER;
 use support::click;
 use support::client;
@@ -203,4 +210,63 @@ fn pressing_a_bots_command_writes_it_but_never_over_a_message() {
     press_help(&mut shell);
     assert_eq!(written(&shell), "a letter");
     assert!(shows(&shell, COMPOSER_IN_USE));
+}
+
+/// Steam, with this game running.
+struct Steam(Option<Game>);
+
+impl GameWatch for Steam {
+    fn watch(&self, _: GameSink) -> Watching {
+        Box::new(())
+    }
+
+    fn now(&self) -> BoxFuture<'static, Option<Game>> {
+        Box::pin(std::future::ready(self.0.clone()))
+    }
+}
+
+/// `/play` typed while `game` runs.
+fn asking(game: Option<Game>) -> Shell<FakeCore> {
+    let shell = typing("/play at nine?");
+    shell.core().use_games(Arc::new(Steam(game)), Arc::new(drop));
+    shell
+}
+
+#[test]
+fn play_writes_an_invitation_to_the_game_and_leaves_sending_to_the_user() {
+    let celeste = Game {
+        name: "Celeste".to_owned(),
+        app: 504_230,
+    };
+    let mut shell = asking(Some(celeste));
+    enter(&mut shell);
+    let invitation =
+        "Come and play Celeste with me! at nine? https://store.steampowered.com/app/504230";
+    assert_eq!(written(&shell), invitation);
+    assert!(shell.core().port().sent_messages().is_empty());
+    enter(&mut shell);
+    assert_eq!(shell.core().port().sent_messages().len(), 1);
+}
+
+#[test]
+fn play_says_when_no_game_runs_and_keeps_what_was_typed() {
+    let mut shell = asking(None);
+    enter(&mut shell);
+    assert!(shows(
+        &shell,
+        "No game started with Steam is running on this computer."
+    ));
+    assert_eq!(written(&shell), "/play at nine?");
+    assert!(shell.core().port().sent_messages().is_empty());
+}
+
+#[test]
+fn an_invitation_that_comes_late_does_not_go_over_another_message() {
+    let mut shell = typing("a letter");
+    let draft = DraftId::Composer(RoomId::new(GENERAL));
+    send(
+        &mut shell,
+        Message::PlayInvite(draft, Some("Come and play".to_owned())),
+    );
+    assert_eq!(written(&shell), "a letter");
 }

@@ -14,6 +14,7 @@ use crate::RoomId;
 use crate::UserId;
 use crate::ids::DraftId;
 use crate::moderation::ModerationStep;
+use crate::session::BoxFuture;
 
 /// A command Photon knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +25,8 @@ pub enum Command {
     Leave,
     Me,
     Plain,
+    /// Write an invitation to the game being played.
+    Play,
     Remove,
     Shrug,
     /// Send without notifying anyone.
@@ -33,11 +36,12 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order they are offered.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Me,
         Self::Shrug,
         Self::Plain,
         Self::Silent,
+        Self::Play,
         Self::Invite,
         Self::Join,
         Self::Leave,
@@ -56,6 +60,7 @@ impl Command {
             Self::Leave => &["leave", "part"],
             Self::Me => &["me"],
             Self::Plain => &["plain"],
+            Self::Play => &["play"],
             Self::Remove => &["remove", "kick"],
             Self::Shrug => &["shrug"],
             Self::Silent => &["silent", "notice"],
@@ -73,6 +78,7 @@ impl Command {
             Self::Leave => "/leave",
             Self::Me => "/me action",
             Self::Plain => "/plain message",
+            Self::Play => "/play",
             Self::Remove => "/remove @person",
             Self::Shrug => "/shrug message",
             Self::Silent => "/silent message",
@@ -90,6 +96,7 @@ impl Command {
             Self::Leave => "Leave this room",
             Self::Me => "Say what you are doing",
             Self::Plain => "Send without formatting",
+            Self::Play => "Ask people to join the game you are playing",
             Self::Remove => "Remove someone from this room",
             Self::Shrug => "Add \u{af}\\_(\u{30c4})_/\u{af} to your message",
             Self::Silent => "Send without notifying anyone",
@@ -105,7 +112,7 @@ impl Command {
 }
 
 /// What a command asks of the GUI. Each opens the card its button opens, which asks before
-/// anything that cannot be undone; only an invite goes at once.
+/// anything that cannot be undone; only an invite to the room goes at once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandAct {
     Invite(UserId),
@@ -114,6 +121,9 @@ pub enum CommandAct {
     Leave(RoomId),
     /// Ask to do this to someone in the open room.
     Moderate(ModerationStep, UserId),
+    /// Put the invitation [`CommandsApi::play_invite`] makes with these words in the draft, for
+    /// the user to send.
+    Play(String),
 }
 
 /// A draft that is not to be sent as it is.
@@ -123,6 +133,8 @@ pub enum CommandRead {
     /// It does not say who, where or what.
     Incomplete(Command),
     /// This account may not do that in this room.
+    /// No game runs that others could be asked to join.
+    NoGame,
     NotAllowed(Command),
     /// It starts as a command does, with this word. The user is asked whether it is a message.
     Unknown(String),
@@ -135,6 +147,9 @@ impl CommandRead {
         match self {
             Self::Act(_) => None,
             Self::Incomplete(command) => Some(format!("Write it as {}", command.usage())),
+            Self::NoGame => {
+                Some("No game started with Steam is running on this computer.".to_owned())
+            }
             Self::NotAllowed(command) => Some(format!(
                 "You are not allowed to use /{} in this room.",
                 command.names().first().copied().unwrap_or_default()
@@ -210,6 +225,10 @@ impl CommandSuggestions {
 
 /// Reading commands in drafts.
 pub trait CommandsApi: Sized {
+    /// An invitation to the game that runs on this computer now, with `words` of the user's own,
+    /// and a link to the game. `None` when no game runs, or Photon cannot tell.
+    fn play_invite(&self, words: &str) -> BoxFuture<Option<String>>;
+
     /// What Enter does with draft `id` instead of sending it. `None` for a message, and for the
     /// commands [`DraftsApi::outgoing`](crate::drafts::DraftsApi::outgoing) turns into one.
     fn read_command(&self, id: &DraftId) -> Option<CommandRead>;

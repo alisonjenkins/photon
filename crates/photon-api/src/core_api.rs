@@ -36,6 +36,7 @@ use crate::invite_block::InviteBlockApi;
 use crate::forum::ForumApi;
 use crate::forward::ForwardApi;
 use crate::friends::FriendsApi;
+use crate::groups::GroupsApi;
 use crate::find_server::FindServerApi;
 use crate::join::JoinApi;
 use crate::join_requests::JoinRequestsApi;
@@ -160,6 +161,7 @@ pub trait PhotonCore:
     + ForumApi
     + ForwardApi
     + FriendsApi
+    + GroupsApi
     + JoinApi
     + JoinRequestsApi
     + KeyCheckApi
@@ -272,6 +274,7 @@ impl<T> PhotonCore for T where
         + ForumApi
         + ForwardApi
         + FriendsApi
+        + GroupsApi
         + JoinApi
         + JoinRequestsApi
         + KeyCheckApi

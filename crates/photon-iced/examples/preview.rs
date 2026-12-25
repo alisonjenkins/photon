@@ -6,6 +6,7 @@
 //! pictures and files).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
+//! `PREVIEW_GROUPS=1` offers groups to put Ada in, and `=type` offers them in the composer.
 //! `PREVIEW_TIMEOUT=1` asks how long to time Ada out of General.
 //! `PREVIEW_LOCK=1` sets the PIN 2468 and locks the window; `PREVIEW_PIN=1` opens its card.
 //! `PREVIEW_RESET=1` opens the card that resets the account's identity.
@@ -43,6 +44,7 @@ use std::time::Duration;
 use iced::Task;
 use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi as _;
+use iced::widget::text_editor;
 use photon_api::RoomId;
 use photon_api::edit_room::RoomEdit;
 use photon_api::keeping::KeepFor;
@@ -70,6 +72,8 @@ use photon_core::{CallShared, Core, FakeCore, FakePort};
 use photon_iced::planned_calls::PlannedCallMsg;
 use photon_iced::app_lock::AppLockMsg;
 use photon_iced::call_bar::CallBarMsg;
+use photon_iced::composer::ComposerMsg;
+use photon_iced::groups::GroupsMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::accounts::AccountsMsg;
 use photon_iced::link_device::LinkMsg;
@@ -611,6 +615,18 @@ fn devices() -> Vec<AccountDevice> {
     ]
 }
 
+fn general_groups() -> Vec<photon_client::Group> {
+    let group = |name: &str, members: &[&str]| photon_client::Group {
+        name: name.to_owned(),
+        members: members.iter().map(|id| (*id).to_owned()).collect(),
+    };
+    vec![
+        group("Cooks", &["@linus:example.org"]),
+        group("Raiders", &["@ada:example.org", "@grace:example.org"]),
+        group("Readers", &["@grace:example.org"]),
+    ]
+}
+
 fn client() -> FakeClient {
     let many = std::env::var_os("PREVIEW_MANY_ROOMS").is_some();
     let extra: &[&str] = if many { &MANY_ROOMS } else { &[] };
@@ -630,11 +646,13 @@ fn client() -> FakeClient {
     } else {
         &[]
     };
+    let groups = std::env::var_os("PREVIEW_GROUPS").is_some();
     let general = RoomSummary {
         // An encrypted room's links get no previews.
         encrypted: std::env::var_os("PREVIEW_LINK").is_none(),
         powers: photon_client::RoomPowers {
             edit_room: std::env::var_os("PREVIEW_DELETE").is_some() || forum,
+            moderate: groups,
             ..photon_client::RoomPowers::default()
         },
         ..room("!general:example.org", "General", 0)
@@ -647,6 +665,7 @@ fn client() -> FakeClient {
         .with_directory(directory())
         .with_room(general, conversation())
         .with_members("!general:example.org", general_members())
+        .with_groups("!general:example.org", if groups { general_groups() } else { Vec::new() })
         .with_profile("@ada:example.org", ada_profile())
         .with_profile(USER, own_profile())
         .with_room(
@@ -981,6 +1000,27 @@ fn run() -> iced::Result {
                     Task::done(Message::OpenProfile(UserId::new(USER)))
                 }),
             )
+            .chain(std::env::var("PREVIEW_GROUPS").map_or_else(
+                |_| Task::none(),
+                |way| {
+                    let typed = "@r".to_owned();
+                    let next = if way == "type" {
+                        let paste = text_editor::Edit::Paste(Arc::new(typed));
+                        Message::Composer(ComposerMsg::Edit(text_editor::Action::Edit(paste)))
+                    } else {
+                        Message::Groups(GroupsMsg::Offer(true))
+                    };
+                    let card = if way == "type" {
+                        Task::none()
+                    } else {
+                        Task::done(Message::OpenProfile(UserId::new("@ada:example.org")))
+                    };
+                    card.chain(Task::perform(
+                        tokio::time::sleep(Duration::from_secs(6)),
+                        move |()| next.clone(),
+                    ))
+                },
+            ))
             .chain(
                 std::env::var_os("PREVIEW_TIMEOUT").map_or_else(Task::none, |_| {
                     let ask = ModerationStep::TimeOut(TimeoutLength::Hour);

@@ -57,6 +57,15 @@ pub enum RoomMove {
     Down,
 }
 
+/// Where something dragged is dropped, on what is under the pointer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DropAt {
+    Above,
+    /// In it: only a folder of spaces holds anything.
+    Into,
+    Below,
+}
+
 /// The most characters in a heading of the user's own. Matrix takes 255 bytes for the tag that
 /// keeps it, and a character is at most four.
 pub const OWN_SECTION_MAX_CHARS: usize = 60;
@@ -142,6 +151,18 @@ pub trait RoomMenuApi: Sized {
     /// in order by hand comes above those that are not, and stays there however the rest are
     /// sorted. `None` as for [`Self::tag_room`], and when it cannot go that way.
     fn move_room(&self, session: &Session<SignedIn>, step: RoomMove) -> Option<BoxFuture<()>>;
+
+    /// Move `room` next to `onto`, which is listed under the same heading of those that are put
+    /// in order by hand, with no menu open. `None` when they are not under one such heading,
+    /// when that is where it is, and while another drag is with the homeserver. The GUI must run
+    /// the future.
+    fn drop_room(
+        &self,
+        session: &Session<SignedIn>,
+        room: &RoomId,
+        onto: &RoomId,
+        at: DropAt,
+    ) -> Option<BoxFuture<Result<(), RoomsFailure>>>;
 
     /// Mute the menu's room, or let it notify as the account's default again. `None` as for
     /// [`Self::tag_room`].

@@ -28,6 +28,7 @@ use crate::friends::FriendsArea;
 use crate::ignore::IgnoreArea;
 use crate::media::Pictures;
 use crate::media::Wanted;
+use crate::groups::GroupsArea;
 use crate::moderation::ModerationArea;
 use crate::muted::MutedArea;
 use crate::own_picture::OwnPictureArea;
@@ -45,6 +46,7 @@ pub struct ProfileArea {
     draft: Option<Draft>,
     /// Their place in the room the card was opened from.
     pub(crate) moderation: ModerationArea,
+    pub(crate) groups: GroupsArea,
     /// The friends, for the card to say and change, and their list.
     pub(crate) friends: FriendsArea,
     /// Who is ignored, for the card to say and change.
@@ -272,9 +274,9 @@ impl ProfileArea {
             );
             lines = lines.push(rooms.boxed());
         }
-        if let Some(place) = self.moderation.section(&card.user) {
-            lines = lines.push(place);
-        }
+        lines = lines
+            .extend(self.moderation.section(&card.user))
+            .extend(self.groups.section(&card.user));
         if !card.is_me
             && let Some(muted) = self.muted.section(&card.user)
         {

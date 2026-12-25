@@ -19,6 +19,7 @@ use photon_client::Inviter;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
+use photon_client::RoomGroups;
 use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::Reacted;
@@ -372,6 +373,36 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Changing their place in the room",
+            })
+        })
+    }
+
+    /// The groups of the room `room_id`.
+    fn room_groups(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomGroups, ClientPortError>> {
+        let _ = room_id;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the room's groups",
+            })
+        })
+    }
+
+    /// Put `user_id` in the group `name` of the room `room_id`, or take them out.
+    fn set_in_group(
+        &self,
+        room_id: String,
+        user_id: String,
+        name: String,
+        within: bool,
+    ) -> BoxFuture<'static, Result<RoomGroups, ClientPortError>> {
+        drop((room_id, user_id, name));
+        let _ = within;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing the group",
             })
         })
     }
@@ -1110,6 +1141,23 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         moderation: Moderation,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).moderate(room_id, user_id, moderation)
+    }
+
+    fn room_groups(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomGroups, ClientPortError>> {
+        (**self).room_groups(room_id)
+    }
+
+    fn set_in_group(
+        &self,
+        room_id: String,
+        user_id: String,
+        name: String,
+        within: bool,
+    ) -> BoxFuture<'static, Result<RoomGroups, ClientPortError>> {
+        (**self).set_in_group(room_id, user_id, name, within)
     }
 
     fn timeouts(&self) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {

@@ -29,6 +29,8 @@ use crate::look;
 use crate::media::Pictures;
 use crate::mentions::MentionMsg;
 use crate::mentions::MentionPicker;
+use crate::send_files::SendFilesArea;
+use crate::send_files::SendFilesMsg;
 use crate::shell::Message;
 use crate::suggestions::SuggestionKey;
 use crate::timeline::TimelineArea;
@@ -38,9 +40,6 @@ use crate::timeline::TimelineMsg;
 pub const OPEN: &str = "Open in its own window";
 /// The id iced knows the window's field by.
 pub const FIELD_ID: &str = "thread_window.field";
-/// Why a draft with a file on it was not sent.
-pub const FILE_WAITS: &str =
-    "A file waits on this draft. Close this window and open the thread in the room to send it.";
 /// Why a command was not done.
 pub const NO_COMMANDS: &str = "Commands work in the main window only.";
 
@@ -62,6 +61,8 @@ pub enum ThreadWindowMsg {
     Emoji(EmojiSuggestionMsg),
     /// Something in the list of names over the field.
     Mention(MentionMsg),
+    /// Something about files to send to the thread.
+    SendFiles(SendFilesMsg),
     /// A key the field hands to the list that is open.
     Suggestion(SuggestionKey),
     /// Something on one of the window's messages.
@@ -104,6 +105,8 @@ pub struct ThreadWindowArea {
     pub composer: ComposerArea,
     /// The list a typed `:name` opens over the field.
     pub emoji: EmojiSuggester,
+    /// The files about to go to the thread.
+    pub files: SendFilesArea,
     /// The list a typed `@name` opens over the field.
     pub mentions: MentionPicker,
 }
@@ -144,6 +147,7 @@ impl ThreadWindowArea {
         self.timeline.show_thread(thread);
         if thread.root.is_none() {
             self.composer.close();
+            self.files.close();
             self.mentions.bind(None);
         }
     }
@@ -187,7 +191,14 @@ impl ThreadWindowArea {
         say: Words,
     ) -> Element<'a, Message> {
         let hint = IN_THREAD.to_owned();
-        let field = self.composer.bare_view(FIELD_ID, self.suggesting(), hint);
+        // The card takes the field's place, so the thread stays in sight and keeps its scroll.
+        let field = self.files.card().map_or_else(
+            || self.composer.bare_view(FIELD_ID, self.suggesting(), hint),
+            |card| {
+                let card = container(card).style(look::raised);
+                container(card).center_x(Fill).boxed()
+            },
+        );
         let content = column![
             // One column whether a list is open or not, or the field would lose the caret.
             column![container(self.timeline.alone(main, pictures, say)).height(Fill)]
@@ -209,6 +220,7 @@ fn own(message: Message) -> Message {
     match message {
         Message::Composer(message) => Message::ThreadWindow(ThreadWindowMsg::Composer(message)),
         Message::Timeline(message) => Message::ThreadWindow(ThreadWindowMsg::Timeline(message)),
+        Message::SendFiles(message) => Message::ThreadWindow(ThreadWindowMsg::SendFiles(message)),
         Message::Suggestion(key) => Message::ThreadWindow(ThreadWindowMsg::Suggestion(key)),
         // The corrections open over the main window's field.
         Message::Spelling(_) => Message::Done,

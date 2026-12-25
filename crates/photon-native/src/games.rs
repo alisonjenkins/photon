@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
-use photon_platform::games::{GameSink, GameWatch, Watching};
+use futures_channel::oneshot;
+use photon_platform::BoxFuture;
+use photon_platform::games::{Game, GameSink, GameWatch, Watching};
 
 /// The wait between two looks at what runs.
 const EVERY: Duration = Duration::from_secs(15);
@@ -69,7 +71,7 @@ impl GameWatch for SteamGames {
         let watch = move || {
             let mut told = None;
             loop {
-                let game = scan.game();
+                let game = scan.game().map(|game| game.name);
                 if game != told {
                     on_change(game.clone());
                     told = game;
@@ -87,6 +89,22 @@ impl GameWatch for SteamGames {
         }
         Box::new(Stop(stop))
     }
+
+    fn now(&self) -> BoxFuture<'static, Option<Game>> {
+        let mut scan = self.scan();
+        let (tell, told) = oneshot::channel();
+        let look = move || {
+            let _ = tell.send(scan.game());
+        };
+        // Dropped with the closure when no thread starts, so the answer is `None` then.
+        if let Err(error) = std::thread::Builder::new()
+            .name("photon-game-now".to_owned())
+            .spawn(look)
+        {
+            tracing::warn!(%error, "cannot look for a game");
+        }
+        Box::pin(async move { told.await.ok().flatten() })
+    }
 }
 
 /// What is known of a process.
@@ -94,8 +112,8 @@ impl GameWatch for SteamGames {
 enum Seen {
     /// No game after so many looks.
     Other(u8),
-    /// A game with this name.
-    Game(String),
+    /// A game.
+    Game(Game),
 }
 
 struct Scan {
@@ -106,8 +124,8 @@ struct Scan {
 }
 
 impl Scan {
-    /// The name of the game that runs now; of several, the one started last.
-    fn game(&mut self) -> Option<String> {
+    /// The game that runs now; of several, the one started last.
+    fn game(&mut self) -> Option<Game> {
         let running: Vec<u32> = fs::read_dir(&self.proc)
             .into_iter()
             .flatten()
@@ -129,19 +147,19 @@ impl Scan {
         self.seen
             .iter()
             .filter_map(|(pid, seen)| match seen {
-                Seen::Game(name) => Some((self.started(*pid), name)),
+                Seen::Game(game) => Some((self.started(*pid), game)),
                 Seen::Other(_) => None,
             })
-            .max()
-            .map(|(_, name)| name.clone())
+            .max_by_key(|(started, _)| *started)
+            .map(|(_, game)| game.clone())
     }
 
     fn look(&self, pid: u32, looks: u8) -> Seen {
-        self.name(pid).map_or(Seen::Other(looks), Seen::Game)
+        self.runs(pid).map_or(Seen::Other(looks), Seen::Game)
     }
 
-    /// The name of the game that process `pid` runs, if it is one.
-    fn name(&self, pid: u32) -> Option<String> {
+    /// The game that process `pid` runs, if it is one.
+    fn runs(&self, pid: u32) -> Option<Game> {
         let folder = self.proc.join(pid.to_string());
         let app = app_of(&fs::read(folder.join("cmdline")).ok()?)?;
         if NO_GAMES.contains(&app) || fs::metadata(&folder).ok().map(|who| who.uid()) != self.owner
@@ -153,7 +171,7 @@ impl Scan {
             // Such as a program the user added to Steam by hand.
             tracing::debug!(app, "Steam runs something it keeps no name of");
         }
-        name
+        Some(Game { name: name?, app })
     }
 
     /// When process `pid` started, in the clock ticks of `/proc/<pid>/stat`.
@@ -313,11 +331,11 @@ mod tests {
         computer.run(9, "/usr/bin/firefox SteamLaunch AppId=504230", 1);
         assert_eq!(scan.game(), None);
         computer.run(20, &launch(504_230), 50);
-        assert_eq!(scan.game().as_deref(), Some("Celeste"));
+        assert_eq!(scan.game().map(|game| game.name).as_deref(), Some("Celeste"));
         computer.run(10, &launch(70), 60);
-        assert_eq!(scan.game().as_deref(), Some("Half-Life: \"Uplink\""));
+        assert_eq!(scan.game().map(|game| game.name).as_deref(), Some("Half-Life: \"Uplink\""));
         computer.end(10);
-        assert_eq!(scan.game().as_deref(), Some("Celeste"));
+        assert_eq!(scan.game().map(|game| game.name).as_deref(), Some("Celeste"));
         computer.end(20);
         assert_eq!(scan.game(), None);
     }
@@ -339,7 +357,7 @@ mod tests {
         computer.run(20, "/s/steam", 1);
         assert_eq!(scan.game(), None);
         computer.run(20, &launch(504_230), 1);
-        assert_eq!(scan.game().as_deref(), Some("Celeste"));
+        assert_eq!(scan.game().map(|game| game.name).as_deref(), Some("Celeste"));
     }
 
     #[test]
@@ -356,5 +374,17 @@ mod tests {
         drop(watch);
         // The thread lets go of the sink as it ends.
         assert_eq!(told.recv(), Err(mpsc::RecvError));
+    }
+
+    #[tokio::test]
+    async fn the_game_that_runs_now_comes_with_its_number() {
+        let computer = Computer::new();
+        assert_eq!(computer.games().now().await, None);
+        computer.run(20, &launch(504_230), 1);
+        let celeste = Game {
+            name: "Celeste".to_owned(),
+            app: 504_230,
+        };
+        assert_eq!(computer.games().now().await, Some(celeste));
     }
 }

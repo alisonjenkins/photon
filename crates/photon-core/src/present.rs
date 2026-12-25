@@ -1017,7 +1017,8 @@ fn span(mention: &Mention, shift: usize) -> Option<MentionSpan> {
         MentionTarget::User(user_id) => drafts::MentionTarget::User(UserId::new(user_id.as_str())),
         MentionTarget::Room => drafts::MentionTarget::Room,
         // A received message's links to rooms are links in its formatted body.
-        MentionTarget::RoomLink(_) => return None,
+        // A mention of a group comes in as its people, whom the text does not name.
+        MentionTarget::RoomLink(_) | MentionTarget::Group(_) => return None,
     };
     Some(MentionSpan {
         start: mention.start.checked_add(shift)?,

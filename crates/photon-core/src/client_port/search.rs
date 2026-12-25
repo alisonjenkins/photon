@@ -5,6 +5,7 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
+use photon_client::KeepBack;
 use photon_client::SearchPage;
 use photon_client::SearchQuery;
 use photon_platform::BoxFuture;
@@ -34,10 +35,11 @@ pub trait SearchPort {
         unsupported("Searching messages")
     }
 
-    /// Read older messages into the index once the session has settled, unless that was done
-    /// not long ago. Ends when it is
-    /// done, or when the session does.
-    fn index_messages(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+    /// Read messages as far back as `keep` onto this device and into the index once the session
+    /// has settled, unless that was done not long ago. Ends when it is done, when the session
+    /// ends or when it is asked for again.
+    fn index_messages(&self, keep: KeepBack) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = keep;
         unsupported("Reading older messages")
     }
 
@@ -65,8 +67,8 @@ impl<T: SearchPort + ?Sized> SearchPort for std::sync::Arc<T> {
         T::search_messages(self, query, skip)
     }
 
-    fn index_messages(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        T::index_messages(self)
+    fn index_messages(&self, keep: KeepBack) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        T::index_messages(self, keep)
     }
 
     fn index_state(&self) -> BoxFuture<'static, Result<IndexState, ClientPortError>> {

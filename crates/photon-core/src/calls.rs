@@ -34,6 +34,7 @@ use crate::call::owner::{CallBuilder, joining};
 use crate::call::presence_feed::{PresenceFeed, PresenceReading, PresenceWatcher};
 use crate::call::pump::FramePump;
 use crate::call::remote::RemoteMedia;
+use crate::call::screen_control::ControlRequest;
 use crate::call::sights::{camera_views, hidden_tiles};
 use crate::call::state::{CallError, CallState};
 use crate::call::status::CallDetail;
@@ -771,6 +772,11 @@ impl CallShared {
         if !sent {
             tracing::debug!("call control dropped: no call task runs");
         }
+    }
+
+    /// Nobody controls the screen shared here any more.
+    pub fn take_back_control(&self) {
+        self.send(CallControlRequest::ControlScreen(ControlRequest::TakeBack));
     }
 
     /// Send `sound` out with the microphone, and play it here.

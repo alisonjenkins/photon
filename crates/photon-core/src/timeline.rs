@@ -781,6 +781,53 @@ impl<P> Core<P> {
     }
 }
 
+/// Sending a file to the open room or to the thread kept in its own window.
+impl<P: MessagesPort + Clone + Send + 'static> Core<P> {
+    /// Send `file` to `room`, and to the thread it names.
+    pub(crate) fn send_file_to(
+        &self,
+        room: String,
+        file: FileToSend,
+    ) -> BoxFuture<Result<(), SendFileFailed>> {
+        tracing::debug!(bytes = file.bytes.len(), "sending a file");
+        let port = self.port.clone();
+        let strip = self.strips_photo_details();
+        let player = self.media.videos.hand.player();
+        Box::pin(
+            async move {
+                let bytes = if strip {
+                    without_details(file.bytes).map_err(|error| {
+                        tracing::warn!(room_id = %room, %error, "file not sent");
+                        SendFileFailed::DetailsNotRemoved
+                    })?
+                } else {
+                    file.bytes
+                };
+                let details = sent_details::details(&bytes);
+                let bytes = Arc::new(bytes);
+                let details = with_poster(player, &bytes, details).await;
+                let sent = port.send_file(
+                    room.clone(),
+                    file.thread_root.map(|id| id.to_string()),
+                    OutgoingFile {
+                        details,
+                        filename: file.filename,
+                        bytes: Arc::unwrap_or_clone(bytes),
+                        caption: file.caption.filter(|caption| !caption.trim().is_empty()),
+                        in_reply_to: file.in_reply_to.map(|id| id.to_string()),
+                        voice: None,
+                    },
+                );
+                sent.await.map_err(|error| {
+                    tracing::warn!(room_id = %room, %error, cause = ?std::error::Error::source(&error), "file not sent");
+                    SendFileFailed::Failed
+                })
+            }
+            .instrument(tracing::info_span!("timeline.send_file")),
+        )
+    }
+}
+
 /// `message` for `room`, as the client takes it.
 #[must_use]
 pub fn outgoing_text(room: String, message: OutgoingMessage) -> OutgoingText {
@@ -796,6 +843,9 @@ pub fn outgoing_text(room: String, message: OutgoingMessage) -> OutgoingText {
                 target: match span.target {
                     MentionTarget::User(user) => ClientMentionTarget::User(user.to_string()),
                     MentionTarget::Room => ClientMentionTarget::Room,
+                    MentionTarget::Group(members) => ClientMentionTarget::Group(
+                        members.iter().map(ToString::to_string).collect(),
+                    ),
                     // The client finds a better way in when it knows the room.
                     MentionTarget::OtherRoom(room) => {
                         let via = server_of(room.as_str()).map(ToOwned::to_owned);
@@ -889,42 +939,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         let Some(showing) = self.timeline.open() else {
             return Box::pin(std::future::ready(Err(SendFileFailed::NoRoomOpen)));
         };
-        tracing::debug!(bytes = file.bytes.len(), "sending a file");
-        let port = self.port.clone();
-        let strip = self.strips_photo_details();
-        let player = self.media.videos.hand.player();
-        Box::pin(
-            async move {
-                let bytes = if strip {
-                    without_details(file.bytes).map_err(|error| {
-                        tracing::warn!(room_id = %showing.room, %error, "file not sent");
-                        SendFileFailed::DetailsNotRemoved
-                    })?
-                } else {
-                    file.bytes
-                };
-                let details = sent_details::details(&bytes);
-                let bytes = Arc::new(bytes);
-                let details = with_poster(player, &bytes, details).await;
-                let sent = port.send_file(
-                    showing.room.clone(),
-                    file.thread_root.map(|id| id.to_string()),
-                    OutgoingFile {
-                        details,
-                        filename: file.filename,
-                        bytes: Arc::unwrap_or_clone(bytes),
-                        caption: file.caption.filter(|caption| !caption.trim().is_empty()),
-                        in_reply_to: file.in_reply_to.map(|id| id.to_string()),
-                        voice: None,
-                    },
-                );
-                sent.await.map_err(|error| {
-                    tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "file not sent");
-                    SendFileFailed::Failed
-                })
-            }
-            .instrument(tracing::info_span!("timeline.send_file")),
-        )
+        self.send_file_to(showing.room, file)
     }
 
     fn retry_send(
