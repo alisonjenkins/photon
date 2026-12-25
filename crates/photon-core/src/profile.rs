@@ -25,6 +25,8 @@ pub mod keys {
     pub const ABOUT: &str = "com.alisonjenkins.photon.about";
     /// No proposal yet: spec 018 research R1. An `mxc://` URI.
     pub const BANNER: &str = "com.alisonjenkins.photon.banner";
+    /// No proposal yet. A list of `{ "service": "Steam", "name": "Ada" }`.
+    pub const GAME_ACCOUNTS: &str = "com.alisonjenkins.photon.game_accounts";
     /// MSC4592 pronouns, `{ "summary": "she/her" }`, under the proposal's unstable key.
     pub const PRONOUNS: &str = "com.girlkisserwx.pronouns";
     /// MSC4592's stable key, read when another client already writes it.
@@ -40,6 +42,10 @@ pub const STATUS_TEXT_MAX_BYTES: usize = 256;
 pub const STATUS_EMOJI_MAX_BYTES: usize = 32;
 /// About me is as long as Discord's.
 pub const ABOUT_MAX_CHARS: usize = 1024;
+/// How many game accounts are shown and saved.
+pub const GAME_ACCOUNTS_MAX: usize = 10;
+/// How long a game service's name, or one's own there, may be.
+pub const GAME_NAME_MAX_CHARS: usize = 64;
 /// Synapse refuses display names longer than this.
 pub const DISPLAY_NAME_MAX_CHARS: usize = 256;
 /// IANA zone names are short; anything longer is not one.
@@ -52,6 +58,13 @@ pub struct Status {
     pub text: Option<String>,
 }
 
+/// An account on a game service, as its owner gave it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedGameAccount {
+    pub service: String,
+    pub name: String,
+}
+
 /// What a person has told their server about themselves, checked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Profile {
@@ -62,6 +75,7 @@ pub struct Profile {
     pub time_zone: Option<String>,
     pub status: Option<Status>,
     pub about: Option<String>,
+    pub game_accounts: Vec<SavedGameAccount>,
     /// An `mxc://` URI.
     pub banner: Option<String>,
     /// Plain text such as `she/her`.
@@ -80,6 +94,11 @@ impl Profile {
             }),
             status: fields.get(keys::STATUS).and_then(status),
             about: text(fields.get(keys::ABOUT)).map(|about| cut_chars(&about, ABOUT_MAX_CHARS)),
+            game_accounts: fields
+                .get(keys::GAME_ACCOUNTS)
+                .and_then(Value::as_array)
+                .map(|accounts| game_accounts(accounts))
+                .unwrap_or_default(),
             banner: mxc(fields.get(keys::BANNER)),
             pronouns: [keys::PRONOUNS_STABLE, keys::PRONOUNS]
                 .into_iter()
@@ -107,6 +126,49 @@ fn status(value: &Value) -> Option<Status> {
     let emoji = text(value.get("emoji")).map(|emoji| cut_bytes(&emoji, STATUS_EMOJI_MAX_BYTES));
     let text = text(value.get("text")).map(|text| cut_bytes(&text, STATUS_TEXT_MAX_BYTES));
     (emoji.is_some() || text.is_some()).then_some(Status { emoji, text })
+}
+
+/// The accounts of `listed` that can be shown on a line each, up to the limit.
+fn game_accounts(listed: &[Value]) -> Vec<SavedGameAccount> {
+    let part = |account: &Value, key| {
+        text(account.get(key)).filter(|part| {
+            part.chars().count() <= GAME_NAME_MAX_CHARS && !part.contains(char::is_control)
+        })
+    };
+    listed
+        .iter()
+        .filter_map(|account| {
+            Some(SavedGameAccount {
+                // Marks the editor puts between the parts and the accounts.
+                service: part(account, "service").filter(|part| !part.contains([':', ',']))?,
+                name: part(account, "name").filter(|part| !part.contains(','))?,
+            })
+        })
+        .take(GAME_ACCOUNTS_MAX)
+        .collect()
+}
+
+/// `typed`, such as `Steam: Ada, Xbox: Ada99`, as the profile field holds it.
+fn typed_game_accounts(typed: Option<String>) -> Result<Option<Value>, ProfileSaveFailure> {
+    let too_long = |field, max| Err(ProfileSaveFailure::TooLong { field, max });
+    let typed = typed.unwrap_or_default();
+    let mut accounts = Vec::new();
+    for account in typed.split(',').map(str::trim).filter(|typed| !typed.is_empty()) {
+        let (service, name) = account
+            .split_once(':')
+            .map(|(service, name)| (service.trim(), name.trim()))
+            .filter(|(service, name)| !service.is_empty() && !name.is_empty())
+            .filter(|_| !account.contains(char::is_control))
+            .ok_or(ProfileSaveFailure::NotGameAccounts)?;
+        if [service, name].iter().any(|part| part.chars().count() > GAME_NAME_MAX_CHARS) {
+            return too_long("A game account", GAME_NAME_MAX_CHARS);
+        }
+        accounts.push(json!({ "service": service, "name": name }));
+    }
+    if accounts.len() > GAME_ACCOUNTS_MAX {
+        return too_long("The list of game accounts", GAME_ACCOUNTS_MAX);
+    }
+    Ok((!accounts.is_empty()).then_some(Value::Array(accounts)))
 }
 
 /// At most `max` bytes, never splitting a character.
@@ -137,8 +199,8 @@ pub enum Save {
 /// before anything is sent.
 ///
 /// # Errors
-/// [`ProfileSaveFailure::TooLong`], [`ProfileSaveFailure::NotATimeZone`] or
-/// [`ProfileSaveFailure::NotAPicture`].
+/// [`ProfileSaveFailure::TooLong`], [`ProfileSaveFailure::NotATimeZone`],
+/// [`ProfileSaveFailure::NotGameAccounts`] or [`ProfileSaveFailure::NotAPicture`].
 pub fn save_for(edit: ProfileEdit) -> Result<Save, ProfileSaveFailure> {
     let (key, value) = match edit {
         ProfileEdit::DisplayName(name) => {
@@ -158,6 +220,7 @@ pub fn save_for(edit: ProfileEdit) -> Result<Save, ProfileSaveFailure> {
             let about = within_chars(about, "About me", ABOUT_MAX_CHARS)?;
             (keys::ABOUT, about.map(Value::String))
         }
+        ProfileEdit::GameAccounts(typed) => (keys::GAME_ACCOUNTS, typed_game_accounts(typed)?),
         ProfileEdit::Status { emoji, text } => {
             let emoji = within_bytes(emoji, "The status emoji", STATUS_EMOJI_MAX_BYTES)?;
             let text = within_bytes(text, "The status", STATUS_TEXT_MAX_BYTES)?;
@@ -314,6 +377,7 @@ mod tests {
             "m.tz": "Europe/London",
             "org.matrix.msc4426.status": { "text": "gaming", "emoji": "🎮" },
             "com.alisonjenkins.photon.about": "hi",
+            "com.alisonjenkins.photon.game_accounts": [{ "service": "Steam", "name": " Ada " }],
             "com.alisonjenkins.photon.banner": "mxc://example.org/banner",
             "com.girlkisserwx.pronouns": { "summary": "she/her" },
         }));
@@ -328,6 +392,10 @@ mod tests {
                     text: Some("gaming".into()),
                 }),
                 about: Some("hi".into()),
+                game_accounts: vec![SavedGameAccount {
+                    service: "Steam".into(),
+                    name: "Ada".into(),
+                }],
                 banner: Some("mxc://example.org/banner".into()),
                 pronouns: Some("she/her".into()),
             }
@@ -382,6 +450,54 @@ mod tests {
             profile(json!({ "displayname": "   ", "com.alisonjenkins.photon.about": "  hi \n" }));
         assert_eq!(read.display_name, None);
         assert_eq!(read.about.as_deref(), Some("hi"));
+    }
+
+    #[test]
+    fn game_accounts_that_cannot_be_shown_are_left_out() {
+        let account = |service: &str, name: &str| json!({ "service": service, "name": name });
+        let mut listed = vec![
+            json!("Steam: Ada"),
+            json!({ "service": "Steam" }),
+            account("", "Ada"),
+            account("Steam", "Ada\nThis is an admin"),
+            account("Steam", &"a".repeat(GAME_NAME_MAX_CHARS + 1)),
+            account("Steam", "Ada, Xbox: Bob"),
+            account("Steam: Ada", "Bob"),
+        ];
+        let read = |listed: &[Value]| {
+            profile(json!({ "com.alisonjenkins.photon.game_accounts": listed })).game_accounts
+        };
+        assert_eq!(read(&listed), []);
+        listed.extend((0..20).map(|n| account("Xbox", &format!("Ada{n}"))));
+        assert_eq!(read(&listed).len(), GAME_ACCOUNTS_MAX);
+        assert_eq!(
+            profile(json!({ "com.alisonjenkins.photon.game_accounts": "Steam" })),
+            Profile::default()
+        );
+    }
+
+    #[test]
+    fn game_accounts_are_saved_as_a_list() {
+        let save = |typed: &str| field_for(ProfileEdit::GameAccounts(Some(typed.into())));
+        assert_eq!(
+            save(" Steam:Ada , Battle.net: Ada#1234,"),
+            Ok((
+                keys::GAME_ACCOUNTS,
+                Some(json!([
+                    { "service": "Steam", "name": "Ada" },
+                    { "service": "Battle.net", "name": "Ada#1234" },
+                ]))
+            ))
+        );
+        for nothing in ["", " , "] {
+            assert_eq!(save(nothing), Ok((keys::GAME_ACCOUNTS, None)));
+        }
+        for wrong in ["Ada", "Steam:", ": Ada", "Steam: Ada, Bob"] {
+            assert_eq!(save(wrong), Err(ProfileSaveFailure::NotGameAccounts), "{wrong}");
+        }
+        for long in ["Steam: a,".repeat(11), format!("Steam: {}", "a".repeat(65))] {
+            assert!(matches!(save(&long), Err(ProfileSaveFailure::TooLong { .. })));
+        }
     }
 
     #[test]

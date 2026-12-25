@@ -719,6 +719,13 @@ fn ada_profile() -> serde_json::Map<String, serde_json::Value> {
             "com.alisonjenkins.photon.about",
             serde_json::json!("Writes the release notes. Ask me about the build."),
         ),
+        (
+            "com.alisonjenkins.photon.game_accounts",
+            serde_json::json!([
+                { "service": "Steam", "name": "AdaL" },
+                { "service": "Battle.net", "name": "Ada#1815" },
+            ]),
+        ),
         ("m.tz", serde_json::json!("Europe/London")),
     ]
     .into_iter()
