@@ -448,6 +448,9 @@ impl Frontend for BevyFrontend {
             | UserAction::EndSession
             | UserAction::OpenServerPage
             | UserAction::TellWhenOnline
+            | UserAction::LockApp
+            | UserAction::UnlockApp
+            | UserAction::ChangePin
             | UserAction::VerifySession
             | UserAction::ChangeRecoveryKey
             | UserAction::CheckRecoveryKey
@@ -537,7 +540,8 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 6] = [
+    const DESKTOP_ONLY: [(Chord, UserAction); 7] = [
+        (Chord::LockApp, UserAction::LockApp),
         (Chord::NextMention, UserAction::NextMention),
         (Chord::PickMessage, UserAction::PickMessage),
         (Chord::RoomBack, UserAction::RoomBack),

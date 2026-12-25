@@ -78,10 +78,15 @@ impl<P> Core<P> {
 }
 
 impl<P: SessionPort> Core<P> {
+    /// Whether no account but the one in use is signed in on this device.
+    fn is_last_account(&self) -> bool {
+        self.port.saved_accounts().iter().all(|saved| saved.in_use)
+    }
+
     /// The account leaves this device: what is kept of it here goes too.
     fn forget_account(&self) {
         // Kept by room, of whichever account: with another one signed in, it may be that one's.
-        if self.port.saved_accounts().len() <= 1 {
+        if self.is_last_account() {
             crate::room_alerts::forget(&self.settings);
             self.events.snoozer().forget_rooms();
         }
@@ -164,6 +169,10 @@ impl<P: SessionPort> SessionApi for Core<P> {
         let rooms = Arc::clone(&self.rooms);
         // Before the account is let go: its status goes first.
         let sign_out = self.playing.sign_out();
+        // With another account on this computer the lock stays, or a forgotten PIN would open it.
+        let lock = self
+            .is_last_account()
+            .then(|| Arc::clone(self.events.lock()));
         self.forget_account();
         shared.show(SessionState::SigningOut, None);
         let attempt = sign_out.unwrap_or_else(|| self.port.sign_out());
@@ -171,7 +180,12 @@ impl<P: SessionPort> SessionApi for Core<P> {
             async move {
                 let result = attempt.await;
                 rooms.clear();
-                shared.signed_out(session, result)
+                let ended = shared.signed_out(session, result);
+                // Last: until here the window still holds what the lock keeps from view.
+                if let Some(lock) = lock {
+                    lock.forget().await;
+                }
+                ended
             }
             .instrument(tracing::info_span!("session.sign_out")),
         )
@@ -183,11 +197,15 @@ impl<P: SessionPort> SessionApi for Core<P> {
             Some(cleanup) => {
                 tracing::warn!("session ended by the homeserver; signed out");
                 self.session.ended();
+                let unlock = self.is_last_account().then(|| self.events.lock().forget());
                 self.rooms.clear();
                 self.forget_account();
                 SessionPoll::Ended(Box::pin(
                     async move {
                         cleanup.await;
+                        if let Some(unlock) = unlock {
+                            unlock.await;
+                        }
                         session.left()
                     }
                     .instrument(tracing::info_span!("session.end")),

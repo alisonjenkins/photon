@@ -5,6 +5,7 @@
 pub mod accounts;
 pub mod addresses;
 pub mod alerts;
+pub mod app_lock;
 pub mod asked;
 pub mod attach;
 pub mod backdrop;

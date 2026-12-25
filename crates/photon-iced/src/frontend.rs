@@ -38,6 +38,7 @@ use photon_api::navigation::NavVm;
 use photon_api::strings::StringsApi;
 
 use crate::alerts::NoticesArea;
+use crate::app_lock::AppLockArea;
 use crate::banner::BannerArea;
 use crate::call::CallArea;
 use crate::call_bar;
@@ -119,6 +120,7 @@ use crate::watch::WatchArea;
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub struct IcedFrontend {
     pub(crate) accounts: AccountsArea,
+    pub(crate) app_lock: AppLockArea,
     pub(crate) banner: BannerArea,
     pub(crate) call: CallArea,
     pub(crate) camera_effects: CameraEffectsArea,
@@ -205,6 +207,7 @@ impl IcedFrontend {
     #[must_use]
     pub fn new<S: StringsApi>() -> Self {
         Self {
+            app_lock: AppLockArea::default(),
             banner: BannerArea::default(),
             call: CallArea::default(),
             camera_effects: CameraEffectsArea::default(),
@@ -509,13 +512,9 @@ impl IcedFrontend {
         if let Some(card) = self.leave.card().or_else(|| self.ring_ask.card()) {
             return Some(card);
         }
-        if let Some(card) = self.link_warning.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.report.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.polls.card() {
+        let next = self.link_warning.card();
+        let next = next.or_else(|| self.report.card());
+        if let Some(card) = next.or_else(|| self.polls.card()) {
             return Some(card);
         }
         if let Some(card) = self.send_later.card(&self.room_list) {
@@ -570,6 +569,7 @@ impl IcedFrontend {
             .or_else(|| self.sessions.card())
             .or_else(|| self.accounts.card())
             .or_else(|| self.profile.ignore.card())
+            .or_else(|| self.app_lock.card())
             .or_else(|| self.profile.view(&self.pictures))
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
@@ -1161,6 +1161,11 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::TellWhenOnline => control("profile.tell_when_online"),
         // The pill at the top right of a watched screen.
         UserAction::ToggleWatchChat => control("watch.chat_pill"),
+        // Its shortcut, or Lock on the settings' privacy page.
+        UserAction::LockApp => WayIn::Shortcut(KeyAction::LockApp),
+        UserAction::UnlockApp => control("lock.unlock"),
+        // The buttons beside the PIN on the settings' privacy page.
+        UserAction::ChangePin => control("settings.pin"),
         // Its shortcut, or Save on the settings' telemetry page.
         UserAction::SaveDiagnostics => WayIn::Shortcut(KeyAction::SaveDiagnostics),
         UserAction::ShowShortcuts => WayIn::Shortcut(KeyAction::ShortcutsHelp),

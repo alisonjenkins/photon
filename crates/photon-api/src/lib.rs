@@ -8,6 +8,7 @@ pub mod account_notify;
 pub mod accounts;
 pub mod actions;
 pub mod addresses;
+pub mod app_lock;
 pub mod call_log;
 pub mod call_reactions;
 pub mod call_trust;
