@@ -12,7 +12,6 @@ use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::contract::events::Recorder;
 use photon_api::events::Event;
-use photon_api::events::EventsApi;
 use photon_api::jump::JumpApi;
 use photon_api::reminders::ReminderFailed;
 use photon_api::reminders::RemindersApi;
@@ -30,7 +29,7 @@ use photon_client::SavedRef;
 use photon_client::fake::FakeClient;
 use photon_client::fake::Operation;
 use photon_core::FakeCore;
-use photon_core::reminders::REMINDED;
+use photon_core::notifications::REMINDED;
 use support::block_on;
 use support::fake_client;
 use support::room_summary;
@@ -64,7 +63,7 @@ impl World {
         let (core, session) = signed_in_core(client);
         core.set_wall_clock(now);
         let recorder = Arc::new(Recorder::default());
-        core.subscribe(recorder.clone());
+        core.attach_events(recorder.clone());
         block_on(core.start_room_list(&session)).expect("the list opens");
         core.poll_room_list(&session);
         block_on(core.read_reminders(&session));
@@ -105,7 +104,7 @@ impl World {
 
 fn client() -> FakeClient {
     let mut room = room_summary(GAMES);
-    room.name = "Games".to_owned();
+    room.display_name = "Games".to_owned();
     fake_client().with_room(room, Vec::new())
 }
 

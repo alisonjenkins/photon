@@ -18,13 +18,10 @@ use photon_client::Reminder;
 use photon_client::SavedRef;
 
 use crate::local_time::Clock;
+use crate::notifications::REMINDED;
 use crate::request_ui_wake;
 use crate::scheduled::times;
 use crate::settings::sections::time::TimePrefs;
-
-/// What the notification says. The message's own words stay out of it, as notifications may
-/// show on a locked screen.
-pub const REMINDED: &str = "You asked to be reminded of a message here";
 
 /// The reminders.
 #[derive(Debug)]

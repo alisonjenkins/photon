@@ -20,6 +20,10 @@ pub const MENTIONED: &str = "Mentioned you";
 pub const INVITED: &str = "Invited you";
 /// The body when someone starts a call.
 pub const CALLED: &str = "Started a call";
+/// What a reminder says. The message's own words stay out of it, as notifications may show on a
+/// locked screen.
+pub const REMINDED: &str = "You asked to be reminded of a message here";
+
 /// The body when someone the user waited for comes online.
 pub const CAME_ONLINE: &str = "Is online now";
 /// The body when someone reacts with something that is not shown.
@@ -130,7 +134,7 @@ fn body_of(kind: NotificationKind) -> String {
         NotificationKind::Online => CAME_ONLINE.to_owned(),
         NotificationKind::Reaction => REACTED.to_owned(),
         // Given by `crate::reminders`; the room list never says it.
-        NotificationKind::Reminder => crate::reminders::REMINDED.to_owned(),
+        NotificationKind::Reminder => REMINDED.to_owned(),
         // Told by who removed the user; the room list never says it.
         NotificationKind::Removed => crate::removed::REMOVED.to_owned(),
     }
