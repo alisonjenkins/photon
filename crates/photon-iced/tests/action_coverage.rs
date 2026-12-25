@@ -935,6 +935,8 @@ impl GuiHarness for Iced {
             | UserAction::PlayCallSound
             | UserAction::ToggleMicrophone
             | UserAction::ToggleDeafen
+            | UserAction::AskToMute
+            | UserAction::DismissMuteAsk
             | UserAction::ToggleCamera
             | UserAction::CheckDevices
             | UserAction::PickDevice
@@ -942,6 +944,7 @@ impl GuiHarness for Iced {
             | UserAction::SharePart
             | UserAction::ToggleObsShare
             | UserAction::NextShareAudio
+            | UserAction::ShareSound
             | UserAction::PauseShare
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat

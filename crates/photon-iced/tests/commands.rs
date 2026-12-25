@@ -10,19 +10,24 @@ use photon_api::drafts::DraftsApi;
 use photon_api::join::JoinApi;
 use photon_api::leave::LeaveApi;
 use photon_api::moderation::ModerationApi;
+use photon_client::ItemBody;
+use photon_client::ItemContent;
 use photon_client::RoomMember;
 use photon_client::RoomPowers;
 use photon_core::FakeCore;
 use photon_iced::commands::SEND_ANYWAY;
 use photon_iced::composer::ComposerMsg;
 use photon_iced::composer::FIELD_ID;
+use photon_iced::shell::COMPOSER_IN_USE;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
+use photon_iced::timeline::TimelineMsg;
 use support::USER;
 use support::click;
 use support::client;
 use support::keyboard::Key;
 use support::keyboard::Keyboard;
+use support::message_from_bob;
 use support::room;
 use support::send;
 use support::shell;
@@ -30,7 +35,7 @@ use support::shows;
 
 const GENERAL: &str = "!general:example.org";
 
-/// General with `text` typed in its composer.
+/// General, where a bot named two commands, with `text` typed in its composer.
 fn typing(text: &str) -> Shell<FakeCore> {
     let mut general = room(GENERAL, "General");
     general.powers = RoomPowers {
@@ -43,13 +48,20 @@ fn typing(text: &str) -> Shell<FakeCore> {
         avatar: None,
         power_level,
     };
+    let mut helper = message_from_bob("bot", "Write !help or !roll");
+    if let ItemBody::Event(event) = &mut helper.body {
+        event.content = ItemContent::Notice {
+            body: "Write !help or !roll".to_owned(),
+        };
+    }
     let client = client()
-        .with_room(general, Vec::new())
+        .with_room(general, vec![helper])
         .with_members(GENERAL, vec![person(USER, 100), person("@bob:example.org", 0)]);
     let mut shell = shell(client);
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
     send(&mut shell, Message::OpenRoom(RoomId::new(GENERAL)));
+    send(&mut shell, Message::CoreChanged);
     write(&mut shell, text);
     shell
 }
@@ -158,4 +170,37 @@ fn a_ban_is_asked_about_on_the_persons_card() {
     );
     let asked = shell.core().port().take_requests();
     assert!(!asked.contains(&"moderate"), "it was done unasked");
+}
+
+fn press_help(shell: &mut Shell<FakeCore>) {
+    let open = TimelineMsg::OpenLink("command:!help".into());
+    send(shell, Message::Timeline(open));
+}
+
+#[test]
+fn a_bots_command_is_picked_and_waits_to_be_sent() {
+    let mut shell = typing("!");
+    assert!(shows(&shell, "!roll") && shows(&shell, "Named by Bob"));
+    write(&mut shell, "r");
+    assert!(!shows(&shell, "!help"));
+    click(&mut shell, "!roll");
+    assert_eq!(written(&shell), "!roll ");
+    assert!(shell.core().port().sent_messages().is_empty());
+}
+
+#[test]
+fn pressing_a_bots_command_writes_it_but_never_over_a_message() {
+    let mut shell = typing("");
+    press_help(&mut shell);
+    assert_eq!(written(&shell), "!help ");
+    assert!(shell.core().port().sent_messages().is_empty());
+
+    let mut shell = typing("!roll 20");
+    press_help(&mut shell);
+    assert_eq!(written(&shell), "!help ", "it takes another command's place");
+
+    let mut shell = typing("a letter");
+    press_help(&mut shell);
+    assert_eq!(written(&shell), "a letter");
+    assert!(shows(&shell, COMPOSER_IN_USE));
 }

@@ -112,6 +112,7 @@ mod room_search;
 pub mod room_step;
 pub mod room_switcher;
 pub mod background;
+mod bot_commands;
 mod call_reactions;
 mod call_trust;
 mod recording;
