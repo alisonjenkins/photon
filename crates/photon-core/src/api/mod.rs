@@ -73,6 +73,7 @@ mod spelling;
 mod status_end;
 mod streamer;
 mod strings;
+mod text_file;
 mod thread_list;
 mod unreadable;
 mod voice;

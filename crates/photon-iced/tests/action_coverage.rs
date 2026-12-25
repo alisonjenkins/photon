@@ -418,7 +418,27 @@ impl GuiHarness for Iced {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
-            UserAction::ListThreads | UserAction::PinMessage | UserAction::ToggleRoomFiles | UserAction::ToggleRoomInfo => {
+            UserAction::ReadFile => {
+                let notes = photon_client::ItemContent::File {
+                    name: "notes.txt".to_owned(),
+                    caption: None,
+                    size: Some(3),
+                    media: photon_client::Media::plain("mxc://example.org/notes"),
+                };
+                let mut sent = support::message_from_bob("notes", "");
+                if let photon_client::ItemBody::Event(event) = &mut sent.body {
+                    event.content = notes;
+                }
+                drop(self.port.client().clone().with_history(ROOM, vec![sent]));
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                support::draw(shell);
+            }
+            UserAction::ListThreads
+            | UserAction::PinMessage
+            | UserAction::ToggleRoomFiles
+            | UserAction::ToggleRoomInfo => {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
@@ -676,6 +696,7 @@ impl GuiHarness for Iced {
                 let open = SourceMsg::Open(photon_api::EventId::new("$said"));
                 self.send(Message::Source(open))?;
             }
+            UserAction::ReadFile => support::click(self.shell()?, photon_iced::text_file::READ),
             UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
             UserAction::CreateSpace => self.click("Create space")?,
             UserAction::AnswerJoinRequest => support::click(self.shell()?, "Let in"),
@@ -877,6 +898,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "VotePoll",
         "EndPoll",
         "CreatePoll",
+        "ReadFile",
         "ShowMessage",
         "LoadNewer",
         "ShowLatest",

@@ -141,6 +141,7 @@ use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
 use crate::suggestions::SuggestionKey;
 use crate::switcher::SwitcherMsg;
+use crate::text_file::TextFileMsg;
 use crate::thread_list::ThreadListMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
@@ -221,6 +222,7 @@ mod spelling;
 mod status_end;
 mod suggestions;
 mod switcher;
+mod text_file;
 mod thread_list;
 mod typed;
 mod unreadable;
@@ -470,6 +472,8 @@ pub enum Message {
     TalkKey(TalkKeyMsg),
     /// Wait for a person to come online and be told, or stop waiting.
     TellWhenOnline { user: UserId, on: bool },
+    /// Something about reading a text file.
+    TextFile(TextFileMsg),
     /// Something about the list of the open room's threads.
     ThreadList(ThreadListMsg),
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
@@ -924,6 +928,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Switcher(message) => self.switcher(message),
             Message::TalkKey(message) => self.talk_key(message),
             Message::TellWhenOnline { user, on } => self.tell_when_online(user, on),
+            Message::TextFile(message) => self.text_file(message),
             Message::ThreadList(message) => self.thread_list(message),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
@@ -1464,6 +1469,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.edits(EditsMsg::Close);
         } else if self.gui.source.is_open() {
             return self.source(SourceMsg::Close);
+        } else if self.gui.text_file.is_open() {
+            return self.text_file(TextFileMsg::Close);
         } else if self.gui.space_folders.is_open() {
             self.gui.space_folders.set_open(false);
         } else if self.gui.join.is_open() {

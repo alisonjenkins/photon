@@ -98,6 +98,7 @@ pub mod streamer;
 pub mod strings;
 pub mod style;
 pub mod sync;
+pub mod text_file;
 pub mod thread_list;
 pub mod timeline;
 pub mod unreadable;

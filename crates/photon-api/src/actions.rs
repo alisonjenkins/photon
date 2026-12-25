@@ -172,6 +172,8 @@ user_actions! {
     TakeScreenshot,
     /// Save a file or picture from the timeline.
     SaveFile,
+    /// Read a text file in the chat, without saving it.
+    ReadFile,
     /// Show a saved file in its folder.
     ShowSavedFile,
     /// View a picture full size.

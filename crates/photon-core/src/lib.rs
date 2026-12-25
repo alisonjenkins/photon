@@ -125,6 +125,7 @@ mod status_end;
 mod streamer;
 pub mod strings;
 pub mod sync;
+mod text_file;
 pub mod thread;
 mod thread_list;
 pub mod timeline;
@@ -240,6 +241,7 @@ pub struct Core<P> {
     sign_out: Arc<sign_out::SignOutShared>,
     edits: Arc<edits::EditsShared>,
     source: Arc<source::SourceShared>,
+    text_file: Arc<text_file::TextFileShared>,
     space_folders: space_folders::SpaceFoldersShared,
     explore: Arc<explore::ExploreShared>,
     export: Arc<export::ExportShared>,
@@ -356,6 +358,7 @@ impl<P> Core<P> {
             sign_out,
             edits: Arc::new(edits::EditsShared::new()),
             source: Arc::new(source::SourceShared::new()),
+            text_file: Arc::new(text_file::TextFileShared::new()),
             space_folders: space_folders::SpaceFoldersShared::new(),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),

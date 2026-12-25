@@ -78,6 +78,7 @@ use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
+use crate::text_file::TextFileApi;
 use crate::thread_list::ThreadListApi;
 use crate::timeline::TimelineApi;
 use crate::unreadable::UnreadableApi;
@@ -164,6 +165,7 @@ pub trait PhotonCore:
     + EmojiApi
     + SyncApi
     + CloseRoomApi
+    + TextFileApi
     + ThreadListApi
     + CommandsApi
     + ConnectionApi
@@ -247,6 +249,7 @@ impl<T> PhotonCore for T where
         + EmojiApi
         + SyncApi
         + CloseRoomApi
+        + TextFileApi
         + ThreadListApi
         + CommandsApi
         + ConnectionApi

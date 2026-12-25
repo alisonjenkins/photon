@@ -90,6 +90,7 @@ use crate::selection::SelectionArea;
 use crate::selection::SelectionMsg;
 use crate::shell::Message;
 use crate::shortcuts::with_keys;
+use crate::text_file::file_line;
 use crate::transfers;
 use crate::trust;
 use crate::thread_list::ThreadListMsg;
@@ -1924,8 +1925,8 @@ impl RowParts for RowLines<'_> {
             self.copy = (!matches!(attachment, Attachment::File { .. }))
                 .then(|| picture_menu::copy(&media, name));
         }
-        if let Attachment::File { caption, .. } = attachment {
-            self.push(text(name.to_string()).size(12).boxed());
+        if let Attachment::File { caption, size, .. } = attachment {
+            self.push(file_line(&media, name, *size));
             if let Some(caption) = caption {
                 self.push(text(caption.to_string()).size(look::size::BODY).boxed());
             }
