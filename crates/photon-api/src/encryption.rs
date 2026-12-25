@@ -333,6 +333,9 @@ pub struct ChangedIdentities {
 pub struct EncryptionVm {
     /// `None` until the first read finishes.
     pub status: Option<EncryptionStatus>,
+    /// Whether the account's own identity vouches for this session; `None` while that is not
+    /// known.
+    pub session_verified: Option<bool>,
     pub verification: VerificationVm,
     pub recovery: RecoveryVm,
     pub identities: ChangedIdentities,

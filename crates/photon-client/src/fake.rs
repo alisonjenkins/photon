@@ -330,6 +330,7 @@ struct State {
     /// The next message deleted leaves its edits behind.
     edits_stay: bool,
     status: EncryptionStatus,
+    session_verified: Option<bool>,
     verification: VerificationState,
     recovery_key: Option<String>,
     recovery_passphrase: Option<String>,
@@ -508,6 +509,13 @@ impl Default for FakeClient {
     }
 }
 
+/// The encryption status of an account nothing was done with.
+const NOT_SET_UP: EncryptionStatus = EncryptionStatus {
+    recovery: RecoveryStatus::Unknown,
+    backup: BackupStatus::Disabled,
+    older_history: OlderHistory::Unknown,
+};
+
 impl FakeClient {
     /// No account, no rooms; encryption status unknown.
     #[must_use]
@@ -529,11 +537,8 @@ impl FakeClient {
                 history: HashMap::new(),
                 delete_reasons: Vec::new(),
                 edits_stay: false,
-                status: EncryptionStatus {
-                    recovery: RecoveryStatus::Unknown,
-                    backup: BackupStatus::Disabled,
-                    older_history: OlderHistory::Unknown,
-                },
+                status: NOT_SET_UP,
+                session_verified: None,
                 verification: VerificationState::Requested,
                 recovery_key: None,
                 recovery_passphrase: None,
@@ -988,6 +993,17 @@ impl FakeClient {
 
     pub fn set_encryption_status(&self, status: EncryptionStatus) {
         self.state().status = status;
+    }
+
+    /// Say whether the account's own identity vouches for this session.
+    pub fn set_session_verified(&self, verified: bool) {
+        self.state().session_verified = Some(verified);
+    }
+
+    /// Whether it does; `None` while that is not known.
+    #[must_use]
+    pub fn session_verified(&self) -> Option<bool> {
+        self.state().session_verified
     }
 
     pub fn set_verification_state(&self, verification: VerificationState) {

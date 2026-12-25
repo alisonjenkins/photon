@@ -235,6 +235,7 @@ pub use profile::{
 };
 pub use proxy::{ProxyAddress, ProxyAddressError, ProxyChoice, ProxyScheme};
 pub use public_rooms::{ListedRoom, PublicRoomsError, RoomPage, public_rooms};
+pub use recovery::session_verified;
 pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };

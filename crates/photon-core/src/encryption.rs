@@ -64,6 +64,15 @@ impl EncryptionShared {
         });
     }
 
+    /// Show whether this session is `verified`, when that changed.
+    fn session_verified(&self, verified: Option<bool>) {
+        self.with(|vm| {
+            let changed = vm.session_verified != verified;
+            vm.session_verified = verified;
+            (changed, ())
+        });
+    }
+
     fn reset(&self) {
         self.update(|vm| *vm = EncryptionVm::default());
     }
@@ -175,6 +184,7 @@ impl<P: DevicesPort + EncryptionPort> EncryptionApi for Core<P> {
     fn refresh_encryption(&self, _: &Session<SignedIn>) -> BoxFuture<()> {
         let shared = std::sync::Arc::clone(&self.encryption);
         let read = self.port.encryption_status();
+        self.encryption.session_verified(self.port.session_verified());
         Box::pin(
             async move {
                 match read.await {
@@ -199,6 +209,7 @@ impl<P: DevicesPort + EncryptionPort> EncryptionApi for Core<P> {
             tracing::info!(?status, "encryption status changed");
             self.encryption.update(|vm| vm.status = Some(status));
         }
+        self.encryption.session_verified(self.port.session_verified());
         while let Some(devices) = self.port.poll_new_devices() {
             let untold = self.new_sessions.found(devices);
             if let Some(words) = new_sessions_words(&untold) {
