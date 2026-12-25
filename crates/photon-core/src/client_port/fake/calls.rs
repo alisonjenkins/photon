@@ -15,7 +15,7 @@ use photon_api::share_cut::ShareCut;
 use photon_platform::call_media::ParticipantId;
 use photon_platform::call_media::PausedMedia;
 use photon_platform::call_media::TrackKind;
-use photon_platform::{AudioScope, BoxFuture, ShareSource};
+use photon_platform::{AudioScope, StreamActivity, BoxFuture, ShareSource};
 use photon_types::{MediaDevice, MediaDeviceKind};
 use futures_channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures_util::StreamExt as _;
@@ -61,6 +61,7 @@ pub enum FakeCallCommand {
     ShareScreen,
     CutShare(CutShare),
     ShareStream,
+    ShareSound(AudioScope),
     StopShare,
     ShareAudio(AudioScope),
     SharePaused(bool),
@@ -97,6 +98,20 @@ pub static FAKE_SHARE_AUDIO: LazyLock<[AudioScope; 3]> = LazyLock::new(|| {
         AudioScope::SystemMix,
     ]
 });
+
+/// The sounds a fake call finds to share with no picture: one playing, one paused.
+fn fake_sounds() -> Vec<StreamActivity> {
+    [("Fake player", "1", true), ("Fake browser", "2", false)]
+        .map(|(name, stream, playing)| StreamActivity {
+            scope: AudioScope::Application {
+                name: name.to_owned(),
+                stream: Some(stream.to_owned()),
+            },
+            application: name.to_owned(),
+            playing,
+        })
+        .to_vec()
+}
 
 fn fake_devices<const N: usize>(
     kind: MediaDeviceKind,
@@ -144,6 +159,8 @@ enum ConnectionEvent {
     Paused(PausedMedia),
     /// These devices of others are in the call now.
     Others(Vec<ParticipantId>),
+    /// These people share sound, with no picture.
+    SharingSound(Vec<String>),
 }
 
 /// The scripted call: the failure the next join gets, the commands received, and a line to
@@ -291,6 +308,13 @@ impl FakePort {
         let mut users: Vec<String> = users.iter().map(|user| (*user).to_owned()).collect();
         users.sort();
         self.script(ConnectionEvent::Sharing(users));
+    }
+
+    /// Tell the running call that these people (user ids) share sound with no picture now.
+    pub fn set_call_sound_sharers(&self, users: &[&str]) {
+        let mut users: Vec<String> = users.iter().map(|user| (*user).to_owned()).collect();
+        users.sort();
+        self.script(ConnectionEvent::SharingSound(users));
     }
 
     /// Tell the running call that this track of someone in it is paused.
@@ -581,6 +605,10 @@ fn apply_connection(detail: &mut CallDetail, event: ConnectionEvent) {
             detail.paused.push(media);
         }
         ConnectionEvent::Others(others) => detail.members.others = others,
+        ConnectionEvent::SharingSound(users) => {
+            set_sharers(detail, users.clone());
+            detail.remote.sound_only = users;
+        }
     }
 }
 
@@ -622,6 +650,7 @@ async fn run_fake_call(
     detail.controls.microphone_live = !failed && start.microphone_on;
     detail.controls.microphone_device = start.microphone;
     detail.controls.camera_device = start.camera;
+    detail.controls.share_sounds = Some(Vec::new());
     detail.remote.volumes = start.volumes;
     status.publish_detail(detail.clone());
 
@@ -693,6 +722,16 @@ async fn run_fake_call(
             Input::Request(CallControlRequest::StartStreamShare) => {
                 record(FakeCallCommand::ShareStream);
                 detail.controls.stream_waiting = true;
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::ListShareSounds) => {
+                detail.controls.share_sounds = Some(fake_sounds());
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::StartSoundShare(scope)) => {
+                record(FakeCallCommand::ShareSound(scope.clone()));
+                detail.controls.screen_live = true;
+                detail.controls.screen_indicator = Some(ShareIndicator::for_sound(scope));
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::StopScreenShare) => {

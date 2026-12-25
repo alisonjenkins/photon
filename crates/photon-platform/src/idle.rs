@@ -6,7 +6,9 @@
 //! Wayland `ext-idle-notify-v1` protocol): nothing polls, so an idle app wakes for nothing. A
 //! platform with no such events has no [`IdleWatch`].
 
-use crate::BoxAny;
+/// Keeps a watch running until it is dropped. Shared between threads everywhere: the page in a
+/// browser has no idle events, so nothing there has to be kept off them.
+pub type IdleGuard = Box<dyn std::any::Any + Send + Sync>;
 
 /// Why watching could not start.
 #[derive(Debug, thiserror::Error)]
@@ -22,7 +24,7 @@ pub enum IdleWatchError {
 pub type IdleSink = std::sync::Arc<dyn Fn(bool) + Send + Sync>;
 
 /// Tells the app when the person went idle and when they came back.
-pub trait IdleWatch: crate::MaybeSend + crate::MaybeSync {
+pub trait IdleWatch: Send + Sync {
     /// Starts watching and calls `on_change` with `true` once the person has not touched the
     /// computer for `after`, then with `false` when they do. Watching stops when the returned
     /// guard is dropped.
@@ -33,5 +35,5 @@ pub trait IdleWatch: crate::MaybeSend + crate::MaybeSync {
         &self,
         after: std::time::Duration,
         on_change: IdleSink,
-    ) -> Result<BoxAny, IdleWatchError>;
+    ) -> Result<IdleGuard, IdleWatchError>;
 }

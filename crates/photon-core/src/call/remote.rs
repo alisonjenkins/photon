@@ -150,8 +150,10 @@ pub fn gain_of(percent: u16) -> f32 {
 /// What a GUI shows of remote playback.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RemoteMedia {
-    /// User ids of the other people sharing a screen now, sorted.
+    /// User ids of the other people sharing a screen or only sound now, sorted.
     pub sharing: Vec<String>,
+    /// Those of `sharing` who share only sound, sorted.
+    pub sound_only: Vec<String>,
     /// User ids whose share is watched, sorted.
     pub watching: Vec<String>,
     /// User id -> volume percent, for users not at [`FULL_VOLUME_PERCENT`], sorted.
@@ -168,10 +170,20 @@ impl RemoteMedia {
     pub fn new(sharing: Vec<String>, playback: &RemotePlayback) -> Self {
         Self {
             sharing,
+            sound_only: Vec::new(),
             watching: playback.watching().map(str::to_owned).collect(),
             volumes: owned(playback.volumes()),
             share_volumes: owned(playback.share_volumes()),
             previewing: playback.previewing().map(str::to_owned),
+        }
+    }
+
+    /// The same, where `users` share only sound.
+    #[must_use]
+    pub fn with_sound_only(self, users: Vec<String>) -> Self {
+        Self {
+            sound_only: users,
+            ..self
         }
     }
 
