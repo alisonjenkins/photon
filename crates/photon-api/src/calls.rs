@@ -14,7 +14,7 @@ pub use photon_types::LinkQuality;
 use crate::frames::{FrameSink, FrameTarget, TileSight};
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
-use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
+use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareSoundVm, ShareVm};
 use crate::{Millis, Observable, RoomId, UserId, Volume};
 use crate::sounds::OwnSoundVm;
 
@@ -144,6 +144,8 @@ pub enum CallStatus {
 )]
 pub struct ParticipantRow {
     pub user: UserId,
+    /// This is the user's own row.
+    pub me: bool,
     pub speaking: bool,
     pub microphone_muted: bool,
     /// They hear nobody, by their client's own word; only Photon says so.
@@ -272,6 +274,9 @@ pub struct CallVm {
     pub devices: DevicesVm,
     /// The screen share this device sends; `None` while nothing is shared.
     pub local_share: Option<ShareVm>,
+    /// The sounds that can be shared with no picture, found by the last
+    /// [`crate::share::ShareApi::list_share_sounds`]; `None` where that cannot be done.
+    pub share_sounds: Option<Arc<[ShareSoundVm]>>,
     /// What the user is shown about a share that is not live.
     pub share_prompt: Option<SharePromptVm>,
     /// Who is in the call of the open room; `None` while no room is open or before its
@@ -296,6 +301,8 @@ pub struct CallVm {
     /// Who watches this device's own share, sorted; empty while nothing is shared. Only
     /// people whose client says so are here: another client may watch and send no word.
     pub share_watchers: Arc<[UserId]>,
+    /// Who asks this user to mute, the first to ask first. Empty while the microphone is off.
+    pub mute_asks: Arc<[UserId]>,
     /// The tile this device's own camera preview is shown on, while it sends one. GUIs draw
     /// it flipped left to right, like a mirror; the people in the call see it unflipped.
     pub own_camera: Option<FrameTarget>,

@@ -3,6 +3,7 @@
 //! The `SignedIn` account, the sync service and the room-list stream stay inside this type;
 //! only plain data leaves it.
 
+use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -29,8 +30,11 @@ use super::{
 };
 use crate::authorities::AuthoritySettings;
 use crate::own_certificate::OwnCertificateSettings;
+use crate::places::Place;
+use crate::places::Places;
 use crate::proxy::ProxySettings;
 use crate::session_meta::SessionMetaFile;
+use photon_api::accounts::AccountId;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::store_lock::StoreLock;
 use crate::store_lock::StoreLockError;
@@ -101,6 +105,8 @@ struct OpenThread {
 
 struct Live {
     signed_in: SignedIn,
+    /// Where the account is kept.
+    place: Place,
     watch: SessionWatch,
     sync: Arc<SyncHandle>,
     sync_status: photon_client::SyncStatusReceiver,
@@ -138,9 +144,22 @@ struct Live {
     runtime: Option<tokio::runtime::Handle>,
 }
 
+/// An account that is not in use, kept as it was. Its client stays: a second one on the same
+/// store would harm its keys. Its watch still saves a token that a last request refreshed.
+struct SetAside {
+    signed_in: SignedIn,
+    watch: SessionWatch,
+    /// As [`Live::runtime`].
+    #[cfg(not(target_arch = "wasm32"))]
+    runtime: Option<tokio::runtime::Handle>,
+}
+
 struct Inner {
     config: RealPortConfig,
+    places: Places,
     live: Mutex<Option<Live>>,
+    /// The accounts that were in use since the start and are not now.
+    set_aside: Mutex<HashMap<AccountId, SetAside>>,
     /// Which `open_room` call is the newest: rooms open at very different speeds, and only
     /// the newest may install its timeline.
     room_opens: LatestWins,
@@ -180,10 +199,17 @@ impl RealPort {
     pub fn new(config: RealPortConfig) -> Result<Self, StoreLockError> {
         #[cfg(not(target_arch = "wasm32"))]
         let store_lock = StoreLock::acquire(&config.store)?;
+        let places = Places::new(
+            Arc::clone(&config.secrets),
+            config.store.clone(),
+            config.session_file.clone(),
+        );
         Ok(Self {
             inner: Arc::new(Inner {
                 config,
+                places,
                 live: Mutex::new(None),
+                set_aside: Mutex::default(),
                 room_opens: LatestWins::default(),
                 thread_opens: LatestWins::default(),
                 #[cfg(not(target_arch = "wasm32"))]
@@ -204,6 +230,14 @@ impl Drop for Inner {
         {
             let runtime = live.as_ref().and_then(|live| live.runtime.clone());
             drop_in_runtime(live, runtime.as_ref());
+            let set_aside = self
+                .set_aside
+                .get_mut()
+                .unwrap_or_else(PoisonError::into_inner);
+            for (_, account) in set_aside.drain() {
+                let runtime = account.runtime.clone();
+                drop_in_runtime(account, runtime.as_ref());
+            }
         }
         #[cfg(target_arch = "wasm32")]
         drop(live);
@@ -219,11 +253,12 @@ enum Ending {
     EndedByServer,
 }
 
-/// Stop `live`'s sync, sign out, and clear the saved session file. Every other handle on the
-/// client is dropped first: `sign_out` wipes the store and needs the client gone.
-async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), ClientPortError> {
+/// Stop `live`'s sync and drop every other handle on its client but the watch on its tokens,
+/// which a request that is still running may refresh.
+async fn stop_live(live: Live) -> (SignedIn, SessionWatch, Place) {
     let Live {
         signed_in,
+        place,
         watch,
         sync,
         sync_status,
@@ -249,7 +284,6 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
             runtime: _,
     } = live;
     drop((
-        watch,
         identity_reset,
         sync_status,
         encryption,
@@ -270,8 +304,16 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
     drop(indexing);
     sync.stop().await;
     drop(sync);
-    let secrets = &*inner.config.secrets;
-    let store = &inner.config.store;
+    (signed_in, watch, place)
+}
+
+/// Stop `live`, sign out, and clear the saved session file. Every other handle on the client is
+/// dropped first: `sign_out` wipes the store and needs the client gone.
+async fn end_live(live: Live, ending: Ending) -> Result<(), ClientPortError> {
+    let (signed_in, watch, place) = stop_live(live).await;
+    drop(watch);
+    let secrets = &*place.secrets;
+    let store = &place.store;
     let signed_out = match ending {
         Ending::SignOut => sign_out(signed_in, secrets, store).await,
         Ending::EndedByServer => retire_ended_session(signed_in, secrets, store).await,
@@ -280,7 +322,7 @@ async fn end_live(inner: &Inner, live: Live, ending: Ending) -> Result<(), Clien
         operation: "Signing out",
         source: cause(&error),
     });
-    let file_cleared = inner.config.session_file.as_ref().map_or(Ok(()), |file| {
+    let file_cleared = place.session_file.as_ref().map_or(Ok(()), |file| {
         file.clear().map_err(|error| ClientPortError::Failed {
             operation: "Clearing the saved session",
             source: cause(&error),
@@ -345,6 +387,16 @@ impl Inner {
         self.live.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn set_aside(&self) -> std::sync::MutexGuard<'_, HashMap<AccountId, SetAside>> {
+        self.set_aside
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn take_set_aside(&self, id: AccountId) -> Option<SetAside> {
+        self.set_aside().remove(&id)
+    }
+
     /// Follow `handle`, a flow we started, as the running verification.
     fn track_verification(&self, handle: VerificationHandle, other_user_id: String, is_self: bool) {
         if let Some(live) = self.live().as_mut() {
@@ -370,27 +422,47 @@ impl Inner {
 
     /// Give a fresh sign-in the room keys of this account's session the homeserver ended, if
     /// one was kept. Before sync starts, so the first timelines already decrypt with them.
-    async fn carry_over(&self, signed_in: &SignedIn) {
-        carry_over_room_keys(signed_in, &*self.config.secrets, &self.config.store).await;
+    async fn carry_over(&self, signed_in: &SignedIn, place: &Place) {
+        carry_over_room_keys(signed_in, &*place.secrets, &place.store).await;
     }
 
-    /// Start syncing for `signed_in` and keep it as the live session.
-    async fn go_live(&self, signed_in: SignedIn) -> Result<AccountInfo, ClientPortError> {
-        if let Some(file) = &self.config.session_file {
-            if let Err(error) = file.save(&signed_in.session.meta) {
-                // Signed in, but the next launch will ask for the password again.
-                tracing::warn!(%error, cause = ?std::error::Error::source(&error), "session not saved");
-            }
-            if let Err(error) = file.remember_homeserver(&signed_in.session.meta.homeserver) {
-                // Only the sign-in form's suggestion is lost.
-                tracing::warn!(%error, cause = ?std::error::Error::source(&error), "homeserver not remembered");
-            }
+    /// Start syncing for `signed_in`, kept at `place`, and keep it as the live session.
+    async fn go_live(
+        &self,
+        signed_in: SignedIn,
+        place: Place,
+    ) -> Result<AccountInfo, ClientPortError> {
+        if let Some(file) = &place.session_file
+            && let Err(error) = file.save(&signed_in.session.meta)
+        {
+            // Signed in, but the next launch will ask for the password again.
+            tracing::warn!(%error, cause = ?std::error::Error::source(&error), "session not saved");
+        }
+        // Beside the first account's file, for the sign-in form to suggest.
+        if let Some(file) = &self.config.session_file
+            && let Err(error) = file.remember_homeserver(&signed_in.session.meta.homeserver)
+        {
+            tracing::warn!(%error, cause = ?std::error::Error::source(&error), "homeserver not remembered");
         }
         // Before anything talks to the homeserver. A restored access token has often expired,
         // so the first request refreshes it, and the homeserver rotates the refresh token with
         // it. A refresh nobody is subscribed to yet is never saved, and the next launch then
         // presents the old refresh token, which ends the session (`invalid_grant`).
-        let watch = SessionWatch::start(&signed_in, Arc::clone(&self.config.secrets));
+        let watch = SessionWatch::start(&signed_in, Arc::clone(&place.secrets));
+        self.sync(signed_in, watch, place).await
+    }
+
+    /// Start syncing for `signed_in`, whose tokens `watch` keeps.
+    async fn sync(
+        &self,
+        signed_in: SignedIn,
+        watch: SessionWatch,
+        place: Place,
+    ) -> Result<AccountInfo, ClientPortError> {
+        if let Err(error) = self.places.remember(&place) {
+            // The next start uses the account that was used before.
+            tracing::warn!(%error, "the account in use not remembered");
+        }
         let info = AccountInfo {
             user_id: signed_in.session.meta.user_id.clone(),
             session_id: signed_in.session_id.clone(),
@@ -423,6 +495,7 @@ impl Inner {
         self.thread_opens.cancel();
         *self.live() = Some(Live {
             signed_in,
+            place,
             watch,
             sync: Arc::new(sync),
             sync_status,

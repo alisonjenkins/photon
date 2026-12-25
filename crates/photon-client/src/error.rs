@@ -182,6 +182,9 @@ pub enum OAuthSignInError {
         #[source]
         source: matrix_sdk::Error,
     },
+    /// The older browser sign-in came back without what it is for.
+    #[error("the page of {homeserver} sent no login token")]
+    NoLoginToken { homeserver: String },
     #[error("the sign-in at {homeserver} left the client without a session")]
     NoSession { homeserver: String },
     #[error("keeping the session of {user_id} in the secret store")]

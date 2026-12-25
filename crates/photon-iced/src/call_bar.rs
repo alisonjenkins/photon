@@ -35,10 +35,14 @@ pub enum CallBarMsg {
     Start(CallKind),
     Leave,
     ToggleMicrophone,
+    /// Send away those who ask this user to mute.
+    DismissMuteAsk,
     ToggleDeafen,
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
     ToggleShare,
+    /// Share the sound at this place in [`CallVm::share_sounds`], with no picture.
+    ShareSound(usize),
     /// Send all of the live share again.
     ShareAll,
     /// Mark a part of the live share, or start a share of a part.
@@ -84,7 +88,7 @@ pub enum BarMenu {
     Reactions,
     /// Why this device is silent: it is the user's second one in the call. Opens by itself.
     SecondDevice,
-    /// How much of a screen to share.
+    /// How much of a screen to share, or which sound alone.
     Share,
     /// The sounds to play into the call.
     Soundboard,
@@ -96,7 +100,8 @@ pub enum BarMenu {
 pub const MICROPHONE_MENU: &str = "call-bar-microphone-menu";
 /// The ▾ beside the camera, which opens its backgrounds.
 pub const BACKGROUND_MENU: &str = "call-bar-background-menu";
-/// The ▾ beside the share button, which opens how much of a screen to share.
+/// The ▾ beside the share button, which opens how much of a screen to share, and the sounds
+/// to share with no picture.
 pub const SHARE_MENU: &str = "call-bar-share-menu";
 
 /// What the camera's background menu calls [`BackgroundPick::Brighten`].
@@ -402,7 +407,7 @@ pub fn view<'a>(
     let stream = sharing_stream(call);
     let open_card = |which: BarMenu| open_card(which, menu, voice, camera);
     let mut controls = row![with_menu(
-        mic(call, voice, keys),
+        crate::mute_ask::over(mic(call, voice, keys), &call.mute_asks),
         voice.map(|_| (BarMenu::Microphone, MICROPHONE_MENU)),
         open_card(BarMenu::Microphone),
     )]
@@ -426,8 +431,10 @@ pub fn view<'a>(
         };
         let share = key_tip(share, keys, Action::ToggleScreenShare);
         let card = (menu == Some(BarMenu::Share))
-            .then(|| menu_card("Share", crate::share_part::menu(call)));
-        controls = controls.push(with_menu(share, Some((BarMenu::Share, SHARE_MENU)), card));
+            .then(|| crate::share_sound::menu(call, menu_card("Share", crate::share_part::menu(call))));
+        // A sound shared by itself has nothing to cut.
+        let caret = (!crate::share_sound::is_live(call)).then_some((BarMenu::Share, SHARE_MENU));
+        controls = controls.push(with_menu(share, caret, card));
     }
     controls = controls.extend(obs_share(call, stream));
     controls = controls.extend(call.local_share.iter().flat_map(share_controls));
@@ -530,7 +537,8 @@ fn obs_share<'a>(call: &CallVm, stream: bool) -> Option<Element<'a, Message>> {
     })
 }
 
-/// The controls of a live share: pausing it, its audio, when there is a choice, and following the tab.
+/// The controls of a live share: pausing it, its audio, when there is a choice, and following
+/// the tab where there is a picture of one.
 fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
     let audio = share.audio_can_change.then(|| {
         control(
@@ -546,12 +554,13 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
         ("Follow active tab", Style::Quiet)
     };
     let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
+    let follow = (share.video != SharedVideo::SoundOnly).then_some(follow);
     let pause = if share.flow == ShareFlow::Paused {
         control(Icon::Play, "Resume share", CallBarMsg::TogglePauseShare, Style::On)
     } else {
         control(Icon::Pause, "Pause share", CallBarMsg::TogglePauseShare, Style::Quiet)
     };
-    std::iter::once(pause).chain(audio).chain([follow]).collect()
+    std::iter::once(pause).chain(audio).chain(follow).collect()
 }
 
 /// How many people watch the own share, and who on hover. It is there from the start of the
