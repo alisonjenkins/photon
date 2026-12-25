@@ -193,7 +193,7 @@ pub fn said(file: &[u8]) -> MediaDetails {
         time(lasts, scale).filter(|length| lasts != unknown && !length.is_zero())
     });
     let tracks = || movie.boxes().filter(|(name, _)| *name == *b"trak");
-    // One written bit by bit says it nowhere: it lasts until its last picture or sound.
+    // One written bit by bit says too little, or nothing: it lasts until its last fragment.
     let last = || {
         let last_of = |track: Bytes<'_>| {
             let scale = scale_of(track.at(&[b"mdia", b"mdhd"])?)?;
@@ -206,7 +206,7 @@ pub fn said(file: &[u8]) -> MediaDetails {
     };
     MediaDetails {
         size: tracks().find_map(|(_, track)| size_of(track)),
-        length: length.or_else(last),
+        length: length.max(last()),
     }
 }
 

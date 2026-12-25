@@ -183,7 +183,6 @@ pub(super) fn add(
 mod tests {
     use photon_platform::video_player::VideoClip;
 
-    use super::*;
     use crate::mp4::read;
     use crate::mp4::said;
 
@@ -232,6 +231,9 @@ mod tests {
         let length = said(FRAGMENTS).length.expect("a length");
         assert!((1_200..1_400).contains(&length.as_millis()), "{length:?}");
         assert_eq!(said(FRAGMENTS).size, Some((128, 72)));
+        // This one only knows of its first half.
+        let length = said(LATE).length.expect("a length");
+        assert!((1_100..1_300).contains(&length.as_millis()), "{length:?}");
     }
 
     /// Whatever a file says, no piece lies outside it and reading it ends.
