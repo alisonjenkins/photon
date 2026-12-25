@@ -137,10 +137,16 @@ pub enum CallStatus {
 
 /// One other person's device in the call.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is an independent fact about one person"
+)]
 pub struct ParticipantRow {
     pub user: UserId,
     pub speaking: bool,
     pub microphone_muted: bool,
+    /// They hear nobody, by their client's own word; only Photon says so.
+    pub deafened: bool,
     /// Their microphone is tuned for music (spec 020), so the GUI can show a Music badge.
     pub music: bool,
     /// How their connection to the call holds up; this user's own on their row.
@@ -295,6 +301,8 @@ pub struct CallVm {
     pub volumes: Arc<[(UserId, Volume)]>,
     /// Whole minutes since the first person joined the call; `None` until it is up here.
     pub minutes: Option<u64>,
+    /// What the call is about, as someone in it wrote.
+    pub topic: Option<Arc<str>>,
 }
 
 impl CallVm {
@@ -441,6 +449,9 @@ pub trait CallApi: Sized {
     /// Hear nobody and mute the microphone, or hear everybody again and put the microphone
     /// back as it was. Unmuting the microphone while deafened ends that as well.
     fn set_deafened(&self, call: &Call<Joined>, deafened: bool);
+
+    /// Say what the call is about, for everyone in it; empty takes it away.
+    fn set_call_topic(&self, call: &Call<Joined>, topic: &str);
 
     fn set_camera_on(&self, call: &Call<Joined>, on: bool);
 

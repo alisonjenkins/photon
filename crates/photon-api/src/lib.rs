@@ -6,6 +6,7 @@
 pub mod accent;
 pub mod account_notify;
 pub mod actions;
+pub mod addresses;
 pub mod call_log;
 pub mod call_reactions;
 pub mod call_trust;
@@ -71,6 +72,7 @@ pub mod quote;
 pub mod recording;
 pub mod removed;
 pub mod report;
+pub mod ring_ask;
 pub mod ring_in;
 pub mod ringing;
 pub mod room_access;

@@ -5,6 +5,7 @@
 //! listed below in alphabetical order.
 
 mod account_notify;
+mod addresses;
 mod call_log;
 mod call_reactions;
 mod call_trust;
@@ -54,6 +55,7 @@ mod profiles;
 mod recording;
 mod removed;
 mod report;
+mod ring_ask;
 mod ring_in;
 mod ringing;
 mod room_files;

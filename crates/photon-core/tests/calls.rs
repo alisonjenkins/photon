@@ -65,6 +65,10 @@ impl CallApi for Fake {
         self.core.set_microphone_muted(call, muted);
     }
 
+    fn set_call_topic(&self, call: &Call<Joined>, topic: &str) {
+        self.core.set_call_topic(call, topic);
+    }
+
     fn set_camera_on(&self, call: &Call<Joined>, on: bool) {
         self.core.set_camera_on(call, on);
     }

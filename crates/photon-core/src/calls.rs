@@ -47,6 +47,7 @@ use crate::speakers::SpeakerChoice;
 use crate::sounds::call::sound_of;
 use crate::sounds::synth;
 use crate::voice::VoiceControl;
+use crate::call::topic::TopicControl;
 
 /// What a running call reports beyond [`CallVm`], and how often it changed.
 #[derive(Debug, Default)]
@@ -116,6 +117,8 @@ pub struct CallShared {
     video_quality: Arc<VideoQualityControl>,
     /// The voice choices every call's microphone follows.
     voice: Arc<VoiceControl>,
+    /// What the running call is about.
+    topic: Arc<TopicControl>,
     /// The backdrop every call's camera follows.
     camera_effects: Arc<CameraEffectControl>,
 }
@@ -187,6 +190,7 @@ impl CallShared {
                 .map(|page| Arc::clone(page.quality()))
                 .unwrap_or_default(),
             voice,
+            topic: Arc::default(),
             camera_effects,
             page,
         }
@@ -213,6 +217,12 @@ impl CallShared {
     /// Whether the user asked to be told when they talk while muted.
     pub(crate) fn overhears_muted(&self) -> bool {
         self.page.as_ref().is_some_and(|page| page.overhears_muted())
+    }
+
+    /// What the running call is about: this device's membership is sent with it.
+    #[must_use]
+    pub const fn topic(&self) -> &Arc<TopicControl> {
+        &self.topic
     }
 
     /// The backdrop each call's camera follows: the media pipeline is started with it, and
@@ -730,6 +740,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         own_camera: own_camera_of(&detail.tiles),
         volumes: volumes_of(&detail.remote),
         minutes: detail.minutes,
+        topic: detail.topic.as_deref().map(Arc::from),
     }
 }
 
@@ -908,6 +919,11 @@ fn participants_of(detail: &CallDetail) -> Arc<[ParticipantRow]> {
             user: UserId::new(device.user_id.as_str()),
             speaking: detail.speaking.user_is_speaking(&device.user_id),
             microphone_muted: detail.mic_muted.user_is_muted(&device.user_id),
+            deafened: if detail.members.own.as_ref() == Some(device) {
+                detail.controls.deafened
+            } else {
+                detail.deafened.contains(&device.user_id)
+            },
             music: detail.music.contains(&device.user_id),
             connection: detail.weak_links.of_user(&device.user_id),
         });
@@ -1093,6 +1109,7 @@ mod tests {
             user: UserId::new(user),
             speaking,
             microphone_muted,
+            deafened: false,
             music: false,
             connection: LinkQuality::Fine,
         };

@@ -12,6 +12,8 @@ use photon_platform::call_media::SfuAddress;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
+use crate::topic::CallTopic;
+
 /// Lifetime assumed when a legacy membership carries no `expires`: four hours, the value the
 /// capture shows Element Call 0.29.0 sending (`A[48]`).
 pub const DEFAULT_EXPIRES_MS: u64 = 14_400_000;
@@ -115,6 +117,8 @@ pub struct Membership {
     pub expires_ms: Option<u64>,
     pub intent: Option<String>,
     pub transports: Vec<Transport>,
+    /// What the device says the call is about.
+    pub topic: Option<CallTopic>,
     /// `membershipID` (legacy forms) or `member.id` (sticky forms), when sent.
     pub member_id: Option<String>,
     /// The device says it is sending music ([`crate::namespace::music_field`]).
@@ -341,6 +345,7 @@ pub fn parse_member_event(ev: &StateEvent<'_>) -> Result<Parsed, MembershipError
         expires_ms,
         intent,
         transports,
+        topic: CallTopic::of(ev.content),
         member_id,
         music: ev
             .content

@@ -41,6 +41,8 @@ pub enum CallControlRequest {
     /// Hear nobody and mute the microphone, or hear everybody again and put the microphone
     /// back as it was.
     SetDeafened(bool),
+    /// Say what the call is about; empty takes it away.
+    SetTopic(String),
     SetCameraOn(bool),
     /// `None` is the system default input.
     ChangeMicrophone(Option<String>),
@@ -994,9 +996,9 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 session.set_camera_views(views);
                 Ok(())
             }
-            // The call owner runs it against the session (`CallSession::network_changed`);
+            // The call owner runs these (`CallSession::network_changed`, `TopicControl::set`);
             // there is nothing for the controls themselves to do.
-            CallControlRequest::NetworkChanged => Ok(()),
+            CallControlRequest::NetworkChanged | CallControlRequest::SetTopic(_) => Ok(()),
             CallControlRequest::Leave => return self.leave(session, now).await.map(Some),
         }
         .map(|()| None)

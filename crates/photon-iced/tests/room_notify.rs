@@ -3,9 +3,11 @@
 
 mod support;
 
+use photon_api::room_info::RoomInfoApi;
+use photon_api::room_notify::{AlertSound, RoomAlerts};
 use photon_client::fake::{FakeClient, Operation};
 use photon_core::FakeCore;
-use photon_iced::room_info::RoomInfoMsg;
+use photon_iced::room_info::{ON_THIS_COMPUTER, RoomInfoMsg};
 use photon_iced::shell::{Message, Shell};
 use support::{click, client, room, send, shell, shows};
 
@@ -47,4 +49,21 @@ fn a_refused_choice_is_said_and_a_kept_one_is_not() {
     assert!(!shows(&shell, FAILED));
     send(&mut shell, Message::RoomInfo(RoomInfoMsg::Read(true)));
     assert!(!shows(&shell, FAILED));
+}
+
+#[test]
+fn how_the_room_alerts_is_kept_and_hidden_while_it_is_muted() {
+    let (mut shell, _) = in_general();
+    let chosen = RoomAlerts {
+        pop_ups: false,
+        sound: AlertSound::Never,
+    };
+    send(&mut shell, Message::RoomInfo(RoomInfoMsg::Alerts(chosen)));
+    let panel = shell.core().room_info().snapshot();
+    let alerts = panel.as_ref().as_ref().map(|panel| panel.alerts);
+    assert_eq!(alerts, Some(chosen));
+
+    assert!(shows(&shell, ON_THIS_COMPUTER));
+    click(&mut shell, "Mute");
+    assert!(!shows(&shell, ON_THIS_COMPUTER), "a muted room has nothing to tell");
 }
