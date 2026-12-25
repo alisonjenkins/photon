@@ -2,10 +2,12 @@
 
 use crate::Core;
 use crate::client_port::RoomsPort;
+use crate::room_alerts;
 use crate::room_info::Follow;
 use futures_util::future::Abortable;
 use photon_api::Observable;
 use photon_api::RoomId;
+use photon_api::addresses::AddressesVm;
 use photon_api::edit_room::RoomEditPowers;
 use photon_api::invite::InviteState;
 use photon_api::join_requests::JoinRequestsVm;
@@ -39,6 +41,7 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
             access: None,
             spaces: Arc::default(),
             rules: Arc::default(),
+            addresses: AddressesVm::default(),
             people: None,
             bots: 0,
             direct: row.kind == RoomKind::Direct,
@@ -53,6 +56,7 @@ impl<P: RoomsPort> RoomInfoApi for Core<P> {
             notify: None,
             notify_saving: false,
             notify_failed: false,
+            alerts: room_alerts::of(&self.settings, &room),
             room,
         });
         let shared = Arc::clone(&self.room_info);

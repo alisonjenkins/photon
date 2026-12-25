@@ -4,9 +4,11 @@
 
 use emojis::SkinTone;
 use photon_api::accent::Accent;
+use photon_api::emoji::QUICK_REACTIONS;
 use photon_api::settings::{Appearance, Edit, PageInfo, Row};
 use serde::{Deserialize, Serialize};
 
+use crate::own_reactions::OwnReactions;
 use crate::present::HiddenNotices;
 use crate::settings::{Applied, Setting, SettingsPage, SettingsService};
 
@@ -22,6 +24,7 @@ const COMPACT: &str = "compact";
 const DELETED: &str = "deleted";
 const ENTER_SENDS: &str = "enter-sends";
 const JOINS: &str = "joins";
+const OWN_REACTIONS: &str = "own-reactions";
 const NAME_COLOURS: &str = "name-colours";
 const PROFILES: &str = "profile-changes";
 const SKIN_TONE: &str = "skin-tone";
@@ -65,6 +68,8 @@ pub struct AppearancePrefs {
     pub show_deleted: bool,
     /// Each person's name has their own colour.
     pub name_colours: bool,
+    /// The reactions that a message always offers first.
+    pub own_reactions: OwnReactions,
     /// Enter sends the message being written, rather than adding a line to it.
     pub enter_sends: bool,
     /// Show people joining and leaving a room.
@@ -86,6 +91,7 @@ impl Default for AppearancePrefs {
             compact: Appearance::default().compact,
             show_deleted: true,
             name_colours: Appearance::default().name_colours,
+            own_reactions: OwnReactions::default(),
             enter_sends: Appearance::default().enter_sends,
             show_joins: true,
             show_profile_changes: true,
@@ -136,6 +142,12 @@ pub fn skin_tone(settings: &SettingsService) -> SkinTone {
     TONES
         .get(prefs.tone())
         .map_or(SkinTone::Default, |(tone, _)| *tone)
+}
+
+/// The reactions that `settings` offer before any others.
+pub fn own_reactions(settings: &SettingsService) -> OwnReactions {
+    let prefs = settings.value::<AppearancePrefs>().unwrap_or_default();
+    prefs.own_reactions
 }
 
 /// The changes in a room that `settings` leave out.
@@ -195,6 +207,13 @@ impl SettingsPage for AppearancePrefs {
                 self.tone(),
             )
             .hint("For emoji you pick from the list or type by name."),
+            Row::text(
+                OWN_REACTIONS,
+                "My quick reactions",
+                self.own_reactions.text(),
+                QUICK_REACTIONS.join(" "),
+            )
+            .hint("Up to six emoji that a message always offers first, typed or as names such as :rocket:. The other places go to the ones used last."),
             Row::toggle(DELETED, "Show deleted messages", self.show_deleted)
                 .hint("As a line in their place. One with replies in a thread shows either way."),
             Row::toggle(UNKNOWN, "Show what Photon does not know", self.show_unknown)
@@ -221,6 +240,9 @@ impl SettingsPage for AppearancePrefs {
             (PROFILES, Edit::Toggle(show)) => Applied::of(&mut self.show_profile_changes, *show),
             (SKIN_TONE, Edit::Choose(index)) if *index < TONES.len() => {
                 Applied::of(&mut self.skin_tone, *index)
+            }
+            (OWN_REACTIONS, Edit::Text(typed)) => {
+                Applied::of(&mut self.own_reactions, OwnReactions::typed(typed))
             }
             (DELETED, Edit::Toggle(show)) => Applied::of(&mut self.show_deleted, *show),
             (UNKNOWN, Edit::Toggle(show)) => Applied::of(&mut self.show_unknown, *show),

@@ -25,7 +25,7 @@ use photon_api::rooms::{
 };
 use photon_api::room_menu::RoomTag;
 use photon_api::sounds::SoundId;
-use photon_api::timeline::{NotificationKind, NotificationVm};
+use photon_api::timeline::NotificationVm;
 use photon_api::{Observable, ObservableList, RoomId, UserId};
 
 use photon_api::rooms::RoomsApi;
@@ -908,16 +908,12 @@ impl<P: RoomsPort> RoomsApi for Core<P> {
         let notices = self
             .rooms
             .poll(|| self.port.poll_room_list(), reading.as_deref());
-        let mentioned = notices
-            .iter()
-            .any(|notice| {
-                notice.kind == NotificationKind::Mention && !self.events.snoozer().holds(notice)
-            });
+        let heard = notices.iter().any(|notice| self.events.is_heard(notice));
         for notice in notices {
             self.events.notify(notice);
         }
-        // However many mentions came in at once, one sound.
-        if mentioned {
+        // However many messages came in at once, one sound.
+        if heard {
             self.events.play(SoundId::Mention);
         }
         self.tell_reactions(reading.as_deref());
