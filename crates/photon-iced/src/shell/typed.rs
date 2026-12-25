@@ -57,6 +57,7 @@ impl<C: PhotonCore> Shell<C> {
     fn can_type(&self, window: window::Id) -> bool {
         matches!(self.session, Held::SignedIn(_))
             && self.guarded.is_none()
+            && self.gui.call.windows().call() != Some(window)
             && self.gui.call.window_view(window).is_none()
             && self.gui.composer_on_screen()
     }
