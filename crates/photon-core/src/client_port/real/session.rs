@@ -26,15 +26,19 @@ impl SessionPort for RealPort {
     ) -> BoxFuture<'static, Result<FoundServer, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let proxy = inner.proxy().await?;
-            find_server_through(&proxy, &server)
+            let connection = inner.connection().await?;
+            find_server_through(&connection, &server)
                 .await
                 .map_err(|error| match error {
                     FindServerError::NotSecure { .. } => ClientPortError::HomeserverNotSecure,
                     FindServerError::NotFound { .. } | FindServerError::Connection(_) => {
                         let source = cause(&error);
                         let homeserver = server;
-                        through(&proxy, ClientPortError::Homeserver { homeserver, source })
+                        over(
+                            &connection,
+                            &error,
+                            ClientPortError::Homeserver { homeserver, source },
+                        )
                     }
                 })
         })
@@ -51,7 +55,7 @@ impl SessionPort for RealPort {
     ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let proxy = inner.proxy().await?;
+            let connection = inner.connection().await?;
             let place = inner.places.current();
             let credentials = PasswordCredentials {
                 homeserver: &request.homeserver,
@@ -59,14 +63,14 @@ impl SessionPort for RealPort {
                 password: request.password.expose(),
             };
             let signed_in = sign_in_with_password_through(
-                &proxy,
+                &connection,
                 &credentials,
                 &inner.config.device_name,
                 &*place.secrets,
                 &place.store,
             )
             .await
-            .map_err(|error| through(&proxy, map_sign_in(&error)))?;
+            .map_err(|error| over(&connection, &error, map_sign_in(&error)))?;
             // The password has done its job; zero it before the slower sync start.
             drop(request);
             inner.carry_over(&signed_in, &place).await;
@@ -80,7 +84,7 @@ impl SessionPort for RealPort {
     ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let proxy = inner.proxy().await?;
+            let connection = inner.connection().await?;
             let place = inner.places.current();
             let oauth = OAuthSignInRequest {
                 homeserver: &request.homeserver,
@@ -90,14 +94,14 @@ impl SessionPort for RealPort {
                 create_account: request.create_account,
             };
             let signed_in = sign_in_with_oauth_through(
-                &proxy,
+                &connection,
                 &oauth,
                 |url| crate::runtime::open_in_browser(url.as_str()).map_err(Into::into),
                 &*place.secrets,
                 &place.store,
             )
             .await
-            .map_err(|error| through(&proxy, map_sso(&error)))?;
+            .map_err(|error| over(&connection, &error, map_sso(&error)))?;
             inner.carry_over(&signed_in, &place).await;
             inner.go_live(signed_in, place).await
         })
@@ -111,7 +115,7 @@ impl SessionPort for RealPort {
     ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let proxy = inner.proxy().await?;
+            let connection = inner.connection().await?;
             let place = inner.places.current();
             let request = PhoneSignInRequest {
                 homeserver: &homeserver,
@@ -121,7 +125,7 @@ impl SessionPort for RealPort {
             let secrets = &*place.secrets;
             let store = &place.store;
             let signed_in =
-                sign_in_with_phone_through(&proxy, &request, steps, digits, secrets, store)
+                sign_in_with_phone_through(&connection, &request, steps, digits, secrets, store)
                     .await
                     .map_err(|error| {
                         let refusal = error.refusal();
@@ -129,7 +133,7 @@ impl SessionPort for RealPort {
                             || phone_failed(&error),
                             |_| not_signed_in(&homeserver, refusal, &error),
                         );
-                        through(&proxy, failed)
+                        over(&connection, &error, failed)
                     })?;
             inner.carry_over(&signed_in, &place).await;
             inner.go_live(signed_in, place).await
@@ -145,15 +149,15 @@ impl SessionPort for RealPort {
                 return inner.sync(account.signed_in, account.watch, place).await;
             }
             let meta = saved_meta(place.session_file.as_ref())?;
-            let proxy = inner.proxy().await?;
+            let connection = inner.connection().await?;
             let signed_in = SignedIn::restore_through(
-                &proxy,
+                &connection,
                 meta,
                 &*place.secrets,
                 &place.store,
             )
             .await
-            .map_err(|error| through(&proxy, map_restore(&error)))?;
+            .map_err(|error| over(&connection, &error, map_restore(&error)))?;
             inner.go_live(signed_in, place).await
         })
     }

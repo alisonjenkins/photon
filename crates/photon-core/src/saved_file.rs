@@ -35,12 +35,12 @@ pub fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf
 }
 
 /// An empty file in `dir` under `name`, or the first free variant of it, open to write, and
-/// where it is.
+/// where it is. Only this computer's user may read it.
 ///
 /// # Errors
 /// As [`write_new`].
-pub fn create_new(dir: &Path, name: &str) -> io::Result<(File, PathBuf)> {
-    create_as(dir, name, 0o644)
+pub fn create_private(dir: &Path, name: &str) -> io::Result<(File, PathBuf)> {
+    create_as(dir, name, 0o600)
 }
 
 fn write_as(dir: &Path, name: &str, bytes: &[u8], mode: u32) -> io::Result<PathBuf> {
