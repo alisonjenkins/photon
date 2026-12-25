@@ -5,13 +5,22 @@
 
 mod support;
 
+use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::ignore::IgnoreApi;
+use photon_api::rooms::RoomOpenState;
+use photon_api::rooms::RoomsApi;
+use photon_api::rooms::RoomsFailure;
+use photon_api::session::Session;
 use photon_api::session::SessionApi;
+use photon_api::session::SignedIn;
 use photon_api::settings::SettingsApi;
+use photon_client::Membership;
+use photon_client::RoomSummary;
+use photon_client::fake::FakeClient;
 use photon_client::fake::Operation;
 use photon_core::FakeCore;
-use support::{block_on, fake_client, signed_in_core};
+use support::{block_on, fake_client, room_summary, signed_in_core};
 
 const EVE: &str = "@eve:example.org";
 
@@ -80,4 +89,89 @@ fn the_row_of_ignored_people_shows_once_a_gui_asks_for_them() {
     assert!(!shown());
     block_on(core.read_ignored(&session));
     assert!(shown());
+}
+
+fn invite(room_id: &str) -> RoomSummary {
+    let mut room = room_summary(room_id);
+    room.membership = Membership::Invited;
+    room
+}
+
+/// Eve sent two invites and Bob one; Eve's first is open.
+fn invited() -> (FakeClient, FakeCore, Session<SignedIn>) {
+    let client = fake_client()
+        .with_room(invite("!a:example.org"), Vec::new())
+        .with_room(invite("!b:example.org"), Vec::new())
+        .with_room(invite("!c:example.org"), Vec::new())
+        .with_inviter("!a:example.org", EVE, None)
+        .with_inviter("!b:example.org", "@bob:example.org", None)
+        .with_inviter("!c:example.org", EVE, None);
+    let (core, session) = signed_in_core(&client);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    block_on(core.open_room(&session, RoomId::new("!a:example.org"))).expect("the card opens");
+    (client, core, session)
+}
+
+fn listed(core: &FakeCore) -> Vec<String> {
+    let rooms = core.room_list().snapshot();
+    rooms.iter().map(|room| room.id.to_string()).collect()
+}
+
+#[test]
+fn refusing_someones_invites_ignores_them_and_leaves_other_peoples() {
+    let (client, core, session) = invited();
+    let refused = core.refuse_invites_from(&session, UserId::new(EVE));
+    let second = core.refuse_invites_from(&session, UserId::new(EVE));
+    assert_eq!(block_on(second), Err(RoomsFailure::Busy));
+    assert_eq!(block_on(refused), Ok(()));
+
+    assert_eq!(ignored(&core), Some(vec![EVE.to_owned()]));
+    assert!(client.invites_from(EVE).is_empty());
+    assert!(listed(&core).contains(&"!b:example.org".to_owned()));
+    assert!(!listed(&core).contains(&"!c:example.org".to_owned()));
+    let rooms = core.rooms().snapshot();
+    assert_eq!(rooms.open, RoomOpenState::Idle);
+    assert!(!rooms.invite.busy);
+}
+
+#[test]
+fn invites_stay_when_their_sender_cannot_be_ignored() {
+    let (client, core, session) = invited();
+    client.fail_next(Operation::SetIgnored, "secret-internal-detail");
+    let refused = block_on(core.refuse_invites_from(&session, UserId::new(EVE)));
+
+    assert!(refused.is_err());
+    assert_eq!(client.invites_from(EVE).len(), 2);
+    let rooms = core.rooms().snapshot();
+    assert_eq!(rooms.invite.failure, refused.err());
+    assert!(matches!(rooms.open, RoomOpenState::Invited { .. }));
+    assert!(!rooms.invite.busy);
+}
+
+#[test]
+fn one_invite_that_cannot_be_declined_does_not_keep_the_others() {
+    let (client, core, session) = invited();
+    client.fail_next(Operation::DeclineInvite, "secret-internal-detail");
+    let refused = block_on(core.refuse_invites_from(&session, UserId::new(EVE)));
+
+    assert!(refused.is_err());
+    assert_eq!(client.invites_from(EVE).len(), 1);
+    assert_eq!(core.rooms().snapshot().invite.failure, refused.err());
+
+    let again = block_on(core.refuse_invites_from(&session, UserId::new(EVE)));
+    assert_eq!(again, Ok(()));
+    assert!(client.invites_from(EVE).is_empty());
+}
+
+#[test]
+fn a_change_of_who_is_ignored_keeps_invites_from_being_refused() {
+    let (client, core, session) = invited();
+    let change = core.set_ignored(&session, UserId::new("@bob:example.org"), true);
+    let refused = block_on(core.refuse_invites_from(&session, UserId::new(EVE)));
+
+    assert_eq!(refused, Err(RoomsFailure::Busy));
+    assert!(!core.rooms().snapshot().invite.busy);
+    assert_eq!(client.invites_from(EVE).len(), 2);
+    drop(change);
 }

@@ -642,6 +642,14 @@ impl RoomsShared {
         });
     }
 
+    /// Turning down every invite from one person ended.
+    pub fn end_refusal(&self, failure: Option<RoomsFailure>) {
+        self.edit_vm(|vm| {
+            vm.invite.busy = false;
+            vm.invite.failure = failure;
+        });
+    }
+
     /// Show what the account just set about `room`, before a sync reports it.
     pub fn mark(&self, room: &RoomId, change: impl FnOnce(&mut RoomMarks)) {
         self.edit_rooms(|rooms| {

@@ -2,18 +2,22 @@
 
 use crate::Core;
 use crate::client_port::ProfilesPort;
+use crate::client_port::RoomsPort;
+use crate::rooms::RoomsShared;
 use crate::rooms::failure_of;
 use photon_api::Observable;
+use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::ignore::IgnoreApi;
 use photon_api::ignore::IgnoredVm;
+use photon_api::rooms::RoomsFailure;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use std::sync::Arc;
 use tracing::Instrument;
 
-impl<P: ProfilesPort> IgnoreApi for Core<P> {
+impl<P: ProfilesPort + RoomsPort + Clone + Send + Sync + 'static> IgnoreApi for Core<P> {
     fn ignored(&self) -> &Observable<IgnoredVm> {
         self.ignore.vm()
     }
@@ -60,4 +64,54 @@ impl<P: ProfilesPort> IgnoreApi for Core<P> {
             .instrument(tracing::info_span!("ignore.set", ignored)),
         ))
     }
+
+    fn refuse_invites_from(
+        &self,
+        session: &Session<SignedIn>,
+        user: UserId,
+    ) -> BoxFuture<Result<(), RoomsFailure>> {
+        let rooms = Arc::clone(&self.rooms);
+        if !rooms.begin_invite(false) {
+            return Box::pin(std::future::ready(Err(RoomsFailure::Busy)));
+        }
+        let Some(ignore) = self.set_ignored(session, user.clone(), true) else {
+            rooms.end_refusal(Some(RoomsFailure::Busy));
+            return Box::pin(std::future::ready(Err(RoomsFailure::Busy)));
+        };
+        let ignored = Arc::clone(&self.ignore);
+        let port = self.port.clone();
+        Box::pin(
+            async move {
+                ignore.await;
+                let shown = ignored.vm().snapshot();
+                let mut failure = shown.failure.clone();
+                if shown.ignores(&user) == Some(true) {
+                    failure = refuse_all(&port, &rooms, &user).await;
+                }
+                rooms.end_refusal(failure.clone());
+                failure.map_or(Ok(()), Err)
+            }
+            .instrument(tracing::info_span!("ignore.refuse_invites")),
+        )
+    }
+}
+
+/// Turn down every invite from `user`, and say what kept one from being turned down, if anything.
+async fn refuse_all<P: RoomsPort>(
+    port: &P,
+    rooms: &RoomsShared,
+    user: &UserId,
+) -> Option<RoomsFailure> {
+    let invites = match port.invites_from(user.to_string()).await {
+        Ok(invites) => invites,
+        Err(error) => return Some(failure_of(&error, "Reading the invites")),
+    };
+    let mut failure = None;
+    for invite in invites {
+        match port.decline_invite(invite.clone()).await {
+            Ok(()) => rooms.left(&RoomId::new(invite)),
+            Err(error) => failure = Some(failure_of(&error, "Declining the invite")),
+        }
+    }
+    failure
 }

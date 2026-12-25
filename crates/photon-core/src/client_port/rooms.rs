@@ -557,6 +557,20 @@ pub trait RoomsPort {
         Box::pin(async { Ok(None) })
     }
 
+    /// The ids of the rooms `user_id` invited the account to and that wait for an answer, from
+    /// what this device knows.
+    fn invites_from(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        drop(user_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the invites",
+            })
+        })
+    }
+
     /// Join the room `room_id` the account is invited to. The room list reports the new
     /// membership through [`Self::poll_room_list`].
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
@@ -827,6 +841,13 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         room_id: String,
     ) -> BoxFuture<'static, Result<Option<Inviter>, ClientPortError>> {
         (**self).inviter(room_id)
+    }
+
+    fn invites_from(
+        &self,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        (**self).invites_from(user_id)
     }
 
     fn accept_invite(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
