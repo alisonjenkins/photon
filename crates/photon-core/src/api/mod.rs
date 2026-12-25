@@ -104,6 +104,7 @@ mod thread_window;
 mod unread_from;
 mod unreadable;
 mod voice;
+mod video_recording;
 mod videos;
 mod voice_messages;
 mod voice_recording;

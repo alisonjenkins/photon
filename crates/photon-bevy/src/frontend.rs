@@ -444,6 +444,7 @@ impl Frontend for BevyFrontend {
             | UserAction::PlayVideo
             | UserAction::WriteOutVoice
             | UserAction::PlayVoice
+            | UserAction::RecordVideo
             | UserAction::RecordVoice
             | UserAction::ReadFile
             | UserAction::AskForKey

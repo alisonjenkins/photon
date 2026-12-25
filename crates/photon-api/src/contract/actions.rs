@@ -190,6 +190,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::CopyCode
         | UserAction::CopyMessages
         | UserAction::ReadAloud
+        | UserAction::RecordVideo
         | UserAction::RecordVoice
         | UserAction::RevealSpoiler
         | UserAction::PutOffKeyCheck

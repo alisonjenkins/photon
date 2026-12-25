@@ -84,6 +84,7 @@ impl<P> Core<P> {
         self.ringing.offer_cut_off(None);
         self.outgoing.over();
         drop(self.device_check.close());
+        self.media.films.discard();
     }
 }
 

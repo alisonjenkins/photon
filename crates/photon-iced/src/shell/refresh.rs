@@ -17,6 +17,7 @@ use photon_api::encryption::direct_person;
 use photon_api::frontend::CallView;
 use photon_api::frontend::CameraEffectsView;
 use photon_api::frontend::DeviceCheckView;
+use photon_api::video_recording::FilmSource;
 use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
@@ -125,6 +126,7 @@ pub(super) struct Shown {
     timeline: Seen<(u64, u64)>,
     together: Seen,
     vault: Seen,
+    video_recording: Seen,
     videos: Seen,
     voice: Seen,
     voice_messages: Seen,
@@ -244,6 +246,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_together();
         self.show_covers();
         self.show_vault();
+        self.show_video_recording();
         self.show_videos();
         self.show_voice();
         self.show_voice_messages();
@@ -1093,6 +1096,21 @@ impl<C: PhotonCore> Shell<C> {
         let voice = self.core.voice();
         if self.shown.voice.moved(voice.version()) {
             self.gui.voice().show_voice(&voice.snapshot());
+        }
+    }
+
+    fn show_video_recording(&mut self) {
+        let recording = self.core.video_recording();
+        let area = &mut self.gui.video_recording;
+        let sources = [FilmSource::Camera, FilmSource::Screen].into_iter();
+        area.sources = sources.filter(|from| self.core.records_video(*from)).collect();
+        if self.shown.video_recording.moved(recording.version()) {
+            area.show(recording.snapshot().as_ref().as_ref());
+        }
+        // The camera never records for a chat that is not on screen.
+        if area.films_for_another(self.gui.composer.draft()) {
+            tracing::info!("another chat is on screen; the camera stops");
+            self.core.stop_video();
         }
     }
 

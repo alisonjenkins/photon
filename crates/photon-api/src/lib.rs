@@ -137,6 +137,7 @@ pub mod unreadable;
 pub mod vault;
 pub mod verification_ended;
 pub mod voice;
+pub mod video_recording;
 pub mod videos;
 pub mod voice_messages;
 pub mod voice_recording;

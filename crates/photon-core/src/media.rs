@@ -27,6 +27,7 @@ use crate::picture::decode_bounded;
 use crate::saved_file::{OpenFile, saving_line, write_new};
 use crate::clip_in_hand::ClipInHand;
 use crate::videos::Videos;
+use crate::video_recording::VideoRecorder;
 use crate::voice_recording::VoiceRecorder;
 use crate::voice_texts::VoiceTexts;
 use crate::{Core, request_ui_wake};
@@ -64,6 +65,7 @@ struct Files {
 /// What the media area keeps: the pictures a GUI holds and where files are saved.
 pub struct MediaShared {
     downloads: Arc<Downloads>,
+    pub(crate) films: Arc<VideoRecorder>,
     pub(crate) videos: Videos,
     pub(crate) voice: Arc<ClipInHand<VoiceClip>>,
     pub(crate) recorder: Arc<VoiceRecorder>,
@@ -90,6 +92,7 @@ impl Default for MediaShared {
     fn default() -> Self {
         Self {
             downloads: Arc::default(),
+            films: Arc::default(),
             videos: Videos::default(),
             voice: Arc::default(),
             recorder: Arc::default(),
