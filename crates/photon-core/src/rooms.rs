@@ -765,6 +765,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
         },
         archived: summary.marks.archived,
         own_section: summary.marks.own_section.as_deref().map(Arc::from),
+        place: summary.marks.place,
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
         call_kind: match summary.call_intent {

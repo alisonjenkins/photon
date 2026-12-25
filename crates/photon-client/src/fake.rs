@@ -2533,7 +2533,23 @@ impl FakeClient {
         room_id: &str,
         section: Option<String>,
     ) -> Result<(), FakeError> {
-        self.mark(Operation::TagRoom, room_id, |marks| marks.own_section = section)
+        self.mark(Operation::TagRoom, room_id, |marks| {
+            marks.own_section = section;
+            marks.place = None;
+        })
+    }
+
+    /// Put `room_id` at `place` under its heading.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn place_room(
+        &self,
+        room_id: &str,
+        place: photon_api::room_menu::Place,
+    ) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| marks.place = Some(place))
     }
 
     fn mark(

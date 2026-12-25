@@ -119,6 +119,8 @@ user_actions! {
     ArchiveRoom,
     /// Put a room under a heading of the user's own in the list, or under none.
     SetOwnSection,
+    /// Move a room up or down under its heading in the list.
+    OrderRoom,
     /// Look for people by name, to chat with or invite.
     FindPeople,
     /// Browse and search the homeserver's public rooms.

@@ -1006,6 +1006,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::TagRoom => control("room_menu.tag"),
         UserAction::ArchiveRoom => control("room_menu.archive"),
         UserAction::SetOwnSection => control("room_menu.own_section"),
+        UserAction::OrderRoom => control("room_menu.move"),
         // The field of the start-chat card, which lists who it finds.
         UserAction::FindPeople => control("start_chat.person"),
         // Public rooms under the room list.

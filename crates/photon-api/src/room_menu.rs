@@ -24,6 +24,39 @@ pub enum RoomTag {
     LowPriority,
 }
 
+/// Where the user put a room by hand among the others under its heading: lower comes first.
+///
+/// Matrix keeps it as the `order` of the room's tag, a number from 0 to 1. The user's other
+/// clients share it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+// The bits of a number from 0 to 1: in that range they compare as the number does.
+pub struct Place(u64);
+
+impl Place {
+    /// The place Matrix has as `order`. One outside 0 to 1, which another client should not
+    /// have set, is taken for the nearest end.
+    #[must_use]
+    pub fn new(order: f64) -> Self {
+        let order = order.clamp(0.0, 1.0);
+        // Also for what is not a number, and for a negative zero, whose bits compare above
+        // every other place.
+        Self(if order > 0.0 { order.to_bits() } else { 0 })
+    }
+
+    /// The place as Matrix has it.
+    #[must_use]
+    pub const fn order(self) -> f64 {
+        f64::from_bits(self.0)
+    }
+}
+
+/// One step for a room among those listed with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RoomMove {
+    Up,
+    Down,
+}
+
 /// The most characters in a heading of the user's own. Matrix takes 255 bytes for the tag that
 /// keeps it, and a character is at most four.
 pub const OWN_SECTION_MAX_CHARS: usize = 60;
@@ -51,6 +84,11 @@ pub struct RoomMenuVm {
     pub own_section: Option<Arc<str>>,
     /// Every heading of the user's own, by name.
     pub own_sections: Arc<[Arc<str>]>,
+    /// The room can go one up among the rooms listed under its heading. Only favourites and
+    /// rooms under a heading of the user's own are put in order by hand.
+    pub may_move_up: bool,
+    /// The room can go one down there.
+    pub may_move_down: bool,
     /// Something in the room is unread, or the user marked it so: offer to mark it read, and
     /// otherwise unread.
     pub unread: bool,
@@ -100,6 +138,11 @@ pub trait RoomMenuApi: Sized {
         section: Option<&str>,
     ) -> Option<BoxFuture<()>>;
 
+    /// Move the menu's room one up or down among the rooms listed under its heading. A room put
+    /// in order by hand comes above those that are not, and stays there however the rest are
+    /// sorted. `None` as for [`Self::tag_room`], and when it cannot go that way.
+    fn move_room(&self, session: &Session<SignedIn>, step: RoomMove) -> Option<BoxFuture<()>>;
+
     /// Mute the menu's room, or let it notify as the account's default again. `None` as for
     /// [`Self::tag_room`].
     fn mute_room(&self, session: &Session<SignedIn>, muted: bool) -> Option<BoxFuture<()>>;
@@ -124,4 +167,19 @@ pub trait RoomMenuApi: Sized {
     /// Mark the menu's room unread, as a reminder. It reads as unread until it is next marked
     /// read or something new in it is read. `None` as for [`Self::tag_room`].
     fn mark_room_unread(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Place;
+
+    #[test]
+    fn places_compare_as_their_orders_do() {
+        let places = [-1.0, 0.25, 0.5, 0.75, 1.0].map(Place::new);
+        assert!(places.is_sorted());
+        assert_eq!(Place::new(-0.0), Place::new(0.0));
+        assert_eq!(Place::new(f64::NAN), Place::new(0.0));
+        assert_eq!(Place::new(7.0), Place::new(1.0));
+        assert_eq!(Place::new(0.25).order().to_bits(), 0.25_f64.to_bits());
+    }
 }
