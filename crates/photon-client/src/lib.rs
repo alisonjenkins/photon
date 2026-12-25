@@ -269,6 +269,7 @@ pub use space_children::{
 };
 pub use space_rooms::{SpaceRoomsError, space_rooms};
 pub use timeline::MediaDetails;
+pub use timeline::Poster;
 pub use timeouts::{TIMEOUTS_TYPE, Timeout, end_due_timeouts, timeouts};
 pub use timeline::Reactor;
 pub use timeline::Reader;

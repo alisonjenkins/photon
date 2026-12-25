@@ -58,6 +58,12 @@ impl Media {
     pub fn key(&self) -> &str {
         uri(&self.source).as_str()
     }
+
+    /// The `mxc://` URI of the small picture the sender made of it, if any.
+    #[cfg(feature = "fake")]
+    pub(crate) fn thumbnail_key(&self) -> Option<&str> {
+        self.thumbnail.as_ref().map(|small| uri(small).as_str())
+    }
 }
 
 impl PartialEq for Media {

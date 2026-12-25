@@ -95,6 +95,7 @@ mod picture_edit;
 pub mod planned_calls;
 pub mod polls;
 mod presence;
+mod poster;
 pub mod present;
 mod private_file;
 mod reacted;
