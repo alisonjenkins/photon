@@ -78,6 +78,11 @@ pub enum CallControlRequest {
         user_id: String,
         watched: bool,
     },
+    /// Show `user_id`'s screen share without its sound for a moment, or stop.
+    PreviewShare {
+        user_id: String,
+        on: bool,
+    },
     /// How much of each remote camera is needed, from how the GUI's tiles stand on screen. A
     /// camera not named is needed in full.
     SetCameraViews(Vec<(ParticipantId, CameraView)>),
@@ -979,6 +984,10 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             }
             CallControlRequest::WatchShare { user_id, watched } => {
                 session.watch_share(&user_id, watched).await;
+                Ok(())
+            }
+            CallControlRequest::PreviewShare { user_id, on } => {
+                session.preview_share(&user_id, on, now).await;
                 Ok(())
             }
             CallControlRequest::SetCameraViews(views) => {

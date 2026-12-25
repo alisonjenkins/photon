@@ -136,6 +136,8 @@ pub struct Stage {
     /// How the person whose card is open reaches this device.
     connection: Option<ConnectionVm>,
     hidden: Hidden,
+    /// Whose share shows on its offer card for a look, and so not among the tiles.
+    previewed: Option<UserId>,
     levels: HashMap<UserId, Level>,
     look: SpeakingLook,
     /// How far each zoomed screen is zoomed; a screen not here shows all of its picture.
@@ -338,6 +340,11 @@ impl Stage {
         };
     }
 
+    /// Whose share is only previewed, and has no tile of its own yet.
+    pub fn set_previewed(&mut self, user: Option<UserId>) {
+        self.previewed = user;
+    }
+
     /// The hands that are up and the emoji that show now.
     pub fn show_reactions(&mut self, reactions: &CallReactionsVm) {
         self.reactions.clone_from(reactions);
@@ -419,7 +426,10 @@ impl Stage {
         people: &[ParticipantRow],
         targets: impl Iterator<Item = &'a FrameTarget>,
     ) -> Vec<Slot> {
-        let mut slots = slots(people, targets);
+        let previewed = |target: &FrameTarget| {
+            target.track == VideoTrack::Screen && self.previewed.as_ref() == Some(&target.user)
+        };
+        let mut slots = slots(people, targets.filter(|target| !previewed(target)));
         let own_camera = |slot: &Slot| matches!(slot, Slot::Video(t) if self.mirrored(t));
         if self.hidden.own_camera && slots.iter().any(|slot| !own_camera(slot)) {
             slots.retain(|slot| !own_camera(slot));
@@ -1055,6 +1065,18 @@ mod tests {
             [Slot::Video(own)],
             "alone in the call, the stage is not left empty"
         );
+    }
+
+    #[test]
+    fn a_previewed_share_has_no_tile_until_it_is_watched() {
+        let (bob, screen) = (video("bob", VideoTrack::Camera), video("bob", VideoTrack::Screen));
+        let mut stage = Stage::default();
+        stage.set_previewed(Some(user("bob")));
+        let targets = || [&bob, &screen].into_iter();
+        assert_eq!(stage.slots(&[], targets()), [Slot::Video(bob.clone())]);
+
+        stage.set_previewed(None);
+        assert_eq!(stage.slots(&[], targets()).len(), 2);
     }
 
     #[test]

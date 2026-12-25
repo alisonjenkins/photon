@@ -319,6 +319,32 @@ fn joined_shell() -> (
 }
 
 #[test]
+fn a_share_is_previewed_on_its_card_until_watched() {
+    let (mut shell, port) = joined_shell();
+    port.set_call_sharers(&["@bob:example.org"]);
+    settle_shows(&mut shell, "Preview");
+    let preview = |on| FakeCallCommand::PreviewShare {
+        user_id: "@bob:example.org".to_owned(),
+        on,
+    };
+
+    click(&mut shell, "Preview");
+    settle_shows(&mut shell, "Waiting for the picture…");
+    assert_eq!(port.call_commands().last(), Some(&preview(true)));
+
+    click(&mut shell, "Stop preview");
+    settle_shows(&mut shell, "Preview");
+    assert_eq!(port.call_commands().last(), Some(&preview(false)));
+
+    click(&mut shell, "Preview");
+    settle_shows(&mut shell, "Stop preview");
+    click(&mut shell, "Watch");
+    settle_shows(&mut shell, "Stop watching");
+    assert!(!shows(&shell, "Stop preview"), "watching ends the preview");
+    assert!(!shows(&shell, "Preview"), "a watched share needs none");
+}
+
+#[test]
 fn a_new_share_is_offered_by_name_and_watched_only_when_chosen() {
     let (mut shell, port) = joined_shell();
     assert!(!shows(&shell, "Watch"));
