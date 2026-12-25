@@ -103,6 +103,7 @@ fn membership(answer: Answer) -> HttpMembership<Port> {
         sent: SentJoin::default(),
         held: HeldLeave::default(),
         voice: std::sync::Arc::default(),
+        topic: std::sync::Arc::default(),
     }
 }
 
@@ -460,4 +461,36 @@ async fn the_join_says_music_and_a_change_of_music_is_a_changed_join() {
         renewal.get(photon_matrixrtc::namespace::music_field().as_str()),
         Some(&Value::Bool(true))
     );
+}
+
+#[tokio::test]
+async fn a_topic_is_sent_with_the_membership_and_the_others_read_it() {
+    use photon_core::call::participants::participants_from;
+    use photon_platform::call_media::ParticipantId;
+
+    let membership = membership(Box::new(healthy));
+    membership.send_join().await.unwrap();
+    assert!(!membership.content_changed(), "nothing new to say");
+
+    membership.topic.set("Raid night", 5);
+    assert!(membership.content_changed(), "the call sends it early");
+    membership.send_renewal().await.unwrap();
+    assert!(!membership.content_changed());
+
+    let sent = membership.port.sent();
+    let content = sent.last().and_then(|request| request.body.clone());
+    let event = json!({
+        "type": "org.matrix.msc3401.call.member",
+        "state_key": "_@alice:example.org_DEVICE_A_m.call",
+        "sender": "@alice:example.org",
+        "origin_server_ts": 1000,
+        "content": content.expect("the renewal carries content"),
+    });
+    let bob = ParticipantId {
+        user_id: "@bob:example.org".to_owned(),
+        device_id: "B".to_owned(),
+    };
+    let read = participants_from(&[event], 2000, &bob);
+    let topic = read.joined[0].topic.as_ref().expect("a topic");
+    assert_eq!((topic.text(), topic.at_ms()), ("Raid night", 5));
 }

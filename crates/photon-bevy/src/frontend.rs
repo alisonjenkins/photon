@@ -424,6 +424,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ChangeAddresses
             | UserAction::SetRoomNotify
             | UserAction::ArrangeSpace
+            | UserAction::SetCallTopic
             | UserAction::CreateSpace
             | UserAction::InvitePerson
             | UserAction::AnswerJoinRequest
