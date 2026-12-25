@@ -1,7 +1,7 @@
-//! Who may join the room and who may read it, in the room panel.
+//! Who may join the room, who may read it, and how long its messages last, in the room panel.
 //!
 //! Each is one line. For an account that may change it, the line is a button that opens the
-//! choices under it. A choice that lets strangers in is asked about once more.
+//! choices under it. A choice that lets strangers in or deletes messages is asked about once more.
 
 use iced::Element;
 use iced::Fill;
@@ -10,6 +10,7 @@ use iced::widget::Column;
 use iced::widget::row;
 use iced::widget::text;
 use photon_api::edit_room::RoomEdit;
+use photon_api::keeping::KeepFor;
 use photon_api::room_access::RoomAccess;
 use photon_api::room_access::WhoJoins;
 use photon_api::room_access::toggled;
@@ -20,11 +21,12 @@ use crate::look;
 use crate::room_info::RoomInfoMsg;
 use crate::shell::Message;
 
-/// One of the two lists of choices.
+/// One of the lists of choices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccessList {
     Joins,
     Reads,
+    Keeps,
 }
 
 /// Something about who may join and read.
@@ -40,7 +42,7 @@ pub enum AccessMsg {
     Cancel,
 }
 
-/// The two lists, of which one at most is open.
+/// The lists, of which one at most is open.
 #[derive(Debug, Default)]
 pub struct AccessArea {
     open: Option<AccessList>,
@@ -78,7 +80,7 @@ impl AccessArea {
         }
     }
 
-    /// Both lines, and the open list; nothing until the room is read. A space has no messages to
+    /// The lines, and the open list; nothing until the room is read. A space has no messages to
     /// read, so it has only the first.
     #[must_use]
     pub fn view<'a>(&'a self, panel: &'a RoomInfoVm, space: bool) -> Vec<Element<'a, Message>> {
@@ -113,7 +115,36 @@ impl AccessArea {
                 )
             },
         ));
+        // While nothing is deleted there is only the button beside the people.
+        let keeping = access.keeps.filter(|keeping| {
+            keeping.real.is_some() || self.open == Some(AccessList::Keeps)
+        });
+        if let Some(keeping) = keeping {
+            lines.extend(self.list(AccessList::Keeps, keeping.line(), panel.may.keeps, || {
+                let choices = KeepFor::ALL.into_iter().map(|keep| {
+                    let now = keeping.asked == keep.age();
+                    (keep.label(), RoomEdit::Keeps(keep), now)
+                });
+                (choices.collect(), keeping.note())
+            }));
+        }
         lines
+    }
+
+    /// The button that asks how long messages last, where none are deleted yet and this account
+    /// may have them be.
+    #[must_use]
+    pub fn delete_opener(&self, panel: &RoomInfoVm) -> Option<Element<'static, Message>> {
+        let keeping = panel.access?.keeps?;
+        let closed = self.open != Some(AccessList::Keeps);
+        (closed && panel.may.keeps && keeping.real.is_none()).then(|| {
+            focusable_button(
+                text("Delete old messages…").size(look::size::SMALL),
+                send(AccessMsg::Toggle(AccessList::Keeps)),
+            )
+            .style(look::secondary)
+            .boxed()
+        })
     }
 
     /// `line` as words, or as the button that opens the choices for an account that may choose.
@@ -138,7 +169,11 @@ impl AccessArea {
             return lines;
         }
         let (choices, note) = choices();
-        let rows = choices.into_iter().map(|(label, edit, now)| {
+        // A question takes the place of the other choices, so that its answers stay in view.
+        let shown = choices
+            .into_iter()
+            .filter(|(_, edit, _)| self.asked.as_ref().is_none_or(|asked| asked == edit));
+        let rows = shown.map(|(label, edit, now)| {
             let chosen = self.asked.as_ref().map_or(now, |asked| *asked == edit);
             focusable_button(
                 text(label).size(look::size::BODY),
@@ -159,13 +194,17 @@ impl AccessArea {
             let go = match list {
                 AccessList::Joins => "Let anyone join",
                 AccessList::Reads => "Let anyone read",
+                AccessList::Keeps => "Delete old messages",
             };
             lines.push(small(warning));
             lines.push(
                 row![
-                    focusable_button(text(go), send(AccessMsg::Confirm))
+                    focusable_button(text(go).size(look::size::SMALL), send(AccessMsg::Confirm))
                         .style(look::danger),
-                    focusable_button(text("Keep as it is"), send(AccessMsg::Cancel))
+                    focusable_button(
+                        text("Keep as it is").size(look::size::SMALL),
+                        send(AccessMsg::Cancel),
+                    )
                         .style(look::ghost),
                 ]
                 .spacing(8)

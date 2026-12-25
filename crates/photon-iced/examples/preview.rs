@@ -14,6 +14,7 @@
 //! list of both.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
+//! `PREVIEW_DELETE=1` asks before old messages of General are deleted.
 //! `PREVIEW_OFFLINE=1` loses the homeserver.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_NEW_SESSION=1` says that someone signed in to the account on another session.
@@ -42,6 +43,8 @@ use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi as _;
 use iced::widget::text_editor;
 use photon_api::RoomId;
+use photon_api::edit_room::RoomEdit;
+use photon_api::keeping::KeepFor;
 use photon_api::app_lock::AppLockApi;
 use photon_api::app_lock::PinChange;
 use photon_api::app_lock::PinEntry;
@@ -72,6 +75,9 @@ use photon_iced::sessions::SessionsMsg;
 use photon_iced::moderation::ModerationMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
+use photon_iced::room_access::AccessList;
+use photon_iced::room_access::AccessMsg;
+use photon_iced::room_info::RoomInfoMsg;
 use photon_platform::call_media::TrackKind;
 use photon_platform::fake::FakeSecretStore;
 use photon_types::I420Frame;
@@ -637,6 +643,10 @@ fn client() -> FakeClient {
         },
         // An encrypted room's links get no previews.
         encrypted: std::env::var_os("PREVIEW_LINK").is_none(),
+        powers: photon_client::RoomPowers {
+            edit_room: std::env::var_os("PREVIEW_DELETE").is_some(),
+            ..photon_client::RoomPowers::default()
+        },
         ..room("!general:example.org", "General", 0)
     };
     client
@@ -980,6 +990,19 @@ fn run() -> iced::Result {
             .chain(
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
                     Task::done(Message::Sessions(SessionsMsg::Open))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_DELETE").map_or_else(Task::none, |_| {
+                    let access = |message| Message::RoomInfo(RoomInfoMsg::Access(message));
+                    let ask = RoomEdit::Keeps(KeepFor::Month);
+                    let later = |seconds, message: Message| {
+                        let wait = tokio::time::sleep(Duration::from_secs(seconds));
+                        Task::perform(wait, move |()| message.clone())
+                    };
+                    later(3, Message::RoomInfo(RoomInfoMsg::Toggle))
+                        .chain(later(6, access(AccessMsg::Toggle(AccessList::Keeps))))
+                        .chain(Task::done(access(AccessMsg::Pick(ask))))
                 }),
             )
             .chain(

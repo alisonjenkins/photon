@@ -7,6 +7,7 @@
 
 use photon_client::{SpaceChildEdit, SpaceChildren, SpaceChildrenError};
 use photon_api::account_notify::{AccountNotify, NotifyChange};
+use photon_api::room_menu::Place;
 use photon_api::room_notify::NotifyMode;
 use photon_client::AddressChange;
 use photon_client::AddressEdit;
@@ -344,7 +345,8 @@ impl RoomsPort for RealPort {
                     EditRoomError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
                     EditRoomError::NotAPicture
                     | EditRoomError::InvalidLevel { .. }
-                    | EditRoomError::Request(_) => ClientPortError::Failed {
+                    | EditRoomError::Request(_)
+                    | EditRoomError::Keeping(_) => ClientPortError::Failed {
                         operation: "Changing the room",
                         source: cause(&error),
                     },
@@ -954,6 +956,20 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn place_room(
+        &self,
+        room_id: String,
+        place: Place,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::place_room(&signed_in, &room_id, place)
+                .await
+                .map_err(|error| map_mark("Moving the room in the list", error))
+        })
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
@@ -1035,7 +1051,7 @@ fn moderation_error(
 fn map_mark(operation: &'static str, error: RoomMarkError) -> ClientPortError {
     match error {
         RoomMarkError::UnknownRoom { room_id } => ClientPortError::UnknownRoom { room_id },
-        RoomMarkError::Request(_) | RoomMarkError::Open(_) => ClientPortError::Failed {
+        RoomMarkError::NoHeading | RoomMarkError::Request(_) | RoomMarkError::Open(_) => ClientPortError::Failed {
             operation,
             source: cause(&error),
         },

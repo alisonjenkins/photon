@@ -1,0 +1,63 @@
+//! [`ThreadWindowApi`](photon_api) for [`Core`].
+
+use photon_api::Observable;
+use photon_api::session::BoxFuture;
+use photon_api::session::Session;
+use photon_api::session::SignedIn;
+use photon_api::thread_window::ThreadWindowApi;
+use photon_api::timeline::OutgoingMessage;
+use photon_api::timeline::ThreadVm;
+use photon_api::timeline::TimelineError;
+use tracing::Instrument;
+
+use crate::Core;
+use crate::client_port::ThreadsPort;
+use crate::timeline::outgoing_text;
+
+impl<P: ThreadsPort> ThreadWindowApi for Core<P> {
+    fn kept_thread(&self) -> &Observable<ThreadVm> {
+        self.kept_thread.vm()
+    }
+
+    fn keep_thread(&self) -> bool {
+        let thread = self.thread.vm().snapshot();
+        if thread.root.is_none() || thread.loading || !self.port.keep_thread() {
+            return false;
+        }
+        self.thread.move_to(&self.kept_thread)
+    }
+
+    fn let_go_of_thread(&self) {
+        self.port.let_go_of_thread();
+        self.kept_thread.close();
+    }
+
+    fn send_to_kept_thread(
+        &self,
+        _: &Session<SignedIn>,
+        message: OutgoingMessage,
+    ) -> BoxFuture<Result<(), TimelineError>> {
+        let kept = self.kept_thread.vm().snapshot();
+        let (Some(room), Some(event)) = (kept.room.clone(), kept.root.clone()) else {
+            return Box::pin(std::future::ready(Err(TimelineError::NoRoomOpen)));
+        };
+        let message = OutgoingMessage {
+            thread_root: Some(event),
+            ..message
+        };
+        let sent = self
+            .port
+            .send_message(outgoing_text(room.to_string(), message));
+        Box::pin(
+            async move {
+                sent.await.map_err(|error| {
+                    tracing::warn!(room_id = %room, %error, cause = ?std::error::Error::source(&error), "message not sent");
+                    TimelineError::Failed {
+                        operation: "Sending the message",
+                    }
+                })
+            }
+            .instrument(tracing::info_span!("thread_window.send")),
+        )
+    }
+}

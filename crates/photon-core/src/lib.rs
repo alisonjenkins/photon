@@ -117,6 +117,7 @@ mod room_info;
 mod room_rules;
 pub mod room_label;
 mod room_menu;
+mod room_order;
 pub mod room_panel;
 mod room_search;
 pub mod room_step;
@@ -137,6 +138,7 @@ mod scheduled;
 mod saved;
 mod search;
 mod sections;
+mod sent_details;
 mod session;
 mod sessions;
 pub mod session_meta;
@@ -172,6 +174,7 @@ mod visits;
 pub mod voice;
 mod voice_recording;
 pub mod watch_calm;
+mod webm;
 
 use std::sync::Arc;
 
@@ -237,6 +240,8 @@ pub struct Core<P> {
     vault: Arc<VaultShared>,
     timeline: Arc<timeline::TimelineShared>,
     thread: Arc<thread::ThreadShared>,
+    /// The thread that stays open whichever room is.
+    kept_thread: Arc<thread::ThreadShared>,
     thread_list: Arc<thread_list::ThreadListShared>,
     media: media::MediaShared,
     call_reactions: Arc<call_reactions::CallReactionsShared>,
@@ -414,6 +419,7 @@ impl<P> Core<P> {
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
+            kept_thread: Arc::new(thread::ThreadShared::new()),
             thread_list: Arc::new(thread_list::ThreadListShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
@@ -549,6 +555,7 @@ impl<P> Core<P> {
             .unwrap_or_default();
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
+        self.kept_thread.use_time(&prefs);
         self.reminders.use_time(&prefs);
         self.scheduled.use_time(&prefs);
         self.thread_list.use_time(&prefs);

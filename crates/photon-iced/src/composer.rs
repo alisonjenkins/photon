@@ -262,6 +262,13 @@ impl ComposerArea {
         self.load("", 0);
     }
 
+    /// Show what `draft` now holds, if the editor shows it too: it was changed elsewhere.
+    pub fn follow(&mut self, id: &DraftId, draft: impl FnOnce() -> DraftVm) {
+        if self.draft.as_ref() == Some(id) {
+            self.show_draft(id, &draft());
+        }
+    }
+
     /// The draft the editor shows.
     #[must_use]
     pub const fn draft(&self) -> Option<&DraftId> {
@@ -492,7 +499,7 @@ impl ComposerArea {
     }
 
     /// The field, with its misspelled words marked and corrections a right-click away.
-    fn field(&self, suggesting: bool, hint: String) -> Element<'_, Message> {
+    fn field(&self, id: &'static str, suggesting: bool, hint: String) -> Element<'_, Message> {
         let editor = iced::widget::text_editor(&self.editor)
             .placeholder(hint)
             .on_action(|action| Message::Composer(ComposerMsg::Edit(action)))
@@ -500,7 +507,7 @@ impl ComposerArea {
                 let state = self.key_state(suggesting);
                 move |press| composer_keys(press, state)
             })
-            .id(FIELD_ID)
+            .id(id)
             .size(look::size::MESSAGE)
             .padding(FIELD_PADDING)
             .style(editor_style)
@@ -513,6 +520,34 @@ impl ComposerArea {
             Message::Spelling(SpellingMsg::Ask(Some(inside)))
         })
         .boxed()
+    }
+
+    /// That the last send is on its way, or why it failed.
+    fn how_it_went(&self) -> Option<Element<'_, Message>> {
+        if self.sending {
+            return Some(
+                text("Sending…")
+                    .size(look::size::SMALL)
+                    .style(look::faint_text)
+                    .boxed(),
+            );
+        }
+        self.notice.as_ref().map(|notice| {
+            text(notice.clone())
+                .size(look::size::SMALL)
+                .style(look::quiet_text)
+                .boxed()
+        })
+    }
+
+    /// The field alone, known as `id`, for a window that has nothing but it to write with.
+    #[must_use]
+    pub fn bare_view(&self, id: &'static str, hint: String) -> Element<'_, Message> {
+        Column::new()
+            .push(self.field(id, false, hint))
+            .extend(self.how_it_went())
+            .spacing(4)
+            .boxed()
     }
 
     /// The composer. `suggesting` says a suggestion list is open above it and takes its keys,
@@ -568,26 +603,13 @@ impl ComposerArea {
             .can_wait()
             .then(|| tool(SEND_LATER, Message::SendLater(SendLaterMsg::Open)));
         let field = Row::new()
-            .push(self.field(suggesting, hint))
+            .push(self.field(FIELD_ID, suggesting, hint))
             .extend(record)
             .extend(tools())
             .extend(later);
-        let mut lines = lines.push(field.spacing(8).align_y(iced::Center).boxed());
-        if self.sending {
-            lines = lines.push(
-                text("Sending…")
-                    .size(look::size::SMALL)
-                    .style(look::faint_text)
-                    .boxed(),
-            );
-        } else if let Some(notice) = &self.notice {
-            lines = lines.push(
-                text(notice.clone())
-                    .size(look::size::SMALL)
-                    .style(look::quiet_text)
-                    .boxed(),
-            );
-        }
+        let mut lines = lines
+            .push(field.spacing(8).align_y(iced::Center).boxed())
+            .extend(self.how_it_went());
         if let Some(waiting) = &self.waiting {
             lines = lines.push(waiting_line(waiting));
         }
