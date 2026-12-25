@@ -194,7 +194,12 @@ impl Person {
     }
 
     /// Wait until `room` is in the list and is as `fits` says.
-    async fn sees_room(&self, what: &str, room: &RoomId, fits: impl Fn(&RoomRow) -> bool) {
+    async fn sees_room(
+        &self,
+        what: &str,
+        room: &RoomId,
+        fits: impl Fn(&RoomRow) -> bool + Send + Sync,
+    ) {
         self.sees(what, |me| me.row(room).filter(&fits)).await;
     }
 
@@ -289,7 +294,12 @@ impl Person {
     }
 
     /// Follow the panel of `room`, as a GUI does, until it is as `fits` says.
-    async fn sees_info(&self, what: &str, room: &RoomId, fits: impl Fn(&RoomInfoVm) -> bool) {
+    async fn sees_info(
+        &self,
+        what: &str,
+        room: &RoomId,
+        fits: impl Fn(&RoomInfoVm) -> bool + Send + Sync,
+    ) {
         self.info(room).await;
         let shown = || self.core.room_info().snapshot();
         let followed = tokio::time::timeout(PATIENCE, async {
@@ -544,15 +554,15 @@ async fn an_invite_says_who_sent_it_and_their_invites_can_be_refused_for_good() 
         .open_room(&bo.session, first.clone())
         .await
         .expect("the invite opens");
-    let inviter = bo
+    let from = bo
         .core
         .rooms()
         .snapshot()
         .inviter
         .clone()
         .expect("who sent it");
-    assert_eq!(inviter.user, ana.user);
-    let rooms: Vec<_> = inviter.shared.iter().map(ToString::to_string).collect();
+    assert_eq!(from.user, ana.user);
+    let rooms: Vec<_> = from.shared.iter().map(ToString::to_string).collect();
     assert_eq!(rooms, ["Garden"]);
 
     bo.core.read_ignored(&bo.session).await;
