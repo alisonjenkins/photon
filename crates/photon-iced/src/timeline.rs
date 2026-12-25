@@ -1173,17 +1173,20 @@ let look = Look {
             Some(Attachment::Voice { key, .. }) => Some(look.voice.sight(key)),
             _ => None,
         };
+        // A planned call says when it reminds.
+        let planned = row.event_id.as_ref().filter(|_| row.planned_call.is_some());
+        let reminds = planned.is_some_and(|event| look.saved.reminder(event).is_some());
         let bar = acts && self.bar_open(&row.id);
         let long = self.open_long.contains(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
         let previewed = self.preview_of(row).is_some();
         let picking = acts && self.selection.is_on();
-        let more = voice.is_some() || previewed;
+        let more = voice.is_some() || previewed || reminds;
         let plain = picture.is_none() && !more && !long;
         if acts && !bar && plain && !look.compact && !picking {
             return placed;
         }
-        let shown = (picture, voice, previewed);
+        let shown = (picture, voice, previewed, reminds);
         placed.with((acts, bar, shown, long, look.compact, picking))
     }
 
