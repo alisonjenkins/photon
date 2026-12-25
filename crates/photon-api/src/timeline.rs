@@ -342,6 +342,8 @@ pub enum MessageStyle {
     Markdown,
     /// As it is written.
     Plain,
+    /// With its Markdown as formatting, and without notifying anyone, mentioned or not.
+    Silent,
 }
 
 impl OutgoingMessage {

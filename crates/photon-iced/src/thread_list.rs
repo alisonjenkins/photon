@@ -152,7 +152,7 @@ fn thread(thread: &ThreadRow) -> Element<'_, Message> {
         lines = lines.push(
             text(NEW_REPLIES)
                 .size(look::size::SMALL)
-                .color(look::ACCENT)
+                .style(look::accent_text)
                 .boxed(),
         );
     }

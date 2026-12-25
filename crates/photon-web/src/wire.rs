@@ -10,6 +10,7 @@ use photon_types::CorrelationId;
 use photon_core::client_port::{RealPort, RealPortConfig};
 use photon_core::passphrase::VaultPort;
 use photon_core::paths;
+use photon_core::proxy::ProxySettings;
 use photon_core::session_meta::SessionMetaFile;
 use photon_core::store_lock::StoreLockError;
 
@@ -93,6 +94,7 @@ pub fn wire(options: Options) -> Result<Wired, WireError> {
     let real = RealPort::new(RealPortConfig {
         secrets: Arc::clone(&secrets),
         store,
+        proxy: ProxySettings::system(),
         device_name: photon_types::product::DISPLAY_NAME.to_owned(),
         session_file,
     })?;
