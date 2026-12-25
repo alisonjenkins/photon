@@ -416,7 +416,7 @@ impl IcedFrontend {
                 self.call_view()
             } else {
                 let stage = column![
-                    self.screen_share.view(self.call.vm()),
+                    self.screen_share.view(self.call.vm(), self.call.video()),
                     // While a call is held the tiles take the stage's height, so the bar
                     // sits at its foot; out of a call it is a line under the composer.
                     iced::widget::container(self.call_view())
@@ -1085,6 +1085,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::NextShareAudio => control("call_bar.share_audio"),
         UserAction::ShareSound => control("call_bar.share_sound"),
         UserAction::FollowActiveTab => control("call_bar.follow_tab"),
+        UserAction::PreviewShare => control("call.preview_share"),
         // Watch in the share prompt or on the person's tile.
         UserAction::WatchShare => control("call.watch_share"),
         UserAction::DrawOnShare => control("call.draw_on_share"),

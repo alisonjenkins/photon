@@ -71,6 +71,11 @@ pub trait ShareApi: Sized {
     /// Show and hear `user`'s share, or stop. A share another person sends is hidden until
     /// watched; [`crate::calls::CallVm::remote_shares`] says who is sharing and who is watched.
     fn watch_share(&self, call: &Call<Joined>, user: &UserId, watched: bool);
+
+    /// Show `user`'s share without its sound, to look at before watching it, or stop. It ends
+    /// by itself after a few seconds, when it is watched, and when another is previewed;
+    /// [`crate::calls::CallVm::share_preview`] says whose is shown.
+    fn preview_share(&self, call: &Call<Joined>, user: &UserId, on: bool);
 }
 
 /// A line, or a single point, that somebody drew on a shared screen.

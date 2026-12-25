@@ -442,6 +442,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ModeratePerson
             | UserAction::IgnorePerson
             | UserAction::MutePerson
+            | UserAction::PreviewShare
             | UserAction::ManageSessions
             | UserAction::PauseShare
             | UserAction::AcceptSession

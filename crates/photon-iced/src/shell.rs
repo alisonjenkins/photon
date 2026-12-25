@@ -1376,11 +1376,13 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Watch or stop watching a person's share, if this shell is in a call.
     fn share(&self, message: ShareMsg) -> Task<Message> {
-        let ShareMsg::Watch(user, watched) = message;
-        if let Some(call) = &self.joined {
-            self.core.watch_share(call, &user, watched);
-        } else {
-            tracing::debug!(%user, "watch ignored: not in a call");
+        let Some(call) = &self.joined else {
+            tracing::debug!(?message, "share press ignored: not in a call");
+            return Task::none();
+        };
+        match message {
+            ShareMsg::Preview(user, on) => self.core.preview_share(call, &user, on),
+            ShareMsg::Watch(user, watched) => self.core.watch_share(call, &user, watched),
         }
         Task::none()
     }
