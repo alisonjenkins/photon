@@ -92,6 +92,7 @@ use crate::video_messages::VideoMsg;
 use crate::voice_messages::VoiceMessageMsg;
 use crate::voice_recording::VoiceRecordingMsg;
 use crate::image_viewer::viewer_key;
+use crate::forum::ForumMsg;
 use crate::forward::ForwardMsg;
 use crate::identity_reset::IdentityResetMsg;
 use crate::join::JoinMsg;
@@ -188,6 +189,7 @@ mod emoji_suggestions;
 mod explore;
 mod export;
 mod find_server;
+mod forum;
 mod forward;
 mod fullscreen;
 mod identity_reset;
@@ -381,6 +383,8 @@ pub enum Message {
     FocusNext,
     /// Shift+Tab: move keyboard focus to the previous text field.
     FocusPrevious,
+    /// Something about the open room as a forum.
+    Forum(ForumMsg),
     /// Something about sending a message on to other rooms.
     Forward(ForwardMsg),
     /// Something about the friends.
@@ -965,6 +969,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::FindServer(message) => self.find_server(message),
             Message::FocusNext => iced::advanced::widget::operate(near_rows::focus_next()).discard(),
             Message::FocusPrevious => iced::advanced::widget::operate(near_rows::focus_previous()).discard(),
+            Message::Forum(message) => self.forum(message),
             Message::Forward(message) => self.forward(message),
             Message::Friends(message) => self.friends(message),
             Message::Fullscreen(id) => self.fullscreen_key(id),
@@ -2358,6 +2363,7 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.emoji.close();
         self.core.show_room(Some(room.as_str()));
         self.gui.show_open_room(room.clone());
+        self.gui.forum.show_as_chat(None);
         tracing::info!(%room, "opening room");
         let opened = Task::perform(self.core.open_room(session, room), Message::RoomOpened);
         // Asked for at sign-in, when the homeserver may have been out of reach.
@@ -2366,7 +2372,13 @@ impl<C: PhotonCore> Shell<C> {
         } else {
             Task::none()
         };
-        Task::batch([opened, self.follow_side(), self.follow_pins(), pictures])
+        Task::batch([
+            opened,
+            self.follow_side(),
+            self.follow_pins(),
+            self.follow_forum(),
+            pictures,
+        ])
     }
 
     /// Show the profile card as the core now has it, closing it first when `close` is set.

@@ -5,11 +5,16 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::ForumError;
+use photon_client::RoomForum;
 use photon_client::ThreadsError;
 use photon_client::ThreadsPage;
+use photon_client::room_forum;
+use photon_client::set_forum;
 use photon_client::threads;
 
 use super::*;
+use super::rooms::moderation_error;
 use crate::client_port::ThreadsPort;
 
 impl ThreadsPort for RealPort {
@@ -93,6 +98,46 @@ impl ThreadsPort for RealPort {
                         source: cause(&error),
                     },
                 })
+        })
+    }
+
+    fn forum(
+        &self,
+        room_id: String,
+        known: Option<RoomForum>,
+    ) -> BoxFuture<'static, Result<RoomForum, ClientPortError>> {
+        const OPERATION: &str = "Reading whether the room is a forum";
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            room_forum(&signed_in, &room_id, known)
+                .await
+                .map_err(|error| match error {
+                    ForumError::Room(error) => moderation_error(&error, OPERATION, room_id),
+                    ForumError::Threads(ThreadsError::UnknownRoom { .. }) => {
+                        ClientPortError::UnknownRoom { room_id }
+                    }
+                    ForumError::Threads(ThreadsError::List(_)) | ForumError::Closed => {
+                        ClientPortError::Failed {
+                            operation: OPERATION,
+                            source: cause(&error),
+                        }
+                    }
+                })
+        })
+    }
+
+    fn set_forum(
+        &self,
+        room_id: String,
+        on: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            set_forum(&signed_in, &room_id, on)
+                .await
+                .map_err(|error| moderation_error(&error, "Making the room a forum", room_id))
         })
     }
 

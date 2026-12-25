@@ -62,12 +62,12 @@ pub fn vulkan_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     Some((device, queue))
 }
 
-/// BT.601 full range to 8-bit sRGB, as the tile shader and `i420_to_rgba` do it.
+/// BT.601 studio range to 8-bit sRGB, as the tile shader and `i420_to_rgba` do it.
 pub fn expected_rgb(y: u8, cb: u8, cr: u8) -> [u8; 3] {
     let (y, cb, cr) = (
-        f32::from(y) / 255.0,
-        f32::from(cb) / 255.0 - 0.5,
-        f32::from(cr) / 255.0 - 0.5,
+        (f32::from(y) - 16.0) / 219.0,
+        (f32::from(cb) - 128.0) / 224.0,
+        (f32::from(cr) - 128.0) / 224.0,
     );
     let to_byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
     [

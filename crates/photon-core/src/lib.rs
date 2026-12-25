@@ -41,6 +41,7 @@ pub mod export_file;
 pub mod file_uri;
 mod find_server;
 pub mod formatted;
+mod forum;
 mod forward;
 mod friends;
 mod hidden_words;
@@ -94,6 +95,7 @@ mod picture_edit;
 pub mod planned_calls;
 pub mod polls;
 mod presence;
+mod poster;
 pub mod present;
 mod private_file;
 mod reacted;
@@ -294,6 +296,7 @@ pub struct Core<P> {
     explore: Arc<explore::ExploreShared>,
     export: Arc<export::ExportShared>,
     find_server: Arc<find_server::FindServerShared>,
+    forum: Arc<forum::ForumShared>,
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     friends: Arc<friends::FriendsShared>,
@@ -468,6 +471,7 @@ impl<P> Core<P> {
             explore: Arc::new(explore::ExploreShared::new()),
             export: Arc::new(export::ExportShared::new()),
             find_server: Arc::new(find_server::FindServerShared::new()),
+            forum: Arc::new(forum::ForumShared::new()),
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             friends: Arc::new(friends::FriendsShared::new()),
@@ -576,6 +580,7 @@ impl<P> Core<P> {
         self.reminders.use_time(&prefs);
         self.scheduled.use_time(&prefs);
         self.thread_list.use_time(&prefs);
+        self.forum.use_time(&prefs);
         self.search.use_time(&prefs);
         self.profiles.use_time(&prefs);
     }

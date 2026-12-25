@@ -33,6 +33,7 @@ pub mod encryption;
 pub mod events;
 pub mod find_server;
 pub mod formatted;
+pub mod forum;
 pub mod forward;
 pub mod friends;
 pub mod frames;

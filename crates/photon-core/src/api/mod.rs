@@ -34,6 +34,7 @@ mod friends;
 mod ignore;
 mod invite;
 mod invite_block;
+mod forum;
 mod forward;
 mod find_server;
 mod join;

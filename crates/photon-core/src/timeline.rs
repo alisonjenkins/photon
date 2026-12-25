@@ -45,6 +45,7 @@ use crate::hidden_words::Covers;
 use crate::hidden_words::HiddenWords;
 use crate::present::HiddenNotices;
 use crate::photo_details::without_details;
+use crate::poster::with_poster;
 use crate::sent_details;
 use crate::settings::sections::privacy::PrivacyPrefs;
 use crate::settings::sections::time::TimePrefs;
@@ -791,6 +792,7 @@ impl<P: MessagesPort + Clone + Send + 'static> Core<P> {
         tracing::debug!(bytes = file.bytes.len(), "sending a file");
         let port = self.port.clone();
         let strip = self.strips_photo_details();
+        let player = self.media.videos.hand.player();
         Box::pin(
             async move {
                 let bytes = if strip {
@@ -801,13 +803,16 @@ impl<P: MessagesPort + Clone + Send + 'static> Core<P> {
                 } else {
                     file.bytes
                 };
+                let details = sent_details::details(&bytes);
+                let bytes = Arc::new(bytes);
+                let details = with_poster(player, &bytes, details).await;
                 let sent = port.send_file(
                     room.clone(),
                     file.thread_root.map(|id| id.to_string()),
                     OutgoingFile {
-                        details: sent_details::details(&bytes),
+                        details,
                         filename: file.filename,
-                        bytes,
+                        bytes: Arc::unwrap_or_clone(bytes),
                         caption: file.caption.filter(|caption| !caption.trim().is_empty()),
                         in_reply_to: file.in_reply_to.map(|id| id.to_string()),
                         voice: None,
@@ -879,6 +884,11 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     fn pump(&self) {
         self.sync_powers();
         self.timeline.pump(&self.port);
+        let timeline = self.timeline.vm();
+        let version = timeline.version();
+        if self.forum.wants(timeline.snapshot().room.as_ref(), version) {
+            self.forum.messages(version, &self.timeline.items());
+        }
         self.thread.pump(&self.port);
         self.kept_thread.pump_kept(&self.port);
     }
@@ -1052,6 +1062,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         });
         let shared = Arc::clone(&self.thread);
         let list = Arc::clone(&self.thread_list);
+        let forum = Arc::clone(&self.forum);
         let port = self.port.clone();
         let root = root.clone();
         let opened = port.open_thread(showing.room.clone(), root.to_string());
@@ -1059,6 +1070,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
             async move {
                 shared.opened(&opening, opened.await)?;
                 list.opened(&root);
+                forum.opened(&root);
                 let marked = port.mark_thread_read(showing.room, root.to_string()).await;
                 if let Err(error) = marked {
                     tracing::debug!(%error, "the thread was not marked read");

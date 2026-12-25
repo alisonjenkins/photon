@@ -5,6 +5,7 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::RoomForum;
 use photon_client::ThreadsPage;
 
 use super::*;
@@ -66,6 +67,43 @@ impl ThreadsPort for FakePort {
                 .threads(&room_id, mine, from)
                 .await
                 .map_err(|error| map_error("Listing the threads", error))
+        })
+    }
+
+    /// Waits for nothing, like [`Self::pins`].
+    fn forum(
+        &self,
+        room_id: String,
+        known: Option<RoomForum>,
+    ) -> BoxFuture<'static, Result<RoomForum, ClientPortError>> {
+        const OPERATION: &str = "Reading whether the room is a forum";
+        let client = self.client.clone();
+        Box::pin(async move {
+            let forum = client
+                .forum(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            if known.as_ref() == Some(&forum) {
+                return Err(ClientPortError::Unsupported {
+                    operation: OPERATION,
+                });
+            }
+            Ok(forum)
+        })
+    }
+
+    fn set_forum(
+        &self,
+        room_id: String,
+        on: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("set_forum");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_forum(&room_id, on)
+                .await
+                .map_err(|error| map_error("Making the room a forum", error))
         })
     }
 

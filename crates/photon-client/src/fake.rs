@@ -26,6 +26,7 @@ mod identity_reset;
 pub use identity_reset::ResetBy;
 mod phone;
 pub use phone::{PHONE_CODE, PHONE_DIGITS};
+mod forum;
 mod reminders;
 mod search;
 mod timeouts;
@@ -220,6 +221,8 @@ pub enum Operation {
     PaginateForward,
     SearchMessages,
     Timeouts,
+    Forum,
+    SetForum,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -383,6 +386,8 @@ struct State {
     /// The ids of each room's pinned messages, oldest pin first.
     reminders: Vec<crate::Reminder>,
     timeouts: Vec<crate::Timeout>,
+    /// The rooms that are forums.
+    forums: HashSet<String>,
     saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
     /// What comes of asking for a key.
@@ -565,6 +570,7 @@ impl FakeClient {
                 threads_read: HashMap::new(),
                 reminders: Vec::new(),
                 timeouts: Vec::new(),
+                forums: HashSet::new(),
                 saved_later: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
@@ -1017,13 +1023,14 @@ impl FakeClient {
     /// A scripted failure, [`FakeError::SignedOut`], or [`FakeError::UnknownMedia`].
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn fetch_media(&self, media: &Media, size: MediaSize) -> Result<Vec<u8>, FakeError> {
-        let _ = size;
         let mut state = self.state();
         Self::check(&mut state, Operation::FetchMedia)?;
         Self::signed_in(&state, Operation::FetchMedia)?;
-        state
-            .media
-            .get(media.key())
+        // The sender's own small picture where a test gave it, as a server would.
+        let small = media.thumbnail_key().filter(|_| size != MediaSize::Full);
+        small
+            .and_then(|small| state.media.get(small))
+            .or_else(|| state.media.get(media.key()))
             .cloned()
             .ok_or_else(|| FakeError::UnknownMedia {
                 key: media.key().to_owned(),
@@ -2934,7 +2941,7 @@ impl FakeClient {
         caption: Option<&str>,
         in_reply_to: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes, details, caption);
+        let content = self.file_content(filename, bytes, details, caption);
         self.append_own(room_id, Operation::SendFile, content, None, in_reply_to)?;
         self.state().uploads.push(bytes.to_vec());
         Ok(())
@@ -2955,7 +2962,7 @@ impl FakeClient {
         details: crate::MediaDetails,
         caption: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes, details, caption);
+        let content = self.file_content(filename, bytes, details, caption);
         self.append_own(room_id, Operation::SendFile, content, Some(root), None)?;
         self.state().uploads.push(bytes.to_vec());
         Ok(())
@@ -2990,6 +2997,7 @@ impl FakeClient {
     /// What a sent file shows as: a picture when the name says it is one, a file card
     /// otherwise. Its media is a made-up `mxc://` URI.
     fn file_content(
+        &self,
         filename: &str,
         bytes: &[u8],
         details: crate::MediaDetails,
@@ -2997,7 +3005,14 @@ impl FakeClient {
     ) -> ItemContent {
         let (width, height) = details.size.unzip();
         let caption = caption.map(ToOwned::to_owned);
-        let media = Media::plain(&format!("mxc://fake.local/sent-{filename}"));
+        let mxc = format!("mxc://fake.local/sent-{filename}");
+        let media = if let Some(poster) = details.poster {
+            let still = format!("{mxc}-still");
+            self.set_media(&still, poster.jpeg);
+            Media::plain_with_thumbnail(&mxc, &still)
+        } else {
+            Media::plain(&mxc)
+        };
         if crate::is_image(filename) {
             ItemContent::Image {
                 body: caption.unwrap_or_else(|| filename.to_owned()),
