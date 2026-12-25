@@ -52,6 +52,15 @@ pub struct Areas<'a> {
 /// Place `areas` in the window.
 #[must_use]
 pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
+    if let Some(form) = areas.sign_in {
+        // There are no rooms yet. The settings stay in reach: a server behind a proxy needs them.
+        // They come after the form, so that Tab goes to it first.
+        let settings = container(areas.settings).align_right(Fill);
+        let settings = settings.padding(space::CARD_PADDING);
+        return column![areas.banner, stack![form, settings].height(Fill)]
+            .spacing(GAP)
+            .boxed();
+    }
     let placed = areas.placed;
     let toggle: Element<'_, Message> = focusable_button(
         text(toggle_label(placed.rooms)).size(look::size::SMALL),
@@ -150,7 +159,6 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         }
     };
     column![areas.banner]
-        .extend(areas.sign_in)
         .push(body)
         .spacing(GAP)
         .boxed()
@@ -161,7 +169,6 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
 fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a, Message> {
     let Areas {
         banner,
-        sign_in,
         rail,
         rooms,
         stage,
@@ -196,7 +203,6 @@ fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a
         .boxed()
     };
     column![banner]
-        .extend(sign_in)
         .push(body)
         .spacing(GAP)
         .boxed()

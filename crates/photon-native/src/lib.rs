@@ -41,6 +41,8 @@ pub mod logging;
 pub mod matrix_links;
 pub mod memory;
 #[cfg(target_os = "linux")]
+mod model_file;
+#[cfg(target_os = "linux")]
 pub mod music;
 
 #[cfg(target_os = "linux")]
@@ -85,6 +87,8 @@ pub mod speech;
 #[cfg(target_os = "linux")]
 pub mod start_at_login;
 pub mod stream_share;
+#[cfg(target_os = "linux")]
+pub mod translator;
 #[cfg(target_os = "linux")]
 pub mod tray;
 #[cfg(target_os = "linux")]

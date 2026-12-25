@@ -492,7 +492,11 @@ fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
                 (vec![format!("Waiting for {who} to accept.")], vec![Cancel])
             }
             VerificationState::Requested => (
-                vec![format!("{who} wants to verify with you.")],
+                vec![if session.is_self {
+                    "Your other session wants to verify with you.".to_owned()
+                } else {
+                    format!("{who} wants to verify with you.")
+                }],
                 vec![Accept, Cancel],
             ),
             VerificationState::Ready { sas: true, .. } => (

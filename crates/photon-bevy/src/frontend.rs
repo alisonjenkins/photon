@@ -443,6 +443,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RemindMe
             | UserAction::ListSaved
             | UserAction::SeeEdits
+            | UserAction::TranslateMessage
             | UserAction::ViewSource
             | UserAction::PlayVideo
             | UserAction::WriteOutVoice

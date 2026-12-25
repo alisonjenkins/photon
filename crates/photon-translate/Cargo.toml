@@ -1,0 +1,18 @@
+[package]
+name = "photon-translate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Translates text on this computer, for the messages of a chat (spec 021 B68)"
+
+[dependencies]
+# Unpacks the models. Pure Rust, already in the tree. MIT/Apache-2.0.
+flate2 = "1"
+# Runs the models of Firefox's translations. `portable` leaves out its C++ kernel. MPL-2.0.
+fxtranslate = { version = "=0.5.1", default-features = false, features = ["icu-segmenter", "lean-embed", "portable"] }
+thiserror = { workspace = true }
+# Tells which language a text is in. Pure Rust, no dependencies of note. MIT.
+whatlang = "0.16"
+
+[lints]
+workspace = true
