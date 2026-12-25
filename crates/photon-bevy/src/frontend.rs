@@ -386,6 +386,7 @@ impl Frontend for BevyFrontend {
             | UserAction::VotePoll
             | UserAction::EndPoll
             | UserAction::CreatePoll
+            | UserAction::PickMessage
             | UserAction::TakeScreenshot
             | UserAction::SearchMessages
             | UserAction::ShowMentions
@@ -396,6 +397,7 @@ impl Frontend for BevyFrontend {
             | UserAction::JoinRoom
             | UserAction::AskToJoin
             | UserAction::RetrySend
+            | UserAction::SendLater
             | UserAction::DeleteUnsent
             | UserAction::CheckDevices
             | UserAction::PlayCallSound
@@ -419,12 +421,15 @@ impl Frontend for BevyFrontend {
             | UserAction::ListSaved
             | UserAction::SeeEdits
             | UserAction::ViewSource
+            | UserAction::PlayVoice
             | UserAction::ReadFile
             | UserAction::AskForKey
             | UserAction::EditRoom
+            | UserAction::SharePart
             | UserAction::ToggleDeafen
             | UserAction::ChangeAddresses
             | UserAction::SetRoomNotify
+            | UserAction::SetCallTopic
             | UserAction::CreateSpace
             | UserAction::InvitePerson
             | UserAction::AnswerJoinRequest
@@ -528,8 +533,9 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 5] = [
+    const DESKTOP_ONLY: [(Chord, UserAction); 6] = [
         (Chord::NextMention, UserAction::NextMention),
+        (Chord::PickMessage, UserAction::PickMessage),
         (Chord::RoomBack, UserAction::RoomBack),
         (Chord::RoomForward, UserAction::RoomForward),
         (Chord::SearchMessages, UserAction::SearchMessages),
@@ -754,6 +760,7 @@ mod tests {
             follow_active_tab: false,
             transcoded: false,
             audio_can_change: true,
+            cut: photon_api::share_cut::ShareCut::default(),
             flow: photon_api::share::ShareFlow::Running,
         };
         gui.screen_share().show_share(Some(&share));

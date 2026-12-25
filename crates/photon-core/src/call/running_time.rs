@@ -69,6 +69,7 @@ mod tests {
                 created_ts_ms,
                 member_id: None,
             },
+            topic: None,
             identities: Vec::new(),
             music: false,
             sfu: None,

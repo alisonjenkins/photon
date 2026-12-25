@@ -66,6 +66,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use photon_api::share_cut::ShareCut;
 use photon_platform::call_media::{
     AudioTrackSource, FrameSlot, MediaWriter, OutboundAudioStats, OutboundVideoStats, TrackKind,
     TransportStats, VideoTrackSource,
@@ -80,7 +81,9 @@ use photon_types::scaled_dimensions;
 use photon_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia, VideoPicture};
 
 use super::controls::{MediaTap, error_chain};
+use super::share_cut::{Cutter, ShareCutControl};
 use super::video_quality::{FRAMERATE, SendLimits, VideoQuality, VideoQualityControl};
+use super::topic::TopicControl;
 use crate::camera_effect::{CameraEffectControl, CameraEffectRunner};
 use crate::voice::{VoiceControl, VoiceProcessor};
 
@@ -469,6 +472,8 @@ struct Shared {
     camera_effects: Arc<CameraEffectControl>,
     /// The size and bitrate the camera and a shared screen follow.
     quality: Arc<VideoQualityControl>,
+    /// How much of the shared screen goes out.
+    cut: Arc<ShareCutControl>,
     writer: Mutex<Option<Arc<dyn MediaWriter>>>,
     audio: TrackCounters,
     video: TrackCounters,
@@ -1073,6 +1078,14 @@ impl VideoStage {
         self.picture.is_some()
     }
 
+    /// The last picture, as it was sent.
+    fn take_pixels(&mut self) -> Option<I420Frame> {
+        match self.picture.take()? {
+            Staged::Planar(pixels) => Some(pixels),
+            Staged::Jpeg(_) => None,
+        }
+    }
+
     /// Drops the last picture, so nothing is repeated until a new one arrives.
     fn forget(&mut self) {
         self.picture = None;
@@ -1136,6 +1149,10 @@ fn run_audio(
 ) {
     let counters = counters(shared);
     while let Some(frame) = queue.pop() {
+        // Sound tells as much as the picture, so it waits for the user's choice too.
+        if stage.profile.track == TrackKind::ScreenAudio && shared.cut.holds() {
+            continue;
+        }
         if shared.writer().is_none() {
             bump(&counters.skipped_unbound);
             continue;
@@ -1171,6 +1188,11 @@ fn run_video(
     let counters = counters(shared);
     let mut stage = VideoStage::new(profile, Arc::clone(&shared.encoders));
     stage.effect = effects.map(|control| CameraEffectRunner::new(Arc::clone(control)));
+    let mut cutter = if profile.track == TrackKind::Screen {
+        Cutter::new(Arc::clone(&shared.cut))
+    } else {
+        Cutter::default()
+    };
     // The newest picture not yet given to the encoder: one that came while no transport was
     // bound is sent once one is, rather than lost until the screen next changes.
     let mut unsent: Option<VideoPicture> = None;
@@ -1196,6 +1218,7 @@ fn run_video(
             Popped::Flushed => {
                 unsent = None;
                 stage.forget();
+                cutter.forget();
                 wake_at = None;
                 repeat_at = None;
                 continue;
@@ -1229,12 +1252,16 @@ fn run_video(
         stage.use_limits(limits);
         let asked = writer.take_keyframe_request(stage.profile.track);
         // While the user pauses the share only the picture sent last is sent again; the newest
-        // one waits here for the end of the pause.
-        let next = unsent.take_if(|_| !writer.paused(stage.profile.track));
+        // one, and a new choice of how much of it goes out, wait here for the end of the pause.
+        let next = if writer.paused(stage.profile.track) {
+            None
+        } else {
+            cutter.next(unsent.take(), || stage.take_pixels(), preview)
+        };
         let out = match next {
             Some(frame) => {
                 sent_at = Some(started);
-                let out = stage.push(frame, started, asked, preview);
+                let out = stage.push(frame, started, asked, cutter.preview(preview));
                 // Counted from when the picture was done with, not from when it came: a
                 // repeat follows a silence, never a slow encode.
                 repeat_at = profile.repeat_after(Instant::now(), STILL_AFTER);
@@ -1286,6 +1313,8 @@ pub struct CallChoices {
     pub camera_effects: Arc<CameraEffectControl>,
     /// How the camera and a shared screen are sent; see [`crate::CallShared::video_quality`].
     pub quality: Arc<VideoQualityControl>,
+    /// What the call is about; see [`crate::CallShared::topic`].
+    pub topic: Arc<TopicControl>,
 }
 
 /// One call's encode-and-send pipeline. Give its sinks to the capture controls and its [`MediaTap`]
@@ -1352,7 +1381,7 @@ impl MediaPipeline {
         let choices = CallChoices {
             voice,
             camera_effects,
-            quality: Arc::default(),
+            ..CallChoices::default()
         };
         Self::start_following(encoders, camera, screen, choices)
     }
@@ -1373,6 +1402,7 @@ impl MediaPipeline {
             voice: choices.voice,
             camera_effects: choices.camera_effects,
             quality: choices.quality,
+            cut: Arc::default(),
             writer: Mutex::new(None),
             audio: TrackCounters::default(),
             video: TrackCounters::default(),
@@ -1611,6 +1641,11 @@ impl MediaTap for MediaPipeline {
 
     fn share_ended(&self) {
         self.screen.flush();
+        self.shared.cut.set(ShareCut::default());
+    }
+
+    fn cut_share(&self, cut: ShareCut) {
+        self.shared.cut.set(cut);
     }
 
     fn add_stats(&self, stats: &mut TransportStats) {
@@ -2527,6 +2562,100 @@ mod tests {
                 started.elapsed() < Duration::from_secs(20),
                 "the newest picture did not go out after the pause"
             );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A part marked while the share is paused goes out when the pause ends, and nothing before.
+    #[test]
+    fn a_part_marked_during_a_pause_waits_for_its_end() {
+        use photon_api::share_cut::{SharePart, ShareSends};
+        let _gate = bind_gate();
+        let pipeline = MediaPipeline::start(fake()).unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        let sizes = || -> Vec<_> {
+            let written = lock(&recorder.written).clone();
+            written.iter().map(|(_, packet)| sent_size(packet)).collect()
+        };
+        pipeline.screen_sink()(picture(640, 480).into());
+        assert!(wait_for_packets(&recorder, 1), "no first packet");
+
+        recorder.paused.store(true, Ordering::Relaxed);
+        pipeline.cut_share(ShareCut {
+            sends: ShareSends::Part(SharePart::LEFT_HALF),
+            choosing: false,
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            sizes().iter().all(|size| *size == Some((640, 480))),
+            "the part went out during the pause"
+        );
+
+        recorder.paused.store(false, Ordering::Relaxed);
+        let started = Instant::now();
+        while sizes().last() != Some(&Some((320, 480))) {
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "the part did not go out after the pause"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A share of a part sends neither picture nor sound until the part is marked, then sends
+    /// that part of a screen that has not changed since; the next share is whole again.
+    #[test]
+    fn a_share_of_a_part_sends_nothing_before_it_and_nothing_around_it() {
+        use photon_api::share_cut::{SharePart, ShareSends};
+        let _gate = bind_gate();
+        let pipeline = MediaPipeline::start(fake()).unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let writer: Arc<dyn MediaWriter> = Arc::<Recorder>::clone(&recorder);
+        pipeline.bind(Some(writer));
+        let cut = |sends, choosing| pipeline.cut_share(ShareCut { sends, choosing });
+        let sound = || {
+            pipeline.screen_audio_sink()(AudioFrame {
+                sample_rate: 48_000,
+                channels: 2,
+                data: vec![0.25; 1920],
+                timestamp_us: 0,
+            });
+        };
+        let last_size = || {
+            let written = lock(&recorder.written).clone();
+            written
+                .iter()
+                .rev()
+                .find_map(|(track, packet)| (*track == TrackKind::Screen).then(|| sent_size(packet)))
+                .flatten()
+        };
+
+        cut(ShareSends::Nothing, true);
+        pipeline.screen_sink()(picture(640, 480).into());
+        sound();
+        recorder.keyframe_wanted.store(true, Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(lock(&recorder.written).len(), 0, "something went out");
+
+        cut(ShareSends::Part(SharePart::LEFT_HALF), false);
+        assert!(wait_for_packets(&recorder, 1), "the part did not go out");
+        assert_eq!(last_size(), Some((320, 480)));
+        sound();
+        let started = Instant::now();
+        while !lock(&recorder.written)
+            .iter()
+            .any(|(track, _)| *track == TrackKind::ScreenAudio)
+        {
+            assert!(started.elapsed() < Duration::from_secs(20), "no sound");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        pipeline.share_ended();
+        pipeline.screen_sink()(picture(640, 480).into());
+        while last_size() != Some((640, 480)) {
+            assert!(started.elapsed() < Duration::from_secs(20), "still cut");
             std::thread::sleep(Duration::from_millis(10));
         }
     }
