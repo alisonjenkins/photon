@@ -75,6 +75,15 @@ fn a_moderator_lets_somebody_in_who_waits() {
 }
 
 #[test]
+fn nobody_is_said_to_wait_once_the_call_is_left() {
+    let (mut shell, _port) = in_call(false);
+    door(&shell, amy_waits());
+    settle_shows(&mut shell, WAITS);
+    click(&mut shell, "Leave");
+    settle_hides(&mut shell, WAITS);
+}
+
+#[test]
 fn others_see_who_waits_and_cannot_let_them_in() {
     let (mut shell, _port) = in_call(false);
     assert!(!shows(&shell, call_lock::LOCK));

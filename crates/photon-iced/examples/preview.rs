@@ -26,6 +26,7 @@
 //! `PREVIEW_VIDEO=clip.mp4` ends General with that video, or that song.
 //! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
+//! `PREVIEW_CALL_LOCK=1` joins a locked call where people wait to be let in, and `=out` waits.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
 //!
@@ -39,6 +40,7 @@ use photon_api::RoomId;
 use photon_api::app_lock::AppLockApi;
 use photon_api::app_lock::PinChange;
 use photon_api::app_lock::PinEntry;
+use photon_api::ringing::CallKind;
 use photon_api::session::Password;
 use photon_client::Poll;
 use photon_client::PollAnswer;
@@ -51,10 +53,12 @@ use photon_client::{
     QuotedEvent, Reaction, ReplyQuote, RoomMember, RoomSummary, SendFailure, SendState, Sender,
     TimelineItem, Trust, TrustDoubt, UnreadCounts,
 };
+use photon_core::call::door::DoorState;
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakeCore, FakePort};
 use photon_iced::planned_calls::PlannedCallMsg;
 use photon_iced::app_lock::AppLockMsg;
+use photon_iced::call_bar::CallBarMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::accounts::AccountsMsg;
 use photon_iced::link_device::LinkMsg;
@@ -74,7 +78,10 @@ const MINUTE_MS: u64 = 60_000;
 
 fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
     RoomSummary {
-        powers: photon_client::RoomPowers::default(),
+        powers: photon_client::RoomPowers {
+            moderate: std::env::var_os("PREVIEW_CALL_LOCK").is_some(),
+            ..photon_client::RoomPowers::default()
+        },
         marks: photon_client::RoomMarks::default(),
         versions: photon_client::RoomVersions::default(),
         public: false,
@@ -763,6 +770,20 @@ fn camera_call(calls: &Arc<CallShared>, rate: u32) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The call of `calls`, locked, a while after the shell joined it.
+fn lock_call(calls: &CallShared, held_out: bool) {
+    let mut detail = calls.detail().1;
+    detail.door = DoorState {
+        locked: true,
+        held_out,
+        waiting: ["@grace:example.org", "@linus:example.org"]
+            .map(ToOwned::to_owned)
+            .into(),
+        refused: false,
+    };
+    calls.publish_detail(detail);
+}
+
 /// A 720p picture of a soft slope that moves with `step`.
 fn camera_picture(step: u8) -> Option<I420Frame> {
     let luma: Vec<u8> = (0..720_u32)
@@ -846,6 +867,7 @@ fn run() -> iced::Result {
         };
         port.deliver_other_news(photon_api::accounts::AccountId::new(2), news);
     }
+    let calls_of = port.call_builder();
     let (core, signed_out) = Core::new(port);
     if let Some(rate) = std::env::var("PREVIEW_CAMERA")
         .ok()
@@ -853,6 +875,18 @@ fn run() -> iced::Result {
         && let Err(error) = camera_call(core.calls(), rate)
     {
         eprintln!("the preview camera did not start: {error}");
+    }
+    let runtime = tokio::runtime::Runtime::new();
+    if std::env::var_os("PREVIEW_CALL_LOCK").is_some()
+        && let Ok(runtime) = &runtime
+    {
+        let handle = runtime.handle().clone();
+        core.calls().wire(
+            Arc::new(calls_of),
+            Arc::new(move |task| {
+                handle.spawn(task);
+            }),
+        );
     }
     #[cfg(target_os = "linux")]
     {
@@ -886,6 +920,22 @@ fn run() -> iced::Result {
             .chain(Task::perform(
                 tokio::time::sleep(Duration::from_secs(2)),
                 move |()| Message::OpenRoom(room),
+            ))
+            .chain(std::env::var("PREVIEW_CALL_LOCK").map_or_else(
+                |_| Task::none(),
+                |way| {
+                    let calls = Arc::clone(core.calls());
+                    let wait = tokio::time::sleep(Duration::from_secs(3));
+                    let joined = Task::perform(wait, |()| {
+                        Message::CallBar(CallBarMsg::Start(CallKind::Voice))
+                    });
+                    joined.chain(
+                        Task::perform(tokio::time::sleep(Duration::from_secs(8)), move |()| {
+                            lock_call(&calls, way == "out");
+                        })
+                        .discard(),
+                    )
+                },
             ))
             .chain(
                 std::env::var_os("PREVIEW_OWN_CARD").map_or_else(Task::none, |_| {

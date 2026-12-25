@@ -480,6 +480,15 @@ impl CallArea {
         })
     }
 
+    /// Who waits to be let in, or that this user does, while the call is up.
+    fn lock_lines(&self) -> Vec<Element<'_, Message>> {
+        if call_bar::is_up(&self.call.status) {
+            call_lock::lines(&self.call.lock, self.may_lock)
+        } else {
+            Vec::new()
+        }
+    }
+
     /// The button that locks the call or opens it, while the call is up.
     fn lock_control(&self) -> Option<Element<'_, Message>> {
         call_bar::is_up(&self.call.status)
@@ -522,7 +531,7 @@ impl CallArea {
         .spacing(4)
         .align_y(iced::Center);
         let area = column![status]
-            .extend(call_lock::lines(&self.call.lock, self.may_lock))
+            .extend(self.lock_lines())
             .spacing(6);
         let area = self.missing.iter().fold(area, |area, notice| {
             area.push(
