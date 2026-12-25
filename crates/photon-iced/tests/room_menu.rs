@@ -252,3 +252,32 @@ fn a_room_goes_under_a_new_heading_and_out_of_it() {
     click(&mut shell, room_menu::NO_SECTION);
     assert!(!shows(&shell, "Play"));
 }
+
+#[test]
+fn favourites_move_up_and_down_from_the_menu() {
+    let (mut shell, _) = listed();
+    right_click(&mut shell, "Games");
+    assert!(!shows(&shell, room_menu::MOVE_UP), "it is under no heading");
+    click(&mut shell, room_menu::FAVOURITE);
+    right_click(&mut shell, "General");
+    click(&mut shell, room_menu::FAVOURITE);
+    assert!(above(&shell, "General", "Games"));
+
+    right_click(&mut shell, "Games");
+    assert!(!shows(&shell, room_menu::MOVE_DOWN), "it is the last");
+    click(&mut shell, room_menu::MOVE_UP);
+    assert!(!shows(&shell, room_menu::MOVE_UP), "the menu stayed open");
+    assert!(above(&shell, "Games", "General"));
+}
+
+/// Whether the row `first` is drawn above the row `second`.
+fn above(shell: &Shell<FakeCore>, first: &str, second: &str) -> bool {
+    let mut ui = simulator(shell.view());
+    let mut top = |label: &str| {
+        let row = ui.find(label);
+        row.unwrap_or_else(|error| panic!("no row {label:?}: {error:?}"))
+            .bounds()
+            .y
+    };
+    top(first) < top(second)
+}

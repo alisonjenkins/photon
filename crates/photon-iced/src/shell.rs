@@ -237,6 +237,7 @@ mod room_filter;
 mod room_info;
 mod room_menu;
 mod saved;
+mod screen_control;
 mod search;
 mod selection;
 mod send_files;
@@ -1381,6 +1382,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             CallBarMsg::ToggleMicrophone
             | CallBarMsg::DismissMuteAsk
+            | CallBarMsg::TakeBackControl
             | CallBarMsg::ToggleDeafen
             | CallBarMsg::ToggleCamera
             | CallBarMsg::NextShareAudio
@@ -1405,6 +1407,7 @@ impl<C: PhotonCore> Shell<C> {
                     .set_microphone_muted(call, !vm.mute.microphone_muted);
             }
             CallBarMsg::DismissMuteAsk => self.core.dismiss_mute_asks(call),
+            CallBarMsg::TakeBackControl => self.core.take_back_control(call),
             CallBarMsg::ToggleDeafen => self.core.set_deafened(call, !vm.mute.deafened),
             CallBarMsg::ToggleCamera => self.core.set_camera_on(call, !vm.mute.camera_on),
             CallBarMsg::ToggleShare => {
@@ -2141,6 +2144,13 @@ impl<C: PhotonCore> Shell<C> {
                 if let Some(call) = &self.joined {
                     self.core.mark_share(call, &target, &line);
                 }
+                return Task::none();
+            }
+            StageMsg::Control(_)
+            | StageMsg::LetControl(..)
+            | StageMsg::Act(_)
+            | StageMsg::LetGo => {
+                self.control_screen(message);
                 return Task::none();
             }
             StageMsg::RetryPaused(user, track) => {

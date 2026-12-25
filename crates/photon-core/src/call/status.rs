@@ -7,6 +7,7 @@ use super::controls::ControlsStatus;
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
 use super::remote::RemoteMedia;
+use super::screen_control::ControlStatus;
 use super::share_marks::ShownMark;
 use super::state::CallState;
 use super::tiles::TileTrack;
@@ -64,6 +65,8 @@ pub struct CallDetail {
     pub share_marks: Vec<ShownMark>,
     /// This device joined silent, because its user is in the call on another one, and still is.
     pub second_device: bool,
+    /// Who may use whose mouse and keyboard on a shared screen.
+    pub control: ControlStatus,
     /// Which of the others hear nobody, on every device they are in the call with: user ids,
     /// sorted, by their own word.
     pub deafened: Vec<String>,

@@ -9,6 +9,7 @@ use photon_client::{SpaceChildEdit, SpaceChildren};
 use photon_platform::BoxFuture;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
+use photon_api::room_menu::Place;
 use photon_api::room_notify::NotifyMode;
 use photon_client::AddressChange;
 use photon_client::AddressEdit;
@@ -685,6 +686,20 @@ pub trait RoomsPort {
         })
     }
 
+    /// Put `room_id` at `place` among the favourites, or under the heading it is under.
+    fn place_room(
+        &self,
+        room_id: String,
+        place: Place,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, place));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Moving a room in the list",
+            })
+        })
+    }
+
     /// Leave the joined room `room_id`. It leaves the list through [`Self::poll_room_list`].
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         drop(room_id);
@@ -903,6 +918,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         section: Option<String>,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).set_own_section(room_id, section)
+    }
+
+    fn place_room(
+        &self,
+        room_id: String,
+        place: Place,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).place_room(room_id, place)
     }
 
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {

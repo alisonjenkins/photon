@@ -860,6 +860,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             .collect(),
         cameras_held: detail.cameras_held,
         share_marks: crate::call::share_marks::vms(detail),
+        control: crate::call::screen_control::vm(&detail.control),
         own_camera: own_tile_of(&detail.tiles, TrackKind::Camera),
         own_screen: own_tile_of(&detail.tiles, TrackKind::Screen),
         volumes: volumes_of(&detail.remote),

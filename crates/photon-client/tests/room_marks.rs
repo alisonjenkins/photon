@@ -15,9 +15,10 @@ use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use photon_client::{
     PasswordCredentials, RoomMarkError, RoomMarks, RoomSummary, RoomTag, RoomVersions, SignedIn,
-    TimelineHandle, mark_room_read, mark_room_unread, mark_unread_from, set_own_section,
+    TimelineHandle, mark_room_read, mark_room_unread, mark_unread_from, place_room, set_own_section,
     set_room_archived, set_room_tag, sign_in_with_password,
 };
+use photon_api::room_menu::Place;
 use photon_platform::fake::FakeSecretStore;
 use serde_json::json;
 use wiremock::ResponseTemplate;
@@ -412,4 +413,31 @@ async fn a_room_moves_from_one_heading_to_another() {
         steps(&alice.asked().await),
         [("PUT", "u.Home"), ("DELETE", "u.Work")]
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_is_placed_on_the_tag_it_is_listed_by() {
+    let f = EventFactory::new();
+    let mut both = tags(&[TagName::Favorite, TagName::from("u.Work")]);
+    for info in both.values_mut() {
+        info.order = Some(0.25);
+    }
+    let alice = alice(|room| room.add_account_data(f.tag(both))).await;
+    assert_eq!(alice.marks().await.place, Some(Place::new(0.25)));
+
+    place_room(&alice.session, ROOM, Place::new(0.5))
+        .await
+        .expect("placed");
+    let asked = alice.asked().await;
+    assert_eq!(steps(&asked), [("PUT", "m.favourite")]);
+    assert_eq!(asked[0].2, json!({ "order": 0.5 }));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_under_no_heading_has_no_place() {
+    let alice = alice(|room| room).await;
+    assert_eq!(alice.marks().await.place, None);
+    let refused = place_room(&alice.session, ROOM, Place::new(0.5)).await;
+    assert!(matches!(refused, Err(RoomMarkError::NoHeading)));
+    assert!(alice.asked().await.is_empty());
 }

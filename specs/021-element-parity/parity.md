@@ -24,9 +24,9 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 | C6 | Voice-only calls | Every call is announced as video | S | 2 | S1 | done (#1133) |
 | C7 | Push to talk | None; Element Call uses the space bar | M | 2 | 015 US7 | done (#1102, #1383) |
 | C8 | Low bandwidth mode | None | S | 3 | S1 | done (#1373) |
-| C9 | Choose camera and share resolution, frame rate, bitrate and codec | Camera fixed at up to 720p | M | 3 | S1 | part (#1233 size, frame rate and bitrate, #1375 sharp text; no choice of codec) |
+| C9 | Choose camera and share resolution, frame rate, bitrate and codec | Camera fixed at up to 720p | M | 3 | S1 | done (#1233 size, frame rate and bitrate, #1375 sharp text, #1510 60 pictures a second, #1511 codec) |
 | C10 | Small floating call window | Screens pop out, the call does not | M | 3 | S1 | done (#1374) |
-| C11 | Matrix 2.0 calls (sticky events) | Sends the older membership, still Element Call’s default | M | 3 | S1 | – |
+| C11 | Matrix 2.0 calls (sticky events) | Sends the older membership, still Element Call’s default | M | 3 | S1 | part (#1524 reads them; still joins the older way) |
 
 ## Messages
 
