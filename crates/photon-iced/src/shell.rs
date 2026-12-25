@@ -2310,7 +2310,7 @@ impl<C: PhotonCore> Shell<C> {
         self.core.appearance().snapshot().scale()
     }
 
-    /// Photon's look, in the accent the user chose.
+    /// The look and the accent the user chose.
     #[must_use]
     pub fn theme(&self) -> iced::Theme {
         self.theme.clone()
@@ -2349,7 +2349,7 @@ impl<C: PhotonCore> Shell<C> {
 
     /// `content` over the night sky, or the user's own picture.
     fn over_background<'a>(&self, content: Element<'a, Message>) -> Element<'a, Message> {
-        let behind = crate::backdrop::behind(self.background.as_ref());
+        let behind = crate::backdrop::behind(self.background.as_ref(), look::has_sky(&self.theme));
         iced::widget::stack![behind, content].boxed()
     }
 

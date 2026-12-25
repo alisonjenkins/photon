@@ -262,6 +262,8 @@ impl std::fmt::Debug for Background {
 )]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Appearance {
+    /// The colours of the window.
+    pub look: crate::looks::Look,
     /// The colour of buttons, selections and highlights.
     pub accent: crate::accent::Accent,
     /// The size of text, and of everything laid out around it, in percent of the usual.
@@ -280,6 +282,7 @@ pub struct Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
+            look: crate::looks::Look::default(),
             accent: crate::accent::Accent::default(),
             text_size: 100,
             compact: false,

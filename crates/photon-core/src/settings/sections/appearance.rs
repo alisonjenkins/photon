@@ -1,10 +1,13 @@
-//! The appearance page: how large text is, how close messages are, whether names are
-//! coloured, what Enter does, the skin tone emoji start with, and which changes in a room
-//! show between messages.
+//! The appearance page.
+//!
+//! It chooses the colours of the window, how large text is, how close messages are, whether
+//! names are coloured, what Enter does, the skin tone emoji start with, and which changes in a
+//! room show between messages.
 
 use emojis::SkinTone;
 use photon_api::accent::Accent;
 use photon_api::emoji::QUICK_REACTIONS;
+use photon_api::looks::Look;
 use photon_api::settings::{Appearance, Edit, PageInfo, Row};
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +27,7 @@ const COMPACT: &str = "compact";
 const DELETED: &str = "deleted";
 const ENTER_SENDS: &str = "enter-sends";
 const JOINS: &str = "joins";
+const LOOK: &str = "look";
 const OWN_REACTIONS: &str = "own-reactions";
 const PICTURES: &str = "pictures";
 const NAME_COLOURS: &str = "name-colours";
@@ -60,6 +64,9 @@ const TONES: [(SkinTone, &str); 6] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearancePrefs {
+    /// The colours of the window.
+    #[serde(with = "look_id")]
+    pub look: Look,
     /// The colour of buttons, selections and highlights.
     #[serde(with = "accent_id")]
     pub accent: Accent,
@@ -90,6 +97,7 @@ pub struct AppearancePrefs {
 impl Default for AppearancePrefs {
     fn default() -> Self {
         Self {
+            look: Look::default(),
             accent: Accent::default(),
             compact: Appearance::default().compact,
             show_deleted: true,
@@ -132,6 +140,7 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
     SIZES
         .get(prefs.size())
         .map_or_else(Appearance::default, |(text_size, _)| Appearance {
+            look: prefs.look,
             accent: prefs.accent,
             text_size: *text_size,
             compact: prefs.compact,
@@ -182,6 +191,16 @@ impl SettingsPage for AppearancePrefs {
                 self.size(),
             )
             .hint("Buttons, pictures and spacing grow with the text."),
+            Row::choice(
+                LOOK,
+                "Look",
+                Look::ALL.map(Look::label),
+                Look::ALL
+                    .iter()
+                    .position(|look| *look == self.look)
+                    .unwrap_or(0),
+            )
+            .hint("The colours of the window. High contrast is white on black, with clear edges."),
             Row::choice(
                 ACCENT,
                 "Accent colour",
@@ -236,6 +255,9 @@ impl SettingsPage for AppearancePrefs {
                 .map_or(Applied::NotMine, |(size, _)| {
                     Applied::of(&mut self.text_size, *size)
                 }),
+            (LOOK, Edit::Choose(index)) => Look::ALL
+                .get(*index)
+                .map_or(Applied::NotMine, |look| Applied::of(&mut self.look, *look)),
             (ACCENT, Edit::Choose(index)) => Accent::ALL
                 .get(*index)
                 .map_or(Applied::NotMine, |accent| {
@@ -274,6 +296,23 @@ mod accent_id {
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Accent, D::Error> {
         let id = String::deserialize(from)?;
         Ok(Accent::of_id(&id).unwrap_or_default())
+    }
+}
+
+/// A look is kept by its id. One this version does not know is the usual one,
+/// so that the page's other choices still count.
+mod look_id {
+    use photon_api::looks::Look;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    #[allow(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
+    pub(super) fn serialize<S: Serializer>(look: &Look, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(look.id())
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Look, D::Error> {
+        let id = String::deserialize(from)?;
+        Ok(Look::of_id(&id).unwrap_or_default())
     }
 }
 

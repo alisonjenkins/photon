@@ -52,6 +52,7 @@ pub mod leave;
 pub mod link_previews;
 pub mod link_device;
 pub mod links;
+pub mod looks;
 pub mod mark_all_read;
 pub mod media;
 pub mod members;

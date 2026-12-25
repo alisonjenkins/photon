@@ -7,6 +7,7 @@
 use iced::ContentFit;
 use iced::Element;
 use iced::Widget as _;
+use iced::widget::Space;
 use iced::widget::image;
 use iced::widget::image::Handle;
 use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
@@ -25,11 +26,18 @@ pub fn sky<Message>() -> Shader<Message, Sky> {
     shader_widget(Sky).width(Fill).height(Fill)
 }
 
-/// `picture` covering whatever holds it, or the sky without one.
+/// `picture` covering whatever holds it, or without one the sky, if `has_sky`. The
+/// window's own colour shows otherwise.
 #[must_use]
-pub fn behind<'a, Message: 'a>(picture: Option<&Handle>) -> Element<'a, Message> {
+pub fn behind<'a, Message: 'a>(picture: Option<&Handle>, has_sky: bool) -> Element<'a, Message> {
     picture.map_or_else(
-        || sky().boxed(),
+        || {
+            if has_sky {
+                sky().boxed()
+            } else {
+                Space::new().width(Fill).height(Fill).boxed()
+            }
+        },
         |picture| {
             image(picture.clone())
                 .width(Fill)

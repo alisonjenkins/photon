@@ -2,12 +2,16 @@
 //!
 //! The look is direction B, "floating islands": each column is a frosted glass card with a
 //! hairline edge, floating with a small gap over the starfield ([`crate::backdrop`]), with one
-//! blue-violet accent and a dense type scale. Bevy draws the same tokens.
+//! blue-violet accent and a dense type scale. Bevy draws the same tokens. The colours of the
+//! other looks are in `photon_api::looks`; a style finds them by the name of its theme.
 
+use iced::theme::Base as _;
 use iced::theme::palette::{Background as Shades, Pair, Palette, Seed};
 use iced::widget::{button, container, text, text_input};
 use iced::{Background, Border, Color, Shadow, Theme, Vector};
 use photon_api::accent::Accent;
+use photon_api::looks::Colours;
+use photon_api::looks::Look;
 use photon_api::style as tokens;
 use photon_api::style::Rgba;
 
@@ -50,59 +54,88 @@ pub const SHADE: Color = Color::from_rgba(0.5, 0.5, 0.5, 0.1);
 /// A shade that stands out more than [`SHADE`].
 pub const SHADE_STRONG: Color = Color::from_rgba(0.5, 0.5, 0.5, 0.29);
 
+/// The colours of the look that `theme` is of.
+fn colours(theme: &Theme) -> &'static Colours {
+    let name = theme.name();
+    Look::ALL
+        .into_iter()
+        .find(|look| name_of(*look) == name)
+        .unwrap_or_default()
+        .colours()
+}
+
+/// The name of `look`'s theme.
+const fn name_of(look: Look) -> &'static str {
+    match look {
+        Look::Dark => "Photon",
+        Look::Light => "Photon light",
+        Look::HighContrast => "Photon high contrast",
+    }
+}
+
 /// The accent in `theme`, for edges, tints and text.
 pub fn accent(theme: &Theme) -> Color {
     theme.palette().primary.strong.color
 }
 
 /// The colour of main text in `theme`.
-pub const fn main(_theme: &Theme) -> Color {
-    TEXT
+pub fn main(theme: &Theme) -> Color {
+    color(colours(theme).text)
 }
 
 /// The colour of secondary text in `theme`.
-pub const fn quiet(_theme: &Theme) -> Color {
-    TEXT_2
+pub fn quiet(theme: &Theme) -> Color {
+    color(colours(theme).text_2)
 }
 
 /// The colour of the quietest text in `theme`.
-pub const fn faint(_theme: &Theme) -> Color {
-    TEXT_3
+pub fn faint(theme: &Theme) -> Color {
+    color(colours(theme).text_3)
 }
 
 /// The colour in `theme` of something live.
-pub const fn live(_theme: &Theme) -> Color {
-    LIVE
+pub fn live(theme: &Theme) -> Color {
+    color(colours(theme).live)
 }
 
 /// The colour in `theme` of something that ends, destroys or went wrong.
-pub const fn alarm(_theme: &Theme) -> Color {
-    DANGER
+pub fn alarm(theme: &Theme) -> Color {
+    color(colours(theme).danger)
 }
 
 /// A card's or a field's edge in `theme`.
-pub const fn edge(_theme: &Theme) -> Color {
-    color(tokens::LINE_2)
+pub fn edge(theme: &Theme) -> Color {
+    color(colours(theme).line_2)
 }
 
 /// The fill in `theme` of a row under the pointer.
-pub const fn hover(_theme: &Theme) -> Color {
-    color(tokens::HOVER)
+pub fn hover(theme: &Theme) -> Color {
+    color(colours(theme).hover)
 }
 
 /// A field's fill in `theme`.
-pub const fn field_fill(_theme: &Theme) -> Color {
-    color(tokens::FIELD_BACKGROUND)
+pub fn field_fill(theme: &Theme) -> Color {
+    color(colours(theme).field_background)
 }
 
 /// The fill in `theme` of an unread count's pill.
-pub const fn badge(_theme: &Theme) -> Color {
-    color(tokens::BADGE)
+pub fn badge(theme: &Theme) -> Color {
+    color(colours(theme).badge)
 }
 
 /// The fill in `theme` of a pill that counts mentions.
-pub const fn mention(_theme: &Theme) -> Color {
-    color(tokens::MENTION_BADGE)
+pub fn mention(theme: &Theme) -> Color {
+    color(colours(theme).mention_badge)
+}
+
+/// The colour in `theme` of the count on a pill: on [`mention`] when `mentioned`, else on
+/// [`badge`].
+pub fn count(theme: &Theme, mentioned: bool) -> Color {
+    if mentioned {
+        Color::WHITE
+    } else {
+        color(colours(theme).badge_text)
+    }
 }
 
 /// Text in the colour that `pick` finds in the theme.
@@ -146,44 +179,60 @@ pub fn accent_text(theme: &Theme) -> text::Style {
     }
 }
 
-/// Photon's iced theme with its own accent.
+/// Photon's iced theme with its own look and accent.
 #[must_use]
 pub fn theme() -> Theme {
-    theme_with(Accent::default())
+    theme_with(Look::default(), Accent::default())
 }
 
-/// Photon's iced theme: dark, `accent` as primary. Widgets this module does not style
+/// Photon's iced theme in `look`, `accent` as primary. Widgets this module does not style
 /// (scrollbars, pickers, sliders, toggles) take their colours from it.
 #[must_use]
-pub fn theme_with(accent: Accent) -> Theme {
+pub fn theme_with(look: Look, accent: Accent) -> Theme {
+    let its = look.colours();
+    let text = color(its.text);
+    let card = over(its.card_background, its.backdrop);
     let seed = Seed {
-        background: over(tokens::CARD_BACKGROUND, tokens::BACKDROP),
-        text: TEXT,
+        background: card,
+        text,
         primary: color(accent.button()),
-        success: LIVE,
-        warning: Color::from_rgb(0.96, 0.70, 0.26),
-        danger: DANGER,
+        success: color(its.live),
+        warning: color(its.warning),
+        danger: color(its.danger),
     };
-    Theme::custom_with_fn("Photon", seed, move |seed| {
+    Theme::custom_with_fn(name_of(look), seed, move |seed| {
         let mut palette = Palette::generate(seed);
         // Raised surfaces (pickers, menus, scrollbar rails) a frost lighter than the card.
         palette.background = Shades {
-            weak: Pair::new(over(tokens::FIELD_BACKGROUND, tokens::CARD_BACKGROUND), TEXT),
+            weak: Pair::new(over(its.field_background, its.card_background), text),
             ..palette.background
         };
+        if look == Look::HighContrast {
+            // The lines of tables and what moves in a scrollbar, which are nearly black else.
+            let edge = Pair::new(over(its.line_2, its.card_background), color(its.backdrop));
+            palette.background.strong = edge;
+            palette.background.stronger = edge;
+            palette.background.strongest = edge;
+        }
         // Where [`accent`] finds it.
-        palette.primary.strong = Pair::new(color(accent.light()), color(tokens::BACKDROP));
+        palette.primary.strong = Pair::new(color(look.accent(accent)), color(its.backdrop));
         palette
     })
 }
 
-/// The window behind the backdrop: the night sky.
+/// The window behind the backdrop.
 #[must_use]
-pub const fn window(_theme: &Theme) -> iced::theme::Style {
+pub fn window(theme: &Theme) -> iced::theme::Style {
     iced::theme::Style {
-        background_color: color(tokens::BACKDROP),
-        text_color: TEXT,
+        background_color: color(colours(theme).backdrop),
+        text_color: main(theme),
     }
+}
+
+/// Whether the night sky is behind the cards in `theme`, not one plain colour.
+#[must_use]
+pub fn has_sky(theme: &Theme) -> bool {
+    colours(theme) == Look::Dark.colours()
 }
 
 /// A floating island: the frosted glass card each column sits on.
@@ -191,14 +240,14 @@ pub const fn window(_theme: &Theme) -> iced::theme::Style {
 pub fn island(theme: &Theme) -> container::Style {
     container::Style {
         text_color: Some(main(theme)),
-        background: Some(Background::Color(color(tokens::CARD_BACKGROUND))),
+        background: Some(Background::Color(color(colours(theme).card_background))),
         border: Border {
             color: edge(theme),
             width: 1.0,
             radius: radius::CARD.into(),
         },
         shadow: Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.35),
+            color: shade(theme, 0.35),
             offset: Vector::new(0.0, 6.0),
             blur_radius: 18.0,
         },
@@ -212,16 +261,22 @@ pub fn raised(theme: &Theme) -> container::Style {
     let island = island(theme);
     container::Style {
         background: Some(Background::Color(over(
-            tokens::CARD_BACKGROUND.with_alpha(0.96),
-            tokens::BACKDROP,
+            colours(theme).card_background.with_alpha(0.96),
+            colours(theme).backdrop,
         ))),
         shadow: Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.55),
+            color: shade(theme, 0.55),
             offset: Vector::new(0.0, 12.0),
             blur_radius: 32.0,
         },
         ..island
     }
+}
+
+/// A card's shadow, `strong` on dark. On light the same black would look like dirt.
+fn shade(theme: &Theme, strong: f32) -> Color {
+    let strong = if theme.palette().is_dark { strong } else { strong * 0.3 };
+    Color::BLACK.scale_alpha(strong)
 }
 
 /// The fill of something selected: the accent, faint.
@@ -273,7 +328,7 @@ pub fn plain_row(theme: &Theme, status: button::Status) -> button::Style {
 pub fn secondary(theme: &Theme, status: button::Status) -> button::Style {
     let fill = match status {
         button::Status::Hovered | button::Status::Pressed => badge(theme),
-        button::Status::Active | button::Status::Disabled => color(tokens::SECONDARY_BUTTON),
+        button::Status::Active | button::Status::Disabled => color(colours(theme).secondary_button),
     };
     button::Style {
         background: Some(Background::Color(fill)),
@@ -284,6 +339,25 @@ pub fn secondary(theme: &Theme, status: button::Status) -> button::Style {
         },
         border: Border {
             color: edge(theme),
+            width: 1.0,
+            radius: radius::CONTROL.into(),
+        },
+        ..button::Style::default()
+    }
+}
+
+/// A control over a video or a picture: the same in every look, as what is behind it is.
+#[must_use]
+pub fn over_video(_theme: &Theme, status: button::Status) -> button::Style {
+    let strength = match status {
+        button::Status::Hovered | button::Status::Pressed => 0.75,
+        button::Status::Active | button::Status::Disabled => 0.55,
+    };
+    button::Style {
+        background: Some(Background::Color(Color::BLACK.scale_alpha(strength))),
+        text_color: Color::WHITE,
+        border: Border {
+            color: Color::WHITE.scale_alpha(0.12),
             width: 1.0,
             radius: radius::CONTROL.into(),
         },
@@ -365,17 +439,17 @@ pub fn field(theme: &Theme, status: text_input::Status) -> text_input::Style {
 
 /// A hairline between areas of one card.
 #[must_use]
-pub fn hairline(_theme: &Theme) -> container::Style {
+pub fn hairline(theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(color(tokens::LINE))),
+        background: Some(Background::Color(color(colours(theme).line))),
         ..container::Style::default()
     }
 }
 
 /// `base` with its alpha times `factor`.
-const fn fade(base: Color, factor: f32) -> Color {
+fn fade(base: Color, factor: f32) -> Color {
     Color {
-        a: base.a * factor,
+        a: (base.a * factor).min(1.0),
         ..base
     }
 }
@@ -413,9 +487,32 @@ mod tests {
     }
 
     #[test]
+    fn a_style_finds_the_colours_of_its_theme() {
+        for look in Look::ALL {
+            let theme = theme_with(look, Accent::Blue);
+            let its = look.colours();
+            assert_eq!(main(&theme), color(its.text));
+            assert_eq!(island(&theme).background, Some(Background::Color(color(its.card_background))));
+            assert_eq!(window(&theme).background_color, color(its.backdrop));
+            assert_eq!(theme.palette().is_dark, look != Look::Light);
+            assert_eq!(has_sky(&theme), look == Look::Dark);
+        }
+        // One that is not Photon's gets the usual look.
+        assert_eq!(main(&Theme::Dracula), color(Look::Dark.colours().text));
+    }
+
+    #[test]
+    fn a_control_over_a_video_is_the_same_in_every_look() {
+        let [dark, light] = [Look::Dark, Look::Light].map(|look| {
+            over_video(&theme_with(look, Accent::Blue), button::Status::Active).background
+        });
+        assert_eq!(dark, light);
+    }
+
+    #[test]
     fn a_chosen_accent_colours_buttons_selections_and_focus() {
         for chosen in Accent::ALL {
-            let theme = theme_with(chosen);
+            let theme = theme_with(Look::Dark, chosen);
             let light = color(chosen.light());
             assert_eq!(accent(&theme), light);
             assert_eq!(accent_text(&theme).color, Some(light));

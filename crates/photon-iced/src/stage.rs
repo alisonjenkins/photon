@@ -855,12 +855,12 @@ impl Stage {
             icons::tinted(
                 if muted { Icon::VolumeX } else { Icon::Volume },
                 16.0,
-                if muted { look::alarm } else { look::main },
+                if muted { look::alarm } else { |_: &iced::Theme| iced::Color::WHITE },
             ),
             StageMsg::ToggleMenu(user.clone()),
         )
         .padding(6)
-        .style(if open { look::selected_row } else { look::secondary });
+        .style(look::over_video);
         let corner = container(container(speaker).id(VOLUME_BUTTON))
             .align_right(Length::Fill)
             .padding(CORNER);
