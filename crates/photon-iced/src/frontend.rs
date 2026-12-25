@@ -116,6 +116,7 @@ use crate::watch::WatchArea;
 #[derive(Debug)]
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub struct IcedFrontend {
+    pub(crate) accounts: AccountsArea,
     pub(crate) banner: BannerArea,
     pub(crate) call: CallArea,
     pub(crate) camera_effects: CameraEffectsArea,
@@ -141,7 +142,6 @@ pub struct IcedFrontend {
     pub(crate) keymap: ShortcutsArea,
     pub(crate) keys: KeysArea,
     pub(crate) leave: LeaveArea,
-    pub(crate) accounts: AccountsArea,
     pub(crate) link_device: LinkDeviceArea,
     pub(crate) link_warning: LinkWarning,
     pub(crate) members: MembersArea,
@@ -517,13 +517,9 @@ impl IcedFrontend {
         if let Some(card) = self.forward.card(&self.pictures) {
             return Some(card);
         }
-        if let Some(card) = self.edits.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.source.card() {
-            return Some(card);
-        }
-        if let Some(card) = self.text_file.card() {
+        let next = self.edits.card();
+        let next = next.or_else(|| self.source.card());
+        if let Some(card) = next.or_else(|| self.text_file.card()) {
             return Some(card);
         }
         if let Some(card) = self.space_folders.card(self.rail.items(), self.rail.folders()) {

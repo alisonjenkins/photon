@@ -45,7 +45,7 @@ async fn homeserver() -> MockServer {
             ResponseTemplate::new(200).set_body_json(json!({
                 "access_token": format!("token-{device}"),
                 "device_id": device,
-                "user_id": body["identifier"]["user"],
+                "user_id": body.pointer("/identifier/user"),
             }))
         })
         .mount(&server)
