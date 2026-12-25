@@ -59,6 +59,7 @@ impl<P: RoomsPort + Clone + Send + 'static> LeaveApi for Core<P> {
         let rooms = Arc::clone(&self.rooms);
         let timeline = Arc::clone(&self.timeline);
         let thread = Arc::clone(&self.thread);
+        let kept_thread = Arc::clone(&self.kept_thread);
         let calls = Arc::clone(&self.calls);
         let members = Arc::clone(&self.members);
         let moderation = Arc::clone(&self.moderation);
@@ -78,6 +79,7 @@ impl<P: RoomsPort + Clone + Send + 'static> LeaveApi for Core<P> {
                 members.close_room(&room);
                 moderation.close_room(&room);
                 room_info.close_room(&room);
+                kept_thread.close_room(&room);
                 if timeline.shows(&room) {
                     thread.close();
                     timeline.show_room(None, 0);

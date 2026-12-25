@@ -10,6 +10,8 @@ use std::sync::Arc;
 use photon_api::accent::Accent;
 use photon_api::emoji::EmojiApi;
 use photon_api::emoji::QUICK_REACTIONS;
+use photon_api::looks::Look;
+use photon_api::looks::LookChoice;
 use photon_api::settings::{Appearance, Edit, SettingsApi};
 use photon_core::FakeCore;
 use photon_core::settings::{MemoryStorage, SettingsService, SettingsStorage};
@@ -58,6 +60,17 @@ fn an_accent_is_used_at_once_and_at_the_next_start() {
         started(&storage).appearance().snapshot().accent,
         Accent::Orange
     );
+}
+
+#[test]
+fn a_look_is_used_at_once_and_at_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    assert_eq!(core.appearance().snapshot().look, LookChoice::Always(Look::Dark));
+    core.edit_setting("appearance", "look", Edit::Choose(1))
+        .expect("it is taken");
+    assert_eq!(core.appearance().snapshot().look, LookChoice::Always(Look::Light));
+    assert_eq!(started(&storage).appearance().snapshot().look, LookChoice::Always(Look::Light));
 }
 
 #[test]

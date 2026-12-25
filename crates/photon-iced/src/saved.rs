@@ -154,7 +154,7 @@ fn saved_row<'a>(saved: &'a SavedRow, reminder: Option<&'a ReminderRow>) -> Elem
     let mut words = column![from, text(&*saved.text).size(look::size::BODY)].spacing(2);
     if let Some(reminder) = reminder {
         let line = text(&*reminder.line).size(look::size::SMALL);
-        words = words.push(line.color(look::TEXT_2).boxed());
+        words = words.push(line.style(look::quiet_text).boxed());
     }
     let go = focusable_button(
         words,

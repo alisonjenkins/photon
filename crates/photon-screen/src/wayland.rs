@@ -18,6 +18,7 @@ use photon_media::captured_frame::CapturedFrame;
 use photon_platform::{CaptureStartError, CaptureStopError, PickError};
 use photon_types::{CaptureSource, I420Frame};
 
+use crate::share::MonitorPlace;
 use crate::source_end::EndReason;
 use crate::traits::ScreenCapturer;
 
@@ -166,7 +167,14 @@ pub struct WaylandScreenBackend {
     max_useful_size: Option<UsefulSize>,
     /// Pictures a second to capture, when whoever built this said.
     rate: Option<Rate>,
+    /// Finds the mouse and keyboard of a picked monitor, when whoever built this can.
+    find_input: Option<FindInput>,
+    /// Those of the monitor picked last, by its `PipeWire` node id.
+    input: std::sync::Mutex<Option<(u32, Arc<dyn photon_platform::ScreenInput>)>>,
 }
+
+/// Finds the mouse and keyboard of the monitor at a place. May wait for the desktop.
+type FindInput = Arc<dyn Fn(MonitorPlace) -> Option<Arc<dyn photon_platform::ScreenInput>> + Send + Sync>;
 
 /// Tells the largest picture a sink has a use for. Asked at the start of each share.
 type UsefulSize = Box<dyn Fn() -> (u32, u32) + Send + Sync>;
@@ -183,6 +191,32 @@ impl WaylandScreenBackend {
         self
     }
 
+    /// This backend, with `find` telling the mouse and keyboard of a picked monitor.
+    #[must_use]
+    pub fn controlled_by(
+        mut self,
+        find: impl Fn(MonitorPlace) -> Option<Arc<dyn photon_platform::ScreenInput>>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        self.find_input = Some(Arc::new(find));
+        self
+    }
+
+    /// The mouse and keyboard of the monitor `session` shares, asked for beside the runtime.
+    async fn find_input(
+        &self,
+        session: &crate::share::ShareSession,
+    ) -> Option<Arc<dyn photon_platform::ScreenInput>> {
+        let find = Arc::clone(self.find_input.as_ref()?);
+        let place = session.place()?;
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            return runtime.spawn_blocking(move || find(place)).await.ok().flatten();
+        }
+        find(place)
+    }
+
     /// A backend whose sink has no use for a picture larger than `size` says as a share
     /// starts: what that share is sent at, at most.
     ///
@@ -196,7 +230,7 @@ impl WaylandScreenBackend {
         Self {
             pending: std::sync::Mutex::default(),
             max_useful_size: Some(Box::new(size)),
-            rate: None,
+            ..Self::default()
         }
     }
 }
@@ -302,6 +336,21 @@ fn pick_error_from_share(error: crate::share::ShareError) -> PickError {
 }
 
 impl photon_platform::ScreenCaptureBackend for WaylandScreenBackend {
+    fn input_of(
+        &self,
+        source: &photon_platform::ShareSource,
+    ) -> Option<Arc<dyn photon_platform::ScreenInput>> {
+        let photon_platform::ShareSource::Monitor { id, .. } = source else {
+            return None;
+        };
+        self.input
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .filter(|(node_id, _)| node_id.to_string() == *id)
+            .map(|(_, input)| Arc::clone(input))
+    }
+
     fn capabilities(&self) -> photon_platform::ScreenCaptureCaps {
         CAPS
     }
@@ -324,6 +373,12 @@ impl photon_platform::ScreenCaptureBackend for WaylandScreenBackend {
                 });
             };
             let source = share_source_for(node_id, session.source_kind());
+            let input = self.find_input(&session).await;
+            *self
+                .input
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                input.map(|input| (node_id, input));
             self.pending
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -429,7 +484,7 @@ impl photon_platform::ScreenCaptureBackend for WaylandScreenBackend {
 #[allow(clippy::panic, reason = "tests fail by panicking")]
 mod tests {
     use super::{asks_for_nothing, end_reason, share_source_for};
-    use crate::source_end::EndReason;
+use crate::source_end::EndReason;
     use photon_platform::{PickRequest, ShareSource};
     use photon_types::CaptureSourceKind;
 

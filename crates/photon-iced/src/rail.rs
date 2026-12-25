@@ -268,8 +268,7 @@ fn mark<'a>(unread: RailUnread) -> Element<'a, Message> {
         0 => iced::widget::Space::new().width(PILL).boxed(),
         count => container(
             text(photon_api::rooms::badge_text(count).unwrap_or_default())
-                .size(look::size::CAPTION)
-                .color(Color::WHITE),
+                .size(look::size::CAPTION),
         )
         .padding([0, 4])
         .style(move |theme| pill_style(theme, unread.mentioned))

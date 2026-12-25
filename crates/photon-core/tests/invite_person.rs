@@ -4,7 +4,7 @@
 
 mod support;
 
-use photon_api::invite::{InviteApi, InviteFailure, InviteState};
+use photon_api::invite::{AlreadyThere, InviteApi, InviteFailure, InviteState};
 use photon_api::room_info::RoomInfoApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{Session, SignedIn};
@@ -83,4 +83,27 @@ fn an_answer_for_a_closed_panel_does_not_reach_the_next() {
     block_on(read.expect("the panel opens"));
     block_on(invite);
     assert_eq!(state(&core), InviteState::Idle);
+}
+
+#[test]
+fn the_panel_knows_who_is_there_already() {
+    let member = photon_client::RoomMember {
+        user_id: BOB.to_owned(),
+        display_name: None,
+        avatar: None,
+        power_level: 0,
+    };
+    let (core, session, _) = opened(fake_client().with_members(GAMES, vec![member]));
+    let eve = UserId::new("@eve:example.org");
+    assert!(block_on(core.invite(&session, eve.clone()).expect("it is sent")));
+    block_on(core.read_who_is_there(&session).expect("the room is read"));
+
+    let panel = core.room_info().snapshot();
+    let there = &panel.as_ref().as_ref().expect("the panel is open").there;
+    assert_eq!(there.get(&bob()), Some(&AlreadyThere::Joined));
+    assert_eq!(there.get(&eve), Some(&AlreadyThere::Invited));
+    assert_eq!(there.len(), 2);
+
+    core.close_room_info();
+    assert!(core.read_who_is_there(&session).is_none(), "no panel is open");
 }

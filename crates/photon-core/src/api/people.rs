@@ -27,6 +27,14 @@ impl<P: ProfilesPort + Clone + Send + 'static> PeopleApi for Core<P> {
         let port = self.port.clone();
         Some(Box::pin(
             async move {
+                // Read once per opened search, and from this device, so they show at once.
+                if shared.wants_partners() {
+                    let partners = port.chat_partners().await.unwrap_or_else(|error| {
+                        tracing::warn!(%error, "who the account chats with was not read");
+                        Vec::new()
+                    });
+                    shared.partners_read(generation, &partners, &own);
+                }
                 if !pause.is_zero() {
                     runtime::sleep(pause).await;
                 }

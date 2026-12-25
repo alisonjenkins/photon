@@ -162,6 +162,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PickEmoji
         | UserAction::PickMessage
         | UserAction::DrawOnShare
+        | UserAction::ControlScreen
+        | UserAction::LetControlScreen
         | UserAction::FixSpelling
         | UserAction::LearnWord
         | UserAction::PickSpace
