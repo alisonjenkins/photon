@@ -243,7 +243,7 @@ async fn load(room: &Room, event_id: &EventId) -> Option<TimelineEvent> {
 }
 
 /// The message `event` is, unless it is something else, deleted or cannot be decrypted.
-pub(super) fn message_of(event: &TimelineEvent) -> Option<OriginalSyncRoomMessageEvent> {
+pub(crate) fn message_of(event: &TimelineEvent) -> Option<OriginalSyncRoomMessageEvent> {
     match event.raw().deserialize().ok()? {
         AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
             SyncRoomMessageEvent::Original(message),
