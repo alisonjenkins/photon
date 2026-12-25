@@ -110,7 +110,7 @@ fn menu(row: &str) -> TimelineMsg {
     TimelineMsg::ToggleMenu(Arc::from(row))
 }
 
-fn in_window(message: TimelineMsg) -> Message {
+const fn in_window(message: TimelineMsg) -> Message {
     Message::ThreadWindow(ThreadWindowMsg::Timeline(message))
 }
 
@@ -120,7 +120,7 @@ fn write(at: impl Fn(ComposerMsg) -> Message, shell: &mut Shell<FakeCore>, text:
     }
 }
 
-fn window_field(message: ComposerMsg) -> Message {
+const fn window_field(message: ComposerMsg) -> Message {
     Message::ThreadWindow(ThreadWindowMsg::Composer(message))
 }
 

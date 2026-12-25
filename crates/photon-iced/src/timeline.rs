@@ -3876,8 +3876,8 @@ pub(crate) mod tests {
             "the room shows under the thread"
         );
         assert!(
-            click(&area, ACTIONS_LABEL).is_empty(),
-            "a thread's message offers actions"
+            !click(&area, ACTIONS_LABEL).is_empty(),
+            "a thread's message offers no actions"
         );
         assert_eq!(
             click(&area, CLOSE_THREAD),
