@@ -342,8 +342,6 @@ pub enum Message {
     DevicePicker(DevicePickerMsg),
     /// Something in the create-room or start-chat dialog.
     Dialog(DialogMsg),
-    /// A room or a space dragged into place.
-    Drag(DragMsg),
     /// The dialog's room or chat was made, or could not be.
     DialogDone(Result<RoomId, RoomsFailure>),
     /// Do not go back into the call Photon closed in.
@@ -352,6 +350,8 @@ pub enum Message {
     DismissRemoved(RoomId),
     /// A task ended with nothing to report.
     Done,
+    /// A room or a space dragged into place.
+    Drag(DragMsg),
     /// Something about how a message was edited.
     Edits(EditsMsg),
     /// Something on the emoji picker card.
