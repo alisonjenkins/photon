@@ -16,6 +16,7 @@ use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::connection::ConnectionVm;
 use photon_api::recording::RecordingVm;
+use photon_api::share_clip::ClipVm;
 use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::CallView;
 use photon_api::ids::UserId;
@@ -47,6 +48,7 @@ pub struct CallArea {
     frames: VideoFrames,
     /// Why people of other homeservers are missing, one sentence each.
     missing: Vec<Arc<str>>,
+    clip: ClipVm,
     recording: RecordingVm,
     stage: Stage,
     topic: TopicField,
@@ -117,6 +119,17 @@ impl CallArea {
     /// See [`Stage::press_take_out`](crate::stage::Stage::press_take_out).
     pub fn press_take_out(&mut self) -> bool {
         self.stage.press_take_out()
+    }
+
+    /// Show the clip that can be saved of the own share.
+    pub fn show_clip(&mut self, clip: &ClipVm) {
+        self.clip.clone_from(clip);
+    }
+
+    /// The clip of the own share, as the core last showed it.
+    #[must_use]
+    pub const fn clip(&self) -> &ClipVm {
+        &self.clip
     }
 
     /// Show how recording the call stands.

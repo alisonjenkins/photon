@@ -1005,6 +1005,7 @@ impl GuiHarness for Iced {
             | UserAction::NextShareAudio
             | UserAction::ShareSound
             | UserAction::PauseShare
+            | UserAction::SaveClip
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
             | UserAction::PreviewShare

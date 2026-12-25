@@ -158,6 +158,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::OpenSwitcher
         | UserAction::PickCommand
         | UserAction::PauseShare
+        | UserAction::SaveClip
         | UserAction::PickEmoji
         | UserAction::PickMessage
         | UserAction::DrawOnShare

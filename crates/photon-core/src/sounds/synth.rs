@@ -46,7 +46,7 @@ pub struct Note {
 pub const fn length(sound: Sound) -> f32 {
     match sound {
         Sound::Mute | Sound::Unmute => 0.25,
-        Sound::CallJoin | Sound::CallLeave | Sound::ShareEnded => 0.45,
+        Sound::CallJoin | Sound::CallLeave | Sound::ShareEnded | Sound::ClipSaved => 0.45,
         Sound::CallDropped => 0.8,
         Sound::Mention => 0.6,
         Sound::Ringback => 1.0,
@@ -96,6 +96,7 @@ pub const fn notes(sound: Sound) -> &'static [Note] {
         note(C4, 0.32, 0.18, 0.0),
     ];
     const SHARE_ENDED: [Note; 2] = [note(G5, 0.0, 0.09, 0.1), note(E5, 0.09, 0.12, 0.1)];
+    const CLIP_SAVED: [Note; 2] = [note(C6, 0.0, 0.05, 0.2), note(E6, 0.07, 0.12, 0.2)];
     const MUTE: [Note; 2] = [note(E5, 0.0, 0.05, 0.0), note(C5, 0.06, 0.06, 0.0)];
     const UNMUTE: [Note; 2] = [note(C5, 0.0, 0.05, 0.0), note(E5, 0.06, 0.06, 0.0)];
     const MENTION: [Note; 2] = [note(E6, 0.0, 0.08, 0.25), note(A6, 0.08, 0.16, 0.25)];
@@ -113,6 +114,7 @@ pub const fn notes(sound: Sound) -> &'static [Note] {
         Sound::CallLeave => &LEAVE,
         Sound::CallDropped => &DROPPED,
         Sound::ShareEnded => &SHARE_ENDED,
+        Sound::ClipSaved => &CLIP_SAVED,
         Sound::Mute => &MUTE,
         Sound::Unmute => &UNMUTE,
         Sound::Mention => &MENTION,

@@ -206,6 +206,7 @@ impl CallBuilder for RealCallBuilder {
                     camera_effects: Arc::clone(status.camera_effects()),
                     quality: status.video_quality(),
                     topic: Arc::clone(status.topic()),
+                    clips: Arc::clone(status.clips()),
                 },
                 start,
             );
@@ -376,6 +377,7 @@ fn assemble(
     let camera_preview = FrameSlot::default();
     let screen_preview = FrameSlot::default();
     let quality = Arc::clone(&choices.quality);
+    let clips = Arc::clone(&choices.clips);
     let pipeline = match MediaPipeline::start_following(
         Arc::new(NativeCallEncoders),
         Some(camera_preview.clone()),
@@ -433,6 +435,7 @@ fn assemble(
         )
         .with_local_preview(TrackKind::Camera, camera_preview)
         .with_local_preview(TrackKind::Screen, screen_preview)
+        .with_clips(clips)
         .with_volumes(start.volumes),
         controls,
         participants,

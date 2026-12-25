@@ -141,6 +141,7 @@ mod sessions;
 pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
+pub mod share_clip;
 mod show_media;
 pub mod sign_out;
 mod snooze;
@@ -648,6 +649,11 @@ impl<P> Core<P> {
     /// [`voice::PlayedReference`] wants it: offer to cancel the echo of other apps too.
     pub fn offer_all_sound_echo(&self) {
         self.voice_page.offer_all_sound();
+    }
+
+    /// Offer to save the last moments of the own screen share, to `folder`.
+    pub fn offer_clips(&self, folder: std::path::PathBuf) {
+        self.calls_page.offer_clips(folder);
     }
 
     /// Record calls with `recorder`, and offer to.

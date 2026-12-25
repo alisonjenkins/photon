@@ -16,6 +16,7 @@ use photon_api::keymap::KeymapVm;
 use photon_api::recording::RecordingVm;
 use photon_api::ringing::CallKind;
 use photon_api::rooms::RoomRow;
+use photon_api::share_clip::ClipVm;
 use photon_api::share::ShareFlow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
 use photon_api::sounds::BoardSound;
@@ -58,6 +59,8 @@ pub enum CallBarMsg {
     NextShareAudio,
     /// Pause the own share, or go on with it.
     TogglePauseShare,
+    /// Save the last moments of the live share as a video.
+    SaveClip,
     /// Turn "Follow active tab" on or off for the live share.
     ToggleFollowTab,
     /// Share what OBS streams, or stop that share or the wait for it.
@@ -412,6 +415,7 @@ pub fn view<'a>(
     camera: Option<&CameraEffectVm>,
     reactions: &CallReactionsVm,
     recording: &RecordingVm,
+    clip: &ClipVm,
     menu: Option<BarMenu>,
     keys: &KeymapVm,
 ) -> Element<'a, Message> {
@@ -462,7 +466,7 @@ pub fn view<'a>(
         controls = controls.push(with_menu(share, caret, card));
     }
     controls = controls.extend(obs_share(call, stream));
-    controls = controls.extend(call.local_share.iter().flat_map(share_controls));
+    controls = controls.extend(call.local_share.iter().flat_map(|share| share_controls(share, clip)));
     if call.local_share.is_some() {
         controls = controls.push(watchers(&call.share_watchers));
     }
@@ -568,9 +572,9 @@ fn has_share_menu(call: &CallVm) -> bool {
     !(crate::share_sound::is_live(call) || crate::share_camera::is_live(call))
 }
 
-/// The controls of a live share: pausing it, its audio, when there is a choice, and following
+/// The controls of a live share: pausing it, a clip of its last moments, its audio, when there is a choice, and following
 /// the tab where there is a picture of one.
-fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
+fn share_controls<'a>(share: &ShareVm, clip: &ClipVm) -> Vec<Element<'a, Message>> {
     let audio = share.audio_can_change.then(|| {
         control(
             Icon::Volume,
@@ -592,7 +596,8 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
     } else {
         control(Icon::Pause, "Pause share", CallBarMsg::TogglePauseShare, Style::Quiet)
     };
-    std::iter::once(pause).chain(audio).chain(follow).collect()
+    let clip = crate::share_clip::button(clip);
+    std::iter::once(pause).chain(clip).chain(audio).chain(follow).collect()
 }
 
 /// How many people watch the own share, and who on hover. It is there from the start of the
@@ -746,7 +751,7 @@ fn key_tip<'a>(
 }
 
 /// `control` with `words` in a tip over it while the pointer rests on it.
-fn tip<'a>(control: Element<'a, Message>, words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+pub(crate) fn tip<'a>(control: Element<'a, Message>, words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     tooltip(
         control,
         container(text(words).size(look::size::SMALL))

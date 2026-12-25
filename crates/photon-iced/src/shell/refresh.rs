@@ -107,6 +107,7 @@ pub(super) struct Shown {
     session: Seen,
     sessions: Seen,
     settings: Seen,
+    share_clip: Seen,
     sign_out: Seen,
     source: Seen,
     space_folders: Seen,
@@ -203,6 +204,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_trust();
         self.show_read_aloud();
         self.show_recording();
+        self.show_share_clip();
         self.show_ring_in();
         self.show_ringing();
         self.show_room_files();
@@ -717,6 +719,13 @@ impl<C: PhotonCore> Shell<C> {
         // After a new call cleared the stage, too.
         let may = self.core.may_take_out();
         self.gui.call_area().show_may_take_out(may);
+    }
+
+    fn show_share_clip(&mut self) {
+        let clip = self.core.share_clip();
+        if self.shown.share_clip.moved(clip.version()) {
+            self.gui.call_area().show_clip(&clip.snapshot());
+        }
     }
 
     fn show_recording(&mut self) {
