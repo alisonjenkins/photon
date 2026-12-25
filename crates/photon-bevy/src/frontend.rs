@@ -418,6 +418,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ListSaved
             | UserAction::SeeEdits
             | UserAction::ViewSource
+            | UserAction::PlayVoice
             | UserAction::ReadFile
             | UserAction::AskForKey
             | UserAction::EditRoom

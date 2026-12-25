@@ -90,6 +90,7 @@ use crate::unread_from::UnreadFromApi;
 use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
+use crate::voice_messages::VoiceMessagesApi;
 
 mod private {
     /// Implemented by the core type, and only nameable with feature `implementor`.
@@ -164,6 +165,7 @@ pub trait PhotonCore:
     + UnreadableApi
     + VaultApi
     + VoiceApi
+    + VoiceMessagesApi
     + JumpApi
     + KeptDraftsApi
     + JumpDateApi
@@ -254,6 +256,7 @@ impl<T> PhotonCore for T where
         + UnreadableApi
         + VaultApi
     + VoiceApi
+    + VoiceMessagesApi
         + JumpApi
         + KeptDraftsApi
         + JumpDateApi

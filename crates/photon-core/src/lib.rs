@@ -62,6 +62,7 @@ pub mod network;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
+mod ogg_opus;
 pub mod outside_keys;
 mod online_waits;
 mod own_reactions;
@@ -145,6 +146,7 @@ mod vault;
 pub mod verify_user;
 mod visits;
 pub mod voice;
+mod voice_messages;
 pub mod watch_calm;
 
 use std::sync::Arc;

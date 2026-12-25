@@ -111,6 +111,7 @@ pub mod unreadable;
 pub mod vault;
 pub mod verification_ended;
 pub mod voice;
+pub mod voice_messages;
 pub mod watch_calm;
 
 pub use core_api::PhotonCore;

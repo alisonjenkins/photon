@@ -80,6 +80,7 @@ use crate::near_rows::key;
 use crate::picture_menu;
 use crate::picture_menu::PictureMenuMsg;
 use crate::readers;
+use crate::voice_messages::VoiceMessagesArea;
 use crate::link_previews;
 use crate::pins::PinsArea;
 use crate::room_files::FILES;
@@ -324,6 +325,8 @@ pub struct TimelineArea {
     pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
+    /// The voice message that plays, if any.
+    pub voice: VoiceMessagesArea,
     /// What the links in the open room lead to.
     pub previews: LinkPreviewsVm,
     /// The messages saved for later.
@@ -923,6 +926,7 @@ impl TimelineArea {
 let look = Look {
             pictures,
             pins: &self.pins,
+            voice: &self.voice,
             saved: &self.saved,
             say,
             compact: self.compact,
@@ -1107,16 +1111,22 @@ let look = Look {
             }
             _ => None,
         };
+        let voice = match &row.attachment {
+            Some(Attachment::Voice { key, .. }) => Some(look.voice.sight(key)),
+            _ => None,
+        };
         let bar = acts && self.bar_open(&row.id);
         let long = self.open_long.contains(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
         let previewed = self.preview_of(row).is_some();
         let picking = acts && self.selection.is_on();
-        let plain = picture.is_none() && !previewed && !long;
+        let more = voice.is_some() || previewed;
+        let plain = picture.is_none() && !more && !long;
         if acts && !bar && plain && !look.compact && !picking {
             return placed;
         }
-        placed.with((acts, bar, picture, previewed, long, look.compact, picking))
+        let shown = (picture, voice, previewed);
+        placed.with((acts, bar, shown, long, look.compact, picking))
     }
 
     /// One row, lit when it mentions this account.
@@ -1686,6 +1696,7 @@ pub fn link_label(href: &str) -> String {
 struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
+    voice: &'a VoiceMessagesArea,
     saved: &'a SavedArea,
     say: Words,
     compact: bool,
@@ -1752,6 +1763,34 @@ struct RowLines<'a> {
     face: Option<Element<'a, Message>>,
     /// The sender's name and the time, the first line beside the disc.
     head: Option<Vec<Element<'a, Message>>>,
+}
+
+impl RowLines<'_> {
+    /// A voice message where it can play, and otherwise its name, as for any file.
+    fn voice_or_file(&mut self, attachment: &Attachment, name: &Arc<str>) {
+        if let Attachment::Voice {
+            key,
+            length,
+            loudness,
+            ..
+        } = attachment
+            && self.look.voice.can_play
+        {
+            self.push(self.look.voice.view(key, *length, loudness));
+            return;
+        }
+        let Attachment::File {
+            caption, size, key, ..
+        } = attachment
+        else {
+            self.push(text(name.to_string()).size(12).boxed());
+            return;
+        };
+        self.push(file_line(&MediaKey::new(Arc::clone(key)), name, *size));
+        if let Some(caption) = caption {
+            self.push(text(caption.to_string()).size(look::size::BODY).boxed());
+        }
+    }
 }
 
 impl RowParts for RowLines<'_> {
@@ -1946,18 +1985,16 @@ impl RowParts for RowLines<'_> {
     fn attachment(&mut self, attachment: &Attachment) {
         let (Attachment::Image { name, key, .. }
         | Attachment::Sticker { name, key, .. }
+        | Attachment::Voice { name, key, .. }
         | Attachment::File { name, key, .. }) = attachment;
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
             self.file = Some((media.clone(), Arc::clone(name)));
-            self.copy = (!matches!(attachment, Attachment::File { .. }))
+            self.copy = (!matches!(attachment, Attachment::File { .. } | Attachment::Voice { .. }))
                 .then(|| picture_menu::copy(&media, name));
         }
-        if let Attachment::File { caption, size, .. } = attachment {
-            self.push(file_line(&media, name, *size));
-            if let Some(caption) = caption {
-                self.push(text(caption.to_string()).size(look::size::BODY).boxed());
-            }
+        if matches!(attachment, Attachment::File { .. } | Attachment::Voice { .. }) {
+            self.voice_or_file(attachment, name);
             return;
         }
         if self.hidden_pictures.hides(self.id) {
@@ -2898,6 +2935,7 @@ pub(crate) mod tests {
                 shift: false,
                 pictures,
                 pins: &area.pins,
+                voice: &area.voice,
                 saved: &area.saved,
                 say,
             };
@@ -2974,7 +3012,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, saved: &area.saved, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
+            let look = Look { pictures: &pictures, pins: &area.pins, saved: &area.saved, voice: &area.voice, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))

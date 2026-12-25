@@ -103,6 +103,7 @@ pub(super) struct Shown {
     timeline: Seen<(u64, u64)>,
     vault: Seen,
     voice: Seen,
+    voice_messages: Seen,
     /// The timeline's version, for the watch party's message cards.
     watch: Seen,
 }
@@ -202,6 +203,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_timeline();
         self.show_vault();
         self.show_voice();
+        self.show_voice_messages();
         self.show_voice_places();
         self.show_watch();
         self.gui.pictures().settle();
@@ -823,6 +825,15 @@ impl<C: PhotonCore> Shell<C> {
         let voice = self.core.voice();
         if self.shown.voice.moved(voice.version()) {
             self.gui.voice().show_voice(&voice.snapshot());
+        }
+    }
+
+    fn show_voice_messages(&mut self) {
+        let playing = self.core.voice_playing();
+        let area = &mut self.gui.timeline_area().voice;
+        area.can_play = self.core.plays_voice_messages();
+        if self.shown.voice_messages.moved(playing.version()) {
+            area.show(playing.snapshot().as_ref().as_ref());
         }
     }
 
