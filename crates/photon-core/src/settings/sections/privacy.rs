@@ -84,6 +84,7 @@ impl MoreRows {
     pub fn show(&self) {
         self.settings.show_more(
             PAGE.id,
+            "people",
             more_rows(
                 &self.invites.shown(),
                 &self.pictures.choice(),

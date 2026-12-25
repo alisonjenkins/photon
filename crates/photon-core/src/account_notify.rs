@@ -289,7 +289,7 @@ impl State {
             self.muted.publish(muted);
         }
         let rows = shown.map_or_else(Vec::new, |shown| rows(&shown, self.failed));
-        self.settings.show_more(PAGE.id, rows);
+        self.settings.show_more(PAGE.id, "account", rows);
     }
 }
 

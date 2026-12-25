@@ -97,7 +97,7 @@ impl<P> Core<P> {
         let kept = self.settings.set(&KeepHistory { keep });
         if !matches!(kept, Ok(Applied::Unchanged)) {
             self.settings
-                .show_above(search_page::PAGE.id, vec![search_page::keep_row(keep)]);
+                .show_above(search_page::PAGE.id, "keep", vec![search_page::keep_row(keep)]);
             self.events.push(Event::ReadOlderMessages);
         }
         kept.map(drop).map_err(|error| SettingsEditError::Save {

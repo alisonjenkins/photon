@@ -486,7 +486,7 @@ impl AppLock {
         }
         state
             .settings
-            .show_more(privacy::PAGE.id, Self::rows(&state));
+            .show_more(privacy::PAGE.id, "app-lock", Self::rows(&state));
         drop(state);
         out
     }
