@@ -77,6 +77,7 @@ pub mod phone_sign_in;
 pub mod pins;
 pub mod profiles;
 pub mod quote;
+pub mod read_aloud;
 pub mod recording;
 pub mod reminders;
 pub mod removed;
