@@ -346,6 +346,7 @@ fn picture_in(attachment: &Attachment) -> Option<Picture> {
         }),
         Attachment::File { .. }
         | Attachment::Sticker { .. }
+        | Attachment::Video { .. }
         | Attachment::Voice { .. } => None,
     }
 }

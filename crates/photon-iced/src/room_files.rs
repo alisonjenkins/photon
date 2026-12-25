@@ -114,6 +114,7 @@ impl RoomFilesArea {
             }
             Attachment::File { .. }
             | Attachment::Sticker { .. }
+            | Attachment::Video { .. }
             | Attachment::Voice { .. } => None,
         })
     }
@@ -183,6 +184,9 @@ fn file_lines<'a>(
             (name, key, None)
         }
         Attachment::File {
+            name, key, size, ..
+        }
+        | Attachment::Video {
             name, key, size, ..
         }
         | Attachment::Voice {

@@ -9,6 +9,7 @@ use iced::{Element, Fill, Widget as _, alignment, mouse, window};
 use photon_api::frames::{FrameTarget, VideoTrack};
 
 use crate::focusable_button::focusable_button;
+use crate::share_marks;
 use crate::share_zoom::{self, ZoomableTile};
 use crate::shell::Message;
 use crate::stage::{Stage, StageMsg};
@@ -61,10 +62,11 @@ pub fn view<'a>(
         shader(video).width(Fill).height(Fill).boxed()
     } else {
         let size = (picture.width, picture.height);
-        shader(ZoomableTile::new(video, target.clone(), zoom, size))
+        let share = shader(ZoomableTile::new(video, target.clone(), zoom, size))
             .width(Fill)
             .height(Fill)
-            .boxed()
+            .boxed();
+        stage.with_marks(share, target, size)
     };
     let picture = mouse_area(tile).on_double_click(StageMsg::Fullscreen(target.clone()));
     if windows.is_calm(id) {
@@ -76,6 +78,7 @@ pub fn view<'a>(
         .align_y(alignment::Vertical::Center);
     if !camera {
         controls = controls.push(share_zoom::bar(target, &zoom));
+        controls = controls.push(share_marks::button(target, stage.draws_on(target)));
     }
     controls = controls.push(
         focusable_button(

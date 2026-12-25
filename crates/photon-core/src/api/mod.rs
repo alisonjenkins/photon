@@ -65,6 +65,7 @@ mod room_files;
 mod room_info;
 mod room_menu;
 mod room_notify;
+mod reminders;
 mod scheduled;
 mod saved;
 mod search;
@@ -89,6 +90,7 @@ mod thread_list;
 mod unread_from;
 mod unreadable;
 mod voice;
+mod videos;
 mod voice_messages;
 mod voice_recording;
 

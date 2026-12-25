@@ -359,6 +359,7 @@ fn wordless(notice: NotificationVm) -> NotificationVm {
         NotificationKind::Call => "Someone is calling",
         NotificationKind::Online => "Someone came online",
         NotificationKind::Reaction => "Someone reacted to your message",
+        NotificationKind::Reminder => "You asked to be reminded of a message",
         NotificationKind::Removed => "You were removed from a room",
     };
     NotificationVm {

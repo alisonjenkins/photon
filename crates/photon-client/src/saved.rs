@@ -19,11 +19,20 @@ use crate::PinnedWords;
 use crate::SignedIn;
 use crate::pins::words;
 
+mod reminders;
+
+pub use reminders::DueReminders;
+pub use reminders::KeptReminders;
+pub use reminders::Reminder;
+pub use reminders::reminders;
+pub use reminders::set_reminder;
+pub use reminders::take_reminders;
+
 /// The type the list is kept under.
 pub const SAVED_TYPE: &str = "com.alisonjenkins.photon.saved_messages";
 
 /// How many messages can be saved: account data has to fit in one event, and each costs about
-/// 150 bytes of its 64 KB.
+/// 150 bytes of its 64 KB, or 200 with a reminder.
 pub const MOST_SAVED: usize = 300;
 
 /// How many are asked for at once.
@@ -71,6 +80,12 @@ struct List {
 struct Entry {
     room_id: String,
     event_id: String,
+    /// When to remind the user of it, in milliseconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    remind_at: Option<u64>,
+    /// That was done.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    reminded: bool,
     #[serde(flatten)]
     other: BTreeMap<String, Value>,
 }
@@ -136,18 +151,30 @@ pub async fn set_saved(
     // The homeserver's own copy: sync may not have brought the last change yet.
     let mut list = fetch(signed_in).await?;
     if list.set(id, saved)? {
-        let content = Raw::new(&list)
-            .map_err(SavedError::Unreadable)?
-            .cast_unchecked::<AnyGlobalAccountDataEventContent>();
-        signed_in
-            .client
-            .account()
-            .set_account_data_raw(kept_under(), content)
-            .await
-            .map_err(SavedError::Request)?;
-        tracing::info!(saved = list.messages.len(), "changed what is saved");
+        put(signed_in, &list).await?;
     }
     Ok(list.refs())
+}
+
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn put(signed_in: &SignedIn, list: &List) -> Result<(), SavedError> {
+    let content = Raw::new(list)
+        .map_err(SavedError::Unreadable)?
+        .cast_unchecked::<AnyGlobalAccountDataEventContent>();
+    signed_in
+        .client
+        .account()
+        .set_account_data_raw(kept_under(), content)
+        .await
+        .map_err(SavedError::Request)?;
+    tracing::info!(saved = list.messages.len(), "changed what is saved");
+    Ok(())
 }
 
 fn kept_under() -> GlobalAccountDataEventType {
@@ -227,6 +254,8 @@ impl List {
         self.messages.push(Entry {
             room_id: id.room_id.clone(),
             event_id: id.event_id.clone(),
+            remind_at: None,
+            reminded: false,
             other: BTreeMap::new(),
         });
         Ok(true)
@@ -264,7 +293,7 @@ mod tests {
     fn what_a_newer_version_wrote_is_kept() {
         let kept = json!({
             "messages": [
-                { "room_id": "!room:example.org", "event_id": "$1", "remind_at": 5 },
+                { "room_id": "!room:example.org", "event_id": "$1", "later": 5 },
             ],
             "version": 2,
         });
@@ -274,7 +303,7 @@ mod tests {
             serde_json::to_value(&list).expect("JSON"),
             json!({
                 "messages": [
-                    { "room_id": "!room:example.org", "event_id": "$1", "remind_at": 5 },
+                    { "room_id": "!room:example.org", "event_id": "$1", "later": 5 },
                     { "room_id": "!room:example.org", "event_id": "$2" },
                 ],
                 "version": 2,

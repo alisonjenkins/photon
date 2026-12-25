@@ -36,7 +36,7 @@ pub fn chat_log(rows: &[TimelineRow], picked: &[EventId]) -> String {
 /// What the message says: its words, or what is attached to it.
 fn said(row: &TimelineRow) -> String {
     let file = match &row.attachment {
-        Some(Attachment::File { name, caption, .. }) => {
+        Some(Attachment::File { name, caption, .. } | Attachment::Video { name, caption, .. }) => {
             let caption = caption.as_ref().map(|caption| format!(" {caption}"));
             return format!("[{name}]{}", caption.unwrap_or_default());
         }

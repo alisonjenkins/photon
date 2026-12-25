@@ -83,6 +83,7 @@ use crate::near_rows::key;
 use crate::picture_menu;
 use crate::picture_menu::PictureMenuMsg;
 use crate::readers;
+use crate::video_messages::VideosArea;
 use crate::voice_messages::VoiceMessagesArea;
 use crate::link_previews;
 use crate::pins::PinsArea;
@@ -90,6 +91,8 @@ use crate::room_files::FILES;
 use crate::room_files::RoomFilesMsg;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
+use crate::remind::REMIND_ME;
+use crate::remind::RemindMsg;
 use crate::saved::SavedArea;
 use crate::search::SearchMsg;
 use crate::selection::SELECT;
@@ -338,6 +341,8 @@ pub struct TimelineArea {
     pub pins: PinsArea,
     /// The voice message that plays, if any.
     pub voice: VoiceMessagesArea,
+    /// The video that plays, if any.
+    pub videos: VideosArea,
     /// What the links in the open room lead to.
     pub previews: LinkPreviewsVm,
     /// The messages saved for later.
@@ -948,6 +953,12 @@ impl TimelineArea {
                     {
                         Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
                     }
+                    // A covered one stays black until it is played.
+                    Some(Attachment::Video { key, pictured: true, .. })
+                        if self.videos.can_play && !self.covers_sender(row) =>
+                    {
+                        Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
+                    }
                     _ => None,
                 };
                 // Its frames are fetched only while it plays.
@@ -998,6 +1009,7 @@ let look = Look {
             pictures,
             pins: &self.pins,
             voice: &self.voice,
+            videos: &self.videos,
             saved: &self.saved,
             say,
             compact: self.compact,
@@ -1169,6 +1181,13 @@ let look = Look {
             || self.covers.as_ref().is_some_and(|covers| covers.covers(row))
     }
 
+    /// What the sender of `row` sends is covered, whichever pictures were asked for.
+    fn covers_sender(&self, row: &TimelineRow) -> bool {
+        self.covers
+            .as_ref()
+            .is_some_and(|covers| covers.media.covers_from(&row.sender_id, covers.public_room))
+    }
+
     /// What shows the picture of `row`, if it is covered.
     fn uncover(&self, row: &TimelineRow) -> Option<Message> {
         let Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) = &row.attachment
@@ -1186,9 +1205,7 @@ let look = Look {
     /// What the link in `row` leads to, once looked up.
     fn preview_of(&self, row: &TimelineRow) -> Option<Page<'_>> {
         let (href, preview) = self.previews.of(self.timeline.room.as_ref(), row)?;
-        let covered = self.covers.as_ref().is_some_and(|covers| {
-            covers.media.covers_from(&row.sender_id, covers.public_room)
-        });
+        let covered = self.covers_sender(row);
         Some(Page { href, preview, covered })
     }
 
@@ -1216,17 +1233,21 @@ let look = Look {
             Some(Attachment::Voice { key, .. }) => Some(look.voice.sight(key)),
             _ => None,
         };
+        let video = match &row.attachment {
+            Some(Attachment::Video { key, .. }) => Some(look.videos.sight(key)),
+            _ => None,
+        };
         let bar = acts && self.bar_open(&row.id);
         let long = self.open_long.contains(&row.id);
         // A plain row in the room is most rows: it keeps its version as it is.
         let previewed = self.preview_of(row).map(|page| page.covered);
         let picking = acts && self.selection.is_on();
-        let more = voice.is_some() || previewed.is_some();
+        let more = voice.is_some() || video.is_some() || previewed.is_some();
         let plain = picture.is_none() && !more && !long;
         if acts && !bar && plain && !look.compact && !picking {
             return placed;
         }
-        let shown = (picture, voice, previewed);
+        let shown = (picture, voice, video, previewed);
         placed.with((acts, bar, shown, long, look.compact, picking))
     }
 
@@ -1849,6 +1870,7 @@ struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
     voice: &'a VoiceMessagesArea,
+    videos: &'a VideosArea,
     saved: &'a SavedArea,
     say: Words,
     compact: bool,
@@ -1918,8 +1940,8 @@ struct RowLines<'a> {
 }
 
 impl RowLines<'_> {
-    /// A voice message where it can play, and otherwise its name, as for any file.
-    fn voice_or_file(&mut self, attachment: &Attachment, name: &Arc<str>) {
+    /// A voice message or a video where it can play, and otherwise its name, as for any file.
+    fn clip_or_file(&mut self, attachment: &Attachment, name: &Arc<str>) {
         if let Attachment::Voice {
             key,
             length,
@@ -1931,17 +1953,93 @@ impl RowLines<'_> {
             self.push(self.look.voice.view(key, *length, loudness));
             return;
         }
-        let Attachment::File {
-            caption, size, key, ..
-        } = attachment
-        else {
-            self.push(text(name.to_string()).size(12).boxed());
+        let videos = self.look.videos;
+        if videos.can_play
+            && let Some(video) = videos.view(attachment, self.look.pictures)
+        {
+            self.push(video);
             return;
-        };
-        self.push(file_line(&MediaKey::new(Arc::clone(key)), name, *size));
-        if let Some(caption) = caption {
+        }
+        if let Attachment::File { size, key, .. } = attachment {
+            self.push(file_line(&MediaKey::new(Arc::clone(key)), name, *size));
+        } else {
+            self.push(text(name.to_string()).size(12).boxed());
+        }
+        if let Attachment::File { caption, .. } | Attachment::Video { caption, .. } = attachment
+            && let Some(caption) = caption
+        {
             self.push(text(caption.to_string()).size(look::size::BODY).boxed());
         }
+    }
+
+    /// A picture or a sticker.
+    fn sight(&mut self, attachment: &Attachment, name: &Arc<str>, key: &Arc<str>, media: &MediaKey) {
+        let sticker = matches!(attachment, Attachment::Sticker { .. });
+        let area = if sticker { STICKER_BOX } else { THUMBNAIL_BOX };
+        let picture: Element<'_, Message> =
+            match self.look.pictures.get(media, PictureSize::Thumbnail) {
+                Some(Shown::Ready {
+                    handle,
+                    width,
+                    height,
+                }) => {
+                    let drawn = fit_within((*width, *height), area);
+                    // It fills the still picture's place, so nothing around it moves. The
+                    // viewer may hold the frames too, so ask whether this row plays.
+                    match self.look.pictures.get(media, PictureSize::Moving) {
+                        Some(Shown::Moving { frames, .. }) if self.bar_open => {
+                            playing(frames.clone(), drawn).boxed()
+                        }
+                        _ => image(handle.clone())
+                            .width(drawn.width)
+                            .height(drawn.height)
+                            .boxed(),
+                    }
+                }
+                Some(Shown::Failed(_)) => {
+                    text((self.look.say)(MessageId::ImageUnavailable)).boxed()
+                }
+                Some(Shown::Moving { .. } | Shown::Loading) | None => {
+                    text(LOADING_PICTURE).boxed()
+                }
+            };
+        let moves = matches!(attachment, Attachment::Image { moves: true, .. });
+        let mark = if moves { MOVES } else { "" };
+        if sticker {
+            let says = container(text(name.to_string()).size(look::size::SMALL))
+                .padding([4, 8])
+                .style(look::raised);
+            self.push(
+                picture_menu::under(
+                    tooltip(picture, says)
+                        .position(tooltip::Position::Bottom)
+                        .gap(4)
+                        .boxed(),
+                    self.id,
+                    (media, name),
+                    self.picture_menu == Some(self.id),
+                ),
+            );
+            return;
+        }
+        let open = Message::Viewer(ViewerMsg::Open {
+            key: Arc::clone(key),
+            name: Arc::clone(name),
+        });
+        let by_key = PictureMenuMsg::OpenByKey(Arc::clone(self.id));
+        let button = focusable_button(
+            column![picture, text(format!("{mark}{name}")).size(12)],
+            open,
+        )
+        .on_menu(Message::PictureMenu(by_key))
+        .style(look::ghost)
+        .boxed();
+        self.push(picture_menu::under(
+            button,
+            self.id,
+            (media, name),
+            self.picture_menu == Some(self.id),
+        ));
     }
 }
 
@@ -2137,16 +2235,23 @@ impl RowParts for RowLines<'_> {
     fn attachment(&mut self, attachment: &Attachment) {
         let (Attachment::Image { name, key, .. }
         | Attachment::Sticker { name, key, .. }
+        | Attachment::Video { name, key, .. }
         | Attachment::Voice { name, key, .. }
         | Attachment::File { name, key, .. }) = attachment;
         let media = MediaKey::new(Arc::clone(key));
         if self.bar_open {
             self.file = Some((media.clone(), Arc::clone(name)));
-            self.copy = (!matches!(attachment, Attachment::File { .. } | Attachment::Voice { .. }))
-                .then(|| picture_menu::copy(&media, name));
+            self.copy = matches!(
+                attachment,
+                Attachment::Image { .. } | Attachment::Sticker { .. }
+            )
+            .then(|| picture_menu::copy(&media, name));
         }
-        if matches!(attachment, Attachment::File { .. } | Attachment::Voice { .. }) {
-            self.voice_or_file(attachment, name);
+        if matches!(
+            attachment,
+            Attachment::File { .. } | Attachment::Video { .. } | Attachment::Voice { .. }
+        ) {
+            self.clip_or_file(attachment, name);
             return;
         }
         if let Some(show) = self.uncover.take() {
@@ -2163,72 +2268,7 @@ impl RowParts for RowLines<'_> {
             let hide = TimelineMsg::HidePicture(Arc::clone(self.id));
             self.hide = Some(Message::Timeline(hide));
         }
-        let sticker = matches!(attachment, Attachment::Sticker { .. });
-        let area = if sticker { STICKER_BOX } else { THUMBNAIL_BOX };
-        let picture: Element<'_, Message> =
-            match self.look.pictures.get(&media, PictureSize::Thumbnail) {
-                Some(Shown::Ready {
-                    handle,
-                    width,
-                    height,
-                }) => {
-                    let drawn = fit_within((*width, *height), area);
-                    // It fills the still picture's place, so nothing around it moves. The
-                    // viewer may hold the frames too, so ask whether this row plays.
-                    match self.look.pictures.get(&media, PictureSize::Moving) {
-                        Some(Shown::Moving { frames, .. }) if self.bar_open => {
-                            playing(frames.clone(), drawn).boxed()
-                        }
-                        _ => image(handle.clone())
-                            .width(drawn.width)
-                            .height(drawn.height)
-                            .boxed(),
-                    }
-                }
-                Some(Shown::Failed(_)) => {
-                    text((self.look.say)(MessageId::ImageUnavailable)).boxed()
-                }
-                Some(Shown::Moving { .. } | Shown::Loading) | None => {
-                    text(LOADING_PICTURE).boxed()
-                }
-            };
-        let moves = matches!(attachment, Attachment::Image { moves: true, .. });
-        let mark = if moves { MOVES } else { "" };
-        if sticker {
-            let says = container(text(name.to_string()).size(look::size::SMALL))
-                .padding([4, 8])
-                .style(look::raised);
-            self.push(
-                picture_menu::under(
-                    tooltip(picture, says)
-                        .position(tooltip::Position::Bottom)
-                        .gap(4)
-                        .boxed(),
-                    self.id,
-                    (&media, name),
-                    self.picture_menu == Some(self.id),
-                ),
-            );
-            return;
-        }
-        let open = Message::Viewer(ViewerMsg::Open {
-            key: Arc::clone(key),
-            name: Arc::clone(name),
-        });
-        let by_key = PictureMenuMsg::OpenByKey(Arc::clone(self.id));
-        let button = focusable_button(
-            column![picture, text(format!("{mark}{name}")).size(12)],
-            open,
-        )
-        .on_menu(Message::PictureMenu(by_key))
-        .style(look::ghost)
-        .boxed();
-        self.push(picture_menu::under(
-            button,
-            self.id,
-            (&media, name),
-            self.picture_menu == Some(self.id),
-        ));
+        self.sight(attachment, name, key, &media);
     }
 
     fn poll(&mut self, poll: &PollRow, body: &str) {
@@ -2436,6 +2476,11 @@ impl<'a> RowLines<'a> {
         }
         let (label, press) = self.look.saved.offer(event);
         menu = menu.push(menu_line(label, press));
+        let remind = RemindMsg::Open {
+            room: None,
+            event: event.clone(),
+        };
+        menu = menu.push(menu_line(REMIND_ME, Message::Remind(remind)));
         if actions.acts.forward {
             let forward = Message::Forward(ForwardMsg::Open(event.clone()));
             menu = menu.push(menu_line(FORWARD, forward));
@@ -3092,6 +3137,7 @@ pub(crate) mod tests {
                 pictures,
                 pins: &area.pins,
                 voice: &area.voice,
+                videos: &area.videos,
                 saved: &area.saved,
                 say,
             };
@@ -3168,7 +3214,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, saved: &area.saved, voice: &area.voice, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
+            let look = Look { pictures: &pictures, pins: &area.pins, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))

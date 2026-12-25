@@ -26,6 +26,7 @@ mod identity_reset;
 pub use identity_reset::ResetBy;
 mod phone;
 pub use phone::{PHONE_CODE, PHONE_DIGITS};
+mod reminders;
 mod search;
 mod find_server;
 
@@ -364,6 +365,7 @@ struct State {
     /// How the homeserver has an identity reset proven.
     identity_reset: identity_reset::ResetBy,
     /// The ids of each room's pinned messages, oldest pin first.
+    reminders: Vec<crate::Reminder>,
     saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
     /// What comes of asking for a key.
@@ -528,6 +530,7 @@ impl FakeClient {
                 invited: Vec::new(),
                 no_invites: Vec::new(),
                 threads_read: HashMap::new(),
+                reminders: Vec::new(),
                 saved_later: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
@@ -1425,6 +1428,8 @@ impl FakeClient {
         state.saved_later.retain(|kept| kept != id);
         if saved {
             state.saved_later.push(id.clone());
+        } else {
+            state.reminders.retain(|reminder| reminder.id != *id);
         }
         Ok(state.saved_later.iter().rev().cloned().collect())
     }
