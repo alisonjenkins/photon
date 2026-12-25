@@ -9,8 +9,10 @@ use photon_platform::BoxFuture;
 use photon_platform::call_media::ParticipantId;
 use futures_util::future::{AbortHandle, abortable};
 
-use super::participants::{CallMemberSource, SyncParticipants};
+use super::participants::{CallMemberSource, Joined, SyncParticipants};
+use super::topic::topic_of;
 use crate::client_port::ClientPort;
+use crate::runtime::unix_now_ms;
 
 /// The participants feed of one room, over any membership source.
 pub type RoomParticipants = SyncParticipants<Box<dyn CallMemberSource>>;
@@ -64,6 +66,8 @@ impl PresenceFeed for ClientPresence {
 pub struct PresenceReading {
     pub room_id: String,
     pub people: usize,
+    /// What the call is about, as someone in it wrote.
+    pub topic: Option<String>,
 }
 
 pub type PresenceSlot = Arc<Mutex<Option<PresenceReading>>>;
@@ -79,11 +83,12 @@ pub async fn watch(
     slot: PresenceSlot,
     on_reading: OnReading,
 ) {
-    let mut known = participants.next(None).await;
+    let mut known = participants.next_joined(None).await;
     loop {
         let reading = PresenceReading {
             room_id: room_id.clone(),
             people: people(&known),
+            topic: topic_of(&known, unix_now_ms()),
         };
         // Only a different reading is worth a frame.
         let changed = {
@@ -97,15 +102,15 @@ pub async fn watch(
         if changed {
             on_reading(reading);
         }
-        known = participants.next(Some(&known)).await;
+        known = participants.next_joined(Some(&known)).await;
     }
 }
 
 /// Distinct people among `devices`. Decided overnight, review: a person with two devices in the
 /// call counts once; the hint says "people", not "devices".
 #[must_use]
-pub fn people(devices: &[ParticipantId]) -> usize {
-    let mut users: Vec<&str> = devices.iter().map(|d| d.user_id.as_str()).collect();
+pub fn people(devices: &[Joined]) -> usize {
+    let mut users: Vec<&str> = devices.iter().map(|device| device.participant.user_id.as_str()).collect();
     users.sort_unstable();
     users.dedup();
     users.len()

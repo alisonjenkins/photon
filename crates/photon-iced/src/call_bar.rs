@@ -171,6 +171,19 @@ pub fn presence_line(room: &RoomRow) -> Option<String> {
     Some(format!("In the call here: {}", names.join(", ")))
 }
 
+/// What there is to know of `room`'s call before joining it, a line each: who is in it, and
+/// what it is about.
+fn before_joining<'a>(call: &CallVm, room: &RoomRow) -> impl Iterator<Item = Element<'a, Message>> {
+    [presence_line(room), about_line(call, room)].into_iter().flatten().map(quiet)
+}
+
+/// What `room`'s call is about, or `None` when nobody is in it or wrote that.
+#[must_use]
+pub fn about_line(call: &CallVm, room: &RoomRow) -> Option<String> {
+    let topic = call.topic_in(room.id.as_str()).filter(|_| room.in_call())?;
+    Some(format!("The call is about: {topic}"))
+}
+
 /// Whether the share going out, or being waited for, is OBS's stream rather than the screen.
 #[must_use]
 pub fn sharing_stream(call: &CallVm) -> bool {
@@ -374,8 +387,8 @@ pub fn view<'a>(
 ) -> Element<'a, Message> {
     let mut bar = Column::<Element<'a, Message>>::new().spacing(6);
     let up = is_up(&call.status);
-    if !up && let Some(line) = open.and_then(presence_line) {
-        bar = bar.push(quiet(line));
+    if !up {
+        bar = bar.extend(open.into_iter().flat_map(|room| before_joining(call, room)));
     }
     bar = bar.extend(crate::recording::outcome(recording));
     if let Some(room) = open

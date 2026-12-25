@@ -174,6 +174,8 @@ pub struct CallPresenceVm {
     /// Distinct people in its call, this device left out; a person on two devices counts
     /// once.
     pub people: usize,
+    /// What the call is about, as someone in it wrote.
+    pub topic: Option<Arc<str>>,
 }
 
 /// Which of a person's tracks cannot be shown.
@@ -320,6 +322,16 @@ impl CallVm {
             .as_ref()
             .filter(|presence| presence.room.as_str() == room)
             .map_or(0, |presence| presence.people)
+    }
+
+    /// What the call in `room` is about, for someone who is not in it. `None` for any other
+    /// room, as with [`Self::people_in`].
+    #[must_use]
+    pub fn topic_in(&self, room: &str) -> Option<&str> {
+        self.presence
+            .as_ref()
+            .filter(|presence| presence.room.as_str() == room)
+            .and_then(|presence| presence.topic.as_deref())
     }
 
     /// Why the tile of `user` showing `kind` cannot show its media, if it cannot: a camera
@@ -508,6 +520,7 @@ mod tests {
             presence: Some(CallPresenceVm {
                 room: RoomId::new(room),
                 people,
+                topic: Some("Raid night".into()),
             }),
             ..CallVm::default()
         }
@@ -518,6 +531,8 @@ mod tests {
         let vm = present("!a:x", 3);
         assert_eq!(vm.people_in("!a:x"), 3);
         assert_eq!(vm.people_in("!b:x"), 0);
+        assert_eq!(vm.topic_in("!a:x"), Some("Raid night"));
+        assert_eq!(vm.topic_in("!b:x"), None);
         assert_eq!(CallVm::default().people_in("!a:x"), 0);
     }
 
