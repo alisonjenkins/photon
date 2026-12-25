@@ -20,6 +20,7 @@ use tracing::Instrument;
 
 use crate::Core;
 use crate::call::controls::CallControlRequest;
+use crate::call::stage::Speakers;
 use crate::client_port::CallsPort;
 
 impl<P: CallsPort + Clone + Send + 'static> StageApi for Core<P> {
@@ -52,13 +53,18 @@ impl<P: CallsPort> Core<P> {
             else {
                 return;
             };
+            let mut heard = Speakers::default();
             let hears = async {
                 while let Some(stage) = told.next().await {
                     let Some(calls) = calls.upgrade() else {
                         return;
                     };
                     let (speakers, lets) = calls.stage().heard(stage);
-                    calls.send(CallControlRequest::SetSpeakers(speakers));
+                    // A call begins with everybody heard, and most have no stage.
+                    if speakers != heard {
+                        heard = speakers.clone();
+                        calls.send(CallControlRequest::SetSpeakers(speakers));
+                    }
                     if lets {
                         calls.say(Event::Toast(MessageId::MaySpeakNow));
                     }
