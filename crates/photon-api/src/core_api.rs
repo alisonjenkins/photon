@@ -49,6 +49,7 @@ use crate::mark_all_read::MarkAllReadApi;
 use crate::media::MediaApi;
 use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
+use crate::mute_ask::MuteAskApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
 use crate::picture_edit::PictureEditApi;
@@ -160,6 +161,7 @@ pub trait PhotonCore:
     + SessionsApi
     + ProfilesApi
     + MembersApi
+    + MuteAskApi
     + IgnoreApi
     + InviteBlockApi
     + ModerationApi
@@ -255,6 +257,7 @@ impl<T> PhotonCore for T where
         + SessionsApi
         + ProfilesApi
         + MembersApi
+        + MuteAskApi
         + IgnoreApi
         + InviteBlockApi
         + ModerationApi

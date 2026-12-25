@@ -1293,6 +1293,7 @@ impl<C: PhotonCore> Shell<C> {
                 return self.set_push_to_talk(on);
             }
             CallBarMsg::ToggleMicrophone
+            | CallBarMsg::DismissMuteAsk
             | CallBarMsg::ToggleDeafen
             | CallBarMsg::ToggleCamera
             | CallBarMsg::NextShareAudio
@@ -1316,6 +1317,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.core
                     .set_microphone_muted(call, !vm.mute.microphone_muted);
             }
+            CallBarMsg::DismissMuteAsk => self.core.dismiss_mute_asks(call),
             CallBarMsg::ToggleDeafen => self.core.set_deafened(call, !vm.mute.deafened),
             CallBarMsg::ToggleCamera => self.core.set_camera_on(call, !vm.mute.camera_on),
             CallBarMsg::ToggleShare => {
@@ -2011,6 +2013,11 @@ impl<C: PhotonCore> Shell<C> {
             }
             StageMsg::CallWindow => return self.gui.call_area().toggle_call_window(),
             StageMsg::Focused(id) => return self.gui.call_area().free_call_window(id),
+            StageMsg::AskToMute(ref user) => {
+                if let Some(call) = &self.joined {
+                    self.core.ask_to_mute(call, user);
+                }
+            }
             _ => {}
         }
         if let Some(change) = self.gui.call_area().stage_update(message) {

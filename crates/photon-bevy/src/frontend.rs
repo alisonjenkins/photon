@@ -410,6 +410,8 @@ impl Frontend for BevyFrontend {
             | UserAction::HideCallReactions
             | UserAction::PushToTalk
             | UserAction::ListThreads
+            | UserAction::AskToMute
+            | UserAction::DismissMuteAsk
             | UserAction::CopyMessages
             | UserAction::PinMessage
             | UserAction::EditPicture

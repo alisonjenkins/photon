@@ -46,6 +46,7 @@ mod links;
 mod mark_all_read;
 mod members;
 mod moderation;
+mod mute_ask;
 mod people;
 mod picture_edit;
 mod phone_sign_in;

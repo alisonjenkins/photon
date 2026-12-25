@@ -214,6 +214,8 @@ const METHODS: &[(&str, &str, By)] = &[
     ("ModerationApi", "drop_moderation", Gui(CLOSES)),
     ("ModerationApi", "moderation", Gui(SHOWN)),
     ("ModerationApi", "open_moderation", User(&[OpenProfile])),
+    ("MuteAskApi", "ask_to_mute", User(&[AskToMute])),
+    ("MuteAskApi", "dismiss_mute_asks", User(&[DismissMuteAsk])),
     ("NavigationApi", "filter_rooms", User(&[FilterRooms])),
     ("NavigationApi", "fold_section", User(&[FoldSection])),
     ("NavigationApi", "hide_rail", User(&[HideSpaces])),
