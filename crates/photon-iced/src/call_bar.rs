@@ -77,6 +77,8 @@ pub enum BarMenu {
     Microphone,
     /// The emoji to react with.
     Reactions,
+    /// Why this device is silent: it is the user's second one in the call. Opens by itself.
+    SecondDevice,
     /// How much of a screen to share.
     Share,
     /// The sounds to play into the call.
@@ -134,7 +136,7 @@ impl BackgroundPick {
 
 /// Whether the call is up, so the control bar applies. While it is joining or leaving
 /// nothing in the bar can act.
-const fn is_up(status: &CallStatus) -> bool {
+pub(crate) const fn is_up(status: &CallStatus) -> bool {
     matches!(
         status,
         CallStatus::Connected | CallStatus::Reconnecting { .. }
@@ -368,7 +370,10 @@ pub fn view<'a>(
     )]
     .spacing(6)
     .align_y(Center);
-    controls = controls.push(deafen(call, keys));
+    controls = controls.push(crate::second_device::over(
+        deafen(call, keys),
+        menu == Some(BarMenu::SecondDevice),
+    ));
     controls = controls.push(with_menu(
         camera_control(call, keys),
         camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
@@ -434,6 +439,22 @@ pub fn view<'a>(
         .center_x(Fill)
         .boxed(),
     )
+    .boxed()
+}
+
+/// The controls the small call window keeps: the microphone, the camera and Leave.
+pub(crate) fn small<'a>(
+    call: &CallVm,
+    voice: Option<&VoiceVm>,
+    keys: &KeymapVm,
+) -> Element<'a, Message> {
+    let leave = control(Icon::PhoneOff, "Leave", CallBarMsg::Leave, Style::End);
+    row![
+        mic(call, voice, keys),
+        camera_control(call, keys),
+        key_tip(leave, keys, Action::JoinOrLeaveCall),
+    ]
+    .spacing(6)
     .boxed()
 }
 
@@ -527,9 +548,9 @@ fn open_card<'a>(
     match (open == Some(which), which) {
         (true, BarMenu::Microphone) => voice.map(profiles),
         (true, BarMenu::Background) => camera.map(backgrounds),
-        // Each opens from its own control; see `call_reactions::react`, `share_part::menu` and
-        // `soundboard::board`.
-        (_, BarMenu::Reactions | BarMenu::Share | BarMenu::Soundboard) | (false, _) => None,
+        // Each opens from its own control; see `call_reactions::react`, `second_device::over`,
+        // `share_part::menu` and `soundboard::board`.
+        (_, BarMenu::Reactions | BarMenu::SecondDevice | BarMenu::Share | BarMenu::Soundboard) | (false, _) => None,
     }
 }
 
