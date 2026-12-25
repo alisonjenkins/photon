@@ -8,6 +8,7 @@ mod account_notify;
 mod accounts;
 mod addresses;
 mod app_lock;
+mod breakout;
 mod call_lock;
 mod call_log;
 mod call_reactions;
@@ -104,8 +105,10 @@ mod thread_window;
 mod unread_from;
 mod unreadable;
 mod voice;
+mod video_recording;
 mod videos;
 mod voice_messages;
 mod voice_recording;
+mod voice_texts;
 mod watch_together;
 

@@ -66,8 +66,8 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     fn open_remind(&mut self, room: Option<RoomId>, event: EventId) -> Task<Message> {
-        self.gui.timeline_area().close_actions();
-        let Some(room) = room.or_else(|| self.gui.open_room_id().cloned()) else {
+        self.gui.close_actions();
+        let Some(room) = room.or_else(|| self.gui.room_of(&event).cloned()) else {
             return Task::none();
         };
         let reminders = self.core.reminders().snapshot();

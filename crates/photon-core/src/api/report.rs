@@ -26,12 +26,8 @@ impl<P: MessagesPort> ReportApi for Core<P> {
 
     #[tracing::instrument(name = "report.open", skip_all, fields(%event))]
     fn open_report(&self, event: &EventId) -> bool {
-        let timeline = self.timeline.vm().snapshot();
-        let row = timeline
-            .rows
-            .iter()
-            .find(|row| row.event_id.as_ref() == Some(event) && row.acts.report);
-        let (Some(room), Some(row)) = (timeline.room.clone(), row) else {
+        let found = self.row_of(event).filter(|(_, row)| row.acts.report);
+        let Some((room, row)) = found else {
             tracing::warn!("not a message that can be reported");
             return false;
         };

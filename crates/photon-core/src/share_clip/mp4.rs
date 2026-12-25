@@ -155,9 +155,9 @@ impl Track<'_> {
 pub struct Colours(pub [u8; 7]);
 
 impl Colours {
-    /// The colours of a screen (sRGB), turned as BT.601 says, over the full range. Players take
-    /// the narrower range of television unless they are told, and show the picture too dark.
-    const SCREEN: Self = Self([0, 1, 0, 13, 0, 6, 0x80]);
+    /// The colours of a screen (sRGB), turned as BT.601 says, over the range of
+    /// television (16 to 235), as every video of a call is.
+    const SCREEN: Self = Self([0, 1, 0, 13, 0, 6, 0]);
 
     /// What players take a video of this size to be that says nothing: BT.709 for a large one,
     /// else BT.601.

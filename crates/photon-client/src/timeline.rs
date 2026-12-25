@@ -1550,6 +1550,15 @@ impl std::fmt::Debug for TimelineSender {
 }
 
 impl TimelineSender {
+    /// Whether the message `event_id` is in this timeline, which is what the calls that change
+    /// a message need.
+    pub async fn has(&self, event_id: &str) -> bool {
+        let Ok(event_id) = EventId::parse(event_id) else {
+            return false;
+        };
+        self.timeline.item_by_event_id(&event_id).await.is_some()
+    }
+
     /// Send a plain-text message; see [`TimelineHandle::send_text`].
     ///
     /// # Errors

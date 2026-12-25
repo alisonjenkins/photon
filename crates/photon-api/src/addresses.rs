@@ -55,6 +55,8 @@ pub enum AddressFailure {
     OtherServer,
     /// A room already has that address.
     Taken,
+    /// The homeserver does not allow it, such as one that lists no rooms.
+    Refused,
     NotRead,
     Failed,
 }
@@ -66,6 +68,7 @@ impl fmt::Display for AddressFailure {
             Self::BadAddress => "An address is one word, without spaces or colons.",
             Self::OtherServer => "You can only add addresses on your own server.",
             Self::Taken => "A room already has that address.",
+            Self::Refused => "Your homeserver does not allow that.",
             Self::NotRead => "The room's addresses could not be loaded. The log has details.",
             Self::Failed => "The change could not be saved. The log has details.",
         })

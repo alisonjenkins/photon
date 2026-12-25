@@ -15,7 +15,7 @@ impl<C: PhotonCore> Shell<C> {
                 let Held::SignedIn(session) = &self.session else {
                     return Task::none();
                 };
-                self.gui.timeline_area().close_actions();
+                self.gui.close_actions();
                 let reading = self.core.open_source(session, &event);
                 self.refresh();
                 if let Some(reading) = reading {

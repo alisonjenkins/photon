@@ -17,6 +17,7 @@ use photon_api::encryption::direct_person;
 use photon_api::frontend::CallView;
 use photon_api::frontend::CameraEffectsView;
 use photon_api::frontend::DeviceCheckView;
+use photon_api::video_recording::FilmSource;
 use photon_api::frontend::EncryptionView;
 use photon_api::frontend::KeymapView;
 use photon_api::frontend::MembersView;
@@ -36,6 +37,7 @@ use photon_api::settings::Appearance;
 use super::Held;
 use super::Message;
 use super::Shell;
+use crate::send_files::At;
 use crate::timeline::Covers;
 
 /// The view-model versions the GUI last showed, one per area; `None` before the first copy.
@@ -49,6 +51,7 @@ pub(super) struct Shown {
     appearance: Seen<Appearance>,
     background: Seen,
     call: Seen,
+    call_groups: Seen,
     call_prefs: Seen,
     call_reactions: Seen,
     call_stage: Seen,
@@ -125,10 +128,12 @@ pub(super) struct Shown {
     timeline: Seen<(u64, u64)>,
     together: Seen,
     vault: Seen,
+    video_recording: Seen,
     videos: Seen,
     voice: Seen,
     voice_messages: Seen,
     voice_recording: Seen,
+    voice_texts: Seen,
     /// The timeline's version, for the watch party's message cards.
     watch: Seen,
 }
@@ -243,6 +248,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_together();
         self.show_covers();
         self.show_vault();
+        self.show_video_recording();
         self.show_videos();
         self.show_voice();
         self.show_voice_messages();
@@ -724,6 +730,10 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.call_stage.moved(stage.version()) {
             self.gui.call_area().show_call_stage(&stage.snapshot());
         }
+        let groups = self.core.breakout();
+        if self.shown.call_groups.moved(groups.version()) {
+            self.gui.call_area().show_breakout(&groups.snapshot());
+        }
     }
 
     fn show_call_reactions(&mut self) {
@@ -1058,6 +1068,7 @@ impl<C: PhotonCore> Shell<C> {
             window.composer.point_at(&id, &self.core.draft(&id));
             window.mentions.bind(Some(id));
         }
+        self.end_edit_of_deleted(At::Thread, &thread.rows);
     }
 
     /// The timeline and the open thread, and the composer pointed at the draft they show.
@@ -1074,8 +1085,8 @@ impl<C: PhotonCore> Shell<C> {
         let rows = shown.rows.iter().chain(thread.rows.iter());
         self.gui.timeline_area().videos.keep_shown(rows);
         self.point_composer(shown.room.as_ref());
-        self.end_edit_of_deleted(&shown.rows);
-        self.end_edit_of_deleted(&thread.rows);
+        self.end_edit_of_deleted(At::Main, &shown.rows);
+        self.end_edit_of_deleted(At::Main, &thread.rows);
         tracing::debug!(?versions, "showed timeline");
     }
 
@@ -1095,6 +1106,21 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_video_recording(&mut self) {
+        let recording = self.core.video_recording();
+        let area = &mut self.gui.video_recording;
+        let sources = [FilmSource::Camera, FilmSource::Screen].into_iter();
+        area.sources = sources.filter(|from| self.core.records_video(*from)).collect();
+        if self.shown.video_recording.moved(recording.version()) {
+            area.show(recording.snapshot().as_ref().as_ref());
+        }
+        // The camera never records for a chat that is not on screen.
+        if area.films_for_another(self.gui.composer.draft()) {
+            tracing::info!("another chat is on screen; the camera stops");
+            self.core.stop_video();
+        }
+    }
+
     fn show_videos(&mut self) {
         let playing = self.core.video_playing();
         let area = &mut self.gui.timeline_area().videos;
@@ -1109,6 +1135,10 @@ impl<C: PhotonCore> Shell<C> {
         let playing = self.core.voice_playing();
         let area = &mut self.gui.timeline_area().voice;
         area.can_play = self.core.plays_voice_messages();
+        let texts = self.core.voice_texts();
+        if self.shown.voice_texts.moved(texts.version()) {
+            area.show_texts(&texts.snapshot());
+        }
         if self.shown.voice_messages.moved(playing.version()) {
             area.show(playing.snapshot().as_ref().as_ref());
         }

@@ -62,6 +62,12 @@ async fn alice(named: ResponseTemplate) -> Alice {
             ResponseTemplate::new(409)
                 .set_body_json(json!({"errcode": "M_UNKNOWN", "error": "it exists"})),
         ),
+        (
+            "PUT",
+            r"/directory/room/%23reserved",
+            ResponseTemplate::new(403)
+                .set_body_json(json!({"errcode": "M_FORBIDDEN", "error": "not that one"})),
+        ),
         ("PUT", r"/directory/room/", ok(json!({}))),
         ("DELETE", r"/directory/room/", ok(json!({}))),
     ] {
@@ -173,6 +179,14 @@ async fn a_taken_address_is_not_named_by_the_room() {
     let alice = alice(names()).await;
     let added = alice.change(AddressEdit::Add("#taken:example.org".to_owned()));
     assert_eq!(added.await, AddressChange::Taken);
+    assert_eq!(alice.sent().await.len(), 1, "the room names it all the same");
+}
+
+#[tokio::test]
+async fn what_the_homeserver_does_not_allow_is_told_from_a_failure() {
+    let alice = alice(names()).await;
+    let added = alice.change(AddressEdit::Add("#reserved:example.org".to_owned()));
+    assert_eq!(added.await, AddressChange::Refused);
     assert_eq!(alice.sent().await.len(), 1, "the room names it all the same");
 }
 

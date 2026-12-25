@@ -12,7 +12,7 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn text_file(&mut self, message: TextFileMsg) -> Task<Message> {
         match message {
             TextFileMsg::Open { key, name } => {
-                self.gui.timeline_area().close_actions();
+                self.gui.close_actions();
                 let reading = self.core.open_text_file(&key, &name);
                 self.refresh();
                 return Task::perform(reading, |()| Message::TextFile(TextFileMsg::Read));

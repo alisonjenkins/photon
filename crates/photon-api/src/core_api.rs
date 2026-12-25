@@ -28,6 +28,7 @@ use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::explore::ExploreApi;
 use crate::export::ExportApi;
+use crate::breakout::BreakoutApi;
 use crate::identity_reset::IdentityResetApi;
 use crate::hidden_words::HiddenWordsApi;
 use crate::ignore::IgnoreApi;
@@ -111,9 +112,11 @@ use crate::unread_from::UnreadFromApi;
 use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
+use crate::video_recording::VideoRecordingApi;
 use crate::videos::VideosApi;
 use crate::voice_messages::VoiceMessagesApi;
 use crate::voice_recording::VoiceRecordingApi;
+use crate::voice_texts::VoiceTextsApi;
 use crate::watch_together::WatchTogetherApi;
 
 mod private {
@@ -157,6 +160,7 @@ pub trait PhotonCore:
     + SpaceRoomsApi
     + SpacesApi
     + SpellingApi
+    + BreakoutApi
     + StageApi
     + StatusEndApi
     + StreamerApi
@@ -204,9 +208,11 @@ pub trait PhotonCore:
     + UnreadableApi
     + VaultApi
     + VoiceApi
+    + VideoRecordingApi
     + VideosApi
     + VoiceMessagesApi
     + VoiceRecordingApi
+    + VoiceTextsApi
     + WatchTogetherApi
     + JumpApi
     + KeptDraftsApi
@@ -272,6 +278,7 @@ impl<T> PhotonCore for T where
         + SpaceRoomsApi
         + SpacesApi
         + SpellingApi
+        + BreakoutApi
         + StageApi
         + StatusEndApi
         + StreamerApi
@@ -319,9 +326,11 @@ impl<T> PhotonCore for T where
         + UnreadableApi
         + VaultApi
     + VoiceApi
+    + VideoRecordingApi
     + VideosApi
     + VoiceMessagesApi
     + VoiceRecordingApi
+    + VoiceTextsApi
     + WatchTogetherApi
         + JumpApi
         + KeptDraftsApi

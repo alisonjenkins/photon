@@ -9,13 +9,15 @@ use std::time::Duration;
 use photon_api::calls::{CallStatus, CallVm};
 use photon_api::captions::{CaptionLine, Captions, CaptionsVm};
 use photon_api::{Observable, UserId};
-use photon_platform::captions::{CaptionNews, Captioner, ModelPart, PartWriter};
+use photon_platform::captions::{CaptionNews, Captioner};
 use serde::{Deserialize, Serialize};
 
 use crate::calls::CallSpawn;
+use crate::client_port::FileFetcher;
 use crate::request_ui_wake;
 use crate::runtime::{KeyClock, shared_clock, sleep};
 use crate::settings::{Setting, SettingsService};
+use crate::speech_model::SpeechModel;
 
 /// Lines shown at a time; more would hide the pictures.
 const LINES: usize = 3;
@@ -44,6 +46,8 @@ pub struct CaptionsShared {
 struct State {
     /// Set once by the frontend, where the platform can write down speech.
     captioner: Option<Arc<dyn Captioner>>,
+    /// What it needs, set with it.
+    model: Option<Arc<SpeechModel>>,
     settings: Option<Arc<SettingsService>>,
     in_call: bool,
     wanted: bool,
@@ -112,46 +116,6 @@ impl std::fmt::Debug for CaptionsShared {
     }
 }
 
-/// One part of the model on its way.
-pub struct Fetch {
-    shared: Arc<CaptionsShared>,
-    run: u64,
-    writer: Option<Box<dyn PartWriter>>,
-    /// Bytes of the model that are here, and of all of it.
-    here: u64,
-    all: u64,
-    failed: Option<String>,
-}
-
-impl Fetch {
-    /// Keeps `bytes`; `false` when no more are wanted.
-    pub fn take(&mut self, bytes: &[u8]) -> bool {
-        let Some(writer) = &mut self.writer else {
-            return false;
-        };
-        if let Err(reason) = writer.write(bytes) {
-            self.failed = Some(reason);
-            return false;
-        }
-        let count = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        self.here = self.here.saturating_add(count);
-        let percent = self.here.saturating_mul(100).checked_div(self.all);
-        let percent = percent.and_then(|percent| u8::try_from(percent).ok());
-        self.shared.fetched(self.run, percent.unwrap_or(100))
-    }
-}
-
-impl Fetch {
-    /// Keeps the part, unless it did not come or could not be written.
-    fn finish(this: &Mutex<Self>, got: Result<(), String>) -> Result<(), String> {
-        let mut fetch = this.lock().unwrap_or_else(PoisonError::into_inner);
-        let (failed, writer) = (fetch.failed.take(), fetch.writer.take());
-        drop(fetch);
-        failed.map_or(got, Err)?;
-        writer.map_or(Ok(()), PartWriter::finish)
-    }
-}
-
 impl CaptionsShared {
     pub fn new() -> Self {
         Self {
@@ -171,13 +135,19 @@ impl CaptionsShared {
         let _ = self.spawn.set(spawn);
     }
 
-    /// Write calls down with `captioner`, if `settings` say so.
-    pub fn use_captioner(&self, captioner: Arc<dyn Captioner>, settings: Arc<SettingsService>) {
+    /// Write calls down with `captioner`, which needs `model`, if `settings` say so.
+    pub fn use_captioner(
+        &self,
+        captioner: Arc<dyn Captioner>,
+        model: Arc<SpeechModel>,
+        settings: Arc<SettingsService>,
+    ) {
         let mut state = self.lock();
         settings.keep::<KeptCaptions>();
         state.wanted = settings.value::<KeptCaptions>().is_some_and(|kept| kept.on);
         state.settings = Some(settings);
-        state.to_fetch = bytes_of(&captioner.missing());
+        state.to_fetch = model.missing_bytes();
+        state.model = Some(model);
         state.captioner = Some(captioner);
         self.stands(&state, Captions::Off);
         drop(state);
@@ -231,53 +201,33 @@ impl CaptionsShared {
         fetch
     }
 
-    /// Fetches what is missing of the model with `get`, which hands each file's bytes to its
-    /// [`Fetch`], then starts.
-    pub async fn fetch<G, F, E>(self: Arc<Self>, get: G)
-    where
-        G: Fn(String, Arc<Mutex<Fetch>>) -> F,
-        F: Future<Output = Result<(), E>>,
-        E: std::fmt::Display,
-    {
-        let Some((run, captioner)) = self.running() else {
+    /// Fetches what is missing of the model with `get`, then starts.
+    pub async fn fetch(self: Arc<Self>, get: FileFetcher) {
+        let Some((run, model)) = self.running() else {
             return;
         };
-        let missing = captioner.missing();
-        let all = bytes_of(&missing);
-        let mut here = 0;
-        for part in missing {
-            let writer = match captioner.begin(&part) {
-                Ok(writer) => writer,
-                Err(reason) => return self.not_fetched(run, &part, reason),
-            };
-            let fetch = Arc::new(Mutex::new(Fetch {
-                shared: Arc::clone(&self),
-                run,
-                writer: Some(writer),
-                here,
-                all,
-                failed: None,
-            }));
-            let got = get(part.url.clone(), Arc::clone(&fetch)).await;
-            if let Err(reason) = Fetch::finish(&fetch, got.map_err(|error| error.to_string())) {
-                return self.not_fetched(run, &part, reason);
-            }
-            here = here.saturating_add(part.bytes);
+        let shared = Arc::clone(&self);
+        let progress = move |percent| shared.fetched(run, percent);
+        match model.fetch(&get, Arc::new(progress)).await {
+            Ok(()) => self.all_fetched(run),
+            Err(reason) => self.told(run, CaptionNews::Failed { reason }),
         }
-        self.all_fetched(run);
     }
 
-    /// The number of this run, and what writes it down.
-    fn running(&self) -> Option<(u64, Arc<dyn Captioner>)> {
-        let state = self.lock();
-        let (run, captioner) = (state.run, state.captioner.clone());
+    /// The model may have come, for something else.
+    pub fn count_missing(&self) {
+        let mut state = self.lock();
+        state.to_fetch = state.model.as_ref().map_or(0, |model| model.missing_bytes());
+        self.stands(&state, self.vm.snapshot().captions.clone());
         drop(state);
-        captioner.map(|captioner| (run, captioner))
     }
 
-    fn not_fetched(self: &Arc<Self>, run: u64, part: &ModelPart, reason: String) {
-        tracing::warn!(part = %part.name, %reason, "the speech model was not fetched");
-        self.told(run, CaptionNews::Failed { reason });
+    /// The number of this run, and the model it needs.
+    fn running(&self) -> Option<(u64, Arc<SpeechModel>)> {
+        let state = self.lock();
+        let (run, model) = (state.run, state.model.clone());
+        drop(state);
+        model.map(|model| (run, model))
     }
 
     fn all_fetched(self: &Arc<Self>, run: u64) {
@@ -285,7 +235,6 @@ impl CaptionsShared {
         if state.run != run {
             return;
         }
-        tracing::info!("the speech model is here");
         state.to_fetch = 0;
         if state.in_call {
             self.start(&mut state);
@@ -345,8 +294,8 @@ impl CaptionsShared {
             CaptionNews::Failed { reason } => {
                 // It is not tried again by itself in every call.
                 state.wanted = false;
-                if let Some(captioner) = &state.captioner {
-                    state.to_fetch = bytes_of(&captioner.missing());
+                if let Some(model) = &state.model {
+                    state.to_fetch = model.missing_bytes();
                 }
                 self.end(
                     &mut state,
@@ -421,10 +370,6 @@ impl CaptionsShared {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
-}
-
-fn bytes_of(parts: &[ModelPart]) -> u64 {
-    parts.iter().map(|part| part.bytes).sum()
 }
 
 #[cfg(test)]

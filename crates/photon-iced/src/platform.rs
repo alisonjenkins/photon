@@ -191,7 +191,8 @@ fn assemble(
         core.offer_clips(folder);
     }
     if let Some(captioner) = photon_native::captions::SpeechCaptioner::for_user() {
-        core.use_captioner(Arc::new(captioner));
+        let writer = Arc::new(captioner.writer());
+        core.use_speech_model(Arc::new(captioner), Some(writer));
     }
     if let Some(apps) = photon_native::other_apps::os_other_apps() {
         core.use_other_apps(apps);
@@ -217,6 +218,9 @@ fn assemble(
         .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
     core.device_checks()
         .use_devices(photon_native::device_check::devices(core.calls()));
+    if let Some(screen) = photon_native::screen::for_recording(core.calls().video_quality()) {
+        core.use_screen_recording(screen);
+    }
     core.use_dictionaries(Arc::new(photon_native::dictionaries::Hunspell::new()));
     use_desktop(&core, executor);
     // Who is in the open room's call, for its join button.

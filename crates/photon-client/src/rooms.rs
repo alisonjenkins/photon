@@ -10,11 +10,16 @@ use std::sync::Arc;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
-use matrix_sdk::ruma::{OwnedMxcUri, RoomId, UserId};
+use matrix_sdk::ruma::{OwnedMxcUri, OwnedRoomId, RoomId, UserId};
+use matrix_sdk::sync::RoomUpdates;
 use matrix_sdk::{CallIntentConsensus, Client, Room, RoomState};
+use matrix_sdk_ui::eyeball_im::Vector;
 use matrix_sdk_ui::sync_service::{State, SyncService};
+use tokio::sync::broadcast;
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{mpsc, watch};
 
+use crate::room_marks::is_space_order;
 use crate::{CallIntent, CorrelationId, ListDiff, ListUpdates, Media, RoomMarks, SyncError};
 
 /// Wakes when the sync status changes; named so callers need no tokio of their own.
@@ -392,6 +397,7 @@ async fn space_children(space: &Room) -> Vec<String> {
 
 /// The running sync service of one client.
 pub struct SyncHandle {
+    client: Client,
     service: Arc<SyncService>,
     status: watch::Receiver<SyncStatus>,
     session_id: CorrelationId,
@@ -439,6 +445,7 @@ impl SyncHandle {
         let send_queue = crate::SendQueueWatch::start(&client, status.clone(), session_id);
         let unsigned_devices = crate::UnsignedDevices::allow(&client);
         Ok(Self {
+            client,
             service,
             status,
             session_id: session_id.clone(),
@@ -518,7 +525,9 @@ impl SyncHandle {
             .await
             .map_err(|source| SyncError::RoomList { source })?;
         let (tx, rx) = mpsc::unbounded_channel();
-        let task = spawn_guarded(forward_room_list(list, tx));
+        // From before the list is read, so no change falls in between.
+        let changes = self.client.subscribe_to_all_room_updates();
+        let task = spawn_guarded(forward_room_list(list, changes, tx));
         Ok(RoomListUpdates {
             updates: ListUpdates::new(rx),
             _task: task,
@@ -558,25 +567,83 @@ async fn forward_sync_state(
 
 async fn forward_room_list(
     list: matrix_sdk_ui::room_list_service::RoomList,
+    changes: broadcast::Receiver<RoomUpdates>,
     tx: mpsc::UnboundedSender<Vec<ListDiff<RoomSummary>>>,
 ) {
     use futures_util::StreamExt as _;
     use matrix_sdk_ui::room_list_service::filters::new_filter_non_left;
     let (stream, controller) = list.entries_with_dynamic_adapters(ROOM_PAGE_SIZE);
     controller.set_filter(Box::new(new_filter_non_left()));
-    let mut stream = std::pin::pin!(stream);
-    while let Some(batch) = stream.next().await {
-        let mut diffs = Vec::with_capacity(batch.len());
-        for diff in batch {
-            diffs.push(
-                summarise(diff.map(matrix_sdk_ui::room_list_service::RoomListItem::into_inner))
-                    .await,
-            );
-        }
-        if tx.send(diffs).is_err() {
+    let mut stream = std::pin::pin!(stream.fuse());
+    let mut moved = std::pin::pin!(moved_spaces(changes).fuse());
+    // The rooms as `tx` was told of them.
+    let mut listed: Vector<Room> = Vector::new();
+    loop {
+        let diffs = futures_util::select! {
+            batch = stream.next() => {
+                let Some(batch) = batch else { break };
+                let mut diffs = Vec::with_capacity(batch.len());
+                for diff in batch {
+                    let diff =
+                        diff.map(matrix_sdk_ui::room_list_service::RoomListItem::into_inner);
+                    diff.clone().apply(&mut listed);
+                    diffs.push(summarise(diff).await);
+                }
+                diffs
+            }
+            moved = moved.select_next_some() => again(&listed, &moved).await,
+        };
+        if !diffs.is_empty() && tx.send(diffs).is_err() {
             break;
         }
     }
+}
+
+/// The spaces a sync gave a new order.
+enum Moved {
+    These(Vec<OwnedRoomId>),
+    /// Too many syncs came at once to tell.
+    Any,
+}
+
+/// The spaces that get a new order, sync by sync. The SDK's list says nothing of them: to it a
+/// room is the same whatever the account notes about it, but for tags.
+fn moved_spaces(
+    changes: broadcast::Receiver<RoomUpdates>,
+) -> impl futures_util::Stream<Item = Moved> {
+    futures_util::stream::unfold(changes, |mut changes| async move {
+        loop {
+            let moved = match changes.recv().await {
+                Ok(updates) => {
+                    let ordered = updates.joined.into_iter().filter(|(_, update)| {
+                        update.account_data.iter().any(is_space_order)
+                    });
+                    Moved::These(ordered.map(|(room, _)| room).collect())
+                }
+                Err(RecvError::Lagged(_)) => Moved::Any,
+                Err(RecvError::Closed) => return None,
+            };
+            if !matches!(&moved, Moved::These(none) if none.is_empty()) {
+                return Some((moved, changes));
+            }
+        }
+    })
+}
+
+/// The rows of the `moved` spaces among `listed`, read again.
+async fn again(listed: &Vector<Room>, moved: &Moved) -> Vec<ListDiff<RoomSummary>> {
+    let mut diffs = Vec::new();
+    for (index, room) in listed.iter().enumerate() {
+        let read = match moved {
+            Moved::These(rooms) => rooms.iter().any(|moved| moved == room.room_id()),
+            Moved::Any => room.is_space(),
+        };
+        if read {
+            let value = RoomSummary::from_room(room).await;
+            diffs.push(ListDiff::Set { index, value });
+        }
+    }
+    diffs
 }
 
 /// One SDK diff of rooms as a diff of summaries. Awaits per room, since a space reads its

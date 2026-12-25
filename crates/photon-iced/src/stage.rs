@@ -30,6 +30,7 @@ use photon_api::screen_control::{ControlOf, ScreenAct};
 use photon_api::share::ShareMarkVm;
 use photon_api::share_zoom::Point as At;
 use photon_api::share_zoom::ShareZoom;
+use photon_api::video_recording;
 use photon_api::{UserId, Volume};
 
 use crate::focusable_button::focusable_button;
@@ -41,7 +42,9 @@ use crate::share_marks::{self, MarkLayer};
 use crate::share_window::{self, BRING_BACK};
 use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
 use crate::take_out::{self, TakingOut};
+use crate::breakout;
 use crate::call_stage;
+use photon_api::breakout::BreakoutVm;
 use photon_api::stage::StageVm;
 use crate::tile::VideoTile;
 use crate::tile_chrome::Faces;
@@ -105,6 +108,8 @@ pub enum StageMsg {
     TakeOut(UserId),
     /// Let the person speak on the stage of the call, or have them listen.
     LetSpeak(UserId, bool),
+    /// Put the person in a breakout room, or in the main room.
+    MoveTo(UserId, Option<usize>),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
     /// Hear a person over the others, or like them again.
@@ -181,6 +186,8 @@ pub struct Stage {
     taking: Option<TakingOut>,
     /// Who may speak in the call.
     speakers: StageVm,
+    /// The breakout rooms of the call.
+    groups: BreakoutVm,
     /// The shared screen the pointer draws on.
     drawing: Option<FrameTarget>,
     /// What people drew on the shared screens, for the tiles.
@@ -296,6 +303,7 @@ impl Stage {
             | StageMsg::Mark(..)
             | StageMsg::TakeOut(_)
             | StageMsg::LetSpeak(..)
+            | StageMsg::MoveTo(..)
             | StageMsg::RetryPaused(..)
             | StageMsg::PopOut(_)
             | StageMsg::PutBack(_)
@@ -445,6 +453,11 @@ impl Stage {
     /// The hands that are up and the emoji that show now.
     pub fn show_reactions(&mut self, reactions: &CallReactionsVm) {
         self.reactions.clone_from(reactions);
+    }
+
+    /// The breakout rooms of the call.
+    pub fn show_breakout(&mut self, groups: &BreakoutVm) {
+        self.groups.clone_from(groups);
     }
 
     /// Who may speak in the call.
@@ -609,6 +622,9 @@ impl Stage {
         if self.hidden.without_video && slots.iter().any(|slot| video(slot) && theirs(slot)) {
             slots.retain(video);
         }
+        // A share is for everybody who watches it, also from another breakout room.
+        let share = |slot: &Slot| matches!(slot, Slot::Video(t) if t.track == VideoTrack::Screen);
+        slots.retain(|slot| share(slot) || self.groups.sees(slot.user()));
         self.order.arrange(&mut slots);
         slots
     }
@@ -845,7 +861,7 @@ pub fn slots<'a>(
     targets: impl Iterator<Item = &'a FrameTarget>,
 ) -> Vec<Slot> {
     let mut slots: Vec<Slot> = targets
-        .filter(|target| !is_preview(target))
+        .filter(|target| !is_preview(target) && !video_recording::is_preview(target))
         .cloned()
         .map(Slot::Video)
         .collect();
@@ -1181,6 +1197,7 @@ impl Stage {
         .align_y(iced::Center);
         let mut card = column![card]
             .extend(ask_to_mute(person, self.asked))
+            .extend(breakout::moves(&self.groups, user))
             .extend(call_stage::button(&self.speakers, user))
             .extend(self.taking.map(|taking| take_out::button(user, taking)))
             .spacing(6);

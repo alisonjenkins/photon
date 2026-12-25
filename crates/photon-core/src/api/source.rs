@@ -21,9 +21,9 @@ impl<P: MessagesPort> SourceApi for Core<P> {
     }
 
     fn open_source(&self, _: &Session<SignedIn>, event: &EventId) -> Option<BoxFuture<()>> {
-        let room = self.timeline.vm().snapshot().room.clone()?;
+        let room = self.room_with(event.as_str())?;
         self.source.show(event.clone(), SourceState::Loading);
-        let reading = self.port.message_source(room.to_string(), event.to_string());
+        let reading = self.port.message_source(room.clone(), event.to_string());
         let shared = Arc::clone(&self.source);
         let event = event.clone();
         Some(Box::pin(
