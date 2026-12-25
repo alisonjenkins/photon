@@ -326,6 +326,7 @@ fn game_accounts(card: &ProfileCardVm) -> Option<Element<'_, Message>> {
                 focusable_button(text("Copy name").size(12), copy),
             ]
             .spacing(8)
+            .align_y(iced::Center)
             .wrap()
             .boxed(),
         )
