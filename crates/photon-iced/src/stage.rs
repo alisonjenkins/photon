@@ -78,6 +78,8 @@ pub enum StageMsg {
     AlsoLarge(Slot),
     /// Verify this person: their menu closes, and the encryption area does the rest.
     Verify(UserId),
+    /// Keep the sharer's camera over their screen where it fills a window, or not.
+    Presenter(bool),
     /// Swap this tile with the one before or after it.
     Move(Slot, Step),
     /// Open this person's menu, or close it when it is open.
@@ -166,6 +168,8 @@ pub struct Stage {
     zooms: HashMap<FrameTarget, ShareZoom>,
     /// Behind a cell because drawing remembers who spoke last.
     last_speaker: RefCell<Option<Slot>>,
+    /// The sharer's camera shows over their screen where that fills a window.
+    presenter: bool,
     /// This device's own camera preview, drawn mirrored.
     own_camera: Option<FrameTarget>,
     /// The hands that are up and the emoji that show, for the tiles.
@@ -189,6 +193,10 @@ impl Stage {
                     self.pinned = Some(slot);
                     self.also_large.clear();
                 }
+                None
+            }
+            StageMsg::Presenter(shown) => {
+                self.presenter = shown;
                 None
             }
             StageMsg::AlsoLarge(slot) => {
@@ -343,6 +351,12 @@ impl Stage {
         Some(button.padding([4, 8]).style(look::ghost).boxed())
     }
 
+    /// Whether the sharer's camera shows over their screen where that fills a window.
+    #[must_use]
+    pub const fn shows_presenter(&self) -> bool {
+        self.presenter
+    }
+
     /// How far `target`'s picture is zoomed.
     #[must_use]
     pub fn zoom_of(&self, target: &FrameTarget) -> ShareZoom {
@@ -376,6 +390,7 @@ impl Stage {
         *self = Self {
             hidden: self.hidden,
             look: self.look,
+            presenter: self.presenter,
             ..Self::default()
         };
     }
