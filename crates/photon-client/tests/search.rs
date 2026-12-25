@@ -527,7 +527,7 @@ async fn a_reaction_shows_what_the_message_says_now() {
 }
 
 fn days_ago(days: u64) -> MilliSecondsSinceUnixEpoch {
-    let ago = std::time::SystemTime::now().checked_sub(Duration::from_hours(days * 24));
+    let ago = std::time::SystemTime::now().checked_sub(Duration::from_hours(days.saturating_mul(24)));
     ago.and_then(MilliSecondsSinceUnixEpoch::from_system_time).expect("a time")
 }
 
