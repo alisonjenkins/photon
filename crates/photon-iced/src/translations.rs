@@ -109,9 +109,9 @@ impl TranslationsArea {
         self.vm.messages.get(event)
     }
 
-    /// What is under the message `event`.
+    /// What is under the message `event`, whose words are drawn `scale` times as large as usual.
     #[must_use]
-    pub fn view<'a>(&'a self, event: &EventId) -> Option<Element<'a, Message>> {
+    pub fn view<'a>(&'a self, event: &EventId, scale: f32) -> Option<Element<'a, Message>> {
         let translation = self.of(event)?;
         let small = |words: String| text(words).size(12).style(look::quiet_text).boxed();
         let hide = focusable_button(text("Hide").size(12), send(TranslationMsg::Hide(event.clone())))
@@ -150,7 +150,7 @@ impl TranslationsArea {
             TranslationState::Working => lines.push(small(TRANSLATING.to_owned())),
             TranslationState::Done(said) => lines.push(
                 text(said.to_string())
-                    .size(look::size::BODY)
+                    .size(look::size::BODY * scale)
                     .style(look::main_text)
                     .selectable(true)
                     .boxed(),

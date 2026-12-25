@@ -30,6 +30,7 @@ const JOINS: &str = "joins";
 const LOOK: &str = "look";
 const OWN_MESSAGES: &str = "own-messages";
 const OWN_REACTIONS: &str = "own-reactions";
+const MESSAGE_SIZE: &str = "message-size";
 const NAME_COLOURS: &str = "name-colours";
 const PROFILES: &str = "profile-changes";
 const SKIN_TONE: &str = "skin-tone";
@@ -92,6 +93,8 @@ pub struct AppearancePrefs {
     pub show_unknown: bool,
     /// In percent of the usual.
     pub text_size: u16,
+    /// The words of messages, in percent of the size the rest has.
+    pub message_size: u16,
 }
 
 impl Default for AppearancePrefs {
@@ -110,20 +113,28 @@ impl Default for AppearancePrefs {
             skin_tone: 0,
             show_unknown: true,
             text_size: Appearance::default().text_size,
+            message_size: Appearance::default().message_size,
         }
     }
 }
 
-impl AppearancePrefs {
-    /// Which of [`SIZES`] is used: the nearest, for a file that names another.
-    fn size(self) -> usize {
-        SIZES
-            .iter()
-            .enumerate()
-            .min_by_key(|(_, (size, _))| size.abs_diff(self.text_size))
-            .map_or(0, |(index, _)| index)
-    }
+/// Which of [`SIZES`] `percent` is: the nearest, for a file that names another.
+fn size_of(percent: u16) -> usize {
+    SIZES
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, (size, _))| size.abs_diff(percent))
+        .map_or(0, |(index, _)| index)
+}
 
+/// The size offered that is nearest to `percent`.
+fn nearest(percent: u16) -> u16 {
+    SIZES
+        .get(size_of(percent))
+        .map_or(percent, |(size, _)| *size)
+}
+
+impl AppearancePrefs {
     /// Which of [`TONES`] is used: the first, for a file that names none of them.
     const fn tone(self) -> usize {
         if self.skin_tone < TONES.len() {
@@ -137,17 +148,16 @@ impl AppearancePrefs {
 /// How `settings` say the window looks.
 pub fn chosen(settings: &SettingsService) -> Appearance {
     let prefs = settings.value::<AppearancePrefs>().unwrap_or_default();
-    SIZES
-        .get(prefs.size())
-        .map_or_else(Appearance::default, |(text_size, _)| Appearance {
-            look: prefs.look,
-            accent: prefs.accent,
-            text_size: *text_size,
-            compact: prefs.compact,
-            name_colours: prefs.name_colours,
-            own_messages: prefs.own_messages,
-            enter_sends: prefs.enter_sends,
-        })
+    Appearance {
+        look: prefs.look,
+        accent: prefs.accent,
+        text_size: nearest(prefs.text_size),
+        message_size: nearest(prefs.message_size),
+        compact: prefs.compact,
+        name_colours: prefs.name_colours,
+        own_messages: prefs.own_messages,
+        enter_sends: prefs.enter_sends,
+    }
 }
 
 /// The skin tone that `settings` give emoji which come in several.
@@ -188,9 +198,16 @@ impl SettingsPage for AppearancePrefs {
                 TEXT_SIZE,
                 "Text size",
                 SIZES.map(|(_, label)| label),
-                self.size(),
+                size_of(self.text_size),
             )
             .hint("Buttons, pictures and spacing grow with the text."),
+            Row::choice(
+                MESSAGE_SIZE,
+                "Size of messages",
+                SIZES.map(|(_, label)| label),
+                size_of(self.message_size),
+            )
+            .hint("Only the words people write, on top of the text size."),
             Row::choice(
                 LOOK,
                 "Look",
@@ -253,6 +270,11 @@ impl SettingsPage for AppearancePrefs {
                 .get(*index)
                 .map_or(Applied::NotMine, |(size, _)| {
                     Applied::of(&mut self.text_size, *size)
+                }),
+            (MESSAGE_SIZE, Edit::Choose(index)) => SIZES
+                .get(*index)
+                .map_or(Applied::NotMine, |(size, _)| {
+                    Applied::of(&mut self.message_size, *size)
                 }),
             (LOOK, Edit::Choose(index)) => LookChoice::ALL
                 .get(*index)

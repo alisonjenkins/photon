@@ -306,7 +306,9 @@ impl<C: PhotonCore> Shell<C> {
             return;
         }
         self.colour();
-        self.gui.timeline_area().show_compact(appearance.compact);
+        let messages = self.gui.timeline_area();
+        messages.show_compact(appearance.compact);
+        messages.show_message_size(appearance.message_size);
         for which in [OwnWindow::Room, OwnWindow::Thread] {
             let window = self.gui.own_window(which);
             window.timeline.show_compact(appearance.compact);

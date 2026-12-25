@@ -103,6 +103,18 @@ fn names_lose_their_colours_at_once_and_at_the_next_start() {
 }
 
 #[test]
+fn messages_have_a_size_of_their_own_also_at_the_next_start() {
+    let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
+    let core = started(&storage);
+    core.edit_setting("appearance", "message-size", Edit::Choose(4))
+        .expect("it is taken");
+    let shown = *core.appearance().snapshot();
+    assert_eq!((shown.message_size, shown.text_size), (125, 100));
+    let again = *started(&storage).appearance().snapshot();
+    assert_eq!(again.message_size, 125);
+}
+
+#[test]
 fn own_messages_stand_out_once_asked_also_at_the_next_start() {
     let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
     let core = started(&storage);

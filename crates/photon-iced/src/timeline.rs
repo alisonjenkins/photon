@@ -379,6 +379,8 @@ pub struct TimelineArea {
     landing: Landing,
     /// Messages take as little room as they can.
     compact: bool,
+    /// The size of the words of messages, in percent; `None` for the usual.
+    message_size: Option<u16>,
     names: Names,
     /// Whose messages stand out: this account's, if the person wants that.
     own: Option<UserId>,
@@ -650,6 +652,11 @@ impl TimelineArea {
             self.place_lines();
             self.place_thread();
         }
+    }
+
+    /// Draw the words of messages at `percent` of the usual size from now on.
+    pub fn show_message_size(&mut self, percent: u16) {
+        self.message_size = (percent != 100).then_some(percent);
     }
 
     /// Work out the room's lines again: its rows, its folds or the open ones changed.
@@ -1090,6 +1097,7 @@ impl TimelineArea {
             saved: &self.saved,
             say,
             compact: self.compact,
+            message_size: self.message_size,
             names: self.names,
             own: self.own.as_ref(),
             shift: self.shift,
@@ -1404,11 +1412,12 @@ impl TimelineArea {
         let more = voice.is_some() || video.is_some() || previewed.is_some() || reminds;
         let more = more || translated.is_some();
         let plain = picture.is_none() && !more && !long;
-        if !bar && plain && !look.compact && !picking {
+        let usual = !look.compact && look.message_size.is_none();
+        if !bar && plain && usual && !picking {
             return placed;
         }
         let shown = (picture, voice, video, previewed, reminds, translated);
-        placed.with((bar, shown, long, look.compact, picking))
+        placed.with((bar, shown, long, look.compact, look.message_size, picking))
     }
 
     /// `drawn`, the row of `message`, lit when it is jumped to, picked, or names this account.
@@ -2072,11 +2081,21 @@ struct Look<'a> {
     saved: &'a SavedArea,
     say: Words,
     compact: bool,
+    /// The size of the words of messages, in percent; `None` for the usual.
+    message_size: Option<u16>,
     names: Names,
     /// Whose messages stand out.
     own: Option<&'a UserId>,
     /// Shift is held, so Delete does not ask first.
     shift: bool,
+}
+
+impl Look<'_> {
+    /// How much larger than usual the words of messages are.
+    fn scale(&self) -> f32 {
+        self.message_size
+            .map_or(1.0, |percent| f32::from(percent) / 100.0)
+    }
 }
 
 /// Where the link of a row leads.
@@ -2178,7 +2197,7 @@ impl RowLines<'_> {
         | Attachment::Video { caption, .. } = attachment
             && let Some(caption) = caption
         {
-            self.push(text(caption.to_string()).size(look::size::BODY).boxed());
+            self.push(text(caption.to_string()).size(look::size::BODY * self.look.scale()).boxed());
         }
     }
 
@@ -2286,8 +2305,13 @@ impl RowParts for RowLines<'_> {
             color: Some(name_colour(&id, names, theme)),
             ..text::default(theme)
         };
+        let size = if compact {
+            look::size::BODY * self.look.scale()
+        } else {
+            look::size::BODY
+        };
         let name = text(sender.to_owned())
-            .size(look::size::BODY)
+            .size(size)
             .font(mention_font())
             .style(name_style);
         let name = if compact {
@@ -2305,7 +2329,7 @@ impl RowParts for RowLines<'_> {
             .style(look::faint_text);
         self.head = Some(if compact {
             // As tall as a line of the words, so the small time stands level with them.
-            let line = look::size::BODY * 1.3;
+            let line = look::size::BODY * 1.3 * self.look.scale();
             vec![container(time).center_y(line).boxed(), name]
         } else {
             vec![name, time.boxed()]
@@ -2397,7 +2421,7 @@ impl RowParts for RowLines<'_> {
             self.push_words(
                 body,
                 text(body.to_owned())
-                    .size(look::size::MESSAGE)
+                    .size(look::size::MESSAGE * self.look.scale())
                     .style(look::main_text)
                     .selectable(true)
                     .boxed(),
@@ -2421,7 +2445,7 @@ impl RowParts for RowLines<'_> {
         self.push_words(
             body,
             rich_text(spans)
-                .size(look::size::MESSAGE)
+                .size(look::size::MESSAGE * self.look.scale())
                 .style(look::main_text)
                 .selectable(true)
                 .on_link_click(|href| Message::Timeline(TimelineMsg::OpenLink(href)))
@@ -2449,8 +2473,9 @@ impl RowParts for RowLines<'_> {
             self.links = formatted::addresses(formatted, open);
             self.closed_spoiler = formatted::next_closed(formatted, open);
         }
-        let spoilers = formatted::Spoilers { row, open: &open };
-        self.push_words(body, formatted::view(formatted, spoilers));
+        let scale = self.look.scale();
+        let drawn = formatted::Drawn { row, scale, open: &open };
+        self.push_words(body, formatted::view(formatted, drawn));
         self.push_preview();
     }
 
@@ -2668,7 +2693,7 @@ impl<'a> RowLines<'a> {
     /// The message in another language, if that was asked for.
     fn push_translation(&mut self) {
         let look = self.look;
-        self.lines.extend(self.event.and_then(|event| look.translations.view(event)));
+        self.lines.extend(self.event.and_then(|event| look.translations.view(event, look.scale())));
     }
 
     /// The translation, the card of the page the row links to, if it is known, and the button that shows a game
@@ -2704,7 +2729,7 @@ impl<'a> RowLines<'a> {
         )
         .style(look::ghost)
         .boxed();
-        self.push(long_message(words, toggle, self.open_long));
+        self.push(long_message(words, toggle, self.open_long, self.look.scale()));
     }
 
     /// The menu's lines about the row's file: copy it when it is a picture, save it, open it.
@@ -3434,6 +3459,7 @@ pub(crate) mod tests {
         let sized = |pictures: &Pictures| -> Vec<Row> {
             let look = Look {
                 compact: false,
+                message_size: None,
                 names: Names::Coloured,
                 own: None,
                 shift: false,
@@ -3515,11 +3541,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_words_of_messages_take_the_size_chosen_for_them() {
+        let pictures = Pictures::default();
+        let mut area = numbered(0..2);
+        let tall = |area: &TimelineArea| {
+            let drawn = container(area.view(&pictures, say)).width(600).height(400);
+            let mut ui = iced_test::simulator(drawn);
+            let words = ui.find("message 1").ok();
+            words
+                .and_then(|words| words.visible_bounds())
+                .map_or(0.0, |it| it.height)
+        };
+        let usual = tall(&area);
+        assert!(usual > 0.0, "the message does not show");
+        area.show_message_size(150);
+        assert!(tall(&area) > usual * 1.4, "the words did not grow");
+        area.show_message_size(100);
+        assert!((tall(&area) - usual).abs() < 0.1);
+    }
+
+    #[test]
     fn a_row_is_measured_again_when_it_changes_or_its_bar_opens() {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, translations: &area.translations, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured, own: None };
+            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, translations: &area.translations, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured, message_size: area.message_size, own: None };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, Place::Room, look))

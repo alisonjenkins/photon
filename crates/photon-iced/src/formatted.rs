@@ -42,10 +42,12 @@ const GAP: f32 = 6.0;
 /// The widest a table's column is; longer text wraps in it.
 const WIDEST_COLUMN: f32 = 280.0;
 
-/// Which row a message is, and which of its spoilers the person has opened.
+/// Which row a message is, which of its spoilers the person has opened, and how large it is.
 #[derive(Clone, Copy)]
-pub struct Spoilers<'a> {
+pub struct Drawn<'a> {
     pub row: &'a Arc<str>,
+    /// 1.0 for the usual size.
+    pub scale: f32,
     pub open: &'a dyn Fn(u32) -> bool,
 }
 
@@ -60,8 +62,8 @@ enum Press {
 
 /// Draw `body`.
 #[must_use]
-pub fn view<'a>(body: &FormattedBody, spoilers: Spoilers<'_>) -> Element<'a, Message> {
-    blocks(&body.blocks, spoilers)
+pub fn view<'a>(body: &FormattedBody, drawn: Drawn<'_>) -> Element<'a, Message> {
+    blocks(&body.blocks, drawn)
 }
 
 /// The words a closed spoiler shows.
@@ -105,30 +107,30 @@ pub fn addresses(body: &FormattedBody, open: impl Fn(u32) -> bool) -> Vec<Arc<st
 }
 
 /// The core nests blocks at most [`FormattedBody::MAX_DEPTH`] deep, which bounds this.
-fn blocks<'a>(blocks: &[Block], spoilers: Spoilers<'_>) -> Element<'a, Message> {
+fn blocks<'a>(blocks: &[Block], drawn: Drawn<'_>) -> Element<'a, Message> {
     let mut lines = Column::<Element<'a, Message>>::new().spacing(GAP);
     for block in blocks {
-        lines = lines.push(draw(block, spoilers));
+        lines = lines.push(draw(block, drawn));
     }
     lines.boxed()
 }
 
-fn draw<'a>(block: &Block, spoilers: Spoilers<'_>) -> Element<'a, Message> {
+fn draw<'a>(block: &Block, drawn: Drawn<'_>) -> Element<'a, Message> {
     match block {
-        Block::Paragraph(runs) => words(runs, look::size::MESSAGE, false, spoilers),
-        Block::Heading { level, text } => words(text, heading_size(*level), true, spoilers),
-        Block::Code(code) => code_block(code),
+        Block::Paragraph(runs) => words(runs, look::size::MESSAGE, false, drawn),
+        Block::Heading { level, text } => words(text, heading_size(*level), true, drawn),
+        Block::Code(code) => code_block(code, drawn.scale),
         // The accent's bar at its left, as a reply's quote has.
         Block::Quote(quoted) => row![
             rule::vertical(2).style(quote_bar),
-            container(blocks(quoted, spoilers)).width(Length::Fill),
+            container(blocks(quoted, drawn)).width(Length::Fill),
         ]
         .spacing(8)
         .height(Length::Shrink)
         .boxed(),
-        Block::List { start, items } => list(*start, items, spoilers),
+        Block::List { start, items } => list(*start, items, drawn),
         Block::Rule => rule::horizontal(1).boxed(),
-        Block::Table(shown) => table_block(shown, spoilers),
+        Block::Table(shown) => table_block(shown, drawn),
     }
 }
 
@@ -144,7 +146,7 @@ fn heading_size(level: u8) -> f32 {
 fn list<'a>(
     start: Option<u32>,
     items: &[Arc<[Block]>],
-    spoilers: Spoilers<'_>,
+    drawn: Drawn<'_>,
 ) -> Element<'a, Message> {
     let mut lines = Column::<Element<'a, Message>>::new().spacing(2);
     for (at, item) in (0_u32..).zip(items) {
@@ -154,8 +156,10 @@ fn list<'a>(
         );
         lines = lines.push(
             row![
-                text(mark).size(look::size::MESSAGE).style(look::quiet_text),
-                container(blocks(item, spoilers)).width(Length::Fill),
+                text(mark)
+                    .size(look::size::MESSAGE * drawn.scale)
+                    .style(look::quiet_text),
+                container(blocks(item, drawn)).width(Length::Fill),
             ]
             .spacing(8)
             .boxed(),
@@ -168,14 +172,14 @@ fn list<'a>(
 
 /// Each column as wide as its text needs, up to [`WIDEST_COLUMN`]. A table wider than the message
 /// scrolls sideways.
-fn table_block<'a>(shown: &Table, spoilers: Spoilers<'_>) -> Element<'a, Message> {
+fn table_block<'a>(shown: &Table, drawn: Drawn<'_>) -> Element<'a, Message> {
     let cell = |row: usize, column: usize| -> Element<'a, Message> {
         let runs = shown.rows.get(row).and_then(|row| row.get(column));
         container(words(
             runs.map_or(&[][..], |runs| runs),
             look::size::MESSAGE,
             false,
-            spoilers,
+            drawn,
         ))
         .width(iced::Fit.max(WIDEST_COLUMN))
         .boxed()
@@ -193,7 +197,7 @@ fn table_block<'a>(shown: &Table, spoilers: Spoilers<'_>) -> Element<'a, Message
 }
 
 /// Code as it was written: long lines scroll sideways instead of wrapping.
-fn code_block<'a>(block: &CodeBlock) -> Element<'a, Message> {
+fn code_block<'a>(block: &CodeBlock, scale: f32) -> Element<'a, Message> {
     let copy = Message::Timeline(TimelineMsg::CopyCode(Arc::clone(&block.code)));
     let language = block.language.as_deref().unwrap_or_default();
     let head = row![
@@ -207,7 +211,7 @@ fn code_block<'a>(block: &CodeBlock) -> Element<'a, Message> {
     ]
     .align_y(iced::Alignment::Center);
     let code = text(block.code.to_string())
-        .size(look::size::BODY)
+        .size(look::size::BODY * scale)
         .font(Font::MONOSPACE)
         .wrapping(text::Wrapping::None)
         .selectable(true);
@@ -223,19 +227,19 @@ fn code_block<'a>(block: &CodeBlock) -> Element<'a, Message> {
         .boxed()
 }
 
-/// One paragraph or heading.
+/// One paragraph or heading, `size` large before the person's own choice of it.
 fn words<'a>(
     runs: &[TextRun],
     size: f32,
     heading: bool,
-    spoilers: Spoilers<'_>,
+    drawn: Drawn<'_>,
 ) -> Element<'a, Message> {
     let mut spans: Vec<text::Span<'a, Press>> = Vec::with_capacity(runs.len());
     // The closed spoiler the last run was in: its other runs add nothing to its label.
     let mut closed: Option<u32> = None;
     for run in runs {
         if let Some(spoiler) = &run.spoiler
-            && !(spoilers.open)(spoiler.index)
+            && !(drawn.open)(spoiler.index)
         {
             if closed.replace(spoiler.index) != Some(spoiler.index) {
                 spans.push(
@@ -250,9 +254,9 @@ fn words<'a>(
         closed = None;
         spans.push(piece(run, heading));
     }
-    let row = Arc::clone(spoilers.row);
+    let row = Arc::clone(drawn.row);
     rich_text(spans)
-        .size(size)
+        .size(size * drawn.scale)
         .style(look::main_text)
         .selectable(true)
         .on_link_click(move |press| {
