@@ -98,7 +98,7 @@ impl<P: ProfilesPort + RoomsPort + Clone + Send + Sync + 'static> IgnoreApi for 
 }
 
 /// Turn down every invite from `user`, and say what kept one from being turned down, if anything.
-async fn refuse_all<P: RoomsPort>(
+async fn refuse_all<P: RoomsPort + Sync>(
     port: &P,
     rooms: &RoomsShared,
     user: &UserId,
