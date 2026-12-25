@@ -10,6 +10,7 @@
 //! `PREVIEW_RESET=1` opens the card that resets the account's identity.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
+//! `PREVIEW_OFFLINE=1` loses the homeserver.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_NEW_SESSION=1` says that someone signed in to the account on another session.
 //! `PREVIEW_KEYS=1` turns key backup on, for the encryption panel (Settings, Account, Manage).
@@ -740,6 +741,9 @@ fn main() -> iced::Result {
             picture: Some(AVATARS[1].0.to_owned()),
         },
     );
+    if std::env::var_os("PREVIEW_OFFLINE").is_some() {
+        client.set_sync_status(photon_client::SyncStatus::Offline);
+    }
     if std::env::var_os("PREVIEW_IDENTITY").is_some() {
         let ada = photon_client::ChangedIdentity {
             user_id: "@ada:example.org".to_owned(),
