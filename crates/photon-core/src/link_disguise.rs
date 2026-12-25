@@ -17,7 +17,7 @@ const ENDINGS: [&str; 24] = [
 
 /// The site that the web address `href` opens, without `www.`. It is read by the rules browsers
 /// have, which open more spellings of an address than the usual one.
-fn site(href: &str) -> Option<String> {
+pub fn site(href: &str) -> Option<String> {
     let address = Url::parse(href).ok()?;
     if !matches!(address.scheme(), "https" | "http") {
         return None;

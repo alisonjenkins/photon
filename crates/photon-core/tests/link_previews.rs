@@ -13,6 +13,7 @@ use photon_api::session::SignedIn;
 use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi;
 use photon_api::timeline::TimelineApi;
+use photon_client::ItemBody;
 use photon_client::LinkedPage;
 use photon_client::RoomSummary;
 use photon_client::TimelineItem;
@@ -154,6 +155,43 @@ fn another_room_starts_with_none_and_drops_a_late_answer() {
     block_on(late);
     assert!(core.link_previews().snapshot().cards.is_empty());
     assert_ne!(core.link_previews().snapshot().room, Some(RoomId::new(PLAIN)));
+}
+
+/// The page shown under a message whose plain body links to `0`, and its formatting is `html`.
+fn opens(html: &str) -> Option<(String, String)> {
+    let mut item = message_from_other("m0", "see https://example.org/0");
+    if let ItemBody::Event(event) = &mut item.body {
+        event.formatted = Some(html.to_owned());
+    }
+    let client = fake_client().with_room(room_summary(PLAIN), vec![item]);
+    for at in 0..2 {
+        client.set_page(&format!("https://example.org/{at}"), page(&format!("Page {at}")));
+    }
+    let (core, session) = signed_in_core(&client);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    show_room(&core, PLAIN);
+    load(&core, &session);
+    let (timeline, previews) = (core.timeline().snapshot(), core.link_previews().snapshot());
+    let row = timeline.rows.last().expect("a message");
+    previews
+        .of(timeline.room.as_ref(), row)
+        .map(|(href, preview)| (href.to_string(), preview.opens.to_string()))
+}
+
+#[test]
+fn a_formatted_message_gets_the_card_of_a_link_it_shows() {
+    let shown = Some(("https://example.org/1".to_owned(), "example.org".to_owned()));
+    assert_eq!(opens("see <a href=\"https://example.org/1\">this</a>"), shown);
+    assert_eq!(opens("nothing to <b>see</b>"), None, "only its plain body links");
+}
+
+#[test]
+fn a_link_that_names_another_site_or_is_hidden_gets_no_card() {
+    let link = "<a href=\"https://example.org/1\">bank.com</a>";
+    assert_eq!(opens(link), None, "the card would open it unasked");
+    let hidden = "<span data-mx-spoiler><a href=\"https://example.org/1\">this</a></span>";
+    assert_eq!(opens(hidden), None, "the card would show what is hidden");
 }
 
 #[test]
