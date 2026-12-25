@@ -125,9 +125,9 @@ impl ModerationArea {
                     send(ModerationMsg::Ask(ModerationStep::TimeOut(length))),
                 );
                 row.push(if length == asked {
-                    button.style(iced::widget::button::primary)
+                    button.style(look::primary)
                 } else {
-                    button.style(iced::widget::button::secondary)
+                    button.style(look::secondary)
                 })
             });
             lines = lines.push(lengths.wrap().boxed());
