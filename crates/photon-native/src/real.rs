@@ -192,6 +192,7 @@ impl CallBuilder for RealCallBuilder {
                     voice,
                     camera_effects: Arc::clone(status.camera_effects()),
                     quality: status.video_quality(),
+                    topic: Arc::clone(status.topic()),
                 },
                 start,
             );
@@ -324,6 +325,7 @@ fn assemble(
         sent: SentJoin::default(),
         held: HeldLeave::default(),
         voice: Arc::clone(&choices.voice),
+        topic: Arc::clone(&choices.topic),
     };
     let keep_alive = membership.keep_alive(photon_core::runtime::call_clock());
     let participants = SyncParticipants {

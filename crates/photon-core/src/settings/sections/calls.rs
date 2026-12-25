@@ -27,6 +27,7 @@ use crate::keep_awake::KeepAwake;
 use crate::request_ui_wake;
 use crate::settings::transfer::Moved;
 use crate::settings::{Applied, Setting, SettingsError, SettingsService};
+use crate::settings::sections::ring_ask::{KeptRingAsk, RING_ASK};
 use crate::settings::sections::ring_speaker::KeptRingSpeaker;
 use crate::speakers::SpeakerChoice;
 use crate::voice::OverhearChoice;
@@ -296,11 +297,12 @@ fn talking_muted_row(on: bool) -> Row {
 }
 
 /// What of this page travels to another computer: not its devices, nor how loud each person is.
-pub(crate) const fn moved() -> [Moved; 6] {
+pub(crate) const fn moved() -> [Moved; 7] {
     [
         Moved::whole::<CallLook>(),
         Moved::whole::<KeptOn>(),
         Moved::whole::<KeptCheck>(),
+        Moved::whole::<KeptRingAsk>(),
         Moved::whole::<KeptLoudness>(),
         Moved::whole::<KeptAwake>(),
         Moved::whole::<KeptTalkingMuted>(),
@@ -811,6 +813,7 @@ impl CallsPage {
             (KEEP_AWAKE, Edit::Toggle(on)) if self.awake.is_offered() => {
                 settings.set(&KeptAwake { in_calls: *on })
             }
+            (RING_ASK, Edit::Toggle(on)) => settings.set(&KeptRingAsk { ask: *on }),
             (TALKING_MUTED, Edit::Toggle(on)) => settings.set(&KeptTalkingMuted { warn: *on }),
             (MICROPHONE_ON, Edit::Toggle(on)) => settings.set(&KeptOn {
                 microphone: *on,
@@ -857,6 +860,7 @@ impl CallsPage {
         if self.offers_check.load(Ordering::Relaxed) {
             rows.push(device_check_row(self.checks_devices()));
         }
+        rows.push(self.ring_ask_row());
         let warn = settings.value::<KeptTalkingMuted>().unwrap_or_default().warn;
         self.talking_muted.set(warn);
         rows.push(talking_muted_row(warn));
@@ -896,6 +900,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptOn>();
     settings.keep::<KeptRingSpeaker>();
     settings.keep::<KeptPastCalls>();
+    settings.keep::<KeptRingAsk>();
     settings.keep::<KeptVolumes>();
     settings.keep::<KeptEnd>();
     settings.keep::<KeptSpeaker>();

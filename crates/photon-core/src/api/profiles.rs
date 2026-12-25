@@ -250,6 +250,7 @@ impl<P> Core<P> {
     /// for the end of a status.
     pub fn set_wall_clock(&self, clock: fn() -> u64) {
         self.events.use_wall_clock(clock);
+        self.scheduled.use_clock(clock);
         self.key_check.use_wall_clock(clock);
         self.profiles.set_wall_clock(clock);
         self.status_end.use_wall_clock(clock);

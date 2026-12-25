@@ -53,13 +53,14 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Whether what is typed in `window` can go to the composer: it is on screen there, with
-    /// nothing over it.
+    /// nothing over it, and the keys are not for a picked message.
     fn can_type(&self, window: window::Id) -> bool {
         matches!(self.session, Held::SignedIn(_))
             && self.guarded.is_none()
             && self.gui.call.windows().call() != Some(window)
             && self.gui.call.window_view(window).is_none()
             && self.gui.composer_on_screen()
+            && self.gui.timeline.keyed_row().is_none()
     }
 
     /// Whether the key `code`, pressed alone, already does something: a shortcut, or talking
