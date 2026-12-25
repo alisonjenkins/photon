@@ -333,6 +333,17 @@ impl Person {
         .await
     }
 
+    /// Wait for an invite, and say to what.
+    pub async fn invited(&self) -> RoomId {
+        self.sees("an invite", |me| {
+            let rows = me.core.room_list().snapshot();
+            let mut rows = rows.iter();
+            let row = rows.find(|row| row.membership == Membership::Invited)?;
+            Some(row.id.clone())
+        })
+        .await
+    }
+
     pub async fn accept(&self, room: &RoomId) {
         self.sees_room("an invite", room, |row| {
             row.membership == Membership::Invited
