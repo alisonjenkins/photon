@@ -16,6 +16,9 @@ impl<C: PhotonCore> Shell<C> {
     /// the main window.
     #[must_use]
     pub fn view_of(&self, id: window::Id) -> Element<'_, Message> {
+        if self.is_covered() {
+            return self.view();
+        }
         if self.gui.call.windows().call() == Some(id) {
             return self.gui.call_window();
         }
@@ -28,6 +31,7 @@ impl<C: PhotonCore> Shell<C> {
         self.gui
             .call
             .window_title(id)
+            .filter(|_| !self.is_covered())
             .unwrap_or_else(|| "Photon (iced)".to_owned())
     }
 

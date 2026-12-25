@@ -8,6 +8,7 @@
 mod account_notify;
 mod addresses;
 mod api;
+pub mod app_lock;
 pub mod authorities;
 pub mod avatars;
 pub mod call;
@@ -624,6 +625,17 @@ impl<P> Core<P> {
     /// Offer to read messages aloud with `speech`.
     pub fn use_speech(&self, speech: Arc<dyn photon_platform::speech::Speech>) {
         self.read_aloud.use_speech(speech);
+    }
+
+    /// Offer to lock Photon with a PIN kept in `secrets`, and lock now if one is set. Only for a
+    /// frontend that covers every window while [`photon_api::app_lock::AppLockVm::locked`].
+    pub fn use_lock_store(&self, secrets: app_lock::LockStore) {
+        self.events.lock().use_store(secrets);
+    }
+
+    /// Lock Photon when `desktop` says that nobody is at the computer.
+    pub fn use_idle_watch(&self, desktop: Arc<dyn photon_platform::IdleWatch>) {
+        self.events.lock().use_idle_watch(desktop);
     }
 
     /// Offer the switch that opens `matrix:` links in Photon, which `desktop` keeps.

@@ -160,12 +160,16 @@ fn assemble(
     core.use_settings_files(Arc::new(photon_native::settings_files::DesktopSettingsFiles));
     let core = Arc::new(core);
     core.network_page()
-        .start(proxy, secrets, executor.spawner());
+        .start(proxy, Arc::clone(&secrets), executor.spawner());
     // The OBS page reads or makes its stream key now; a call opens what the page chose.
     let obs = Obs::new(Arc::clone(core.obs()), obs_secrets);
     obs.start(Some(executor.spawner()));
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
+    core.use_lock_store(secrets);
+    if let Some(watch) = photon_native::idle::os_idle_watch() {
+        core.use_idle_watch(Arc::from(watch));
+    }
     core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
         photon_native::files::downloads_dir(),
     )));
@@ -191,22 +195,7 @@ fn assemble(
     core.device_checks()
         .use_devices(photon_native::device_check::devices(core.calls()));
     core.use_dictionaries(Arc::new(photon_native::dictionaries::Hunspell::new()));
-    if let Some(login) = photon_native::start_at_login::Autostart::new() {
-        core.use_start_at_login(Arc::new(login));
-    }
-    if let Some(links) = photon_native::matrix_links::LinkApps::new() {
-        core.use_matrix_links(Arc::new(links));
-    }
-    if let Some(games) = photon_native::games::SteamGames::new() {
-        let spawner = executor.spawner();
-        core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));
-    }
-    core.use_tray(Arc::new(photon_native::tray::DesktopTray::default()));
-    let spawner = executor.spawner();
-    core.use_music(
-        Arc::new(photon_native::music::DesktopMusic::new()),
-        Arc::new(move |task| spawner.spawn(task)),
-    );
+    use_desktop(&core, executor);
     // Who is in the open room's call, for its join button.
     core.calls().watch_presence(Arc::new(presence));
     let settled_core = Arc::clone(&core);
@@ -228,4 +217,24 @@ fn assemble(
         alerts,
         network,
     }
+}
+
+/// Offer what only a desktop has: starting at sign-in, links, games, the tray and music.
+fn use_desktop(core: &RealCore, executor: &Executor) {
+    if let Some(login) = photon_native::start_at_login::Autostart::new() {
+        core.use_start_at_login(Arc::new(login));
+    }
+    if let Some(links) = photon_native::matrix_links::LinkApps::new() {
+        core.use_matrix_links(Arc::new(links));
+    }
+    if let Some(games) = photon_native::games::SteamGames::new() {
+        let spawner = executor.spawner();
+        core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));
+    }
+    core.use_tray(Arc::new(photon_native::tray::DesktopTray::default()));
+    let spawner = executor.spawner();
+    core.use_music(
+        Arc::new(photon_native::music::DesktopMusic::new()),
+        Arc::new(move |task| spawner.spawn(task)),
+    );
 }
