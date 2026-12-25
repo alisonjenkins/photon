@@ -70,7 +70,7 @@ pub fn real_port_from(
             Arc::new(crate::settings::store::PlatformStorage),
             settings_dir,
         ),
-        device_name: photon_types::product::DISPLAY_NAME.to_owned(),
+        device_name: photon_types::product::SESSION_NAME.to_owned(),
         session_file,
     })?)
 }
