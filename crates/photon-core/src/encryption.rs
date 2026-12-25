@@ -31,15 +31,6 @@ pub struct EncryptionShared {
 }
 
 impl EncryptionShared {
-    /// Show whether this session is `verified`, when that changed.
-    fn session_verified(&self, verified: Option<bool>) {
-        self.with(|vm| {
-            let changed = vm.session_verified != verified;
-            vm.session_verified = verified;
-            (changed, ())
-        });
-    }
-
     pub fn new(account: Arc<AccountPage>, sign_out: Arc<SignOutShared>) -> Self {
         Self {
             vm: Observable::new(EncryptionVm::default(), request_ui_wake),
@@ -64,6 +55,15 @@ impl EncryptionShared {
             self.vm.publish(state.clone());
         }
         result
+    }
+
+    /// Show whether this session is `verified`, when that changed.
+    fn session_verified(&self, verified: Option<bool>) {
+        self.with(|vm| {
+            let changed = vm.session_verified != verified;
+            vm.session_verified = verified;
+            (changed, ())
+        });
     }
 
     fn update(&self, change: impl FnOnce(&mut EncryptionVm)) {
