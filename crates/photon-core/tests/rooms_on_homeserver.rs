@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::SystemTime;
 
+use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::addresses::AddressEdit;
@@ -23,6 +24,7 @@ use photon_api::edit_room::RoomEdit;
 use photon_api::explore::ExploreApi;
 use photon_api::ignore::IgnoreApi;
 use photon_api::invite::InviteApi;
+use photon_api::invite_block::InviteBlockApi;
 use photon_api::join::JoinApi;
 use photon_api::join::Requests;
 use photon_api::join_requests::Answer;
@@ -36,6 +38,7 @@ use photon_api::moderation::RoomStanding;
 use photon_api::navigation::NavigationApi;
 use photon_api::navigation::RailEntry;
 use photon_api::people::PeopleApi;
+use photon_api::removed::RemovedApi;
 use photon_api::room_access::JoinChoice;
 use photon_api::room_access::WhoJoins;
 use photon_api::room_info::RoomInfoApi;
@@ -49,6 +52,7 @@ use photon_api::rooms::RoomKind;
 use photon_api::rooms::RoomPrivacy;
 use photon_api::rooms::RoomRow;
 use photon_api::rooms::RoomsApi;
+use photon_api::rooms::UnreadBadge;
 use photon_api::session::Password;
 use photon_api::session::PasswordSignIn;
 use photon_api::session::Session;
@@ -60,6 +64,9 @@ use photon_api::space_folders::SpaceFoldersApi;
 use photon_api::space_rooms::SpaceChange;
 use photon_api::space_rooms::SpaceRoomsApi;
 use photon_api::spaces::SpacesApi;
+use photon_api::timeline::OutgoingMessage;
+use photon_api::timeline::TimelineApi;
+use photon_api::unread_from::UnreadFromApi;
 use photon_core::Core;
 use photon_core::client_port::RealPort;
 use photon_core::client_port::RealPortConfig;
@@ -156,6 +163,7 @@ impl Person {
         let began = std::time::Instant::now();
         loop {
             self.core.poll_room_list(&self.session);
+            self.core.pump();
             if let Some(found) = find(self) {
                 return found;
             }
@@ -213,6 +221,33 @@ impl Person {
         let space = space.await.expect("the space is made");
         self.joined(&space).await;
         space
+    }
+
+    /// Go to `room`, as a press on it does.
+    async fn opens(&self, room: &RoomId) {
+        self.core
+            .open_room(&self.session, room.clone())
+            .await
+            .expect("the room opens");
+        self.core.show_room(Some(room.as_str()));
+    }
+
+    async fn says(&self, words: &str) {
+        self.core
+            .send(&self.session, OutgoingMessage::text(words))
+            .await
+            .expect("it is sent");
+        self.reads(words).await;
+    }
+
+    /// Wait for a message in the open room that the homeserver has.
+    async fn reads(&self, words: &str) -> EventId {
+        self.sees(words, |me| {
+            let timeline = me.core.timeline().snapshot();
+            let row = timeline.rows.iter().find(|row| *row.body == *words)?;
+            row.event_id.clone()
+        })
+        .await
     }
 
     async fn accept(&self, room: &RoomId) {
@@ -724,5 +759,107 @@ async fn an_invite_from_the_room_panel_arrives() {
         .invite(&ana.session, bo.user.clone())
         .expect("ana may invite");
     assert!(sent.await, "{:?}", ana.core.room_info().snapshot());
+    bo.accept(&room).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn a_room_marked_unread_from_a_message_is_unread_everywhere_until_it_is_read() {
+    let (ana, bo) = (Person::new("ana").await, Person::new("bo").await);
+    let room = ana.make("Notes", RoomPrivacy::Private, &[&bo]).await;
+    bo.accept(&room).await;
+    ana.opens(&room).await;
+    for words in ["one", "two", "three"] {
+        ana.says(words).await;
+    }
+    let other = bo.elsewhere().await;
+    bo.opens(&room).await;
+    bo.reads("three").await;
+    let from = bo.reads("two").await;
+    let read = |row: &RoomRow| row.unread == UnreadBadge::None;
+    bo.core.open_room_menu(&room);
+    if let Some(marked) = bo.core.mark_room_read(&bo.session) {
+        marked.await;
+    }
+    for device in [&bo, &other] {
+        device.sees_room("the room read", &room, read).await;
+    }
+
+    let marked = bo
+        .core
+        .mark_unread_from(&bo.session, &from)
+        .expect("the message is on screen");
+    assert!(marked.await);
+    for device in [&bo, &other] {
+        device
+            .sees_room("the room unread", &room, |row| !read(row))
+            .await;
+    }
+
+    other.core.open_room_menu(&room);
+    other
+        .core
+        .mark_room_read(&other.session)
+        .expect("it is unread")
+        .await;
+    for device in [&other, &bo] {
+        device.sees_room("the room read again", &room, read).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn someone_removed_hears_why_and_their_messages_can_go() {
+    let (ana, bo) = (Person::new("ana").await, Person::new("bo").await);
+    let room = ana.make("Boat", RoomPrivacy::Private, &[&bo]).await;
+    bo.accept(&room).await;
+    ana.opens(&room).await;
+    bo.opens(&room).await;
+    for words in ["buy this", "and this"] {
+        bo.says(words).await;
+        ana.reads(words).await;
+    }
+
+    ana.moderate(&bo.user, &room, ModerationStep::DeleteMessages)
+        .await;
+    ana.sees("the messages gone", |ana| {
+        let timeline = ana.core.timeline().snapshot();
+        let left = timeline.rows.iter().any(|row| row.body.contains("this"));
+        (!left).then_some(())
+    })
+    .await;
+
+    ana.moderate(&bo.user, &room, ModerationStep::Remove).await;
+    let told = bo
+        .sees("that they were removed", |bo| {
+            bo.core.removed().snapshot().first().cloned()
+        })
+        .await;
+    assert_eq!(told.room, room);
+    assert_eq!(told.reason.as_deref(), Some("a test"));
+    assert!(told.line.contains("Boat"), "{}", told.line);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn an_account_that_refuses_invites_gets_none() {
+    let (ana, bo) = (Person::new("ana").await, Person::new("bo").await);
+    let room = ana.make("Kitchen", RoomPrivacy::Private, &[]).await;
+    let invite = || async {
+        ana.info(&room).await;
+        let sent = ana.core.invite(&ana.session, bo.user.clone());
+        sent.expect("ana may invite").await
+    };
+    bo.core
+        .block_invites(&bo.session, true)
+        .expect("nothing else is changing it")
+        .await;
+    assert!(!invite().await, "the homeserver took the invite");
+
+    bo.core
+        .block_invites(&bo.session, false)
+        .expect("nothing else is changing it")
+        .await;
+    assert!(invite().await, "{:?}", ana.core.room_info().snapshot());
     bo.accept(&room).await;
 }
