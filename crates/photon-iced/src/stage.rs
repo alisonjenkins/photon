@@ -580,6 +580,7 @@ pub(crate) fn tile_vm(slot: &Slot, people: &[ParticipantRow], reactions: &CallRe
         },
         speaking: person.is_some_and(|person| person.speaking),
         microphone_muted: person.is_some_and(|person| person.microphone_muted),
+        deafened: person.is_some_and(|person| person.deafened),
         music: person.is_some_and(|person| person.music),
         trust: None,
         connection: person.map_or_else(LinkQuality::default, |person| person.connection),
@@ -1010,6 +1011,7 @@ mod tests {
             user: user(name),
             speaking,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: LinkQuality::Fine,
         }
