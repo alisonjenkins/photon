@@ -12,6 +12,7 @@ use photon_api::read_aloud::{ReadAloudApi, ReadAloudFailure};
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{Password, Session, SignedIn};
 use photon_api::timeline::TimelineApi;
+use photon_client::{ItemBody, TimelineItem};
 use photon_core::FakeCore;
 use photon_platform::fake::FakeSecretStore;
 use photon_platform::speech::{Speech, SpeechEnded, SpeechError};
@@ -52,6 +53,7 @@ fn in_general() -> (FakeCore, Arc<Voice>, Session<SignedIn>) {
         vec![
             message_from_other("one", "lunch? https://example.org/a/long/menu at noon"),
             message_from_other("two", "or later"),
+            formatted("three", "yes", "<p>no, <b>never</b></p><p>see https://example.org/a</p>"),
         ],
     );
     let (core, session) = signed_in_core(&client);
@@ -61,6 +63,15 @@ fn in_general() -> (FakeCore, Arc<Voice>, Session<SignedIn>) {
     let voice = Arc::new(Voice::default());
     core.use_speech(Arc::<Voice>::clone(&voice));
     (core, voice, session)
+}
+
+/// A message whose plain body is `body` and which shows `html`.
+fn formatted(id: &str, body: &str, html: &str) -> TimelineItem {
+    let mut item = message_from_other(id, body);
+    if let ItemBody::Event(event) = &mut item.body {
+        event.formatted = Some(html.into());
+    }
+    item
 }
 
 fn reading(core: &FakeCore) -> Option<String> {
@@ -77,6 +88,14 @@ fn a_message_is_read_with_its_sender_and_without_its_addresses() {
     assert!(said.iter().eq(["Bob: lunch? link at noon"]), "{said:?}");
     voice.end(Ok(()));
     assert_eq!(reading(&core), None);
+}
+
+#[test]
+fn a_message_is_read_as_it_shows() {
+    let (core, voice, _session) = in_general();
+    core.read_message(&EventId::new("$three"));
+    let said = voice.said.lock().expect("said").clone();
+    assert!(said.iter().eq(["Bob: no, never\nsee link\n"]), "{said:?}");
 }
 
 #[test]
