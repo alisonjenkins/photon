@@ -100,6 +100,7 @@ pub(super) struct Shown {
     space_folders: Seen,
     space_rooms: Seen,
     status_end: Seen,
+    sync: Seen,
     text_file: Seen,
     thread_list: Seen,
     /// The timeline's and the open thread's versions.
@@ -205,6 +206,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_space_folders();
         self.show_streamer();
         self.show_switcher();
+        self.show_sync();
         self.show_tile_sights();
         self.show_thread_list();
         self.show_timeline();
@@ -780,6 +782,16 @@ impl<C: PhotonCore> Shell<C> {
                 self.gui.sign_in_area().offer_server(&server);
             }
             tracing::debug!(version, "showed session");
+        }
+    }
+
+    /// Whether the homeserver is reached.
+    fn show_sync(&mut self) {
+        let sync = self.core.sync();
+        let version = sync.version();
+        if self.shown.sync.moved(version) {
+            self.gui.banner_area().show(sync.snapshot().banner());
+            tracing::debug!(version, "showed the state of sync");
         }
     }
 

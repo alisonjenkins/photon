@@ -242,6 +242,7 @@ mod spelling;
 mod status_end;
 mod suggestions;
 mod switcher;
+mod sync;
 mod text_file;
 mod thread_list;
 mod typed;
@@ -1167,6 +1168,7 @@ impl<C: PhotonCore> Shell<C> {
         let ringing = self.poll_ringing();
         let reactions = self.poll_call_reactions();
         let trust = self.poll_call_trust();
+        let restart = self.poll_sync();
         self.refresh();
         let check_sessions = self.alerts.take_new_session_clicked();
         let mut tasks: Vec<_> = self
@@ -1181,6 +1183,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(ringing);
         tasks.push(reactions);
         tasks.push(trust);
+        tasks.push(restart);
         tasks.push(self.poll_account_notify());
         tasks.push(self.take_events());
         tasks.push(self.follow_app_lock());
