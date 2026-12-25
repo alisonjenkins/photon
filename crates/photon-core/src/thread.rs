@@ -8,10 +8,13 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use photon_client::{TimelineItem, apply_diffs};
+use photon_api::observable::ObservableList;
+use photon_api::rooms::RoomRow;
 use photon_api::timeline::{ThreadFailed, ThreadVm};
 use photon_api::{EventId, Observable, RoomId};
 
 use crate::client_port::{ClientPortError, ThreadsPort};
+use crate::link_names::LinkNames;
 use crate::settings::sections::time::TimePrefs;
 use crate::{present, request_ui_wake};
 
@@ -31,6 +34,8 @@ struct State {
     items: Vec<TimelineItem>,
     loading: bool,
     failure: Option<ThreadFailed>,
+    /// What links to rooms read as.
+    names: LinkNames,
     /// The rows last published, so an unchanged message keeps its strings.
     rows: present::RowCache,
     /// How the rows tell the time.
@@ -91,6 +96,7 @@ impl ThreadShared {
         let clock = state.time.clock();
         state.rows.set_clock(clock);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
+        state.names.tell(&mut rows);
         // Every row is in the thread already.
         for row in &mut rows {
             row.thread = None;
@@ -133,6 +139,7 @@ impl ThreadShared {
             generation,
             open: Some(thread.clone()),
             loading: true,
+            names: std::mem::take(&mut state.names),
             time: std::mem::take(&mut state.time),
             ..State::default()
         };
@@ -183,6 +190,14 @@ impl ThreadShared {
         };
         state.rows.set_redact_others(redact_others);
         self.publish(&mut state);
+    }
+
+    /// Name the links to the rooms of `list`. The rows are published again when a name changes.
+    pub fn name_links(&self, list: &ObservableList<RoomRow>) {
+        let mut state = self.lock();
+        if state.names.update(list) {
+            self.publish(&mut state);
+        }
     }
 
     /// Whether the account may delete other people's messages in the thread's room. Rows are

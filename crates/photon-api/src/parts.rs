@@ -556,6 +556,7 @@ mod tests {
                 start: 6,
                 end: 9,
                 href: Arc::from("https://a.b"),
+                name: None,
             }]),
             trust: Some(TrustIssue::UnsignedDevice),
             ..plain()
