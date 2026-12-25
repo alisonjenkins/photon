@@ -7,12 +7,15 @@
 
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_channel::mpsc::UnboundedSender;
+use photon_api::accounts::AccountChoice;
+use photon_api::accounts::AccountId;
 use photon_client::FoundServer;
 use photon_client::PhoneStep;
 
 use super::*;
 use crate::client_port::SessionPort;
 use crate::client_port::session::phone_failed;
+use crate::places::SavedAccount;
 
 impl SessionPort for FakePort {
     fn find_server(
@@ -122,5 +125,37 @@ impl SessionPort for FakePort {
         } else {
             None
         }
+    }
+
+    fn keeps_several_accounts(&self) -> bool {
+        true
+    }
+
+    fn saved_accounts(&self) -> Vec<SavedAccount> {
+        let saved = self.client.saved_accounts().into_iter();
+        saved
+            .map(|(id, user_id, in_use)| SavedAccount {
+                id: AccountId::new(id),
+                user_id,
+                in_use,
+            })
+            .collect()
+    }
+
+    fn choose_account(&self, next: AccountChoice) -> bool {
+        self.client.choose_account(match next {
+            AccountChoice::Saved(id) => Some(id.get()),
+            AccountChoice::New => None,
+        })
+    }
+
+    fn set_account_aside(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("set_account_aside");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_account_aside()
+                .map_err(|error| map_error("Switching accounts", error))
+        })
     }
 }

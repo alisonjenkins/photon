@@ -5,6 +5,7 @@
 
 pub mod accent;
 pub mod account_notify;
+pub mod accounts;
 pub mod actions;
 pub mod addresses;
 pub mod app_lock;
@@ -58,6 +59,7 @@ pub mod media;
 pub mod members;
 pub mod message_keys;
 pub mod moderation;
+pub mod mute_ask;
 pub mod navigation;
 pub mod new_sessions;
 pub mod notice_reply;
