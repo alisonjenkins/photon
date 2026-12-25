@@ -1052,6 +1052,7 @@ impl<C: PhotonCore> Shell<C> {
         let playing = self.core.voice_playing();
         let area = &mut self.gui.timeline_area().voice;
         area.can_play = self.core.plays_voice_messages();
+        area.speed = *self.core.voice_speed().snapshot();
         if self.shown.voice_messages.moved(playing.version()) {
             area.show(playing.snapshot().as_ref().as_ref());
         }

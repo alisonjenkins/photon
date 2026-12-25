@@ -20,6 +20,7 @@ use iced::widget::text;
 use photon_api::media::MediaKey;
 use photon_api::voice_messages::Loudness;
 use photon_api::voice_messages::VoicePlaying;
+use photon_api::voice_messages::VoiceSpeed;
 use photon_api::voice_messages::VoiceState;
 use photon_api::voice_messages::clock;
 
@@ -55,6 +56,8 @@ pub enum VoiceMessageMsg {
     /// What was asked to play does, or cannot.
     Asked,
     Pause,
+    /// Play them all at this speed.
+    Speed(VoiceSpeed),
 }
 
 const fn send(message: VoiceMessageMsg) -> Message {
@@ -67,10 +70,12 @@ pub struct VoiceMessagesArea {
     /// They can play here. Otherwise each is drawn as a file.
     pub can_play: bool,
     playing: Option<VoicePlaying>,
+    /// How fast they play.
+    pub speed: VoiceSpeed,
 }
 
 /// What the row of a voice message looks like, by which it is drawn anew.
-pub type Sight = (bool, Option<(u8, Duration, Option<Duration>)>);
+pub type Sight = (bool, VoiceSpeed, Option<(u8, Duration, Option<Duration>)>);
 
 impl VoiceMessagesArea {
     pub fn show(&mut self, playing: Option<&VoicePlaying>) {
@@ -96,7 +101,7 @@ impl VoiceMessagesArea {
             };
             (state, playing.at, playing.length)
         });
-        (self.can_play, playing)
+        (self.can_play, self.speed, playing)
     }
 
     /// The message `key`, which the sender says is `length` long and `loudness` loud.
@@ -135,6 +140,7 @@ impl VoiceMessagesArea {
             button,
             shape(&media, at, length, loudness),
             text(time).size(12).style(look::quiet_text),
+            speed_button(self.speed),
         ]
         .spacing(10)
         .align_y(Center);
@@ -144,6 +150,16 @@ impl VoiceMessagesArea {
         }
         line.boxed()
     }
+}
+
+/// Says how fast voice messages play, and goes to the next speed on a press.
+fn speed_button<'a>(speed: VoiceSpeed) -> Element<'a, Message> {
+    let label = text(format!("{}×", speed.times())).size(12).center();
+    // As wide with every speed, so that nothing beside it moves.
+    focusable_button(label.width(24), send(VoiceMessageMsg::Speed(speed.next())))
+        .padding([4, 6])
+        .style(look::ghost)
+        .boxed()
 }
 
 /// How loud bar `bar` of [`BARS`] is: the loudest of the steps it stands for.

@@ -16,6 +16,10 @@ impl<C: PhotonCore> Shell<C> {
                 None
             }
             VoiceMessageMsg::Asked => None,
+            VoiceMessageMsg::Speed(speed) => {
+                self.core.set_voice_speed(speed);
+                None
+            }
         };
         self.refresh();
         asked.map_or_else(Task::none, |asked| {

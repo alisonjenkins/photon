@@ -152,6 +152,7 @@ pub mod sounds;
 mod source;
 mod space_folders;
 pub mod speakers;
+mod spoken;
 mod spelling;
 pub mod store_lock;
 mod status_end;
