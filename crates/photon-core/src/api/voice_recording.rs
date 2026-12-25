@@ -9,6 +9,7 @@ use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use photon_api::voice_recording::VoiceRecording;
 use photon_api::voice_recording::VoiceRecordingApi;
+use photon_client::MediaDetails;
 use photon_client::VoiceNote;
 use photon_platform::MaybeSend;
 use tracing::Instrument as _;
@@ -83,6 +84,7 @@ impl<P: MessagesPort + Clone + MaybeSend + 'static> VoiceRecordingApi for Core<P
                         length: recorded.length,
                         loudness: recorded.loudness.clone(),
                     }),
+                    details: MediaDetails::default(),
                 };
                 let sent = port.send_file(room.to_string(), thread, file).await;
                 if let Err(error) = &sent {

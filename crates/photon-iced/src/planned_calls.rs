@@ -208,7 +208,7 @@ impl PlannedCallsArea {
             lines = lines.push(text(why.to_string()).style(text::danger).boxed());
         }
         let first = if card.sending {
-            text("Sending…").color(look::TEXT_2).boxed()
+            text("Sending…").style(look::quiet_text).boxed()
         } else {
             focusable_button(text(SEND_PLAN), send(PlannedCallMsg::Send)).boxed()
         };
@@ -284,7 +284,7 @@ pub fn planned_call<'a>(
         lines = lines.push(
             text(OVER)
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .boxed(),
         );
     }

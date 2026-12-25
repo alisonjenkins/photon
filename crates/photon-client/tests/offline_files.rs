@@ -14,6 +14,7 @@ use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use photon_client::AccountSession;
 use photon_client::AuthKind;
 use photon_client::CorrelationId;
+use photon_client::MediaDetails;
 use photon_client::SendQueueWatch;
 use photon_client::SessionMeta;
 use photon_client::SessionSecrets;
@@ -151,7 +152,7 @@ async fn sent_offline(
         .expect("opens");
     handle
         .sender()
-        .send_file("notes.txt", CONTENTS.to_vec(), None, None)
+        .send_file("notes.txt", CONTENTS.to_vec(), MediaDetails::default(), None, None)
         .await
         .expect("queued with no homeserver");
     (signed_in, account)

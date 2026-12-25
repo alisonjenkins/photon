@@ -8,6 +8,7 @@
 //! messages.
 
 use std::fmt::{Debug, Display};
+use std::sync::Arc;
 
 use photon_types::{CorrelationId, MediaDevice, VideoFrame};
 use tracing::{Instrument, Span};
@@ -31,6 +32,7 @@ use crate::devices::{
 use crate::screen::{
     CaptureStartError, PickError, PickRequest, ScreenCaptureBackend, ScreenCaptureCaps, ShareSource,
 };
+use crate::screen_input::ScreenInput;
 use crate::secret::{
     SecretDeleteError, SecretGetError, SecretSetError, SecretStore, SecretStoreCaps,
     SecretStoreKind, SecretValue,
@@ -138,6 +140,10 @@ impl<B: ScreenCaptureBackend> ScreenCaptureBackend for Traced<B> {
             op_span!(self, "screen.start"),
             self.inner.start(source, sink),
         )
+    }
+
+    fn input_of(&self, source: &ShareSource) -> Option<Arc<dyn ScreenInput>> {
+        op_span!(self, "screen.input_of").in_scope(|| self.inner.input_of(source))
     }
 }
 

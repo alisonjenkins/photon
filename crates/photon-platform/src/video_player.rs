@@ -37,6 +37,10 @@ pub enum PictureCodec {
         /// How many bytes say how long each unit of a picture is: 1, 2 or 4.
         length_bytes: usize,
     },
+    /// Each picture is as a decoder takes it.
+    Vp8,
+    /// As [`Self::Vp8`].
+    Vp9,
 }
 
 /// How far a picture is turned clockwise to stand upright. Phones record as they are held and
@@ -115,12 +119,13 @@ impl VideoClip {
     pub fn picture(&self, index: usize) -> Option<Vec<u8>> {
         let piece = *self.pictures.get(index)?;
         let mut rest = self.bytes(piece)?;
-        let PictureCodec::H264 {
-            parameters,
-            length_bytes,
-        } = &self.codec
-        else {
-            return None;
+        let (parameters, length_bytes) = match &self.codec {
+            PictureCodec::H264 {
+                parameters,
+                length_bytes,
+            } => (parameters, length_bytes),
+            PictureCodec::Vp8 | PictureCodec::Vp9 => return Some(rest.to_vec()),
+            PictureCodec::None => return None,
         };
         let mut packet = Vec::with_capacity(piece.len.saturating_add(parameters.len()));
         if piece.key {

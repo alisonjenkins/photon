@@ -13,6 +13,7 @@
 //! list of both.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
+//! `PREVIEW_DELETE=1` asks before old messages of General are deleted.
 //! `PREVIEW_OFFLINE=1` loses the homeserver.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
 //! `PREVIEW_NEW_SESSION=1` says that someone signed in to the account on another session.
@@ -28,6 +29,7 @@
 //! `PREVIEW_VIDEO=clip.mp4` ends General with that video, or that song.
 //! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
+//! `PREVIEW_LOOK=1` draws in the second look on the appearance page, and so on.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
 //!
@@ -37,7 +39,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iced::Task;
+use photon_api::settings::Edit;
+use photon_api::settings::SettingsApi as _;
 use photon_api::RoomId;
+use photon_api::edit_room::RoomEdit;
+use photon_api::keeping::KeepFor;
 use photon_api::app_lock::AppLockApi;
 use photon_api::app_lock::PinChange;
 use photon_api::app_lock::PinEntry;
@@ -67,6 +73,9 @@ use photon_iced::sessions::SessionsMsg;
 use photon_iced::moderation::ModerationMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
+use photon_iced::room_access::AccessList;
+use photon_iced::room_access::AccessMsg;
+use photon_iced::room_info::RoomInfoMsg;
 use photon_platform::call_media::TrackKind;
 use photon_platform::fake::FakeSecretStore;
 use photon_types::I420Frame;
@@ -615,6 +624,10 @@ fn client() -> FakeClient {
     let general = RoomSummary {
         // An encrypted room's links get no previews.
         encrypted: std::env::var_os("PREVIEW_LINK").is_none(),
+        powers: photon_client::RoomPowers {
+            edit_room: std::env::var_os("PREVIEW_DELETE").is_some(),
+            ..photon_client::RoomPowers::default()
+        },
         ..room("!general:example.org", "General", 0)
     };
     client
@@ -864,6 +877,12 @@ fn run() -> iced::Result {
     {
         eprintln!("the preview camera did not start: {error}");
     }
+    // The place of a look in the list on the appearance page.
+    if let Some(look) = std::env::var("PREVIEW_LOOK").ok().and_then(|look| look.parse().ok())
+        && let Err(error) = core.edit_setting("appearance", "look", Edit::Choose(look))
+    {
+        eprintln!("no such look: {error}");
+    }
     #[cfg(target_os = "linux")]
     {
         let voice = photon_native::voice_player::SandboxedVoicePlayer::default();
@@ -939,6 +958,19 @@ fn run() -> iced::Result {
             .chain(
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {
                     Task::done(Message::Sessions(SessionsMsg::Open))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_DELETE").map_or_else(Task::none, |_| {
+                    let access = |message| Message::RoomInfo(RoomInfoMsg::Access(message));
+                    let ask = RoomEdit::Keeps(KeepFor::Month);
+                    let later = |seconds, message: Message| {
+                        let wait = tokio::time::sleep(Duration::from_secs(seconds));
+                        Task::perform(wait, move |()| message.clone())
+                    };
+                    later(3, Message::RoomInfo(RoomInfoMsg::Toggle))
+                        .chain(later(6, access(AccessMsg::Toggle(AccessList::Keeps))))
+                        .chain(Task::done(access(AccessMsg::Pick(ask))))
                 }),
             )
             .chain(

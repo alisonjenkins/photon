@@ -34,6 +34,7 @@ impl<P: RoomsPort> Core<P> {
             self.members.close_room(&room);
             self.moderation.close_room(&room);
             self.room_info.close_room(&room);
+            self.kept_thread.close_room(&room);
             if self.timeline.shows(&room) {
                 self.thread.close();
                 self.timeline.show_room(None, 0);

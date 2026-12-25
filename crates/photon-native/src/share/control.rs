@@ -37,6 +37,7 @@ use photon_platform::call_media::{CallMediaBackend, TrackKind};
 use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
 use photon_platform::devices::{AudioDevices, CameraBackend, CameraError};
 use photon_platform::encoded_share::EncodedShareOpenError;
+use photon_platform::ScreenInput;
 use photon_platform::StreamActivity;
 use photon_platform::{AudioScope, MaybeSend, ScreenCaptureBackend, ShareAudioBackend};
 use photon_core::call::controls::ControlsStatus;
@@ -113,6 +114,8 @@ pub struct AppShare {
     follow_active_tab: bool,
     follower: Follower,
     streams: Option<StreamShares>,
+    /// The mouse and keyboard of the monitor in `share`, if somebody can be let use them.
+    input: Option<Arc<dyn ScreenInput>>,
 }
 
 impl AppShare {
@@ -145,7 +148,8 @@ impl AppShare {
     }
 
     /// Takes over a started share. A share already held is returned so the caller can stop it.
-    pub const fn adopt_share(&mut self, share: ScreenShare) -> Option<ScreenShare> {
+    pub fn adopt_share(&mut self, share: ScreenShare) -> Option<ScreenShare> {
+        self.input = None;
         self.share.replace(share)
     }
 
@@ -156,6 +160,7 @@ impl AppShare {
         S: MembershipPort,
     {
         self.indicator.clear();
+        self.input = None;
         self.share_audio_choices.clear();
         self.follower.reset();
         if let Some(sound) = self.sound.take() {
@@ -206,6 +211,7 @@ impl AppShare {
         self.share_audio_choices = choices;
         self.indicator
             .show(ShareIndicator::for_share(source.clone(), scope));
+        let input = backends.capture.input_of(&source);
         let mut share =
             match ScreenShare::start(&*backends.capture, session, source, video_sink).await {
                 Ok(share) => share,
@@ -227,6 +233,7 @@ impl AppShare {
             }
         }
         self.share = Some(share);
+        self.input = input;
         self.follower.reset();
         Ok(())
     }
@@ -437,6 +444,11 @@ impl ShareState for AppShare {
         if let Some(backends) = &self.screen_backends {
             self.sounds = sound::list(&backends.audio).await;
         }
+    }
+
+    fn input(&self) -> Option<Arc<dyn ScreenInput>> {
+        self.share.as_ref()?;
+        self.input.clone()
     }
 
     async fn follow_audio(&mut self, now: Duration) -> bool {

@@ -45,6 +45,7 @@ impl<P> Core<P> {
         self.show_media.clear();
         self.people.forget();
         self.thread_list.close();
+        self.kept_thread.close();
         self.pins.close();
         self.forward.close();
         self.text_file.close();

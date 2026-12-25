@@ -539,7 +539,7 @@ impl RowPieces {
             .and_then(|(badge, mentions)| badge.pill(mentions))
         {
             line = line.push(
-                container(text(pill).size(look::size::CAPTION).color(Color::WHITE))
+                container(text(pill).size(look::size::CAPTION))
                     .padding([1, 6])
                     .style(move |theme| pill_style(theme, mentioned))
                     .boxed(),
@@ -705,6 +705,7 @@ pub fn pill_style(theme: &Theme, mentioned: bool) -> container::Style {
     };
     container::Style {
         background: Some(Background::Color(fill)),
+        text_color: Some(look::count(theme, mentioned)),
         border: Border::default().rounded(8.0),
         ..container::Style::default()
     }

@@ -212,6 +212,8 @@ impl RoomRow {
             archived: _,
             // The heading over the row says it.
             own_section: _,
+            // The list is already in that order.
+            place: _,
             avatar,
             call,
             // Joining goes by it; the row looks the same.

@@ -51,6 +51,9 @@ impl<C: PhotonCore> Shell<C> {
             RoomMenuMsg::MarkRead => self.ask_room_menu(C::mark_room_read),
             RoomMenuMsg::MarkUnread => self.ask_room_menu(C::mark_room_unread),
             RoomMenuMsg::Marked => Task::none(),
+            RoomMenuMsg::Move(step) => {
+                self.ask_room_menu(|core, session| core.move_room(session, step))
+            }
             RoomMenuMsg::Mute(muted) => {
                 self.ask_room_menu(|core, session| core.mute_room(session, muted))
             }

@@ -5,6 +5,7 @@ pub mod media;
 pub mod network_quality;
 pub mod observability;
 pub mod product;
+pub mod screen_act;
 
 pub use link_quality::*;
 pub use media::*;
