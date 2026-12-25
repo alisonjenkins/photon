@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use common::{event, next_batch, text_item};
 use photon_client::MediaDetails;
+use photon_client::Poster;
 use photon_client::{
     AccountSession, AuthKind, CallIntent, CorrelationId, Decryption, EventRef, HistoryVisibility,
     ItemBody, ItemContent, JoinRule, ListDiff, ListDiffError, ListMirror, MemberChange, Mention,
@@ -2571,8 +2572,18 @@ async fn a_picture_and_a_video_say_what_they_are_before_they_are_loaded() {
     let details = MediaDetails {
         size: Some((640, 480)),
         length: Some(std::time::Duration::from_millis(2500)),
+        poster: None,
     };
     for name in ["cat.png", "trip.mp4", "song.mp3", "notes.txt"] {
+        let still = Poster {
+            jpeg: vec![7; 9],
+            width: 64,
+            height: 48,
+        };
+        let details = MediaDetails {
+            poster: (name == "trip.mp4").then_some(still),
+            ..details.clone()
+        };
         sender
             .send_file(name, b"hello".to_vec(), details, None, None)
             .await
@@ -2597,7 +2608,11 @@ async fn a_picture_and_a_video_say_what_they_are_before_they_are_loaded() {
         infos,
         [
             serde_json::json!({"mimetype": "image/png", "size": 5, "w": 640, "h": 480}),
-            serde_json::json!({"mimetype": "video/mp4", "size": 5, "w": 640, "h": 480, "duration": 2500}),
+            serde_json::json!({
+                "mimetype": "video/mp4", "size": 5, "w": 640, "h": 480, "duration": 2500,
+                "thumbnail_url": "mxc://example.org/sent",
+                "thumbnail_info": {"mimetype": "image/jpeg", "size": 9, "w": 64, "h": 48},
+            }),
             serde_json::json!({"mimetype": "audio/mpeg", "size": 5, "duration": 2500}),
             serde_json::json!({"mimetype": "text/plain", "size": 5}),
         ]

@@ -73,7 +73,7 @@ pub enum ModerationError {
     Unreadable(#[source] serde_json::Error),
 }
 
-fn room_of(signed_in: &SignedIn, room_id: &str) -> Result<Room, ModerationError> {
+pub fn room_of(signed_in: &SignedIn, room_id: &str) -> Result<Room, ModerationError> {
     RoomId::parse(room_id)
         .ok()
         .and_then(|id| signed_in.client.get_room(&id))

@@ -7,6 +7,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use photon_types::VideoFrame;
+
 use crate::FrameSlot;
 use crate::voice_player::TellVoice;
 use crate::voice_player::VoiceRun;
@@ -202,6 +204,12 @@ pub trait VideoPlayer: Send + Sync {
     /// Play `clip` starting `from` that far into it: its pictures go into `slot`, and `tell`
     /// hears how it goes. Returns at once.
     fn play(&self, clip: VideoClip, from: Duration, slot: FrameSlot, tell: TellVoice) -> VoiceRun;
+
+    /// The first picture of `clip`, standing upright. Takes as long as decoding it does. `None`
+    /// when it has none, none that can be decoded, or this player only plays.
+    fn still(&self, _clip: &VideoClip) -> Option<VideoFrame> {
+        None
+    }
 }
 
 #[cfg(test)]

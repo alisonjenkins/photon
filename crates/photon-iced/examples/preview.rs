@@ -13,6 +13,7 @@
 //! list of both.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
+//! `PREVIEW_FORUM=1` makes General a forum, and lets this account change that.
 //! `PREVIEW_DELETE=1` asks before old messages of General are deleted.
 //! `PREVIEW_OFFLINE=1` loses the homeserver.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
@@ -623,6 +624,7 @@ fn client() -> FakeClient {
     let client = extra.iter().fold(FakeClient::new(), |client, name| {
         client.with_room(room(&many_room_id(name), name, 0), vec![])
     });
+    let forum = std::env::var_os("PREVIEW_FORUM").is_some();
     let pinned: &[&str] = if std::env::var_os("PREVIEW_PINS").is_some() {
         &["$preview2", "$preview4"]
     } else {
@@ -632,11 +634,12 @@ fn client() -> FakeClient {
         // An encrypted room's links get no previews.
         encrypted: std::env::var_os("PREVIEW_LINK").is_none(),
         powers: photon_client::RoomPowers {
-            edit_room: std::env::var_os("PREVIEW_DELETE").is_some(),
+            edit_room: std::env::var_os("PREVIEW_DELETE").is_some() || forum,
             ..photon_client::RoomPowers::default()
         },
         ..room("!general:example.org", "General", 0)
     };
+    let client = if forum { client.with_forum("!general:example.org") } else { client };
     client
         .with_pinned("!general:example.org", pinned)
         .with_account(USER, PASSWORD)

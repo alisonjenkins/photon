@@ -34,7 +34,8 @@ pub enum Unreadable {
 ///
 /// # Errors
 /// [`Unreadable`] when it holds none this can play.
-pub fn read(file: Vec<u8>) -> Result<VideoClip, Unreadable> {
+pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
+    let file = file.into();
     if file.starts_with(b"OggS") {
         return Ok(song(&ogg_opus::read(&file)?));
     }
@@ -73,9 +74,9 @@ fn song(voice: &VoiceClip) -> VideoClip {
     sound_alone(file, sound, at)
 }
 
-fn sound_alone(file: Vec<u8>, sound: ClipSound, length: Duration) -> VideoClip {
+fn sound_alone(file: impl Into<Arc<Vec<u8>>>, sound: ClipSound, length: Duration) -> VideoClip {
     VideoClip {
-        file: Arc::new(file),
+        file: file.into(),
         pictures: Arc::from([]),
         codec: PictureCodec::None,
         turn: Turn::None,
@@ -103,7 +104,7 @@ mod tests {
         assert!(song.pictures.is_empty() && song.sound.is_some());
         assert!(matches!(read(b"OggS and no more".to_vec()), Err(Unreadable::Ogg(_))));
         assert!(matches!(read(b"a letter".to_vec()), Err(Unreadable::Other(_))));
-        assert!(read(Vec::new()).is_err());
+        assert!(read(Vec::<u8>::new()).is_err());
     }
 
     #[test]

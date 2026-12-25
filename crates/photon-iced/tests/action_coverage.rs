@@ -510,7 +510,7 @@ impl GuiHarness for Iced {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::Accounts(AccountsMsg::Open));
             }
-            UserAction::SetRoomNotify => {
+            UserAction::SetForum | UserAction::SetRoomNotify => {
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
                 support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
@@ -952,6 +952,10 @@ impl GuiHarness for Iced {
             }
             // The homeserver is asked once the save runs.
             UserAction::EditRoom => support::click(self.shell()?, "Save"),
+            UserAction::SetForum => {
+                support::click(self.shell()?, "Edit");
+                support::click(self.shell()?, photon_iced::forum::MAKE_FORUM);
+            }
             UserAction::ChangeAddresses => support::click(self.shell()?, "Put it in the list"),
             // Named one by one: a new action does not build here until the harness drives it.
             UserAction::CancelSignIn
@@ -1029,6 +1033,7 @@ impl GuiHarness for Iced {
             | UserAction::NextShareAudio
             | UserAction::ShareSound
             | UserAction::PauseShare
+            | UserAction::SaveClip
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
             | UserAction::PreviewShare
@@ -1139,6 +1144,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "AskForKey",
         "EditRoom",
         "ChangeAddresses",
+        "SetForum",
         "SetRoomNotify",
         "ArrangeSpace",
         "CreateSpace",

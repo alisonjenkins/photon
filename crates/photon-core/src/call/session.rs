@@ -36,6 +36,7 @@ use super::state::{
     LeaveStep, ReconnectPolicy,
 };
 use super::topic::TopicControl;
+use crate::share_clip::Clips;
 use super::video_quality::VideoQualityControl;
 
 /// Sends and removes our call membership event.
@@ -459,6 +460,13 @@ where
             share_pause: SharePause::default(),
             quieted: Quieted::default(),
         }
+    }
+
+    /// Have `clips` keep what goes out of the screen share.
+    #[must_use]
+    pub fn with_clips(mut self, clips: Arc<Clips>) -> Self {
+        self.share_pause.keep_for(clips);
+        self
     }
 
     /// Show our published `kind` track from `slot`, which the capture side fills.

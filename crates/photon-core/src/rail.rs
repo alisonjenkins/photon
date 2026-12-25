@@ -40,9 +40,11 @@ const fn is_listed_chat(room: &RoomRow) -> bool {
     !is_space(room) && !room.replaced
 }
 
-/// The rail's entries: People, Home, then the top-level spaces in room-list order. A space
-/// that is a child of another joined space is not top level, unless a cycle leaves no space
-/// above it.
+/// The rail's entries: People, Home, then the top-level spaces.
+///
+/// Those the user put in order come first, in that order, and then the rest in room-list order.
+/// A space that is a child of another joined space is not top level, unless a cycle leaves no
+/// space above it.
 #[must_use]
 pub fn rail_entries(rooms: &[RoomRow]) -> Vec<RailEntry> {
     let nested: HashSet<&str> = rooms
@@ -69,10 +71,14 @@ pub fn rail_entries(rooms: &[RoomRow]) -> Vec<RailEntry> {
             top.push(id);
         }
     }
+    let mut shown: Vec<&RoomRow> = spaces()
+        .filter(|space| top.contains(&space.id.as_str()))
+        .collect();
+    shown.sort_by_key(|space| (space.space_order.is_none(), space.space_order.as_deref()));
     let mut entries = vec![RailEntry::People, RailEntry::Home];
     entries.extend(
-        spaces()
-            .filter(|space| top.contains(&space.id.as_str()))
+        shown
+            .into_iter()
             .map(|space| RailEntry::Space(space.id.clone())),
     );
     entries

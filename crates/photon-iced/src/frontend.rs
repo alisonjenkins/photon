@@ -56,6 +56,8 @@ use crate::encryption::Words;
 use crate::explore::ExploreArea;
 use crate::export::ExportArea;
 use crate::image_viewer::ViewerArea;
+use crate::forum::ForumArea;
+use crate::forum::START_A_POST;
 use crate::forward::ForwardArea;
 use crate::identity_reset::IdentityResetArea;
 use crate::join::JoinArea;
@@ -141,6 +143,7 @@ pub struct IcedFrontend {
     pub(crate) encryption: EncryptionArea,
     pub(crate) explore: ExploreArea,
     pub(crate) export: ExportArea,
+    pub(crate) forum: ForumArea,
     pub(crate) forward: ForwardArea,
     pub(crate) identity_reset: IdentityResetArea,
     pub(crate) join: JoinArea,
@@ -230,6 +233,7 @@ impl IcedFrontend {
             explore: ExploreArea::default(),
             export: ExportArea::default(),
             past_calls: PastCallsArea::default(),
+            forum: ForumArea::default(),
             forward: ForwardArea::default(),
             identity_reset: IdentityResetArea::default(),
             join: JoinArea::default(),
@@ -454,7 +458,11 @@ impl IcedFrontend {
                         self.voice.shown(),
                         self.camera_effects.shown(),
                         self.call.reactions(),
-                        (self.call.recording(), self.call.captions()),
+                        (
+                            self.call.recording(),
+                            self.call.captions(),
+                            self.call.clip(),
+                        ),
                         self.call.bar_menu(),
                         keys,
                     ),
@@ -495,7 +503,11 @@ impl IcedFrontend {
             .view()
             .or_else(|| self.members.view())
             .or_else(|| self.room_files.view(&self.pictures))
-            .or_else(|| self.room_info.view(&self.pictures))
+            .or_else(|| {
+                let room = self.room_info.room();
+                let forum = room.and_then(|room| self.forum.choice(room));
+                self.room_info.view(&self.pictures, forum)
+            })
             .or_else(|| self.thread_list.view())
     }
 
@@ -583,8 +595,10 @@ impl IcedFrontend {
         if self.dialogs.is_open() {
             return self.dialogs.card(self.room_list.state(), &self.pictures);
         }
-        self.viewer
+        self.timeline
+            .videos
             .card(&self.pictures)
+            .or_else(|| self.viewer.card(&self.pictures))
             // Over the encryption panel, which opens it.
             .or_else(|| self.identity_reset.card())
             .or_else(|| {
@@ -715,12 +729,35 @@ impl IcedFrontend {
     fn open_room(&self) -> Element<'_, Message> {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
             .unwrap_or_else(|| {
-                let timeline = self.timeline.view(&self.pictures, self.say);
+                let timeline = self.posts().unwrap_or_else(|| {
+                    let timeline = self.timeline.view(&self.pictures, self.say);
+                    match self.forum.back(self.timeline.room()) {
+                        Some(back) if !self.timeline.shows_thread() => {
+                            column![back, timeline].spacing(4).boxed()
+                        }
+                        _ => timeline,
+                    }
+                });
                 match self.timeline.aloud.bar() {
                     Some(bar) => column![timeline, bar].spacing(6).boxed(),
                     None => timeline,
                 }
             })
+    }
+
+    /// The posts of the open room, unless it is a chat, or a thread or an older part of it is
+    /// on show.
+    fn posts(&self) -> Option<Element<'_, Message>> {
+        let timeline = &self.timeline;
+        if timeline.shows_thread() || !self.forum.shows_posts(timeline.room()) {
+            return None;
+        }
+        let messages = timeline.messages();
+        Some(self.forum.view(
+            timeline.openers(),
+            !messages.at_start,
+            messages.loading_older,
+        ))
     }
 
     /// The composer, except while the open room is an invitation, which has nothing to write.
@@ -743,7 +780,11 @@ impl IcedFrontend {
         let room = draft
             .and_then(composer_hint::room_of)
             .and_then(|room| self.room_list.row(room));
-        let hint = composer_hint::hint(draft, room);
+        let mut hint = composer_hint::hint(draft, room);
+        let chat = matches!(draft, Some(photon_api::DraftId::Composer(_)));
+        if chat && self.forum.shows_posts(self.open_room.as_ref()) {
+            START_A_POST.clone_into(&mut hint);
+        }
         let offers = self.voice_recording.offers(draft);
         let composer = self.composer.view(self.suggesting(), offers, hint);
         // The column is there without a line too, or the field would lose the caret when one
@@ -1147,6 +1188,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ShareCamera => control("call_bar.share_camera"),
         UserAction::ToggleObsShare => control("call_bar.obs_share"),
         UserAction::PauseShare => control("call_bar.pause_share"),
+        UserAction::SaveClip => control("call_bar.save_clip"),
         UserAction::NextShareAudio => control("call_bar.share_audio"),
         UserAction::ShareSound => control("call_bar.share_sound"),
         UserAction::FollowActiveTab => control("call_bar.follow_tab"),
@@ -1233,6 +1275,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Edit or Change picture on the room panel.
         UserAction::ToggleRoomFiles => control("timeline.files"),
         UserAction::EditRoom => control("room_info.edit"),
+        UserAction::SetForum => control("room_info.forum"),
         // Addresses on the room panel, then the change.
         UserAction::ChangeAddresses => control("room_info.addresses"),
         UserAction::SetRoomNotify => control("room_info.notify"),
