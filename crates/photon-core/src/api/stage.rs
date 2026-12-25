@@ -19,9 +19,8 @@ use photon_api::strings::MessageId;
 use tracing::Instrument;
 
 use crate::Core;
-use crate::call::controls::CallControlRequest;
-use crate::call::stage::Speakers;
 use crate::client_port::CallsPort;
+use crate::runtime::unix_now_ms;
 
 impl<P: CallsPort + Clone + Send + 'static> StageApi for Core<P> {
     fn stage(&self) -> &Observable<StageVm> {
@@ -53,18 +52,15 @@ impl<P: CallsPort> Core<P> {
             else {
                 return;
             };
-            let mut last = Speakers::default();
             let hears = async {
                 while let Some(stage) = told.next().await {
                     let Some(calls) = calls.upgrade() else {
                         return;
                     };
-                    let (speakers, lets) = calls.stage().heard(stage);
-                    // A call begins with everybody heard, and most have no stage.
-                    if speakers != last {
-                        last = speakers.clone();
-                        calls.send(CallControlRequest::SetSpeakers(speakers));
-                    }
+                    let lets = calls.stage().heard(stage);
+                    let hosting = calls.stage().vm().snapshot().hosting;
+                    calls.groups().hosts(hosting, unix_now_ms());
+                    calls.tell_who_is_heard();
                     if lets {
                         calls.say(Event::Toast(MessageId::MaySpeakNow));
                     }

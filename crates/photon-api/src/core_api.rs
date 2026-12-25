@@ -28,6 +28,7 @@ use crate::encryption::EncryptionApi;
 use crate::events::EventsApi;
 use crate::explore::ExploreApi;
 use crate::export::ExportApi;
+use crate::breakout::BreakoutApi;
 use crate::identity_reset::IdentityResetApi;
 use crate::hidden_words::HiddenWordsApi;
 use crate::ignore::IgnoreApi;
@@ -159,6 +160,7 @@ pub trait PhotonCore:
     + SpaceRoomsApi
     + SpacesApi
     + SpellingApi
+    + BreakoutApi
     + StageApi
     + StatusEndApi
     + StreamerApi
@@ -276,6 +278,7 @@ impl<T> PhotonCore for T where
         + SpaceRoomsApi
         + SpacesApi
         + SpellingApi
+        + BreakoutApi
         + StageApi
         + StatusEndApi
         + StreamerApi

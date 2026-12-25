@@ -51,6 +51,7 @@ pub(super) struct Shown {
     appearance: Seen<Appearance>,
     background: Seen,
     call: Seen,
+    call_groups: Seen,
     call_prefs: Seen,
     call_reactions: Seen,
     call_stage: Seen,
@@ -728,6 +729,10 @@ impl<C: PhotonCore> Shell<C> {
         let stage = self.core.stage();
         if self.shown.call_stage.moved(stage.version()) {
             self.gui.call_area().show_call_stage(&stage.snapshot());
+        }
+        let groups = self.core.breakout();
+        if self.shown.call_groups.moved(groups.version()) {
+            self.gui.call_area().show_breakout(&groups.snapshot());
         }
     }
 

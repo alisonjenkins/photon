@@ -106,6 +106,39 @@ impl CallsPort for RealPort {
         })
     }
 
+    fn follow_call_groups(
+        &self,
+        room_id: String,
+        tell: UnboundedSender<photon_client::CallGroups>,
+    ) -> BoxFuture<'static, ()> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let Some(signed_in) = signed_in else {
+                return;
+            };
+            if let Err(error) = photon_client::follow_call_groups(&signed_in, &room_id, tell).await {
+                tracing::warn!(%error, "the breakout rooms of the call are not known");
+            }
+        })
+    }
+
+    fn set_call_groups(
+        &self,
+        room_id: String,
+        groups: photon_client::CallGroups,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let signed_in = self.inner.live().as_ref().map(|live| live.signed_in.clone());
+        Box::pin(async move {
+            let signed_in = signed_in.ok_or(ClientPortError::NotSignedIn)?;
+            photon_client::set_call_groups(&signed_in, &room_id, &groups)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: "Changing the breakout rooms",
+                    source: cause(&error),
+                })
+        })
+    }
+
     fn set_call_stage(
         &self,
         room_id: String,
