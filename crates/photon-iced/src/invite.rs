@@ -36,6 +36,9 @@ pub fn card<'a>(rows: &'a [RoomRow], state: &'a RoomsVm) -> Option<Element<'a, M
         lines = lines
             .push(text(inviter.from_line()).boxed())
             .push(text(inviter.known_line()).boxed());
+        if let Some(message) = &inviter.message {
+            lines = lines.push(text(format!("They wrote: {message}")).boxed());
+        }
     }
     let invite = &state.invite;
     lines = if invite.busy {

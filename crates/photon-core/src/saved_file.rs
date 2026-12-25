@@ -43,6 +43,14 @@ pub fn create_private(dir: &Path, name: &str) -> io::Result<(File, PathBuf)> {
     create_as(dir, name, 0o600)
 }
 
+/// [`create_private`], for a file as others are.
+///
+/// # Errors
+/// As [`write_new`].
+pub fn create_new(dir: &Path, name: &str) -> io::Result<(File, PathBuf)> {
+    create_as(dir, name, 0o644)
+}
+
 fn write_as(dir: &Path, name: &str, bytes: &[u8], mode: u32) -> io::Result<PathBuf> {
     let (mut file, path) = create_as(dir, name, mode)?;
     file.write_all(bytes)?;

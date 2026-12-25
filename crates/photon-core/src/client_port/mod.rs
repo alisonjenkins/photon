@@ -28,6 +28,7 @@ mod real;
 mod call_files;
 mod calls;
 mod devices;
+mod direct_files;
 mod drafts;
 mod encryption;
 mod identity_reset;
@@ -50,6 +51,7 @@ pub use calls::FileFetcher;
 pub use calls::TakeBytes;
 pub use devices::DevicesPort;
 pub use devices::LinkEnd;
+pub use direct_files::DirectFilesPort;
 pub use drafts::DraftsPort;
 pub use encryption::EncryptionPort;
 pub use encryption::ImportedKeys;
@@ -335,7 +337,7 @@ pub struct OutgoingText {
 ///
 /// It is the sum of one small trait per feature: [`SessionPort`], [`RoomsPort`],
 /// [`DraftsPort`], [`MessagesPort`], [`RemindersPort`], [`SavedPort`], [`ScheduledPort`], [`SearchPort`], [`TypingPort`],
-/// [`ReceiptsPort`], [`ThreadsPort`], [`DevicesPort`],
+/// [`ReceiptsPort`], [`ThreadsPort`], [`DevicesPort`], [`DirectFilesPort`],
 /// [`EncryptionPort`], [`IdentityResetPort`] and
 /// [`CallsPort`]. Anything that implements them all is a `ClientPort`, and `dyn ClientPort` has
 /// every method.
@@ -359,6 +361,7 @@ pub trait ClientPort:
     + ServerPagePort
     + ThreadsPort
     + DevicesPort
+    + DirectFilesPort
     + DraftsPort
     + EncryptionPort
     + IdentityResetPort
@@ -382,6 +385,7 @@ impl<T> ClientPort for T where
         + ServerPagePort
         + ThreadsPort
         + DevicesPort
+        + DirectFilesPort
         + DraftsPort
         + EncryptionPort
         + IdentityResetPort

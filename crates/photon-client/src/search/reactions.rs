@@ -17,6 +17,7 @@ use matrix_sdk_base::event_cache::store::{EventCacheStoreLockGuard, EventCacheSt
 use super::index::{
     BATCH, PAGE_HITS, PAGE_READS, SearchMessagesError, matches, message_of, name_in, thread_root,
 };
+use super::replies::answers;
 use super::{SearchHit, SearchPage, SearchQuery, SearchScope};
 use crate::origin::is_encrypted;
 use crate::origin::sent_as;
@@ -90,7 +91,7 @@ async fn rooms(client: &Client, scope: &SearchScope) -> Result<Vec<Room>, Search
 }
 
 /// The kept events. The store is held only for one read at a time, as sync writes to it.
-async fn events(client: &Client) -> Result<EventCacheStoreLockGuard, SearchMessagesError> {
+pub(super) async fn events(client: &Client) -> Result<EventCacheStoreLockGuard, SearchMessagesError> {
     let store = client.event_cache_store().lock().await;
     match store.map_err(|error| SearchMessagesError::Events(Box::new(error)))? {
         EventCacheStoreLockState::Clean(store) | EventCacheStoreLockState::Dirty(store) => {
@@ -164,6 +165,9 @@ async fn hit(
         || message.sender == given.by
         || client.is_user_ignored(&given.by).await
     {
+        return Ok(None);
+    }
+    if !answers(client, query, room, &message).await {
         return Ok(None);
     }
     let (said, says) = newest(client, room, event, &message).await?;

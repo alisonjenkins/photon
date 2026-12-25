@@ -18,6 +18,8 @@ mod older;
 #[cfg(not(target_arch = "wasm32"))]
 mod reactions;
 #[cfg(not(target_arch = "wasm32"))]
+mod replies;
+#[cfg(not(target_arch = "wasm32"))]
 mod words;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -90,6 +92,9 @@ pub struct SearchQuery {
     /// Look for reactions to messages these user ids sent, instead of for messages; empty for no
     /// such search. The senders and times are then those of the reactions.
     pub reacted_to: Vec<String>,
+    /// Answers by others to messages these user ids sent, or in threads they started; empty for
+    /// no such filter.
+    pub replied_to: Vec<String>,
     /// Holds every one of these.
     pub has: Vec<Holds>,
     /// Only replies in threads.

@@ -201,6 +201,26 @@ fn a_verification_that_could_not_start_says_why() {
 }
 
 #[test]
+fn whether_this_session_is_verified_is_followed() {
+    let client = fake_client();
+    let fake = Fake::over(&client);
+    fake.core.poll_encryption(&fake.token);
+    assert_eq!(fake.core.encryption().snapshot().session_verified, None);
+
+    client.set_session_verified(false);
+    block_on(fake.core.refresh_encryption(&fake.token));
+    assert_eq!(
+        fake.core.encryption().snapshot().session_verified,
+        Some(false)
+    );
+
+    client.set_session_verified(true);
+    fake.core.poll_encryption(&fake.token);
+    let vm = fake.core.encryption().snapshot();
+    assert_eq!(vm.session_verified, Some(true));
+}
+
+#[test]
 fn a_running_flow_is_not_replaced_by_a_new_request() {
     let fake = Fake::over(&fake_client());
     block_on(

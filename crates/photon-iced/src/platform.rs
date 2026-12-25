@@ -249,6 +249,7 @@ fn assemble(
 /// Offer what only a desktop has: what some of them lack, games, the tray and music.
 fn use_desktop(core: &RealCore, executor: &Executor) {
     use_what_the_desktop_has(core);
+    core.use_direct_links(Arc::new(photon_native::direct::DirectConnections::default()));
     if let Some(games) = photon_native::games::SteamGames::new() {
         let spawner = executor.spawner();
         core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));

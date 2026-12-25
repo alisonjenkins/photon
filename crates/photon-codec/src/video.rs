@@ -333,6 +333,25 @@ impl NegotiatedEncoder {
         })
     }
 
+    /// Build an H.264 encoder for a file, on the CPU: it leaves no picture out, which may take
+    /// more than the bitrate of `config`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the encoder fails to initialise.
+    pub fn for_file(config: EncoderConfig) -> Result<Self, CodecError> {
+        let encoder = crate::h264_codec::H264Encoder::for_file(
+            config.width,
+            config.height,
+            config.bitrate_kbps,
+            config.max_framerate,
+        )?;
+        Ok(Self {
+            inner: EncoderImpl::SoftwareH264(encoder),
+            keyframes_encoded: 0,
+        })
+    }
+
     /// Keyframes this encoder has emitted, whether requested or periodic.
     #[must_use]
     pub const fn keyframes_encoded(&self) -> u64 {

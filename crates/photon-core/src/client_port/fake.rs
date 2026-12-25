@@ -22,6 +22,7 @@ mod open_gate;
 mod profiles;
 pub use open_gate::OpenGate;
 mod devices;
+mod direct_files;
 mod drafts;
 mod encryption;
 mod identity_reset;
@@ -56,6 +57,7 @@ pub struct FakePort {
     requests: Arc<Mutex<Vec<&'static str>>>,
     calls: Arc<Mutex<calls::FakeCalls>>,
     reacted: Arc<Mutex<VecDeque<photon_client::Reacted>>>,
+    direct_files: Arc<Mutex<direct_files::FakeDirectFiles>>,
     removed: Arc<Mutex<VecDeque<photon_client::Removed>>>,
     other_news: Arc<Mutex<VecDeque<crate::places::OtherNews>>>,
     open_gate: OpenGate,
@@ -100,6 +102,7 @@ impl FakePort {
             requests: Arc::default(),
             calls: Arc::default(),
             reacted: Arc::default(),
+            direct_files: Arc::default(),
             removed: Arc::default(),
             other_news: Arc::default(),
             open_gate: OpenGate::default(),

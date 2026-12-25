@@ -22,6 +22,7 @@ mod commands;
 mod connection;
 mod delete_several;
 mod device_check;
+mod direct_files;
 mod drafts;
 mod edit_room;
 mod edits;
