@@ -28,6 +28,7 @@
 //! `PREVIEW_VIDEO=clip.mp4` ends General with that video, or that song.
 //! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
+//! `PREVIEW_LOOK=1` draws in the second look on the appearance page, and so on.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
 //! measure what drawing video costs (`top -H`).
 //!
@@ -37,6 +38,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iced::Task;
+use photon_api::settings::Edit;
+use photon_api::settings::SettingsApi as _;
 use iced::widget::text_editor;
 use photon_api::RoomId;
 use photon_api::app_lock::AppLockApi;
@@ -883,6 +886,12 @@ fn run() -> iced::Result {
         && let Err(error) = camera_call(core.calls(), rate)
     {
         eprintln!("the preview camera did not start: {error}");
+    }
+    // The place of a look in the list on the appearance page.
+    if let Some(look) = std::env::var("PREVIEW_LOOK").ok().and_then(|look| look.parse().ok())
+        && let Err(error) = core.edit_setting("appearance", "look", Edit::Choose(look))
+    {
+        eprintln!("no such look: {error}");
     }
     #[cfg(target_os = "linux")]
     {

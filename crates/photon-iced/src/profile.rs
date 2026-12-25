@@ -280,12 +280,9 @@ impl ProfileArea {
             );
             lines = lines.push(rooms.boxed());
         }
-        if let Some(place) = self.moderation.section(&card.user) {
-            lines = lines.push(place);
-        }
-        if let Some(groups) = self.groups.section(&card.user) {
-            lines = lines.push(groups);
-        }
+        lines = lines
+            .extend(self.moderation.section(&card.user))
+            .extend(self.groups.section(&card.user));
         if !card.is_me
             && let Some(muted) = self.muted.section(&card.user)
         {

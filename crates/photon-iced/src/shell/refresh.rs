@@ -65,6 +65,7 @@ pub(super) struct Shown {
     find_server: Seen,
     forward: Seen,
     friends: Seen,
+    groups: Seen,
     identity_reset: Seen,
     ignored: Seen,
     join: Seen,
@@ -79,7 +80,6 @@ pub(super) struct Shown {
     members: Seen,
     mentions: Seen,
     moderation: Seen,
-    groups: Seen,
     muted: Seen,
     my_presence: Seen,
     nav: Seen,
@@ -176,6 +176,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_forward();
         self.show_identity_reset();
         self.show_friends();
+        self.show_groups();
         self.show_ignored();
         self.show_muted();
         self.show_join();
@@ -190,7 +191,6 @@ impl<C: PhotonCore> Shell<C> {
         self.show_members();
         self.show_mentions();
         self.show_moderation();
-        self.show_groups();
         self.show_my_presence();
         self.show_nav();
         self.show_new_sessions();
@@ -240,6 +240,20 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.pictures().settle();
     }
 
+    /// Light or dark windows were chosen for the whole computer.
+    pub(super) fn system_theme(&mut self, mode: iced::theme::Mode) -> Task<super::Message> {
+        self.light_computer = mode == iced::theme::Mode::Light;
+        self.colour();
+        Task::none()
+    }
+
+    /// Draw in the look and the accent that are chosen.
+    fn colour(&mut self) {
+        let chosen = *self.core.appearance().snapshot();
+        let look = chosen.look.on(self.light_computer);
+        self.theme = crate::look::theme_with(look, chosen.accent);
+    }
+
     fn show_app_lock(&mut self) {
         let lock = self.core.app_lock();
         let version = lock.version();
@@ -262,7 +276,7 @@ impl<C: PhotonCore> Shell<C> {
         if !self.shown.appearance.moved(appearance) {
             return;
         }
-        self.theme = crate::look::theme_with(appearance.accent);
+        self.colour();
         self.gui.timeline_area().show_compact(appearance.compact);
         self.gui
             .timeline_area()

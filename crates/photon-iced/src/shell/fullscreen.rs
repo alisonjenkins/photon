@@ -55,7 +55,8 @@ pub fn input_event(event: iced::Event, _: iced::event::Status, id: window::Id) -
 }
 
 impl<C: PhotonCore> Shell<C> {
-    /// Opens the main window, and remembers it, so a screen can fill it.
+    /// Opens the main window, and remembers it, so a screen can fill it. Asks how the computer
+    /// is coloured too, as only a change of that is told.
     pub fn open_main(&mut self) -> Task<Message> {
         let (id, open) = window::open(window::Settings {
             // The shell answers the close request: it ends the app.
@@ -63,7 +64,10 @@ impl<C: PhotonCore> Shell<C> {
             ..window::Settings::default()
         });
         self.gui.call_area().set_main_window(id);
-        open.map(|_| Message::Done)
+        Task::batch([
+            open.map(|_| Message::Done),
+            iced::system::theme().map(Message::SystemTheme),
+        ])
     }
 
     /// Escape leaves full screen first; otherwise it closes the open card.

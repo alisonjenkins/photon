@@ -636,9 +636,9 @@ mod tests {
             end: 8,
         };
         let content = super::mention_content(body, &[raiders, at(alice().as_str(), body, 10, "tonight")]);
-        let mentioned = content.mentions.expect("marked").user_ids;
+        let mentioned = content.mentions.unwrap().user_ids;
         assert_eq!(mentioned.into_iter().collect::<Vec<_>>(), [alice(), bob()]);
-        let sent = serde_json::to_value(content.msgtype).expect("serializes");
+        let sent = serde_json::to_value(content.msgtype).unwrap();
         let html = sent.get("formatted_body").and_then(|html| html.as_str());
         assert!(html.is_some_and(|html| html.starts_with("@Raiders, <a ")), "{sent}");
     }
