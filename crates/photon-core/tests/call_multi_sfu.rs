@@ -274,6 +274,10 @@ impl MediaSession for Session {
         self.at(|sfu| sfu.active.clone())
     }
 
+    fn sound_sharers(&self) -> Vec<ParticipantId> {
+        self.at(|sfu| sfu.active.clone())
+    }
+
     fn camera_senders(&self) -> Option<Vec<ParticipantId>> {
         Some(self.at(|sfu| sfu.active.clone()))
     }
@@ -706,6 +710,7 @@ async fn a_server_is_believed_about_its_own_people_only() {
     let believed = vec![bob(), who("@me:home.test"), carol()];
     assert_eq!(call.active_speakers(), believed);
     assert_eq!(call.screen_sharers(), believed);
+    assert_eq!(call.sound_sharers(), believed);
     let weak: Vec<ParticipantId> = call.weak_links().into_iter().map(|(who, _)| who).collect();
     assert_eq!(weak, believed);
     let locked: Vec<ParticipantId> = call

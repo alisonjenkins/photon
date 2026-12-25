@@ -56,7 +56,7 @@ impl<C: PhotonCore> Shell<C> {
     fn open_link_from_outside(&mut self, link: &str) -> Task<Message> {
         match self.core.classify_link(link) {
             Some(LinkGo::Room { .. } | LinkGo::Join(_) | LinkGo::Person(_)) => self.open_link(link),
-            Some(LinkGo::Outside(_)) | None => {
+            Some(LinkGo::Outside(_) | LinkGo::Write(_)) | None => {
                 self.notice = Some(LINK_REFUSED);
                 Task::none()
             }

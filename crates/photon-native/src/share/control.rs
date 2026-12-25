@@ -37,6 +37,7 @@ use photon_platform::call_media::{CallMediaBackend, TrackKind};
 use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
 use photon_platform::devices::{AudioDevices, CameraBackend};
 use photon_platform::encoded_share::EncodedShareOpenError;
+use photon_platform::StreamActivity;
 use photon_platform::{AudioScope, MaybeSend, ScreenCaptureBackend, ShareAudioBackend};
 use photon_core::call::controls::ControlsStatus;
 use thiserror::Error;
@@ -46,6 +47,8 @@ use super::follow::{Follower, key_of};
 use super::indicator::{ShareIndicator, ShareIndicatorState};
 use super::picker::{PickOutcome, SharePickError, pick_source};
 use super::publish::{ScreenShare, ShareEnd, ShareStartError};
+use super::sound;
+use super::sound::SoundShare;
 use photon_core::call::controls::{ShareChange, ShareControl, ShareState, error_chain};
 use photon_core::call::session::{CallSession, MembershipPort};
 use crate::stream_share::{StreamShares, StreamStartError, StreamStep};
@@ -68,6 +71,8 @@ pub enum ShareError {
     ShareAudioNotOffered { scope: AudioScope },
     #[error("switching the share's audio failed")]
     ShareAudio(#[source] audio::ShareAudioStartError),
+    #[error("sharing the sound failed")]
+    Sound(#[source] audio::ShareAudioStartError),
     #[error("this call cannot share a stream from another app")]
     StreamUnavailable,
     #[error("listening for the stream failed")]
@@ -94,6 +99,10 @@ impl std::fmt::Debug for ScreenBackends {
 pub struct AppShare {
     screen_sinks: Option<(VideoFrameSink, AudioFrameSink)>,
     share: Option<ScreenShare>,
+    /// Sound shared with no picture. Never beside `share`: one share at a time.
+    sound: Option<SoundShare>,
+    /// The sounds the user may share, as last looked up.
+    sounds: Vec<StreamActivity>,
     screen_backends: Option<ScreenBackends>,
     indicator: ShareIndicatorState,
     screen_error: Option<String>,
@@ -146,6 +155,9 @@ impl AppShare {
         self.indicator.clear();
         self.share_audio_choices.clear();
         self.follower.reset();
+        if let Some(sound) = self.sound.take() {
+            sound.stop(session).await;
+        }
         // A stream share asked for and not yet live is withdrawn; its source stays on standby.
         if let Some(streams) = self.streams.as_mut() {
             streams.withdraw();
@@ -167,7 +179,7 @@ impl AppShare {
         S: MembershipPort,
     {
         // One share at a time: a stream waiting for its first picture counts.
-        if self.share.is_some() || self.streams.as_ref().is_some_and(StreamShares::waiting) {
+        if self.is_sharing() || self.streams.as_ref().is_some_and(StreamShares::waiting) {
             return Ok(());
         }
         let (Some(backends), Some((video_sink, audio_sink))) =
@@ -216,11 +228,74 @@ impl AppShare {
         Ok(())
     }
 
+    /// Whether anything goes out: a picture, or sound alone.
+    const fn is_sharing(&self) -> bool {
+        self.share.is_some() || self.sound.is_some()
+    }
+
+    async fn start_sound_share<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        scope: AudioScope,
+    ) -> Result<(), ShareError>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
+        if self.is_sharing() || self.streams.as_ref().is_some_and(StreamShares::waiting) {
+            return Ok(());
+        }
+        let (Some(backends), Some((_, sink))) = (self.screen_backends.clone(), self.screen_sinks())
+        else {
+            return Err(ShareError::ScreenUnavailable);
+        };
+        if !self.sounds.iter().any(|sound| sound.scope == scope) {
+            return Err(ShareError::ShareAudioNotOffered { scope });
+        }
+        // Up before the first sound: the user is told what goes out before it does.
+        self.indicator.show(ShareIndicator::for_sound(scope));
+        match SoundShare::start(&*backends.audio, session, &self.indicator, sink).await {
+            Ok(sound) => {
+                self.sound = Some(sound);
+                self.share_audio_choices =
+                    self.sounds.iter().map(|sound| sound.scope.clone()).collect();
+                Ok(())
+            }
+            Err(error) => {
+                self.indicator.clear();
+                Err(ShareError::Sound(error))
+            }
+        }
+    }
+
+    /// Switches the sound shared alone to `scope`, under the published track.
+    async fn switch_sound(&mut self, scope: AudioScope) -> Result<(), ShareError> {
+        let (Some(backends), Some((_, sink))) = (self.screen_backends.clone(), self.screen_sinks())
+        else {
+            return Err(ShareError::ScreenUnavailable);
+        };
+        let (Some(sound), Some(shown)) = (self.sound.as_mut(), self.indicator.current().cloned())
+        else {
+            return Ok(());
+        };
+        if !self.share_audio_choices.contains(&scope) {
+            return Err(ShareError::ShareAudioNotOffered { scope });
+        }
+        self.indicator.show(shown.clone().with_audio(scope.clone()));
+        if let Err(error) = sound.switch(&*backends.audio, scope, sink).await {
+            self.indicator.show(shown);
+            return Err(ShareError::ShareAudio(error));
+        }
+        Ok(())
+    }
+
     async fn start_stream_share(&mut self) -> Result<(), ShareError> {
+        let sharing = self.is_sharing();
         let Some(streams) = self.streams.as_mut() else {
             return Err(ShareError::StreamUnavailable);
         };
-        if self.share.is_some() || streams.waiting() {
+        if sharing || streams.waiting() {
             return Ok(());
         }
         streams.open().await.map_err(ShareError::StreamOpen)?;
@@ -281,7 +356,12 @@ impl ShareState for AppShare {
     type Error = ShareError;
 
     fn fill_status(&self, status: &mut ControlsStatus) {
-        status.screen_live = self.share.is_some();
+        status.screen_live = self.is_sharing();
+        status.share_sounds = self
+            .screen_backends
+            .as_ref()
+            .filter(|backends| backends.audio.offers_sound_alone())
+            .map(|_| self.sounds.clone());
         status.screen_indicator = self.indicator.current().cloned();
         status.screen_error.clone_from(&self.screen_error);
         status.follow_active_tab = self.follow_active_tab;
@@ -296,6 +376,8 @@ impl ShareState for AppShare {
             std::iter::once(AudioScope::NoAudio)
                 .chain(self.share_audio_choices.iter().cloned())
                 .collect()
+        } else if self.sound.is_some() {
+            self.share_audio_choices.clone()
         } else {
             Vec::new()
         };
@@ -308,6 +390,12 @@ impl ShareState for AppShare {
     fn set_follow_active_tab(&mut self, on: bool) {
         self.follow_active_tab = on;
         self.follower.reset();
+    }
+
+    async fn list_sounds(&mut self) {
+        if let Some(backends) = &self.screen_backends {
+            self.sounds = sound::list(&backends.audio).await;
+        }
     }
 
     async fn follow_audio(&mut self, now: Duration) -> bool {
@@ -383,6 +471,12 @@ where
 {
     async fn end_if_not_restored(&mut self, session: &mut CallSession<M, G, S>) -> ShareChange {
         let failed = session.take_republish_failed();
+        if self.sound.is_some() && failed.contains(&TrackKind::ScreenAudio) {
+            self.stop_share(session, ShareEnd::ReconnectLost).await;
+            self.screen_error =
+                Some("the shared sound could not be restored after reconnecting".to_owned());
+            return ShareChange::Ended;
+        }
         let Some(share) = self.share.as_mut() else {
             return ShareChange::Unchanged;
         };
@@ -421,6 +515,14 @@ where
 
     async fn start_screen(&mut self, session: &mut CallSession<M, G, S>) -> Result<(), ShareError> {
         self.start_screen_share(session).await
+    }
+
+    async fn start_sound(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        scope: AudioScope,
+    ) -> Result<(), ShareError> {
+        self.start_sound_share(session, scope).await
     }
 
     async fn start_stream(&mut self) -> Result<(), ShareError> {
@@ -463,6 +565,9 @@ where
         session: &mut CallSession<M, G, S>,
         scope: AudioScope,
     ) -> Result<(), ShareError> {
+        if self.sound.is_some() {
+            return self.switch_sound(scope).await;
+        }
         self.set_share_audio(session, scope).await
     }
 

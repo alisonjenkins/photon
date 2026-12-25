@@ -80,6 +80,17 @@ pub trait ShareAudioBackend: MaybeSend + MaybeSync {
         Vec::new()
     }
 
+    /// Whether an application's sound can be shared by itself, with no picture beside it.
+    fn offers_sound_alone(&self) -> bool {
+        false
+    }
+
+    /// The streams of other applications that can be shared by themselves, each with whether it
+    /// is playing now. May block like [`Self::stream_activity`].
+    fn sounds(&self) -> Vec<StreamActivity> {
+        Vec::new()
+    }
+
     /// Start delivering audio of `scope` to `sink`.
     ///
     /// # Errors
