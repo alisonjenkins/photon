@@ -71,8 +71,8 @@ impl RingAskArea {
             CallKind::Voice => format!("Start a voice call with {}?", call.name),
         };
         let lines = column![
-            text(title).size(look::size::TITLE).color(look::TEXT),
-            text(rings_line(&call.name)).color(look::TEXT_2),
+            text(title).size(look::size::TITLE).style(look::main_text),
+            text(rings_line(&call.name)).style(look::quiet_text),
             row![
                 button("Call", RingAskMsg::Call).style(look::primary),
                 button("Cancel", RingAskMsg::Cancel),

@@ -24,7 +24,7 @@ workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = "0.4.8"
 libc = "0.2"
-rustix = { version = "1", features = ["event", "fs", "mm", "net", "process", "stdio", "thread", "pipe"] }
+rustix = { version = "1", features = ["event", "fs", "mm", "net", "process", "stdio", "termios", "thread", "pipe"] }
 seccompiler = "0.5.0"
 
 # Children for tests/sandbox.rs. Never shipped: Photon's own executable is the real child.

@@ -158,7 +158,7 @@ impl KeyCheckArea {
             row![
                 text(QUESTION)
                     .size(look::size::SMALL)
-                    .color(look::TEXT)
+                    .style(look::main_text)
                     .width(Fill),
                 button(FIND, KeyCheckMsg::Ask),
                 button(LATER, KeyCheckMsg::PutOff(PutOff::Later)),

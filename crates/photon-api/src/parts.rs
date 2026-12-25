@@ -18,6 +18,7 @@ use crate::ids::{EventId, RoomId, UnsentId, UserId};
 use crate::links::LinkSpan;
 use crate::room_menu::RoomTag;
 use crate::readers::ReadersRow;
+use crate::planned_calls::PlannedCallRow;
 use crate::polls::PollRow;
 use crate::rooms::{CallPerson, Membership, RoomKind, RoomRow, UnreadBadge};
 use crate::timeline::CallBack;
@@ -70,6 +71,8 @@ pub trait RowParts {
     fn attachment(&mut self, attachment: &Attachment);
     /// The poll, called in place of [`Self::body`]. `body` names it on one line.
     fn poll(&mut self, poll: &PollRow, body: &str);
+    /// The planned call, called in place of [`Self::body`]. `body` names it on one line.
+    fn planned_call(&mut self, call: &PlannedCallRow, body: &str);
     fn reactions(&mut self, chips: &[ReactionChip]);
     fn thread(&mut self, link: &ThreadLink);
     /// Where an own message in flight stands. A GUI shows why one was not sent, with Retry and
@@ -107,6 +110,7 @@ impl TimelineRow {
             acts,
             attachment,
             poll,
+            planned_call,
             kind,
             mentions_me,
             mentions,
@@ -133,12 +137,16 @@ impl TimelineRow {
             parts.quote(quote, quoted.as_ref());
         }
         match (attachment, poll, formatted) {
+            _ if planned_call.is_some() => {}
             (Some(Attachment::Sticker { .. }), ..) => {}
             (_, Some(poll), _) => parts.poll(poll, body),
             (_, None, Some(formatted)) => {
                 parts.formatted(formatted, body, links, *mentions_me);
             }
             (_, None, None) => parts.body(body, mentions, links, *mentions_me),
+        }
+        if let Some(call) = planned_call {
+            parts.planned_call(call, body);
         }
         if let Some(attachment) = attachment {
             parts.attachment(attachment);
@@ -189,7 +197,8 @@ pub trait RoomRowParts {
 
 impl RoomRow {
     /// Hand each piece of this row that is present to `parts`. The list is already in order,
-    /// so `order_key` is not handed over.
+    /// so `order_key` is not handed over. Nor is `public`, which decides which pictures are
+    /// covered and is not drawn.
     pub fn draw(&self, parts: &mut impl RoomRowParts) {
         let Self {
             id,
@@ -213,6 +222,7 @@ impl RoomRow {
             replaced: _,
             moderate,
             edit_room,
+            public: _,
         } = self;
         parts.room(id, kind, *membership);
         parts.name(name);
@@ -427,6 +437,10 @@ mod tests {
             self.0
                 .push(format!("formatted {} {body}", formatted.blocks.len()));
         }
+        fn planned_call(&mut self, call: &PlannedCallRow, body: &str) {
+            self.0.push(format!("planned call {body} {} {}", call.title, call.when));
+        }
+
         fn poll(&mut self, poll: &PollRow, body: &str) {
             self.0.push(format!("poll {body} {} {}", poll.question, poll.standing));
         }
@@ -491,6 +505,7 @@ mod tests {
             acts: MessageActs::default(),
             attachment: None,
             poll: None,
+            planned_call: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),
@@ -559,6 +574,7 @@ mod tests {
                 key: Arc::from("k"),
             }),
             poll: None,
+            planned_call: None,
             mentions_me: true,
             mentions: Arc::from([MentionSpan {
                 start: 0,

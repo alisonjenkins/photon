@@ -476,16 +476,16 @@ impl CallArea {
             .width(Length::Fixed(1.0))
             .height(Length::Fixed(1.0));
         let waiting = outgoing.filter(|_| matches!(self.call.status, CallStatus::Connected));
-        let (line, color) = waiting.map_or_else(
-            || {
-                (line_of(&self.call), crate::look::TEXT_3)
-            },
-            |call| (call.line(), crate::look::TEXT),
-        );
+        let style = if waiting.is_some() {
+            crate::look::main_text
+        } else {
+            crate::look::faint_text
+        };
+        let line = waiting.map_or_else(|| line_of(&self.call), OutgoingCallVm::line);
         let status = row![
             text(crate::call_reactions::beside_status(line, self.reactions()))
                 .size(crate::look::size::SMALL)
-                .color(color),
+                .style(style),
             connector
         ]
         .extend(self.topic.view(&self.call))
@@ -497,7 +497,7 @@ impl CallArea {
             area.push(
                 text(notice.to_string())
                     .size(crate::look::size::SMALL)
-                    .color(crate::look::DANGER)
+                    .style(crate::look::alarm_text)
                     .boxed(),
             )
         });

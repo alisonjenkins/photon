@@ -4,9 +4,12 @@ use std::fmt;
 use std::io;
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
+use photon_codec::vaapi::prime::PrimeError;
+use photon_types::dmabuf::{DmaBufLease, LeaseReturns};
 use thiserror::Error;
 
-use crate::wire::{Layers, MediaKind, Reply, Request, SetupStep, WireError};
+use crate::wire::{Layers, LentPicture, MediaKind, Reply, Request, SetupStep, WireError};
 
 /// Starts confined decoder children. One implementation per operating system.
 pub trait DecoderSandbox: Send + Sync {
@@ -49,6 +52,20 @@ pub trait DecoderLink: Send {
     /// As [`Self::send`].
     fn output(&mut self, len: u32) -> Result<Vec<u8>, LinkError>;
 
+    /// Take the picture the last reply lent, once its buffers are what it says they are.
+    /// Dropping it hands it back through `returns`.
+    ///
+    /// # Errors
+    ///
+    /// [`LentError`], always where no child can lend pictures.
+    fn lent(
+        &mut self,
+        _picture: &LentPicture,
+        _returns: &LeaseReturns,
+    ) -> Result<DmaBufLease, LentError> {
+        Err(LentError::Count(0))
+    }
+
     /// Stop the child, if it has not stopped by itself, and say how it ended.
     fn end(&mut self) -> ChildEnd;
 }
@@ -65,6 +82,11 @@ pub enum ChildEnd {
     /// It made a system call that decoding does not need. Either our list is missing one, or
     /// a packet took the decoder over.
     ForbiddenCall,
+    /// The same, and it said which call: its number, and its second argument.
+    ForbiddenCallTo {
+        call: u32,
+        second: u32,
+    },
     /// The system would not say.
     Unknown,
 }
@@ -75,9 +97,26 @@ impl fmt::Display for ChildEnd {
             Self::Exited { code } => write!(f, "exited with code {code}"),
             Self::Signalled { signal } => write!(f, "was ended by signal {signal}"),
             Self::ForbiddenCall => f.write_str("was stopped at a forbidden system call"),
+            Self::ForbiddenCallTo { call, second } => {
+                write!(f, "was stopped at forbidden system call {call}")?;
+                if is_ioctl(*call) {
+                    write!(f, ", an ioctl with request {second:#010x}")?;
+                }
+                Ok(())
+            }
             Self::Unknown => f.write_str("ended in an unknown way"),
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn is_ioctl(call: u32) -> bool {
+    i64::from(call) == libc::SYS_ioctl
+}
+
+#[cfg(not(target_os = "linux"))]
+const fn is_ioctl(_: u32) -> bool {
+    false
 }
 
 /// Why the line to a child failed.
@@ -91,6 +130,20 @@ pub enum LinkError {
     Malformed(#[from] WireError),
     #[error("the shared buffer or the socket failed")]
     Io(#[from] io::Error),
+}
+
+/// Why a lent picture was not taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum LentError {
+    #[error("it came with {0} buffers")]
+    Count(usize),
+    #[error("what came with it is not a graphics buffer")]
+    NotABuffer,
+    #[error("its pixel order {0:#018x} is not one this takes")]
+    Modifier(u64),
+    #[cfg(target_os = "linux")]
+    #[error("it does not fit its buffers")]
+    Layout(#[source] PrimeError),
 }
 
 /// Why no confined child is running.

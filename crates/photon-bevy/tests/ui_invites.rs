@@ -36,6 +36,7 @@ fn room(id: &str, name: &str, membership: Membership) -> RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
         versions: photon_client::RoomVersions::default(),
+        public: false,
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),

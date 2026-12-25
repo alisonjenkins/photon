@@ -25,7 +25,6 @@ use photon_api::rooms::{
     CallPerson, Membership, RoomKind, RoomOpenState, RoomRow, RoomsVm, UnreadBadge,
 };
 use photon_api::strings::MessageId;
-use photon_api::style;
 
 use crate::dialogs;
 use crate::dialogs::DialogsArea;
@@ -315,7 +314,7 @@ impl RoomListArea {
             text(heading)
                 .size(look::size::TITLE)
                 .font(semibold())
-                .color(look::TEXT),
+                .style(look::main_text),
         )
         .width(Fill)
         .padding([6, 8]);
@@ -385,7 +384,7 @@ impl RoomListArea {
 /// The button beside a space's name that opens its settings.
 fn space_settings(space: &RoomId) -> Element<'static, Message> {
     let press = focusable_button(
-        crate::icons::icon(Icon::Settings, 14.0, look::TEXT_3),
+        crate::icons::tinted(Icon::Settings, 14.0, look::faint),
         Message::RoomInfo(RoomInfoMsg::Space(space.clone())),
     )
     .padding([6, 8])
@@ -479,13 +478,13 @@ impl RowPieces {
         let mut name = text(self.name.clone())
             .size(look::size::BODY)
             .width(Fill)
-            .color(if self.tag == RoomTag::LowPriority {
-                look::TEXT_3
+            .style(if self.tag == RoomTag::LowPriority {
+                look::faint_text
             } else {
-                look::TEXT_2
+                look::quiet_text
             });
         if self.unread.is_some() {
-            name = name.color(look::TEXT).font(Font {
+            name = name.style(look::main_text).font(Font {
                 weight: font::Weight::Bold,
                 ..Font::DEFAULT
             });
@@ -505,13 +504,13 @@ impl RowPieces {
             );
         }
         if self.missed_call {
-            line = line.push(word("Missed call", look::DANGER));
+            line = line.push(word("Missed call", look::alarm));
         }
         if self.drafted {
-            line = line.push(word(DRAFT, look::TEXT_3));
+            line = line.push(word(DRAFT, look::faint));
         }
         if self.tag == RoomTag::Favourite {
-            line = line.push(icons::icon(Icon::Star, STAR, look::TEXT_3).boxed());
+            line = line.push(icons::tinted(Icon::Star, STAR, look::faint).boxed());
         }
         if let Some(pill) = self
             .unread
@@ -554,7 +553,7 @@ impl RowPieces {
                         ),
                         text(person.name.to_string())
                             .size(look::size::SMALL)
-                            .color(look::TEXT_2)
+                            .style(look::quiet_text)
                     ]
                     .spacing(6)
                     .align_y(Center),
@@ -572,8 +571,8 @@ impl RowPieces {
 }
 
 /// A small word at the end of a row.
-fn word<'a>(says: &'static str, color: Color) -> Element<'a, Message> {
-    text(says).size(look::size::CAPTION).color(color).boxed()
+fn word<'a>(says: &'static str, color: fn(&Theme) -> Color) -> Element<'a, Message> {
+    text(says).size(look::size::CAPTION).style(look::in_colour(color)).boxed()
 }
 
 /// The picture `key` at avatar size, if the window holds it.
@@ -626,15 +625,15 @@ fn section_heading<'a>(section: &SectionVm) -> Element<'a, Message> {
         mentioned,
         unread,
     } = section.unread;
-    let colour = if unread { look::TEXT } else { look::TEXT_3 };
+    let style = if unread { look::main_text } else { look::faint_text };
     let mut line = row![
-        icons::icon(chevron, 14.0, look::TEXT_3),
+        icons::tinted(chevron, 14.0, look::faint),
         // Cut off, as a space's name can be longer than the list is wide.
         container(
             text(section.title.to_string())
                 .wrapping(text::Wrapping::None)
                 .size(look::size::SMALL)
-                .color(colour)
+                .style(style)
         )
         .width(Fill)
         .clip(true)
@@ -660,7 +659,7 @@ fn section_heading<'a>(section: &SectionVm) -> Element<'a, Message> {
 
 /// A quiet line in the list, such as why it is empty.
 fn quiet<'a>(line: String) -> Element<'a, Message> {
-    container(text(line).size(look::size::SMALL).color(look::TEXT_3))
+    container(text(line).size(look::size::SMALL).style(look::faint_text))
         .padding([4, 8])
         .boxed()
 }
@@ -676,11 +675,11 @@ fn live_dot(theme: &Theme) -> container::Style {
 /// The unread pill: a quiet frost, lit pink when the user is mentioned. The rail's pills look
 /// the same.
 #[must_use]
-pub fn pill_style(_theme: &Theme, mentioned: bool) -> container::Style {
+pub fn pill_style(theme: &Theme, mentioned: bool) -> container::Style {
     let fill = if mentioned {
-        look::color(style::MENTION_BADGE)
+        look::mention(theme)
     } else {
-        look::color(style::BADGE)
+        look::badge(theme)
     };
     container::Style {
         background: Some(Background::Color(fill)),
@@ -904,11 +903,11 @@ mod tests {
         let lit = pill_style(&theme, true);
         assert_eq!(
             quiet.background,
-            Some(Background::Color(look::color(style::BADGE)))
+            Some(Background::Color(look::badge(&theme)))
         );
         assert_eq!(
             lit.background,
-            Some(Background::Color(look::color(style::MENTION_BADGE)))
+            Some(Background::Color(look::mention(&theme)))
         );
         assert_eq!(lit.border, Border::default().rounded(8.0));
     }

@@ -95,7 +95,7 @@ impl PhoneSignInArea {
             .push(
                 text("Sign in with your phone")
                     .size(look::size::TITLE)
-                    .color(look::TEXT_2)
+                    .style(look::quiet_text)
                     .boxed(),
             );
         let card = match step {
@@ -121,7 +121,7 @@ impl PhoneSignInArea {
                 .push(
                     text(code.to_string())
                         .size(look::size::TITLE)
-                        .color(look::TEXT)
+                        .style(look::main_text)
                         .boxed(),
                 ),
             PhoneSignInVm::TakingKeys => {

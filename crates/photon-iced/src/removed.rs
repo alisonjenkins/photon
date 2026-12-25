@@ -38,7 +38,7 @@ fn card(notice: &RemovedVm) -> Element<'_, Message> {
         lines = lines.push(
             text(format!("Reason: {reason}"))
                 .size(look::size::SMALL)
-                .color(look::TEXT_3)
+                .style(look::faint_text)
                 .boxed(),
         );
     }

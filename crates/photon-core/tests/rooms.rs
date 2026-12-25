@@ -46,6 +46,7 @@ fn summary(id: &str, name: &str, membership: PortMembership) -> RoomSummary {
         powers: RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
         versions: photon_client::RoomVersions::default(),
+        public: false,
     }
 }
 

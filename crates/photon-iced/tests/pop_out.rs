@@ -265,3 +265,25 @@ fn a_camera_goes_full_screen_only_in_a_window_of_its_own() {
 fn a_persons_card_says_how_large_their_picture_arrives() {
     assert!(shows(&camera_area(), "Picture: 16 \u{d7} 9"));
 }
+
+#[test]
+fn the_sharers_camera_is_kept_over_their_screen_once_asked_for() {
+    let mut area = area(&[VideoTrack::Screen, VideoTrack::Camera]);
+    let _ = area.pop_out(&screen());
+    let id = id_of(&area);
+    let press = |area: &CallArea, words: &str| {
+        let mut ui = simulator(area.window_view(id).expect("a pop-out has a view"));
+        ui.click(words).expect("the button is there");
+        ui.into_messages().next()
+    };
+
+    let show = press(&area, "Show their camera");
+    assert_eq!(show, Some(Message::Stage(StageMsg::Presenter(true))));
+    let _ = area.stage_update(StageMsg::Presenter(true));
+    let hide = press(&area, "Hide their camera");
+    assert_eq!(hide, Some(Message::Stage(StageMsg::Presenter(false))));
+
+    area.frames().clear(&target(VideoTrack::Camera));
+    let mut ui = simulator(area.window_view(id).expect("a pop-out has a view"));
+    assert!(ui.find("Hide their camera").is_err(), "no camera to show");
+}

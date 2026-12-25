@@ -14,13 +14,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use photon_codec::h264_codec::{H264Decoder, H264Encoder};
-use photon_codec::{
-    OpusDecoder, OpusEncoder, VideoDecoder, VideoEncoder, Vp8Decoder, Vp8Encoder,
-};
-use photon_decoder::host::{
-    CrashCause, DecoderHost, MalformedAnswer, Output, SandboxError,
-};
-use photon_decoder::link::{ChildEnd, DecoderSandbox as _, SpawnError};
+use photon_codec::{OpusDecoder, OpusEncoder, VideoDecoder, VideoEncoder, Vp8Decoder, Vp8Encoder};
+use photon_decoder::host::{CrashCause, DecoderHost, MalformedAnswer, Output, SandboxError};
+use photon_decoder::link::{ChildEnd, DecoderSandbox as _, LentError, SpawnError};
 use photon_decoder::linux::LinuxSandbox;
 use photon_decoder::wire::{Layers, MediaKind, Refusal, TrackCodec};
 use photon_types::{AudioFrame, I420Frame, PlaintextMedia};
@@ -60,6 +56,8 @@ fn a_confined_child_cannot_touch_anything() {
         "run-a-program",
         "start-a-thread",
         "signal-photon",
+        "slow-a-thread",
+        "move-a-thread",
         "more-privileges",
         "executable-memory",
         "make-memory-executable",
@@ -68,9 +66,12 @@ fn a_confined_child_cannot_touch_anything() {
     for what in refused.into_iter().chain(forbidden) {
         let free = attempt(what, "free");
         assert!(free.success(), "{what} should work unconfined: {free}");
-        for kind in ["audio", "video"] {
+        for kind in ["audio", "video", "video-on-card"] {
             let confined = attempt(what, kind);
-            let expected = if refused.contains(&what) {
+            // The card's driver asks for these two, and takes no for an answer.
+            let asked =
+                kind == "video-on-card" && what.ends_with("-a-thread") && what != "start-a-thread";
+            let expected = if asked || refused.contains(&what) {
                 (Some(10), None)
             } else {
                 (None, Some(libc::SIGSYS))
@@ -87,7 +88,7 @@ fn a_confined_child_cannot_touch_anything() {
 #[test]
 fn a_confined_child_has_a_memory_limit() {
     assert!(attempt("too-much-memory", "free").success());
-    for kind in ["audio", "video"] {
+    for kind in ["audio", "video", "video-on-card"] {
         assert_eq!(attempt("too-much-memory", kind).code(), Some(10), "{kind}");
         assert!(attempt("nothing", kind).success(), "{kind}");
     }
@@ -258,12 +259,20 @@ fn assert_survives(codec: TrackCodec, result: &Result<Output, SandboxError>) {
 #[test]
 fn a_hostile_child_is_caught() {
     type Expected = fn(&CrashCause) -> bool;
-    let caught: [(&str, MediaKind, Expected); 13] = [
+    let caught: [(&str, MediaKind, Expected); 14] = [
         ("exit", MediaKind::Video, |cause| {
             matches!(cause, CrashCause::Ended(ChildEnd::Exited { code: 0 }))
         }),
         ("abort", MediaKind::Video, |cause| {
             matches!(cause, CrashCause::Ended(ChildEnd::Signalled { signal: 6 }))
+        }),
+        ("forbidden-ioctl", MediaKind::VideoOnCard, |cause| {
+            let CrashCause::Ended(end) = cause else {
+                return false;
+            };
+            // `TIOCGWINSZ`. What an update to the list needs to know.
+            end.to_string()
+                .ends_with("an ioctl with request 0x00005413")
         }),
         ("stuck", MediaKind::Audio, |cause| {
             matches!(cause, CrashCause::Stuck)
@@ -282,7 +291,7 @@ fn a_hostile_child_is_caught() {
     for (how, kind, expected) in caught {
         let codec = match kind {
             MediaKind::Audio => TrackCodec::Opus,
-            MediaKind::Video => TrackCodec::Vp8,
+            MediaKind::Video | MediaKind::VideoOnCard => TrackCodec::Vp8,
         };
         match host(hostile(how), kind).track(codec).decode(b"packet") {
             Err(SandboxError::Crashed(cause)) => {
@@ -311,6 +320,38 @@ fn a_flood_of_answers_is_caught() {
         )
     });
     assert!(caught, "{results:?}");
+}
+
+/// A lent picture is taken only as graphics buffers in a plain order, and only when asked for.
+#[test]
+fn a_false_loan_is_caught() {
+    type Expected = fn(MalformedAnswer) -> bool;
+    let caught: [(&str, bool, Expected); 4] = [
+        ("lends-a-file", true, |why| {
+            why == MalformedAnswer::Lent(LentError::NotABuffer)
+        }),
+        ("lends-nothing", true, |why| {
+            why == MalformedAnswer::Lent(LentError::Count(0))
+        }),
+        ("lends-compressed", true, |why| {
+            matches!(why, MalformedAnswer::Lent(LentError::Modifier(_)))
+        }),
+        ("lends-a-file", false, |why| why == MalformedAnswer::Unasked),
+    ];
+    for (how, asked, expected) in caught {
+        let mut track = host(hostile(how), MediaKind::VideoOnCard).track(TrackCodec::H264);
+        let result = if asked {
+            track.decode_for_gpu(b"packet")
+        } else {
+            track.decode(b"packet")
+        };
+        match result {
+            Err(SandboxError::Crashed(CrashCause::Malformed(why))) => {
+                assert!(expected(why), "{how}: {why:?}");
+            }
+            other => panic!("{how}: {other:?}"),
+        }
+    }
 }
 
 /// Samples are not an answer to a picture's question, nor the other way round.

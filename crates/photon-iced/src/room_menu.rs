@@ -241,7 +241,7 @@ fn raised<'a>(lines: Element<'a, Message>, menu: &RoomMenuVm) -> Element<'a, Mes
             container(
                 text(failure.to_string())
                     .size(look::size::SMALL)
-                    .color(look::DANGER),
+                    .style(look::alarm_text),
             )
             .padding([5, 10])
             .boxed(),

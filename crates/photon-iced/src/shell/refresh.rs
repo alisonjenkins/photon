@@ -5,6 +5,10 @@
 //! line to `refresh` and its own method, each at its sorted place, so lanes that add areas
 //! touch different lines.
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use iced::Task;
 use iced::time::Instant;
 use photon_api::Frontend;
 use photon_api::PhotonCore;
@@ -30,7 +34,9 @@ use photon_api::session::SessionState;
 use photon_api::settings::Appearance;
 
 use super::Held;
+use super::Message;
 use super::Shell;
+use crate::timeline::Covers;
 
 /// The view-model versions the GUI last showed, one per area; `None` before the first copy.
 // Fields stay in alphabetical order, like the `show_*` calls in `refresh`.
@@ -48,6 +54,8 @@ pub(super) struct Shown {
     call_trust: Seen,
     camera_effects: Seen,
     connection: Seen,
+    /// The choice of pictures, the room list, the timeline and the files page.
+    covers: Seen<(u64, u64, u64, u64)>,
     device_check: Seen,
     drafted_rooms: Seen,
     edits: Seen,
@@ -215,6 +223,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_tile_sights();
         self.show_thread_list();
         self.show_timeline();
+        self.show_covers();
         self.show_vault();
         self.show_videos();
         self.show_voice();
@@ -249,10 +258,6 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.theme = crate::look::theme_with(appearance.accent);
         self.gui.timeline_area().show_compact(appearance.compact);
-        self.gui
-            .timeline_area()
-            .hidden_pictures
-            .set_all(appearance.hide_pictures);
         self.gui
             .timeline_area()
             .show_name_colours(appearance.name_colours);
@@ -704,7 +709,6 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.room_files.moved(version) {
             let shown = page.snapshot();
             self.gui.room_files.show(shown.as_ref().as_ref());
-            self.gui.viewer_area().show_files(shown.as_ref().as_ref());
             tracing::debug!(version, "showed the files page");
         }
     }
@@ -870,6 +874,54 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// Which pictures of the open room are covered. After the timeline, which names the room.
+    fn show_covers(&mut self) {
+        let (media, list) = (self.core.show_media(), self.core.room_list());
+        let (timeline, files) = (self.core.timeline(), self.core.room_files());
+        let versions = (
+            media.version(),
+            list.version(),
+            timeline.version(),
+            files.version(),
+        );
+        if !self.shown.covers.moved(versions) {
+            return;
+        }
+        let shown = timeline.snapshot();
+        let rows = list.snapshot();
+        let open = shown.room.as_ref();
+        let row = rows.iter().find(|row| Some(&row.id) == open);
+        let covers = Covers {
+            media: media.snapshot(),
+            // A room that is not listed may be anyone's.
+            public_room: row.is_none_or(|row| row.public),
+        };
+        self.gui.room_files.show_covers(covers.clone());
+        let area = self.gui.timeline_area();
+        area.show_covers(covers.clone());
+        let covered: HashSet<Arc<str>> = shown
+            .rows
+            .iter()
+            .filter(|row| area.covered(row))
+            .map(|row| Arc::clone(&row.id))
+            .collect();
+        self.gui
+            .viewer_area()
+            .show_timeline(&shown, |row| covered.contains(&row.id));
+        self.gui
+            .viewer_area()
+            .show_files(files.snapshot().as_ref().as_ref(), |file| {
+                covers.covers_file(file)
+            });
+    }
+
+    /// A picture was hidden or shown: fetch those that show now, and let go of the others.
+    pub(super) fn picture_covered(&mut self) -> Task<Message> {
+        self.shown.covers = Seen::default();
+        self.refresh();
+        self.load_pictures()
+    }
+
     fn show_thread_list(&mut self) {
         let list = self.core.thread_list();
         if self.shown.thread_list.moved(list.version()) {
@@ -886,7 +938,6 @@ impl<C: PhotonCore> Shell<C> {
         }
         let shown = timeline.snapshot();
         self.gui.timeline().show_timeline(&shown);
-        self.gui.viewer_area().show_timeline(&shown);
         let thread = thread.snapshot();
         self.gui.timeline_area().show_thread(&thread);
         self.point_composer(shown.room.as_ref());

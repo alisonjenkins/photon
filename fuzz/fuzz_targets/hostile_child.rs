@@ -70,16 +70,18 @@ fuzz_target!(|script: &[u8]| {
     for (kind, codec) in [
         (MediaKind::Audio, TrackCodec::Opus),
         (MediaKind::Video, TrackCodec::Vp8),
+        (MediaKind::VideoOnCard, TrackCodec::H264),
     ] {
         let host = DecoderHost::new(Arc::new(Hostile(script.to_vec())), kind);
         let mut track = host.track(codec);
         for _ in 0..4 {
             match track.decode(b"packet") {
                 Ok(Output::Picture(picture)) => {
-                    assert_eq!(kind, MediaKind::Video);
+                    assert_ne!(kind, MediaKind::Audio);
                     assert!((1..=MAX_SIDE).contains(&picture.width()));
                     assert!((1..=MAX_SIDE).contains(&picture.height()));
                 }
+                Ok(Output::Lent(_)) => panic!("no buffer came with it"),
                 Ok(Output::Samples(samples)) => {
                     assert_eq!(kind, MediaKind::Audio);
                     assert!(samples.len() <= MAX_SAMPLES as usize);
