@@ -71,6 +71,7 @@ mod mark_all_read;
 mod members;
 mod mentions;
 mod message_place;
+mod model_parts;
 mod moderation;
 mod moving;
 mod mp3;
@@ -178,6 +179,7 @@ pub mod thread;
 mod thread_list;
 pub mod timeline;
 mod timeouts;
+mod translations;
 mod tray;
 mod typing;
 mod unread;
@@ -249,6 +251,7 @@ pub struct Core<P> {
     speakers: Arc<speakers::Speakers>,
     backup: Arc<settings::sections::backup::BackupPage>,
     spelling: spelling::Spelling,
+    translations: Arc<translations::Translations>,
     startup: settings::sections::startup::StartupPage,
     tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
@@ -414,6 +417,7 @@ impl<P> Core<P> {
             speakers,
             backup: Arc::default(),
             spelling: spelling::Spelling::default(),
+            translations: Arc::default(),
             startup: settings::sections::startup::StartupPage::new(Arc::clone(&tray)),
             tray,
             session: Arc::new(SessionShared::new(

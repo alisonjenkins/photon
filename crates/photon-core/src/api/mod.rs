@@ -102,6 +102,7 @@ mod take_out;
 mod text_file;
 mod thread_list;
 mod thread_window;
+mod translations;
 mod unread_from;
 mod unreadable;
 mod voice;

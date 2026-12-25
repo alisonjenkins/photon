@@ -129,6 +129,7 @@ pub(super) struct Shown {
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     together: Seen,
+    translations: Seen,
     vault: Seen,
     video_recording: Seen,
     videos: Seen,
@@ -219,6 +220,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_stage();
         self.show_call_trust();
         self.show_read_aloud();
+        self.show_translations();
         self.show_captions();
         self.show_recording();
         self.show_share_clip();
@@ -759,6 +761,14 @@ impl<C: PhotonCore> Shell<C> {
                 .call_reactions()
                 .show_call_reactions(&reactions.snapshot());
             tracing::debug!(version, "showed the call's hands and emoji");
+        }
+    }
+
+    fn show_translations(&mut self) {
+        let vm = self.core.translations();
+        if self.shown.translations.moved(vm.version()) {
+            let vm = vm.snapshot();
+            self.gui.timeline_area().translations.show(vm.as_ref().clone());
         }
     }
 

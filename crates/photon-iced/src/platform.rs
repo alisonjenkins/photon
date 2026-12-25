@@ -129,7 +129,8 @@ fn use_what_the_desktop_has(core: &RealCore) {
     }
 }
 
-/// Recordings and clips go to Downloads, and speech is written down on this computer.
+/// Recordings and clips go to Downloads, and speech is written down and
+/// messages are translated on this computer.
 fn use_recordings(core: &RealCore) {
     core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
         photon_native::files::downloads_dir(),
@@ -140,6 +141,9 @@ fn use_recordings(core: &RealCore) {
     if let Some(captioner) = photon_native::captions::SpeechCaptioner::for_user() {
         let writer = Arc::new(captioner.writer());
         core.use_speech_model(Arc::new(captioner), Some(writer));
+    }
+    if let Some(translator) = photon_native::translator::ModelTranslator::for_user() {
+        core.use_translator(Arc::new(translator));
     }
 }
 

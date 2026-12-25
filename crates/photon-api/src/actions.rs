@@ -198,6 +198,8 @@ user_actions! {
     RecordVoice,
     /// Draw on, crop or turn an attached picture before it is sent.
     EditPicture,
+    /// Translate a message on this computer, or hide the translation.
+    TranslateMessage,
     /// Take a picture of the screen, or a part of it, into the draft.
     TakeScreenshot,
     /// Save a file or picture from the timeline.

@@ -5,8 +5,7 @@
 //! said meanwhile waits. Out of a captioned call there is no thread and no model in memory.
 
 use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::Write as _;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
@@ -16,8 +15,9 @@ use photon_media::voice_tap;
 use photon_platform::captions::{CaptionNews, Captioner, ModelPart, PartWriter, TellCaptions};
 use photon_speech::{Listener, ModelBytes, RATE, SpeechModel, Thinner, files};
 use photon_types::AudioFrame;
-use sha2::{Digest as _, Sha256};
 
+use crate::model_file::Part;
+use crate::model_file::is_here;
 use crate::voice_writer::SpeechWriter;
 
 /// Frames that wait at most, 20 ms each: enough for the reading of the model with several
@@ -67,16 +67,11 @@ impl SpeechCaptioner {
     }
 }
 
-/// Whether `file` is in `dir`. It was checked as it was fetched, and only then given its name.
-fn is_here(dir: &Path, file: &files::ModelFile) -> bool {
-    fs::metadata(dir.join(file.name)).is_ok_and(|kept| kept.len() == file.bytes)
-}
-
 impl Captioner for SpeechCaptioner {
     fn missing(&self) -> Vec<ModelPart> {
         files::ALL
             .iter()
-            .filter(|file| !is_here(&self.dir, file))
+            .filter(|file| !is_here(&self.dir, file.name, file.bytes))
             .map(|file| ModelPart {
                 name: file.name.to_owned(),
                 url: file.url.to_owned(),
@@ -88,7 +83,7 @@ impl Captioner for SpeechCaptioner {
     fn begin(&self, part: &ModelPart) -> Result<Box<dyn PartWriter>, String> {
         let known = files::ALL.iter().find(|file| file.name == part.name);
         let file = known.ok_or_else(|| format!("{} is no part of the model", part.name))?;
-        Ok(Box::new(Part::new(&self.dir, *file)?))
+        Ok(Box::new(Part::new(&self.dir, file.name, file.bytes, file.sha256)?))
     }
 
     fn listen(&self, tell: TellCaptions) {
@@ -233,121 +228,10 @@ fn samples(time: Duration) -> usize {
     usize::try_from(samples).unwrap_or(0)
 }
 
-/// A file of the model as it comes. It has another name until it is whole.
-struct Part {
-    file: files::ModelFile,
-    open: Option<File>,
-    coming: PathBuf,
-    place: PathBuf,
-    left: u64,
-    digest: Sha256,
-}
-
-impl Part {
-    fn new(dir: &Path, file: files::ModelFile) -> Result<Self, String> {
-        let words = |error: std::io::Error| error.to_string();
-        fs::create_dir_all(dir).map_err(words)?;
-        let coming = dir.join(format!("{}.part", file.name));
-        Ok(Self {
-            open: Some(File::create(&coming).map_err(words)?),
-            coming,
-            place: dir.join(file.name),
-            left: file.bytes,
-            digest: Sha256::new(),
-            file,
-        })
-    }
-}
-
-impl PartWriter for Part {
-    fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let count = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        self.left = self
-            .left
-            .checked_sub(count)
-            .ok_or_else(|| "the file is longer than it should be".to_owned())?;
-        self.digest.update(bytes);
-        let Some(open) = &mut self.open else {
-            return Err("the file is closed".to_owned());
-        };
-        open.write_all(bytes).map_err(|error| error.to_string())
-    }
-
-    fn finish(mut self: Box<Self>) -> Result<(), String> {
-        if self.left > 0 {
-            return Err("the file is not whole".to_owned());
-        }
-        let digest = std::mem::take(&mut self.digest).finalize();
-        let digits = |byte: &u8| [byte >> 4, byte & 15].map(u32::from);
-        let digits = digest.iter().flat_map(digits);
-        if !digits.eq(self.file.sha256.chars().filter_map(|c| c.to_digit(16))) {
-            return Err("the file is not the one expected".to_owned());
-        }
-        if let Some(open) = self.open.take() {
-            open.sync_all().map_err(|error| error.to_string())?;
-        }
-        fs::rename(&self.coming, &self.place).map_err(|error| error.to_string())
-    }
-}
-
-impl Drop for Part {
-    fn drop(&mut self) {
-        // It is gone once the file has its name; what is left of a stopped one goes here.
-        let _ = fs::remove_file(&self.coming);
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "a test that panics is a failing test")]
 mod tests {
     use super::*;
-
-    /// Four bytes with their SHA-256.
-    const SMALL: files::ModelFile = files::ModelFile {
-        name: "small",
-        url: "https://models.example/small",
-        bytes: 4,
-        sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-    };
-
-    fn part(dir: &Path) -> Box<Part> {
-        Box::new(Part::new(dir, SMALL).unwrap())
-    }
-
-    fn names(dir: &Path) -> Vec<String> {
-        let entries = fs::read_dir(dir).unwrap();
-        entries
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect()
-    }
-
-    #[test]
-    fn a_part_has_its_name_once_it_is_the_one_expected() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut whole = part(dir.path());
-        whole.write(b"te").unwrap();
-        whole.write(b"st").unwrap();
-        assert!(!is_here(dir.path(), &SMALL));
-        whole.finish().unwrap();
-        assert!(is_here(dir.path(), &SMALL));
-        assert_eq!(names(dir.path()), ["small"]);
-    }
-
-    #[test]
-    fn a_part_that_is_short_long_other_or_dropped_leaves_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut short = part(dir.path());
-        short.write(b"tes").unwrap();
-        assert!(short.finish().is_err());
-        let mut long = part(dir.path());
-        assert!(long.write(b"tests").is_err());
-        drop(long);
-        let mut other = part(dir.path());
-        other.write(b"tost").unwrap();
-        assert!(other.finish().is_err());
-        drop(part(dir.path()));
-        assert!(names(dir.path()).is_empty());
-    }
 
     #[test]
     fn everything_is_missing_at_first() {

@@ -166,6 +166,7 @@ use crate::thread_window::ThreadWindowMsg;
 use crate::timeline::TimelineMsg;
 use crate::timeline::TimelineRequest;
 use crate::transfers;
+use crate::translations::TranslationMsg;
 use crate::typed::TypedMsg;
 use crate::unreadable::UnreadableMsg;
 use crate::vault_gate::GateArea;
@@ -275,6 +276,7 @@ mod text_file;
 mod thread_list;
 mod thread_window;
 mod thread_window_lists;
+mod translations;
 mod typed;
 mod uncover;
 mod unread_from;
@@ -599,6 +601,8 @@ pub enum Message {
     },
     /// Something about the video shown to the call.
     Together(TogetherMsg),
+    /// Something about a message in another language.
+    Translation(TranslationMsg),
     /// Something typed or pasted while no text field had the focus.
     Typed(TypedMsg),
     /// Show a message that is hidden for a word in it.
@@ -1096,6 +1100,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Together(message) => self.together(message),
+            Message::Translation(message) => self.translation(message),
             Message::Typed(message) => self.typed(message),
             Message::Uncover(event) => self.uncover(&event),
             Message::UnreadFrom(event) => self.mark_unread_from(&event),
