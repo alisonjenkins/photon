@@ -6,9 +6,7 @@ mod common;
 
 use matrix_sdk::Client;
 use matrix_sdk::ruma::event_id;
-use matrix_sdk::ruma::events::AnyGlobalAccountDataEvent;
 use matrix_sdk::ruma::room_id;
-use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::user_id;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
@@ -95,12 +93,10 @@ async fn a_reply_shows_no_words_of_someone_ignored() {
         "type": "m.ignored_user_list",
         "content": { "ignored_users": { "@alice:example.org": {} } },
     });
-    let ignored: Raw<AnyGlobalAccountDataEvent> =
-        Raw::from_json(serde_json::value::to_raw_value(&ignored).expect("json"));
     server
         .mock_sync()
         .ok_and_run(&client, |sync| {
-            sync.add_custom_global_account_data(serde_json::to_value(&ignored).expect("json"));
+            sync.add_custom_global_account_data(ignored);
         })
         .await;
     let mut handle = reply_to_an_old_message(&server, &client, 1).await;
