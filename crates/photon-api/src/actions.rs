@@ -192,6 +192,8 @@ user_actions! {
     AttachFile,
     /// Paste a picture into the draft.
     PastePicture,
+    /// Record a video with the camera into the draft, or discard it.
+    RecordVideo,
     /// Record a voice message, stop, send it or discard it.
     RecordVoice,
     /// Draw on, crop or turn an attached picture before it is sent.

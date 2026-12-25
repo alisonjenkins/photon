@@ -68,6 +68,7 @@ use photon_platform::call_media::ParticipantId;
 use photon_platform::call_media::PausedMedia;
 use photon_platform::call_media::TrackKind;
 use photon_iced::voice_messages::VoiceMessageMsg;
+use photon_iced::video_recording::VideoRecordingMsg;
 use photon_iced::voice_recording::VoiceRecordingMsg;
 
 const USER: &str = "@alice:example.org";
@@ -498,6 +499,7 @@ impl GuiHarness for Iced {
             | UserAction::PinMessage
             | UserAction::PlayVideo
             | UserAction::PlayVoice
+            | UserAction::RecordVideo
             | UserAction::RecordVoice
             | UserAction::ToggleRoomFiles
             | UserAction::ToggleRoomInfo => {
@@ -834,6 +836,9 @@ impl GuiHarness for Iced {
             UserAction::PlayVoice => {
                 let key = photon_api::media::MediaKey::new("mxc://example.org/voice");
                 self.send(Message::VoiceMessage(VoiceMessageMsg::Play { key, from: None }))?;
+            }
+            UserAction::RecordVideo => {
+                self.send(Message::VideoRecording(VideoRecordingMsg::Record(photon_api::video_recording::FilmSource::Camera)))?;
             }
             UserAction::RecordVoice => {
                 self.send(Message::VoiceRecording(VoiceRecordingMsg::Record))?;

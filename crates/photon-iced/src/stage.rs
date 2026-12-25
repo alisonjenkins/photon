@@ -30,6 +30,7 @@ use photon_api::screen_control::{ControlOf, ScreenAct};
 use photon_api::share::ShareMarkVm;
 use photon_api::share_zoom::Point as At;
 use photon_api::share_zoom::ShareZoom;
+use photon_api::video_recording;
 use photon_api::{UserId, Volume};
 
 use crate::focusable_button::focusable_button;
@@ -827,7 +828,7 @@ pub fn slots<'a>(
     targets: impl Iterator<Item = &'a FrameTarget>,
 ) -> Vec<Slot> {
     let mut slots: Vec<Slot> = targets
-        .filter(|target| !is_preview(target))
+        .filter(|target| !is_preview(target) && !video_recording::is_preview(target))
         .cloned()
         .map(Slot::Video)
         .collect();

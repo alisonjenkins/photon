@@ -439,6 +439,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ViewSource
             | UserAction::PlayVideo
             | UserAction::PlayVoice
+            | UserAction::RecordVideo
             | UserAction::RecordVoice
             | UserAction::ReadFile
             | UserAction::AskForKey

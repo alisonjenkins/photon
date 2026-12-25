@@ -114,6 +114,7 @@ use crate::thread_window::ThreadWindowArea;
 use crate::timeline::TimelineArea;
 use crate::voice::CameraEffectsArea;
 use crate::voice::VoiceArea;
+use crate::video_recording::FilmingArea;
 use crate::voice_recording::RecordingArea;
 use crate::watch::WatchArea;
 
@@ -204,6 +205,7 @@ pub struct IcedFrontend {
     /// The thread that has a window of its own.
     pub(crate) thread_window: ThreadWindowArea,
     pub(crate) timeline: TimelineArea,
+    pub(crate) video_recording: FilmingArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
     pub(crate) viewer: ViewerArea,
     pub(crate) voice: VoiceArea,
@@ -285,6 +287,7 @@ impl IcedFrontend {
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
             voice: VoiceArea::default(),
+            video_recording: FilmingArea::default(),
             voice_recording: RecordingArea::default(),
             watch: WatchArea::default(),
         }
@@ -785,11 +788,15 @@ impl IcedFrontend {
         if chat && self.forum.shows_posts(self.open_room.as_ref()) {
             START_A_POST.clone_into(&mut hint);
         }
-        let offers = self.voice_recording.offers(draft);
+        let offers = self.voice_recording.offers(draft) && !self.video_recording.is_for(draft);
         let composer = self.composer.view(self.suggesting(), offers, hint);
         // The column is there without a line too, or the field would lose the caret when one
         // comes or goes.
-        let line = self.voice_recording.view(draft, self.say);
+        let films = &self.video_recording.sources;
+        let line = self
+            .video_recording
+            .view(draft, self.call.video(), self.say)
+            .or_else(|| self.voice_recording.view(draft, films, self.say));
         let line = line.map(|line| iced::widget::container(line).padding(iced::padding::bottom(4)));
         column![line, composer].boxed()
     }
@@ -1134,6 +1141,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // Save in the action bar of a message with a picture or file.
         UserAction::PlayVideo => control("timeline.play_video"),
         UserAction::PlayVoice => control("timeline.play_voice"),
+        UserAction::RecordVideo => control("composer.record_video"),
         UserAction::RecordVoice => control("composer.record_voice"),
         UserAction::SaveFile => control("timeline.save_file"),
         // Show in folder, on the line that says a file was saved.
@@ -1410,6 +1418,7 @@ mod tests {
             (UserAction::PastePicture, control("composer.field")),
             (UserAction::PlayVideo, control("timeline.play_video")),
             (UserAction::PlayVoice, control("timeline.play_voice")),
+            (UserAction::RecordVideo, control("composer.record_video")),
             (UserAction::RecordVoice, control("composer.record_voice")),
             (UserAction::TakeScreenshot, control("composer.screenshot")),
             (UserAction::SaveFile, control("timeline.save_file")),

@@ -109,6 +109,7 @@ use crate::unread_from::UnreadFromApi;
 use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
+use crate::video_recording::VideoRecordingApi;
 use crate::videos::VideosApi;
 use crate::voice_messages::VoiceMessagesApi;
 use crate::voice_recording::VoiceRecordingApi;
@@ -199,6 +200,7 @@ pub trait PhotonCore:
     + UnreadableApi
     + VaultApi
     + VoiceApi
+    + VideoRecordingApi
     + VideosApi
     + VoiceMessagesApi
     + VoiceRecordingApi
@@ -311,6 +313,7 @@ impl<T> PhotonCore for T where
         + UnreadableApi
         + VaultApi
     + VoiceApi
+    + VideoRecordingApi
     + VideosApi
     + VoiceMessagesApi
     + VoiceRecordingApi

@@ -5,7 +5,7 @@
 //! Nobody's voice is in it: only the picture and the sound that the user shares.
 
 mod h264;
-mod moments;
+pub mod moments;
 mod mp4;
 mod weave;
 mod webm;
@@ -216,12 +216,26 @@ impl Clips {
     }
 }
 
-/// Writes `clip` to a file in `folder` that only the user may read, and gives its name.
-fn write(folder: &Path, name: &str, clip: &Clip) -> std::io::Result<String> {
+/// `clip` as a video file, and how the name of such a file ends.
+#[must_use]
+pub fn video_file(clip: &Clip) -> (&'static str, Vec<u8>) {
     let bytes = match &clip.packing {
         Packing::H264(parameters) => mp4::write(clip, parameters),
         Packing::Vp8 => webm::write(clip),
     };
+    (ending(&clip.packing), bytes)
+}
+
+const fn ending(packing: &Packing) -> &'static str {
+    match packing {
+        Packing::H264(_) => "mp4",
+        Packing::Vp8 => "webm",
+    }
+}
+
+/// Writes `clip` to a file in `folder` that only the user may read, and gives its name.
+fn write(folder: &Path, name: &str, clip: &Clip) -> std::io::Result<String> {
+    let (_, bytes) = video_file(clip);
     let path = crate::saved_file::write_private(folder, name, &bytes)?;
     let name = path.file_name().unwrap_or_default();
     Ok(name.to_string_lossy().into_owned())
@@ -229,10 +243,7 @@ fn write(folder: &Path, name: &str, clip: &Clip) -> std::io::Result<String> {
 
 /// What the clip saved at `now` is called.
 fn file_name(now: &jiff::ZonedDateTime, packing: &Packing) -> String {
-    let kind = match packing {
-        Packing::H264(_) => "mp4",
-        Packing::Vp8 => "webm",
-    };
+    let kind = ending(packing);
     format!("Clip {}.{kind}", now.strftime("%Y-%m-%d %H.%M.%S"))
 }
 
@@ -319,6 +330,19 @@ mod tests {
             held(&read, &sound.packets),
             [(500, true, vec![1, 2, 3]), (520, true, vec![4, 5])]
         );
+    }
+
+    /// A player told of the full range shows the pictures too pale.
+    #[test]
+    fn a_clip_says_its_pictures_have_the_range_of_television() {
+        let parameters = Parameters::of(KEY).unwrap();
+        let has = |file: &[u8], part: &[u8]| file.windows(part.len()).any(|at| at == part);
+        let packing = Packing::H264(parameters.clone());
+        let file = mp4::write(&clip(packing, KEY, &[0, 0, 1, 0x41, 6]), &parameters);
+        assert!(has(&file, b"colrnclx\0\x01\0\x0d\0\x06\0"));
+        let file = webm::write(&clip(Packing::Vp8, &[0, 1], &[1, 1]));
+        // The element of the range, its length and its number, both in eight bytes.
+        assert!(has(&file, b"\x55\xb9\x01\0\0\0\0\0\0\x08\0\0\0\0\0\0\0\x01"));
     }
 
     #[test]

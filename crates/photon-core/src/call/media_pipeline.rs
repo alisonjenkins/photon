@@ -700,10 +700,12 @@ fn show(encoders: &dyn CallEncoders, preview: &FrameSlot, picture: VideoPicture)
     }
 }
 
-/// The size `width`x`height` is sent at: itself, or shrunk to fit `max`, keeping the aspect
-/// ratio, and in both cases even (encoders subsample chroma by two, and a receiver sees the
+/// The size `width`x`height` is sent at: itself, or shrunk to fit `max`.
+///
+/// It keeps the aspect ratio, and in both cases even (encoders subsample chroma by two, and a receiver sees the
 /// size the encoder was given).
-fn fit(max: (u32, u32), width: u32, height: u32) -> (u32, u32) {
+#[must_use]
+pub fn fit(max: (u32, u32), width: u32, height: u32) -> (u32, u32) {
     let ratio = |size: u32, max: u32| {
         f32::from(u16::try_from(size).unwrap_or(u16::MAX))
             / f32::from(u16::try_from(max).unwrap_or(u16::MAX))

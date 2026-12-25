@@ -217,6 +217,9 @@ fn assemble(
         .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
     core.device_checks()
         .use_devices(photon_native::device_check::devices(core.calls()));
+    if let Some(screen) = photon_native::screen::for_recording(core.calls().video_quality()) {
+        core.use_screen_recording(screen);
+    }
     core.use_dictionaries(Arc::new(photon_native::dictionaries::Hunspell::new()));
     use_desktop(&core, executor);
     // Who is in the open room's call, for its join button.
