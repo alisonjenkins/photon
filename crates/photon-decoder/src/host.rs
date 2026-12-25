@@ -61,7 +61,7 @@ pub enum Output {
     Picture(I420Frame),
     /// A picture still in the card's memory, which goes back to the child when dropped.
     Lent(DmaBufLease),
-    /// Interleaved 48 kHz stereo.
+    /// Interleaved stereo: of 48 kHz, or at the rate a file's own sound has.
     Samples(Vec<f32>),
     /// The packet was taken and completed nothing.
     Nothing,

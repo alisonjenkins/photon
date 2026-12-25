@@ -12,6 +12,7 @@ use std::sync::Arc;
 pub use photon_types::LinkQuality;
 
 use crate::frames::{FrameSink, FrameTarget, TileSight};
+use crate::share::ShareMarkVm;
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareSoundVm, ShareVm};
@@ -144,6 +145,8 @@ pub enum CallStatus {
 )]
 pub struct ParticipantRow {
     pub user: UserId,
+    /// This is the user's own row.
+    pub me: bool,
     pub speaking: bool,
     pub microphone_muted: bool,
     /// They hear nobody, by their client's own word; only Photon says so.
@@ -292,16 +295,23 @@ pub struct CallVm {
     pub obs_endpoint: Option<ObsEndpointVm>,
     /// The screens other people share now, sorted by user.
     pub remote_shares: Arc<[RemoteShareVm]>,
+    /// Whose share is shown for a look before it is watched. Its picture arrives like that of a
+    /// watched one, and belongs beside the offer to watch it and not among the tiles.
+    pub share_preview: Option<UserId>,
     /// Low bandwidth mode is on in the running call: nobody else's camera is received.
     pub cameras_held: bool,
     /// Who watches this device's own share, sorted; empty while nothing is shared. Only
     /// people whose client says so are here: another client may watch and send no word.
     pub share_watchers: Arc<[UserId]>,
+    /// Who asks this user to mute, the first to ask first. Empty while the microphone is off.
+    pub mute_asks: Arc<[UserId]>,
     /// The tile this device's own camera preview is shown on, while it sends one. GUIs draw
     /// it flipped left to right, like a mirror; the people in the call see it unflipped.
     pub own_camera: Option<FrameTarget>,
     /// The tile this user's own shared screen is shown on, while there is one.
     pub own_screen: Option<FrameTarget>,
+    /// What people draw on the shared screens now, the oldest first. Each fades by itself.
+    pub share_marks: Arc<[ShareMarkVm]>,
     /// How loud each person of the call plays here, for those not at full volume, sorted by
     /// user. A call starts with the volumes set in earlier ones; none is somebody muted.
     pub volumes: Arc<[(UserId, Volume)]>,

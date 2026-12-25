@@ -90,14 +90,20 @@ pub enum TrackCodec {
     Opus,
     Vp8,
     H264,
+    /// The sound of a video in a file, each packet with its header (ADTS). It comes out in
+    /// stereo, at the rate that header names.
+    Aac,
+    /// The pictures of a video in a file. They come out in the order they are shown, at most
+    /// one a packet and some packets late. After the last, each empty packet gives one more.
+    H264File,
 }
 
 impl TrackCodec {
     #[must_use]
     pub const fn kind(self) -> MediaKind {
         match self {
-            Self::Opus => MediaKind::Audio,
-            Self::Vp8 | Self::H264 => MediaKind::Video,
+            Self::Opus | Self::Aac => MediaKind::Audio,
+            Self::Vp8 | Self::H264 | Self::H264File => MediaKind::Video,
         }
     }
 
@@ -106,11 +112,13 @@ impl TrackCodec {
             Self::Opus => 1,
             Self::Vp8 => 2,
             Self::H264 => 3,
+            Self::Aac => 4,
+            Self::H264File => 5,
         }
     }
 
     fn from_code(code: u8) -> Option<Self> {
-        [Self::Opus, Self::Vp8, Self::H264]
+        [Self::Opus, Self::Vp8, Self::H264, Self::Aac, Self::H264File]
             .into_iter()
             .find(|codec| codec.code() == code)
     }
@@ -581,7 +589,13 @@ mod tests {
                 lend: true,
             },
         ];
-        for codec in [TrackCodec::Opus, TrackCodec::Vp8, TrackCodec::H264] {
+        for codec in [
+            TrackCodec::Opus,
+            TrackCodec::Vp8,
+            TrackCodec::H264,
+            TrackCodec::Aac,
+            TrackCodec::H264File,
+        ] {
             requests.push(Request::Decode {
                 seq: 1,
                 track: 2,

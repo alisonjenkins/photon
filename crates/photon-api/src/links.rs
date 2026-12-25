@@ -11,6 +11,10 @@ use std::sync::Arc;
 use crate::session::BoxFuture;
 use crate::{EventId, RoomId, UserId};
 
+/// What the address of a bot's command starts with. No message can link to such an address; the
+/// core makes them where a bot names a command.
+pub const COMMAND_SCHEME: &str = "command:";
+
 /// A link in a message's text: the bytes `start..end` of the body, and the address a press
 /// opens (a bare `www.` host gets `https://` in front).
 #[derive(Clone, PartialEq, Eq)]
@@ -46,6 +50,8 @@ pub enum LinkGo {
     Join(Arc<str>),
     /// A person: show their profile card.
     Person(UserId),
+    /// A bot's command: write it in the composer, for the user to finish and send.
+    Write(Arc<str>),
     /// Anything else safe, for the system browser or mail app.
     Outside(Arc<str>),
 }
@@ -60,6 +66,7 @@ impl fmt::Debug for LinkGo {
                 .finish(),
             Self::Join(_) => f.write_str("Join"),
             Self::Person(_) => f.write_str("Person"),
+            Self::Write(_) => f.write_str("Write"),
             Self::Outside(_) => f.write_str("Outside"),
         }
     }

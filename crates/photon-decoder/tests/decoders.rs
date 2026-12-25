@@ -131,3 +131,74 @@ fn what_it_says_it_decodes_is_what_it_makes_decoders_for() {
         }
     }
 }
+
+mod files {
+    //! A video from a file, as `photon-core` reads its packets out of one.
+
+    use photon_decoder::host::{Output, SandboxError, TrackDecoder};
+
+    use super::decoders;
+
+    /// Pictures of 128x72, at 10 a second and shown in another order than they are packed,
+    /// made with ffmpeg: each packet, and which picture it is.
+    const PICTURES: &[u8] = include_bytes!("data/reordered.h264");
+
+    /// Split where each picture's packet starts, which the file marks (an access unit
+    /// delimiter).
+    fn packets() -> Vec<&'static [u8]> {
+        let mark = [0, 0, 0, 1, 9];
+        let starts: Vec<usize> = PICTURES
+            .windows(mark.len())
+            .enumerate()
+            .filter_map(|(at, bytes)| (bytes == mark).then_some(at))
+            .chain([PICTURES.len()])
+            .collect();
+        starts
+            .iter()
+            .zip(starts.iter().skip(1))
+            .map(|(&from, &to)| PICTURES.get(from..to).expect("in the file"))
+            .collect()
+    }
+
+    /// How bright the left half of each picture is: they get brighter as they are shown.
+    fn shown(decoder: &mut TrackDecoder, packet: &[u8]) -> Option<u8> {
+        match decoder.decode(packet).expect("decoded") {
+            Output::Picture(picture) => {
+                assert_eq!((picture.width(), picture.height()), (128, 72));
+                picture.y().first().copied()
+            }
+            Output::Nothing => None,
+            Output::Samples(_) => panic!("sound from a picture"),
+            Output::Lent(_) => panic!("lent though nobody asked"),
+        }
+    }
+
+    #[test]
+    fn pictures_come_out_in_the_order_they_are_shown_and_none_is_lost() {
+        let mut decoder = decoders().file_pictures();
+        let packets = packets();
+        let mut bright: Vec<u8> = packets
+            .iter()
+            .filter_map(|packet| shown(&mut decoder, packet))
+            .collect();
+        while let Some(more) = shown(&mut decoder, &[]) {
+            bright.push(more);
+        }
+        assert_eq!((bright.len(), packets.len()), (12, 12));
+        assert!(bright.is_sorted(), "{bright:?}");
+        assert!(bright.last() > bright.first(), "{bright:?}");
+    }
+
+    #[test]
+    fn sound_comes_out_in_stereo_and_a_broken_packet_is_refused() {
+        let mut decoder = decoders().file_sound();
+        let broken = decoder.decode(&[1, 2, 3]);
+        assert!(matches!(broken, Err(SandboxError::Refused(_))), "{broken:?}");
+        // Stereo with nothing in it but its end.
+        let silent = [0xff, 0xf1, 0x50, 0x80, 1, 0x1f, 0xfc, 0xe0];
+        let Output::Samples(samples) = decoder.decode(&silent).expect("silence") else {
+            panic!("no sound");
+        };
+        assert_eq!(samples.len(), 2048);
+    }
+}

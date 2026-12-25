@@ -55,6 +55,20 @@ impl SandboxedDecoders {
     }
 }
 
+impl SandboxedDecoders {
+    /// A decoder for the pictures of a video in a file: see [`TrackCodec::H264File`].
+    #[must_use]
+    pub fn file_pictures(&self) -> TrackDecoder {
+        self.video.track(TrackCodec::H264File)
+    }
+
+    /// A decoder for the sound of a video in a file: see [`TrackCodec::Aac`].
+    #[must_use]
+    pub fn file_sound(&self) -> TrackDecoder {
+        self.audio.track(TrackCodec::Aac)
+    }
+}
+
 /// A system Photon cannot confine a decoder on yet, so it decodes nothing there.
 #[cfg(not(target_os = "linux"))]
 struct NoSandbox;

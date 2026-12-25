@@ -24,6 +24,8 @@ use photon_api::connection::picture_line;
 use photon_api::device_check::is_preview;
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::parts::{TileKind, TileVm};
+use photon_api::share::ShareMarkVm;
+use photon_api::share_zoom::Point as At;
 use photon_api::share_zoom::ShareZoom;
 use photon_api::{UserId, Volume};
 
@@ -31,6 +33,7 @@ use crate::focusable_button::focusable_button;
 use crate::icons;
 use crate::icons::Icon;
 use crate::look;
+use crate::share_marks::{self, MarkLayer};
 use crate::share_window::{self, BRING_BACK};
 use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
 use crate::tile::VideoTile;
@@ -87,6 +90,8 @@ pub enum StageMsg {
     RetryPaused(UserId, UnsupportedTrack),
     /// Hide this person's emoji for the user alone, or show them again.
     HideReactions(UserId, bool),
+    /// Ask this person to mute their microphone.
+    AskToMute(UserId),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
     /// Move this screen into a window of its own.
@@ -96,6 +101,10 @@ pub enum StageMsg {
     /// Take this screen's window full screen, or out of it: the main window's, when the
     /// screen has none of its own.
     Fullscreen(FrameTarget),
+    /// Draw on this shared screen, or stop.
+    Draw(FrameTarget),
+    /// The user drew this line on this shared screen, or pointed at one place.
+    Mark(FrameTarget, Vec<At>),
     /// Open the small window with the whole call in it, or close it.
     CallWindow,
     /// This window has the focus: if it is the small call window, let it be resized.
@@ -142,9 +151,17 @@ pub struct Stage {
     also_large: Vec<Slot>,
     order: TileOrder,
     menu: Option<UserId>,
+    /// The person with the open menu was asked to mute since it opened.
+    asked: bool,
+    /// The shared screen the pointer draws on.
+    drawing: Option<FrameTarget>,
+    /// What people drew on the shared screens, for the tiles.
+    marks: Arc<[ShareMarkVm]>,
     /// How the person whose card is open reaches this device.
     connection: Option<ConnectionVm>,
     hidden: Hidden,
+    /// Whose share shows on its offer card for a look, and so not among the tiles.
+    previewed: Option<UserId>,
     levels: HashMap<UserId, Level>,
     look: SpeakingLook,
     /// How far each zoomed screen is zoomed; a screen not here shows all of its picture.
@@ -193,6 +210,7 @@ impl Stage {
                 None
             }
             StageMsg::ToggleMenu(user) => {
+                self.asked = false;
                 self.menu = if self.menu.as_ref() == Some(&user) {
                     None
                 } else {
@@ -222,9 +240,19 @@ impl Stage {
                 }
                 None
             }
+            // The shell tells the core.
+            StageMsg::AskToMute(_) => {
+                self.asked = true;
+                None
+            }
+            StageMsg::Draw(target) => {
+                self.drawing = (self.drawing.as_ref() != Some(&target)).then_some(target);
+                None
+            }
             // The windows are the call area's: it opens or closes them and tells the stage.
-            // Whose emoji are hidden, and a retry, are the core's.
+            // Whose emoji are hidden, a retry and what is drawn on a share are the core's.
             StageMsg::HideReactions(..)
+            | StageMsg::Mark(..)
             | StageMsg::RetryPaused(..)
             | StageMsg::PopOut(_)
             | StageMsg::PutBack(_)
@@ -354,6 +382,11 @@ impl Stage {
         };
     }
 
+    /// Whose share is only previewed, and has no tile of its own yet.
+    pub fn set_previewed(&mut self, user: Option<UserId>) {
+        self.previewed = user;
+    }
+
     /// The hands that are up and the emoji that show now.
     pub fn show_reactions(&mut self, reactions: &CallReactionsVm) {
         self.reactions.clone_from(reactions);
@@ -367,6 +400,31 @@ impl Stage {
     /// What is known about each other person in the call.
     pub fn show_trust(&mut self, trust: &CallTrustVm) {
         self.trust.clone_from(trust);
+    }
+
+    /// What people drew on the shared screens now.
+    pub fn show_marks(&mut self, marks: &Arc<[ShareMarkVm]>) {
+        self.marks.clone_from(marks);
+    }
+
+    /// `picture`, the share at `target` with its picture's `size`, under what people draw on it.
+    #[must_use]
+    pub fn with_marks<'a>(
+        &self,
+        picture: Element<'a, StageMsg>,
+        target: &FrameTarget,
+        size: (u32, u32),
+    ) -> Element<'a, StageMsg> {
+        let zoom = self.zoom_of(target);
+        let layer = MarkLayer::new(target, size, zoom, &self.marks, self.draws_on(target));
+        let layer = layer.map(iced::Widget::boxed);
+        stack(std::iter::once(picture).chain(layer)).boxed()
+    }
+
+    /// Whether the pointer draws on the share at `target`.
+    #[must_use]
+    pub fn draws_on(&self, target: &FrameTarget) -> bool {
+        self.drawing.as_ref() == Some(target)
     }
 
     /// Whose picture or sound cannot play now, and why.
@@ -440,7 +498,10 @@ impl Stage {
         people: &[ParticipantRow],
         targets: impl Iterator<Item = &'a FrameTarget>,
     ) -> Vec<Slot> {
-        let mut slots = slots(people, targets);
+        let previewed = |target: &FrameTarget| {
+            target.track == VideoTrack::Screen && self.previewed.as_ref() == Some(&target.user)
+        };
+        let mut slots = slots(people, targets.filter(|target| !previewed(target)));
         let own_camera = |slot: &Slot| matches!(slot, Slot::Video(t) if self.mirrored(t));
         if self.hidden.own_camera && slots.iter().any(|slot| !own_camera(slot)) {
             slots.retain(|slot| !own_camera(slot));
@@ -603,6 +664,31 @@ pub(crate) fn tile_vm(slot: &Slot, people: &[ParticipantRow], reactions: &CallRe
         hand: reactions.and_then(|now| now.place(user)),
         reaction: reactions.and_then(|now| now.reaction(user)).cloned(),
     }
+}
+
+/// The button that asks `person` to mute, once their microphone is on; what became of it
+/// after the press.
+fn ask_to_mute<'a>(person: &ParticipantRow, asked: bool) -> Option<Element<'a, StageMsg>> {
+    if person.microphone_muted {
+        return None;
+    }
+    if asked {
+        return Some(
+            text("Asked. They see it if they use Photon.")
+                .size(look::size::SMALL)
+                .color(look::TEXT_2)
+                .boxed(),
+        );
+    }
+    Some(
+        focusable_button(
+            text("Ask to mute").size(look::size::SMALL),
+            StageMsg::AskToMute(person.user.clone()),
+        )
+        .padding([4, 8])
+        .style(look::ghost)
+        .boxed(),
+    )
 }
 
 /// Whether `slot` is the first of its person's cells.
@@ -829,10 +915,8 @@ impl Stage {
                         self.zoom_of(target),
                         (picture.width, picture.height),
                     );
-                    shader(zoomed)
-                        .width(Length::Fill)
-                        .height(height)
-                        .boxed()
+                    let share = shader(zoomed).width(Length::Fill).height(height).boxed();
+                    self.with_marks(share, target, (picture.width, picture.height))
                 } else {
                     shader(video)
                         .width(Length::Fill)
@@ -865,6 +949,7 @@ impl Stage {
                     )
                     .boxed(),
                 );
+                buttons = buttons.push(share_marks::button(target, self.draws_on(target)));
             }
             cell = cell.push(buttons.boxed());
         }
@@ -877,7 +962,7 @@ impl Stage {
             focusable_button(face, StageMsg::Focus(slot.clone())).boxed();
         let user = slot.user();
         // Only other people have a volume; the local preview is not in the call's list.
-        if people.iter().any(|person| &person.user == user) {
+        if let Some(person) = people.iter().find(|person| &person.user == user && !person.me) {
             // A right click on the tile opens their volume card too, as Bevy's tile menu.
             let face = mouse_area(face)
                 .on_right_press(StageMsg::ToggleMenu(user.clone()))
@@ -886,7 +971,7 @@ impl Stage {
                 stack(
                     std::iter::once(face)
                         .chain(paused)
-                        .chain(self.volume_layers(slot, frames, windows)),
+                        .chain(self.volume_layers(person, slot, frames, windows)),
                 )
                 .boxed(),
             );
@@ -909,15 +994,16 @@ impl Stage {
     }
 
     /// The layers over a person's tile: a small speaker in its top right corner, and while
-    /// it is open the card under it, with their volume and, for a camera, its own window. Nothing is stacked under the tile,
-    /// so opening it moves no tile.
+    /// it is open the card under it, with their volume, the way to ask them to mute and, for a
+    /// camera, its own window. Nothing is stacked under the tile, so opening it moves no tile.
     fn volume_layers<'a>(
         &self,
+        person: &ParticipantRow,
         slot: &Slot,
         frames: &VideoFrames,
         windows: &Windows,
     ) -> Vec<Element<'a, StageMsg>> {
-        let user = slot.user();
+        let user = &person.user;
         let (volume, muted) = self.level(user);
         let open = self.menu.as_ref() == Some(user);
         let speaker = focusable_button(
@@ -963,7 +1049,9 @@ impl Stage {
         ]
         .spacing(10)
         .align_y(iced::Center);
-        let mut card = column![card].spacing(6);
+        let mut card = column![card]
+            .extend(ask_to_mute(person, self.asked))
+            .spacing(6);
         card = card.extend(self.trust_row(user));
         if let Slot::Video(target) = slot
             && target.track == VideoTrack::Camera
@@ -1077,6 +1165,7 @@ mod tests {
 
     fn person(name: &str, speaking: bool) -> ParticipantRow {
         ParticipantRow {
+            me: false,
             user: user(name),
             speaking,
             microphone_muted: false,
@@ -1137,6 +1226,18 @@ mod tests {
             [Slot::Video(own)],
             "alone in the call, the stage is not left empty"
         );
+    }
+
+    #[test]
+    fn a_previewed_share_has_no_tile_until_it_is_watched() {
+        let (bob, screen) = (video("bob", VideoTrack::Camera), video("bob", VideoTrack::Screen));
+        let mut stage = Stage::default();
+        stage.set_previewed(Some(user("bob")));
+        let targets = || [&bob, &screen].into_iter();
+        assert_eq!(stage.slots(&[], targets()), [Slot::Video(bob.clone())]);
+
+        stage.set_previewed(None);
+        assert_eq!(stage.slots(&[], targets()).len(), 2);
     }
 
     #[test]

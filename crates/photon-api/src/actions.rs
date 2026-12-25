@@ -50,6 +50,10 @@ user_actions! {
     CancelSignIn,
     /// Sign out of the account.
     SignOut,
+    /// Use another account that is signed in on this device.
+    SwitchAccount,
+    /// Sign in to one more account.
+    AddAccount,
     /// Open the passphrase-protected store, or create it, before signing in.
     UnlockStore,
     /// Delete the saved sign-in because its passphrase is lost.
@@ -180,6 +184,8 @@ user_actions! {
     TakeScreenshot,
     /// Save a file or picture from the timeline.
     SaveFile,
+    /// Play a video, pause it, or move to another place in it.
+    PlayVideo,
     /// Play a voice message, pause it, or move to another place in it.
     PlayVoice,
     /// Read a text file in the chat, without saving it.
@@ -235,6 +241,10 @@ user_actions! {
     ToggleMicrophone,
     /// Hear nobody and mute the microphone in one press, or undo it.
     ToggleDeafen,
+    /// Ask someone in the call to mute their microphone.
+    AskToMute,
+    /// Send away those who ask this user to mute, without muting.
+    DismissMuteAsk,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
     /// Record the call's sound to a file.
@@ -263,8 +273,12 @@ user_actions! {
     FollowActiveTab,
     /// Show or fold the chat in a call.
     ToggleWatchChat,
+    /// Look at another person's shared screen before watching it, or stop.
+    PreviewShare,
     /// Watch another person's shared screen, or stop.
     WatchShare,
+    /// Draw on a shared screen, or point at a place on it, for everybody who watches.
+    DrawOnShare,
     /// Set how loud one participant is, for the user only.
     SetParticipantVolume,
     // People.
@@ -284,6 +298,8 @@ user_actions! {
     ToggleRoomInfo,
     /// Save a message for later, or take it off the list.
     SaveMessage,
+    /// Be reminded of a message later, or not any more.
+    RemindMe,
     /// List the messages saved for later.
     ListSaved,
     /// Save a chat to a file.

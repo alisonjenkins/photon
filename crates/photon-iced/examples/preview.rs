@@ -8,6 +8,7 @@
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
 //! `PREVIEW_LOCK=1` sets the PIN 2468 and locks the window; `PREVIEW_PIN=1` opens its card.
 //! `PREVIEW_RESET=1` opens the card that resets the account's identity.
+//! `PREVIEW_ACCOUNTS=1` signs a second account in on this device and opens the list of both.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
@@ -19,6 +20,7 @@
 //! `PREVIEW_LINK=1` ends General with a link and what it leads to.
 //! `PREVIEW_POLL=1` ends General with a poll of Ada's, this account.
 //! `PREVIEW_GIF=1` ends General with an animated picture.
+//! `PREVIEW_VIDEO=clip.mp4` ends General with that video.
 //! `PREVIEW_LONG=1` ends General with a very long message.
 //! `PREVIEW_PINS=1` pins two messages in General.
 //! `PREVIEW_CAMERA=30` joins a made-up call and shows 720p camera pictures at that rate, to
@@ -50,6 +52,7 @@ use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakeCore, FakePort};
 use photon_iced::app_lock::AppLockMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
+use photon_iced::accounts::AccountsMsg;
 use photon_iced::link_device::LinkMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Message, Shell};
@@ -105,6 +108,7 @@ fn with_avatar(summary: RoomSummary, mxc: &str) -> RoomSummary {
 }
 
 /// A square picture of soft rings in `colour`, so a picture is easy to tell from an initial.
+const VIDEO: &str = "mxc://example.org/clip";
 const GIF: &str = "mxc://example.org/ball";
 const GIF_SIDE: u32 = 160;
 
@@ -403,6 +407,21 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
+    let video = std::env::var_os("PREVIEW_VIDEO").map(|_| {
+        let mut item = message(34, "Linus", "");
+        if let ItemBody::Event(event) = &mut item.body {
+            event.content = ItemContent::Video {
+                name: "clip.mp4".to_owned(),
+                caption: Some("From this morning".to_owned()),
+                size: None,
+                media: photon_client::Media::plain(VIDEO),
+                width: Some(640),
+                height: Some(360),
+                length: None,
+            };
+        }
+        item
+    });
     let gif = std::env::var_os("PREVIEW_GIF").map(|_| {
         let mut item = message(33, "Linus", "");
         if let ItemBody::Event(event) = &mut item.body {
@@ -425,6 +444,7 @@ fn conversation() -> Vec<TimelineItem> {
         .chain(replies)
         .chain(poll)
         .chain(gif)
+        .chain(video)
         .chain(formatted)
         .chain(doubted.into_iter().flatten())
         .chain(linked)
@@ -721,11 +741,31 @@ fn camera_picture(step: u8) -> Option<I420Frame> {
     I420Frame::from_planes(1280, 720, &luma, &chroma, &chroma, 0)
 }
 
-fn main() -> iced::Result {
+fn main() -> std::process::ExitCode {
+    #[cfg(target_os = "linux")]
+    if let Some(ended) = photon_native::run_as_decoder_child() {
+        return ended;
+    }
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("the preview did not run: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> iced::Result {
     let client = client();
     client.set_media(GIF, ball_gif());
     for (mxc, colour) in AVATARS {
         client.set_media(mxc, avatar_bytes(colour));
+    }
+    if let Some(path) = std::env::var_os("PREVIEW_VIDEO") {
+        match std::fs::read(&path) {
+            Ok(file) => client.set_media(VIDEO, file),
+            Err(error) => eprintln!("the video was not read: {error}"),
+        }
     }
     client.set_page(
         LINK,
@@ -751,6 +791,9 @@ fn main() -> iced::Result {
     if std::env::var_os("PREVIEW_NEW_SESSION").is_some() {
         client.sign_in_elsewhere("BROWSER", Some("Element Web: Firefox"));
     }
+    if std::env::var_os("PREVIEW_ACCOUNTS").is_some() {
+        drop(client.clone().with_other_account("@ada:work.example.com"));
+    }
     if std::env::var_os("PREVIEW_KEYS").is_some() {
         client.set_encryption_status(photon_client::EncryptionStatus {
             recovery: photon_client::RecoveryStatus::Enabled,
@@ -765,6 +808,13 @@ fn main() -> iced::Result {
         && let Err(error) = camera_call(core.calls(), rate)
     {
         eprintln!("the preview camera did not start: {error}");
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let voice = photon_native::voice_player::SandboxedVoicePlayer::default();
+        core.use_video_player(Arc::new(
+            photon_native::video_player::SandboxedVideoPlayer::beside(&voice),
+        ));
     }
     core.use_lock_store(Arc::new(FakeSecretStore::default()));
     if std::env::var_os("PREVIEW_LOCK").is_some() {
@@ -795,6 +845,11 @@ fn main() -> iced::Result {
             .chain(
                 std::env::var_os("PREVIEW_OWN_CARD").map_or_else(Task::none, |_| {
                     Task::done(Message::OpenProfile(UserId::new(USER)))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_ACCOUNTS").map_or_else(Task::none, |_| {
+                    Task::done(Message::Accounts(AccountsMsg::Open))
                 }),
             )
             .chain(

@@ -65,6 +65,7 @@ use crate::jump_date::JumpDateArea;
 use crate::key_check::KeyCheckArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
+use crate::accounts::AccountsArea;
 use crate::link_device::LinkDeviceArea;
 use crate::link_warning::LinkWarning;
 use crate::past_calls::PastCallsArea;
@@ -86,6 +87,7 @@ use crate::space_rooms::SpaceRoomsArea;
 use crate::room_list::RoomListArea;
 use crate::search::SearchArea;
 use crate::send_files::SendFilesArea;
+use crate::remind::RemindArea;
 use crate::send_later::SendLaterArea;
 use crate::sessions::SessionsArea;
 use crate::settings::SettingsArea;
@@ -118,6 +120,7 @@ use crate::watch::WatchArea;
 #[derive(Debug)]
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub struct IcedFrontend {
+    pub(crate) accounts: AccountsArea,
     pub(crate) app_lock: AppLockArea,
     pub(crate) banner: BannerArea,
     pub(crate) call: CallArea,
@@ -164,6 +167,7 @@ pub struct IcedFrontend {
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
+    pub(crate) remind: RemindArea,
     pub(crate) report: ReportArea,
     pub(crate) ring_ask: RingAskArea,
     pub(crate) ringing: RingingArea,
@@ -229,6 +233,7 @@ impl IcedFrontend {
             key_check: KeyCheckArea::default(),
             keys: KeysArea::default(),
             leave: LeaveArea::default(),
+            accounts: AccountsArea::default(),
             link_device: LinkDeviceArea::default(),
             link_warning: LinkWarning::default(),
             members: MembersArea::default(),
@@ -253,6 +258,7 @@ impl IcedFrontend {
             screen_share: ShareArea::default(),
             search: SearchArea::default(),
             send_files: SendFilesArea::default(),
+            remind: RemindArea::default(),
             send_later: SendLaterArea::default(),
             sessions: SessionsArea::default(),
             settings: SettingsArea::default(),
@@ -371,7 +377,7 @@ impl IcedFrontend {
                 self.key_check.line(),
             ]
             .boxed(),
-            sign_in: self.sign_in.view(),
+            sign_in: self.sign_in.view(self.accounts.instead()),
             rail: (!self.rail.is_hidden()).then(|| self.rail.view(&self.pictures)),
             rooms: self.room_list.view(&self.pictures),
             // The command, emoji or mention list sits between the timeline and the composer it fills.
@@ -413,7 +419,7 @@ impl IcedFrontend {
                 self.call_view()
             } else {
                 let stage = column![
-                    self.screen_share.view(self.call.vm()),
+                    self.screen_share.view(self.call.vm(), self.call.video()),
                     // While a call is held the tiles take the stage's height, so the bar
                     // sits at its foot; out of a call it is a line under the composer.
                     iced::widget::container(self.call_view())
@@ -511,7 +517,8 @@ impl IcedFrontend {
         }
         let next = self.link_warning.card();
         let next = next.or_else(|| self.report.card());
-        if let Some(card) = next.or_else(|| self.polls.card()) {
+        let next = next.or_else(|| self.polls.card());
+        if let Some(card) = next.or_else(|| self.remind.card()) {
             return Some(card);
         }
         if let Some(card) = self.send_later.card(&self.room_list) {
@@ -564,6 +571,7 @@ impl IcedFrontend {
             .card(&self.pictures, &self.space_rooms)
             .or_else(|| self.link_device.card())
             .or_else(|| self.sessions.card())
+            .or_else(|| self.accounts.card())
             .or_else(|| self.profile.ignore.card())
             .or_else(|| self.app_lock.card())
             .or_else(|| self.profile.view(&self.pictures))
@@ -1037,6 +1045,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::CopyPermalink => control("timeline.copy_link"),
         UserAction::CopyRoomLink => control("room_menu.copy_link"),
         // Save in the action bar of a message with a picture or file.
+        UserAction::PlayVideo => control("timeline.play_video"),
         UserAction::PlayVoice => control("timeline.play_voice"),
         UserAction::RecordVoice => control("composer.record_voice"),
         UserAction::SaveFile => control("timeline.save_file"),
@@ -1063,6 +1072,12 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),
+        // A person's Volume button on their tile, then the button under its slider.
+        UserAction::AskToMute => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.ask_to_mute"),
+        ),
+        UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
         UserAction::SetCallTopic => control("call.topic"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
         UserAction::RecordCall => control("call_bar.record"),
@@ -1075,8 +1090,10 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::NextShareAudio => control("call_bar.share_audio"),
         UserAction::ShareSound => control("call_bar.share_sound"),
         UserAction::FollowActiveTab => control("call_bar.follow_tab"),
+        UserAction::PreviewShare => control("call.preview_share"),
         // Watch in the share prompt or on the person's tile.
         UserAction::WatchShare => control("call.watch_share"),
+        UserAction::DrawOnShare => control("call.draw_on_share"),
         // Retry on the tile of the person whose stream is paused.
         UserAction::RetryPausedMedia => control("call.retry_paused"),
         // A person's Volume button on their tile, then its slider.
@@ -1095,6 +1112,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AcceptSession => control("new_sessions.accept"),
         UserAction::RenameSession => control("sessions.rename"),
         // Show code… beside Link another device on the settings' account page.
+        UserAction::SwitchAccount => control("accounts.use"),
+        UserAction::AddAccount => control("accounts.add"),
         UserAction::LinkDevice => control("settings.link_device"),
         UserAction::EndSession => control("sessions.sign_out"),
         // Beside Password and email, and Close your account, on the same page.
@@ -1131,6 +1150,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SeeEdits => control("timeline.edited"),
         // View source in the message's action menu.
         UserAction::SaveMessage => control("timeline.save_for_later"),
+        // Remind me in the message's action menu, and in the saved messages.
+        UserAction::RemindMe => control("timeline.remind_me"),
         UserAction::ListSaved => control("room_list.saved"),
         UserAction::ViewSource => control("timeline.view_source"),
         // Read beside a text file in a message.
@@ -1227,6 +1248,7 @@ mod tests {
             participants: ["ana", "cy"]
                 .iter()
                 .map(|name| ParticipantRow {
+                    me: false,
                     user: photon_api::UserId::new(format!("@{name}:example.org")),
                     speaking: false,
                     microphone_muted: false,
@@ -1273,6 +1295,7 @@ mod tests {
             (UserAction::PickMention, control("composer.mention")),
             (UserAction::AttachFile, control("composer.attach")),
             (UserAction::PastePicture, control("composer.field")),
+            (UserAction::PlayVideo, control("timeline.play_video")),
             (UserAction::PlayVoice, control("timeline.play_voice")),
             (UserAction::RecordVoice, control("composer.record_voice")),
             (UserAction::TakeScreenshot, control("composer.screenshot")),
