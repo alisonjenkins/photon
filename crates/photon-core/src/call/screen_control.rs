@@ -6,7 +6,9 @@
 //! ([`photon_matrixrtc::screen_control`]), and is done here only while all of this holds:
 //!
 //! - it comes from the one device that was let, and names that permission;
-//! - a whole monitor is shared, in full and not paused, so that they see all they do;
+//! - a whole monitor is shared, in full and not paused, and the call is connected, so that
+//!   they see all they do;
+//! - Photon is not locked, as its user could not take it back then;
 //! - it is in order and not late: what was meant for a screen of some seconds ago is dropped.
 //!
 //! Keys and buttons they hold are let go of whenever anything ends or goes missing, so that
@@ -182,6 +184,8 @@ impl Host {
             }
             ControlWord::End => self.forget(from),
             ControlWord::Acts(acts) => match &mut self.hands {
+                // It is over with the next tick.
+                Some(_) if !can => tracing::debug!("dropped acts on a screen that is not shown"),
                 Some(hands) if hands.who == *from => hands.act(acts, now),
                 _ => tracing::warn!("dropped acts of somebody who may not control the screen"),
             },
@@ -772,6 +776,8 @@ mod tests {
             device_id: "PHONE".to_owned(),
             ..who("amy")
         };
+        host.heard(&who("amy"), &acts(7, 0, 0, &[A]), false, NOW);
+        assert_eq!(desktop.done(), [], "the screen is not shown");
         for (from, grant) in [(who("eve"), 7), (phone, 7), (who("amy"), 6)] {
             host.heard(&from, &acts(grant, 0, 0, &[A]), true, NOW);
             assert_eq!(desktop.done(), [], "{from:?} with {grant}");

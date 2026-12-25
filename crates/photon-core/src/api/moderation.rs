@@ -169,6 +169,14 @@ impl<P: RoomsPort + MessagesPort + Clone + Send + Sync + 'static> ModerationApi 
 }
 
 impl<P> Core<P> {
+    /// Tells whether the account now in use still is. What goes on for a while asks before each
+    /// request, which would otherwise go out as the next account.
+    fn session_lasts(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+        let timeouts = Arc::clone(&self.timeouts);
+        let session = timeouts.session();
+        move || timeouts.session() == session
+    }
+
     fn following(&self) -> Following {
         Following {
             timeouts: Arc::clone(&self.timeouts),
@@ -187,6 +195,9 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> Core<P> {
         let port = self.port.clone();
         Box::pin(async move {
             let _turn = following.timeouts.turn.lock().await;
+            if following.timeouts.session() != session {
+                return;
+            }
             let (room, user) = (confirmed.room.to_string(), confirmed.user.to_string());
             let changed = match port.moderate(room, user, moderation).await {
                 Ok(()) => port.timeouts().await,
@@ -219,9 +230,14 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> Core<P> {
         let port = self.port.clone();
         let shared = Arc::clone(&self.moderation);
         let members = Arc::clone(&self.members);
+        let lasts = self.session_lasts();
         Box::pin(async move {
             let user = &confirmed.user;
-            if let Err(failure) = settle(&port, &confirmed.room, user, &moderation, HERE).await {
+            let here = settle(&port, &confirmed.room, user, &moderation, HERE, &lasts).await;
+            if !lasts() {
+                return;
+            }
+            if let Err(failure) = here {
                 shared.ended(&confirmed, Some(failure));
                 return;
             }
@@ -229,7 +245,9 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> Core<P> {
             shared.done_here(&confirmed, &moderation);
             let mut failure = None;
             for room in rooms {
-                if let Err(refused) = settle(&port, &room, user, &moderation, ELSEWHERE).await {
+                if let Err(refused) =
+                    settle(&port, &room, user, &moderation, ELSEWHERE, &lasts).await
+                {
                     tracing::warn!(%room, "not done in this room");
                     failure = Some(refused);
                 }
@@ -239,14 +257,19 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> Core<P> {
     }
 }
 
-/// Ban `user` from `room` or lift the ban, unless that is how it is there already.
+/// Ban `user` from `room` or lift the ban, unless that is how it is there already, or the
+/// account that wanted it no longer `lasts`.
 async fn settle<P: RoomsPort + Sync>(
     port: &P,
     room: &RoomId,
     user: &UserId,
     moderation: &Moderation,
     operation: &'static str,
+    lasts: &(impl Fn() -> bool + Sync),
 ) -> Result<(), RoomsFailure> {
+    if !lasts() {
+        return Ok(());
+    }
     let powers = port
         .member_powers(room.to_string(), user.to_string())
         .await
@@ -257,7 +280,7 @@ async fn settle<P: RoomsPort + Sync>(
     } else {
         (banned, powers.may_ban)
     };
-    if settled {
+    if settled || !lasts() {
         return Ok(());
     }
     if !may {
@@ -298,9 +321,13 @@ impl<P: MessagesPort> Core<P> {
             })
             .collect();
         let shared = Arc::clone(&self.moderation);
+        let lasts = self.session_lasts();
         Box::pin(async move {
             let mut failure = None;
             for (asked, event) in asked {
+                if !lasts() {
+                    return;
+                }
                 match asked.await {
                     Ok(()) => shared.deleted(&confirmed, &event),
                     Err(error) => {

@@ -53,10 +53,35 @@ struct InHand<C> {
     run: Option<VoiceRun>,
 }
 
+impl<C: Clip> InHand<C> {
+    fn standing(&self) -> Standing {
+        match (self.shown.state, &self.clip) {
+            (VoiceState::Loading, _) => Standing::Loading,
+            (VoiceState::Failed, _) => Standing::Failed,
+            // Paused before it was here.
+            (_, None) => Standing::Elsewhere,
+            (state, Some(clip)) => Standing::Here {
+                playing: state == VoiceState::Playing,
+                at: self.shown.at,
+                length: clip.lasts(),
+            },
+        }
+    }
+}
+
 struct Held<C: Clip> {
     turns: u64,
     in_hand: Option<InHand<C>>,
     player: Option<Arc<C::Player>>,
+}
+
+impl<C: Clip> Held<C> {
+    fn standing(&self, key: &MediaKey) -> Standing {
+        self.in_hand
+            .as_ref()
+            .filter(|now| now.shown.key == *key)
+            .map_or(Standing::Elsewhere, InHand::standing)
+    }
 }
 
 impl<C: Clip> Default for Held<C> {
@@ -75,6 +100,20 @@ pub enum Asked {
     Done,
     /// Its file is wanted, for [`ClipInHand::fetched`] with this turn.
     Fetch(u64),
+}
+
+/// How one clip stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// Another is in hand, or none.
+    Elsewhere,
+    Loading,
+    Failed,
+    Here {
+        playing: bool,
+        at: Duration,
+        length: Duration,
+    },
 }
 
 /// The one voice message or video in hand, and what plays it.
@@ -171,6 +210,31 @@ impl<C: Clip> ClipInHand<C> {
         Self::start(this, turn);
     }
 
+    /// [`Self::fetched`], and it plays from `at`.
+    pub fn fetched_at(this: &Arc<Self>, turn: u64, clip: Option<C>, at: Duration) {
+        this.for_turn(turn, |in_hand| in_hand.shown.at = at);
+        Self::fetched(this, turn, clip);
+    }
+
+    /// [`Self::fetched`], but it waits at `at` until it is played.
+    pub fn fetched_paused(&self, turn: u64, clip: Option<C>, at: Duration) {
+        self.for_turn(turn, |in_hand| {
+            let Some(clip) = clip else {
+                in_hand.shown.state = VoiceState::Failed;
+                return;
+            };
+            in_hand.shown.length = Some(clip.lasts());
+            in_hand.shown.state = VoiceState::Paused;
+            in_hand.shown.at = at;
+            in_hand.clip = Some(clip);
+        });
+    }
+
+    /// How `key` stands.
+    pub fn standing(&self, key: &MediaKey) -> Standing {
+        self.held().standing(key)
+    }
+
     /// Change what is in hand, if it is still the one asked for in `turn`.
     fn for_turn(&self, turn: u64, change: impl FnOnce(&mut InHand<C>)) {
         self.change(|held| {
@@ -244,12 +308,30 @@ impl<C: Clip> ClipInHand<C> {
         });
     }
 
+    /// Pause `key`, if it is the one in hand, and move it to `at`.
+    pub fn pause_at(&self, key: &MediaKey, at: Duration) {
+        if self.standing(key) == Standing::Elsewhere {
+            return;
+        }
+        self.pause();
+        self.change(|held| {
+            if let Some(in_hand) = held.in_hand.as_mut().filter(|now| now.shown.key == *key) {
+                in_hand.shown.at = at;
+            }
+        });
+    }
+
     /// What is in hand, with its clip once that is here.
     pub fn now(&self) -> Option<(MediaKey, Option<C>)> {
         self.held()
             .in_hand
             .as_ref()
             .map(|in_hand| (in_hand.shown.key.clone(), in_hand.clip.clone()))
+    }
+
+    /// Stop `key`, if it is the one in hand, and hold none.
+    pub fn stop_only(&self, key: &MediaKey) {
+        self.change(|held| held.in_hand.take_if(|now| now.shown.key == *key));
     }
 
     /// Stop, and hold none.

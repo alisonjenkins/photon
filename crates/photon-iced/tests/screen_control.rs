@@ -273,6 +273,7 @@ fn the_sharer_is_asked_and_can_stop_them() {
             },
         );
         settle_shows(&mut shell, "alice asks to control your screen.");
+        settle_shows(&mut shell, "@alice:example.org");
         click(&mut shell, answer);
         settle_until(&mut shell, "the answer", |_| wanted(request.clone()));
     }

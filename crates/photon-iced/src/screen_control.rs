@@ -103,11 +103,19 @@ fn press(label: &str, message: Message) -> FocusableButton<'_, Message> {
     focusable_button(text(label).size(look::size::SMALL), message).padding([4, 10])
 }
 
+/// Who `user` is beyond doubt: people of two homeservers can have the same name.
+fn whole_id<'a>(user: &UserId) -> Element<'a, Message> {
+    text(user.to_string())
+        .size(look::size::SMALL)
+        .style(look::quiet_text)
+        .boxed()
+}
+
 fn controlled<'a>(user: &UserId) -> Element<'a, Message> {
     let words = format!("{} uses your mouse and keyboard.", fallback_name(user));
     let stop =
         press("Stop them", Message::CallBar(CallBarMsg::TakeBackControl)).style(look::primary);
-    column![text(words).size(look::size::BODY), stop]
+    column![text(words).size(look::size::BODY), whole_id(user), stop]
         .spacing(8)
         .boxed()
 }
@@ -123,6 +131,7 @@ fn asked<'a>(user: &UserId) -> Element<'a, Message> {
     .spacing(8);
     column![
         text(words).size(look::size::BODY),
+        whole_id(user),
         text(what).size(look::size::SMALL).style(look::quiet_text),
         buttons,
     ]

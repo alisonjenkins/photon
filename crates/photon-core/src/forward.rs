@@ -50,7 +50,8 @@ impl Card {
         ForwardVm {
             event: self.event.clone(),
             preview: Arc::clone(&self.preview),
-            rooms: found_rooms(rooms.rows, &self.query)
+            // In list order, so that no row moves from under the pointer as messages come in.
+            rooms: found_rooms(rooms.rows, &self.query, |_| ())
                 .into_iter()
                 .filter(|found| found.row.membership == Membership::Joined)
                 .map(|found| ForwardRoom {

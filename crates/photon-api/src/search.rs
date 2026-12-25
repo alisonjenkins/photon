@@ -174,8 +174,9 @@ pub trait SearchApi: Sized {
     /// Close the search and forget its results.
     fn close_search(&self);
 
-    /// Read older messages into the search's index, once a day, when nothing else is going on.
-    /// A GUI runs this once an account is signed in; it ends when signing out does.
+    /// Read older messages onto this device and into the search's index, once a day, when nothing
+    /// else is going on. A GUI runs this once an account is signed in; it ends when signing out
+    /// does, or when it is started again.
     fn index_messages(&self, session: &Session<SignedIn>) -> BoxFuture<()>;
 
     /// Look up how big the search's index is, for its settings page. The settings are about to

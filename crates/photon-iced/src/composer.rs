@@ -540,12 +540,15 @@ impl ComposerArea {
         })
     }
 
-    /// The field alone, known as `id`, for a window that has nothing but it to write with.
+    /// The field, known as `id`, and the Attach button, for a window that writes no other way.
     /// `suggesting` says a suggestion list is open above it and takes its keys.
     #[must_use]
     pub fn bare_view(&self, id: &'static str, suggesting: bool, hint: String) -> Element<'_, Message> {
+        let attach = tool(ATTACH, Message::Composer(ComposerMsg::Attach));
+        let field = row![self.field(id, suggesting, hint), attach];
         Column::new()
-            .push(self.field(id, suggesting, hint))
+            .extend(self.attachment().map(|file| attachment_line(file, false)))
+            .push(field.spacing(8).align_y(iced::Center).boxed())
             .extend(self.how_it_went())
             .spacing(4)
             .boxed()
@@ -593,7 +596,7 @@ impl ComposerArea {
             );
         }
         if let Some(attachment) = self.attachment() {
-            lines = lines.push(attachment_line(attachment));
+            lines = lines.push(attachment_line(attachment, true));
         }
         // Next to the field, which grows into its place: a second press then hits no other
         // button.
@@ -650,7 +653,9 @@ fn tool(label: &str, message: Message) -> Element<'_, Message> {
 }
 
 /// What waits to be sent before the text: its preview, its name, and what to do with it.
-fn attachment_line(attachment: &DraftAttachment) -> Element<'_, Message> {
+/// `in_main` says the main window shows it, where a picture can be drawn on; another window is
+/// narrow, so the name wraps there.
+fn attachment_line(attachment: &DraftAttachment, in_main: bool) -> Element<'_, Message> {
     let remove = Message::Composer(ComposerMsg::RemoveAttachment);
     let mut pill = Row::<Element<'_, Message>>::new()
         .spacing(8)
@@ -662,8 +667,10 @@ fn attachment_line(attachment: &DraftAttachment) -> Element<'_, Message> {
                 .boxed(),
         );
     }
-    pill = pill.push(text(attachment.label()).size(12).boxed());
-    if attachment.preview.is_some() {
+    let label = text(attachment.label()).size(12);
+    let label = if in_main { label } else { label.width(Length::Fill) };
+    pill = pill.push(label.boxed());
+    if in_main && attachment.preview.is_some() {
         pill = pill.push(picture_edit::edit_button());
     }
     if attachment.pasted_text().is_some() {

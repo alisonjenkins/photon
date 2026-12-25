@@ -305,7 +305,7 @@ const READ_MARKER: &str = "history-read";
 /// How long older messages are not read again for. New ones are indexed as they arrive.
 const READ_EVERY: Duration = Duration::from_hours(24);
 
-fn directory(store: &Path) -> PathBuf {
+pub(super) fn directory(store: &Path) -> PathBuf {
     store.join(DIRECTORY)
 }
 
@@ -387,11 +387,13 @@ fn size_of(directory: &Path) -> u64 {
 /// [`ClearIndexError`] when its files cannot be deleted.
 #[tracing::instrument(name = "search.clear_index", skip_all, fields(session_id = %signed_in.session_id))]
 pub async fn clear_index(signed_in: &SignedIn, store: &Path) -> Result<(), ClearIndexError> {
-    match std::fs::remove_file(directory(store).join(READ_MARKER)) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            return Err(ClearIndexError(error));
+    for marker in [directory(store).join(READ_MARKER), super::older::marker(store)] {
+        match std::fs::remove_file(marker) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(ClearIndexError(error));
+            }
+            _ => {}
         }
-        _ => {}
     }
     signed_in
         .client

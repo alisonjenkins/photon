@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use iced::Subscription;
 use iced::Task;
 use photon_api::DraftId;
 use photon_api::PhotonCore;
@@ -11,52 +12,72 @@ use photon_native::files::ChosenFile;
 use super::Held;
 use super::Message;
 use super::Shell;
+use crate::send_files;
+use crate::send_files::At;
 use crate::send_files::Place;
 use crate::send_files::ROOM_CHANGED;
+use crate::send_files::SendFilesArea;
 use crate::send_files::SendFilesMsg;
 
 impl<C: PhotonCore> Shell<C> {
-    pub(super) fn send_files(&mut self, message: SendFilesMsg) -> Task<Message> {
+    const fn files_at(&mut self, at: At) -> &mut SendFilesArea {
+        match at {
+            At::Main => &mut self.gui.send_files,
+            At::Thread => &mut self.gui.thread_window.files,
+        }
+    }
+
+    /// Files dropped on a window go where that window shows.
+    pub(super) fn dropped_files(&self) -> Subscription<Message> {
+        iced::event::listen_with(send_files::dropped)
+            .with(self.gui.thread_window.id())
+            .map(|(thread, (window, path))| {
+                let at = if thread == Some(window) { At::Thread } else { At::Main };
+                at.files(SendFilesMsg::Dropped(path))
+            })
+    }
+
+    pub(super) fn send_files(&mut self, at: At, message: SendFilesMsg) -> Task<Message> {
         match message {
             SendFilesMsg::Cancel => {
-                self.gui.send_files.close();
+                self.files_at(at).close();
                 Task::none()
             }
             SendFilesMsg::Caption(caption) => {
-                self.gui.send_files.write_caption(caption);
+                self.files_at(at).write_caption(caption);
                 Task::none()
             }
             SendFilesMsg::Chosen(chosen) => {
                 self.attachments.choose_ended();
-                self.look_at_files(chosen)
+                self.look_at_files(at, chosen)
             }
-            SendFilesMsg::Found(found) => self.look_at_files(found),
+            SendFilesMsg::Found(found) => self.look_at_files(at, found),
             SendFilesMsg::Dropped(path) => {
                 tracing::info!("a file was dropped");
-                self.look_at_files(Ok(vec![path]))
+                self.look_at_files(at, Ok(vec![path]))
             }
             SendFilesMsg::LookedAt(found) => {
-                if let Some(place) = self.files_go() {
-                    self.gui.send_files.add(place, found);
+                if let Some(place) = self.files_go(at) {
+                    self.files_at(at).add(place, found);
                 }
                 Task::none()
             }
-            SendFilesMsg::Remove(at) => {
-                self.gui.send_files.remove(at);
+            SendFilesMsg::Remove(row) => {
+                self.files_at(at).remove(row);
                 Task::none()
             }
             SendFilesMsg::Send => {
-                let first = self.gui.send_files.start();
-                first.map_or_else(Task::none, read_file)
+                let first = self.files_at(at).start();
+                first.map_or_else(Task::none, |path| read_file(at, path))
             }
             SendFilesMsg::Smaller(on) => {
-                self.gui.send_files.make_smaller(on);
+                self.files_at(at).make_smaller(on);
                 Task::none()
             }
-            SendFilesMsg::Read(Ok(file)) if self.gui.send_files.shrinks(&file) => {
-                self.shrink_file(file)
+            SendFilesMsg::Read(Ok(file)) if self.files_at(at).shrinks(&file) => {
+                self.shrink_file(at, file)
             }
-            SendFilesMsg::Read(Ok(file)) | SendFilesMsg::Shrunk(file) => self.send_read_file(file),
+            SendFilesMsg::Read(Ok(file)) | SendFilesMsg::Shrunk(file) => self.send_read_file(at, file),
             SendFilesMsg::Sent {
                 reply,
                 result: Ok(()),
@@ -66,25 +87,32 @@ impl<C: PhotonCore> Shell<C> {
                     self.core.reply_sent(&draft, &answered);
                     self.show_reply_of(&draft);
                 }
-                let next = self.gui.send_files.sent();
-                next.map_or_else(Task::none, read_file)
+                let next = self.files_at(at).sent();
+                next.map_or_else(Task::none, |path| read_file(at, path))
             }
             SendFilesMsg::Read(Err(why))
             | SendFilesMsg::Sent {
                 result: Err(why), ..
             } => {
                 tracing::warn!(%why, "file not sent");
-                self.gui.send_files.failed(why);
+                self.files_at(at).failed(why);
                 Task::none()
             }
         }
     }
 
-    /// Where files go now: the open room, or its open thread. `None` where nothing can be
-    /// written.
-    fn files_go(&mut self) -> Option<Place> {
+    /// Where files go now: the open room or its open thread, or the thread of the other window.
+    /// `None` where nothing can be written.
+    fn files_go(&mut self, at: At) -> Option<Place> {
         if !matches!(self.session, Held::SignedIn(_)) {
             return None;
+        }
+        if at == At::Thread {
+            let kept = self.core.kept_thread().snapshot();
+            return Some(Place {
+                room: kept.room.clone()?,
+                thread: Some(kept.root.clone()?),
+            });
         }
         self.gui.composer_area().draft()?;
         Some(Place {
@@ -94,8 +122,8 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Find out which of `files` can be sent, to put them on the card.
-    fn look_at_files(&mut self, files: Result<Vec<PathBuf>, String>) -> Task<Message> {
-        if self.files_go().is_none() {
+    fn look_at_files(&mut self, at: At, files: Result<Vec<PathBuf>, String>) -> Task<Message> {
+        if self.files_go(at).is_none() {
             tracing::debug!("files ignored: there is no room to send them to");
             return Task::none();
         }
@@ -104,7 +132,10 @@ impl<C: PhotonCore> Shell<C> {
             Ok(files) => files,
             Err(why) => {
                 tracing::warn!(%why, "no file attached");
-                self.gui.composer_area().fail(why);
+                match at {
+                    At::Main => self.gui.composer.fail(why),
+                    At::Thread => self.gui.thread_window.composer.fail(why),
+                }
                 return Task::none();
             }
         };
@@ -116,30 +147,34 @@ impl<C: PhotonCore> Shell<C> {
             }
             found
         };
-        Task::perform(look, |found| {
-            Message::SendFiles(SendFilesMsg::LookedAt(found))
+        Task::perform(look, move |found| {
+            at.files(SendFilesMsg::LookedAt(found))
         })
     }
 
     /// Make the picture just read smaller, and go on.
-    fn shrink_file(&self, file: ChosenFile) -> Task<Message> {
+    fn shrink_file(&self, at: At, file: ChosenFile) -> Task<Message> {
         let ChosenFile { filename, bytes } = file;
         Task::perform(
             self.core.smaller_picture(filename, bytes),
-            |(filename, bytes)| {
-                Message::SendFiles(SendFilesMsg::Shrunk(ChosenFile { filename, bytes }))
+            move |(filename, bytes)| {
+                at.files(SendFilesMsg::Shrunk(ChosenFile { filename, bytes }))
             },
         )
     }
 
     /// Send the file just read where the card said it goes.
-    fn send_read_file(&mut self, file: ChosenFile) -> Task<Message> {
-        let Some((place, caption)) = self.gui.send_files.next_goes() else {
+    fn send_read_file(&mut self, at: At, file: ChosenFile) -> Task<Message> {
+        let Some((place, caption)) = self.files_at(at).next_goes() else {
             return Task::none();
         };
-        // The core sends to the open room.
-        if self.files_go().is_none_or(|now| now.room != place.room) {
-            self.gui.send_files.failed(ROOM_CHANGED.to_owned());
+        // The core sends to the open room, and to the thread the other window keeps.
+        let stayed = self.files_go(at).is_some_and(|now| match at {
+            At::Main => now.room == place.room,
+            At::Thread => now == place,
+        });
+        if !stayed {
+            self.files_at(at).failed(ROOM_CHANGED.to_owned());
             return Task::none();
         }
         let Held::SignedIn(session) = &self.session else {
@@ -155,18 +190,19 @@ impl<C: PhotonCore> Shell<C> {
             }
             Some(_) => None,
         };
-        let send = self.core.send_file(
-            session,
-            FileToSend {
-                filename: file.filename,
-                bytes: file.bytes,
-                caption,
-                thread_root: place.thread,
-                in_reply_to: reply.as_ref().map(|(_, answered)| answered.clone()),
-            },
-        );
+        let file = FileToSend {
+            filename: file.filename,
+            bytes: file.bytes,
+            caption,
+            thread_root: place.thread,
+            in_reply_to: reply.as_ref().map(|(_, answered)| answered.clone()),
+        };
+        let send = match at {
+            At::Main => self.core.send_file(session, file),
+            At::Thread => self.core.send_file_to_kept_thread(session, file),
+        };
         Task::perform(send, move |sent| {
-            Message::SendFiles(SendFilesMsg::Sent {
+            at.files(SendFilesMsg::Sent {
                 reply,
                 result: sent.map_err(|error| error.to_string()),
             })
@@ -174,10 +210,10 @@ impl<C: PhotonCore> Shell<C> {
     }
 }
 
-fn read_file(path: PathBuf) -> Task<Message> {
+fn read_file(at: At, path: PathBuf) -> Task<Message> {
     let read = async move {
         let file = photon_native::files::read_file(path).await;
         file.map_err(|error| error.to_string())
     };
-    Task::perform(read, |file| Message::SendFiles(SendFilesMsg::Read(file)))
+    Task::perform(read, move |file| at.files(SendFilesMsg::Read(file)))
 }

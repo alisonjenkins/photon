@@ -7,6 +7,7 @@ mod support;
 
 use std::sync::Arc;
 
+use photon_api::app_lock::{AppLockApi as _, PinChange, PinEntry};
 use photon_api::calls::{
     Call, CallApi, CallDevice, CallFailure, CallStatus, CallVm, DeviceKind, Idle, JoinFailed, Joined,
 };
@@ -14,16 +15,18 @@ use photon_api::contract::calls::{CallSubject, calls_contract};
 use photon_api::contract::share::{ShareSubject, share_contract};
 use photon_api::frames::FrameTarget;
 use photon_api::ringing::CallKind;
-use photon_api::session::{BoxFuture, Session, SignedIn};
+use photon_api::session::{BoxFuture, Password, Session, SignedIn};
 use photon_api::share::{RemoteShareVm, ShareApi};
 use photon_api::share::ShareSoundVm;
 use photon_api::share_cut::SharePart;
 use photon_api::share_zoom::Point;
 use photon_api::{Observable, RoomId, UserId, Volume};
+use photon_core::call::screen_control::ControlRequest;
 use photon_core::call::state::CallError;
 use photon_core::{
     FAKE_CAMERAS, FAKE_MICROPHONES, FAKE_SHARE_AUDIO, FakeCallCommand, FakeCore, FakePort,
 };
+use photon_platform::fake::FakeSecretStore;
 use support::{block_on, settle, signed_in_call_core};
 
 struct Fake {
@@ -278,6 +281,29 @@ fn the_port_hears_each_share_command_in_order() {
             FakeCallCommand::ShareStream,
         ]
     );
+}
+
+#[test]
+fn locking_photon_takes_back_the_mouse_and_keyboard() {
+    let (core, port, session) = signed_in_call_core();
+    let room = RoomId::new("!room:example.org");
+    let _joined = block_on(core.join(&session, core.idle_call(), room, CallKind::Video))
+        .expect("the fake call joins");
+    core.use_lock_store(Arc::new(FakeSecretStore::default()));
+    core.ask_pin(PinChange::Set);
+    let entry = PinEntry {
+        current: Password::new(String::new()),
+        new: Password::new("2468".to_owned()),
+        repeat: Password::new("2468".to_owned()),
+    };
+    block_on(core.save_pin(entry).expect("the PIN is taken"));
+    settle();
+    let taken = FakeCallCommand::ControlScreen(ControlRequest::TakeBack);
+    assert!(!port.call_commands().contains(&taken));
+
+    assert!(core.lock_app());
+    settle();
+    assert!(port.call_commands().contains(&taken));
 }
 
 #[test]

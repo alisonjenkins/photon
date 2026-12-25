@@ -7,6 +7,7 @@ mod support;
 use photon_api::RoomId;
 use photon_api::navigation::NavigationApi;
 use photon_api::navigation::RoomFilter;
+use photon_api::room_menu::DropAt;
 use photon_api::room_menu::OWN_SECTION_MAX_CHARS;
 use photon_api::room_menu::RoomMenuApi;
 use photon_api::room_menu::RoomMenuVm;
@@ -315,4 +316,35 @@ fn favourites_are_put_in_order_by_hand_and_stay_in_it() {
     core.open_room_menu(&RoomId::new(TEAM));
     let shown = menu(&core).expect("the menu is open");
     assert!(!shown.may_move_up && !shown.may_move_down);
+}
+
+#[test]
+fn a_favourite_is_dragged_to_its_place_with_no_menu_open() {
+    let (core, session, client) = listed();
+    for room in [GAMES, PLANS, TEAM] {
+        tag(&core, &session, room, RoomTag::Favourite);
+    }
+    let favourites = |rooms: [&str; 3]| {
+        let rooms = rooms.map(ToOwned::to_owned).to_vec();
+        headings(&core).contains(&("Favourites".to_owned(), rooms))
+    };
+    let drag = |room: &str, onto: &str, at| {
+        core.drop_room(&session, &RoomId::new(room), &RoomId::new(onto), at)
+    };
+    assert!(favourites([GAMES, PLANS, TEAM]));
+
+    let first = drag(TEAM, GAMES, DropAt::Above).expect("it asks");
+    assert!(drag(PLANS, GAMES, DropAt::Above).is_none(), "two drags at once");
+    assert_eq!(block_on(first), Ok(()));
+    core.poll_room_list(&session);
+    assert!(favourites([TEAM, GAMES, PLANS]));
+    assert!(drag(TEAM, GAMES, DropAt::Above).is_none(), "it is there");
+
+    client.fail_next(Operation::TagRoom, "refused");
+    let refused = drag(TEAM, PLANS, DropAt::Below).expect("it asks");
+    assert!(block_on(refused).is_err());
+    assert!(favourites([TEAM, GAMES, PLANS]));
+
+    tag(&core, &session, PLANS, RoomTag::None);
+    assert!(drag(TEAM, PLANS, DropAt::Below).is_none(), "another heading");
 }

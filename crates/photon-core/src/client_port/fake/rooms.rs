@@ -17,6 +17,7 @@ use photon_client::Inviter;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
+use photon_client::RoomGroups;
 use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::Reacted;
@@ -185,6 +186,37 @@ impl RoomsPort for FakePort {
                 .end_due_timeouts(now)
                 .await
                 .map_err(|error| map_error("Ending a timeout", error))
+        })
+    }
+
+    fn room_groups(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomGroups, ClientPortError>> {
+        self.log_request("room_groups");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .room_groups(&room_id)
+                .await
+                .map_err(|error| map_error("Reading the room's groups", error))
+        })
+    }
+
+    fn set_in_group(
+        &self,
+        room_id: String,
+        user_id: String,
+        name: String,
+        within: bool,
+    ) -> BoxFuture<'static, Result<RoomGroups, ClientPortError>> {
+        self.log_request("set_in_group");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_in_group(&room_id, &user_id, &name, within)
+                .await
+                .map_err(|error| map_error("Changing the group", error))
         })
     }
 

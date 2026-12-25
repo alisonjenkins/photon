@@ -16,12 +16,14 @@ use crate::session::{BoxFuture, Session, SignedIn};
 use crate::timeline::{FileToSend, OutgoingMessage};
 use crate::{DraftId, EventId, RoomId, UserId};
 
-/// What a mention means: one person, everyone in the room (`@room`), or another room, which is
-/// linked and notifies nobody.
+/// What a mention means: one person, everyone in the room (`@room`), the people of one of its
+/// groups ([`crate::groups`]), or another room, which is linked and notifies nobody.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum MentionTarget {
     User(UserId),
     Room,
+    /// Without this user, whom their own message does not notify.
+    Group(Arc<[UserId]>),
     OtherRoom(RoomId),
 }
 
@@ -179,7 +181,7 @@ pub const ROOM_MENTION: &str = "@room";
 pub struct MentionCandidate {
     pub target: MentionTarget,
     /// Their display name, or their user id when they have none or share it with another
-    /// member. For the whole room, [`ROOM_MENTION`]. For another room, `#` and its name.
+    /// member. For the whole room, [`ROOM_MENTION`]. For a group, `@` and its name. For another room, `#` and its name.
     pub name: Arc<str>,
     /// Their picture's `mxc://` URI, if they set one.
     pub avatar: Option<Arc<str>>,
