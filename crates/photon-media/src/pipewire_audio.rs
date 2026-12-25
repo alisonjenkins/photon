@@ -70,6 +70,8 @@ struct Target {
     kind: AudioSourceKind,
     /// The name of the sink to pick then; the default one without it.
     sink: Option<String>,
+    /// The most to hand over at once, as `PipeWire` writes it, for a listener in a hurry.
+    latency: Option<&'static str>,
 }
 
 /// Negotiated format, shared between the format callback and the process callback.
@@ -132,6 +134,9 @@ impl PipewireAudioCapture {
             node_id: libspa::sys::SPA_ID_INVALID,
             kind: AudioSourceKind::SinkMonitor,
             sink: sink.map(ToOwned::to_owned),
+            // 21 ms. The echo canceller loses its place when much more comes in one go, and
+            // less would have the whole sound server work more often.
+            latency: Some("1024/48000"),
         };
         Self::start_on(target, EventCounter::default())
     }
@@ -151,6 +156,7 @@ impl PipewireAudioCapture {
             node_id,
             kind,
             sink: None,
+            latency: None,
         };
         Self::start_on(target, overruns)
     }
@@ -276,6 +282,9 @@ fn run_stream(
     let mut props = capture_props(target.kind);
     if let Some(sink) = &target.sink {
         props.insert("target.object", sink.as_str());
+    }
+    if let Some(latency) = target.latency {
+        props.insert(*pipewire::keys::NODE_LATENCY, latency);
     }
     let stream = match pipewire::stream::StreamRc::new(core, "photon-audio-capture", props) {
         Ok(s) => s,
