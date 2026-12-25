@@ -44,11 +44,11 @@ pub const CLOSE: &str = "Close search";
 /// The button at the top of the room list that lists what mentions the user.
 pub const MENTIONS: &str = "Mentions";
 /// The button over the user's mentions that lists them.
-pub const TO_ME: &str = "Mentions of you";
+pub const TO_ME: &str = "Mentions";
 /// The button beside it that lists the reactions to the user's messages.
-pub const REACTIONS: &str = "Reactions to you";
+pub const REACTIONS: &str = "Reactions";
 /// The button beside those that lists the answers to the user's messages.
-pub const REPLIES: &str = "Replies to you";
+pub const REPLIES: &str = "Replies";
 
 /// Something on the search page.
 #[derive(Debug, Clone, PartialEq, Eq)]
