@@ -2491,8 +2491,9 @@ impl<C: PhotonCore> Shell<C> {
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         if self.is_covered() {
-            // Over the sky, not the user's own picture, which may be nobody else's business.
-            return iced::widget::stack![crate::backdrop::behind(None, look::has_sky(&self.theme)), self.cover()].boxed();
+            // Not over the user's own picture, which may be nobody else's business.
+            let behind = crate::backdrop::behind(None, look::has_sky(&self.theme));
+            return iced::widget::stack![behind, self.cover()].boxed();
         }
         let mut lines = iced::widget::Column::<Element<'_, Message>>::new()
             .spacing(GAP)

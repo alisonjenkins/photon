@@ -1030,7 +1030,7 @@ impl Stage {
             StageMsg::ToggleMenu(user.clone()),
         )
         .padding(6)
-        .style(look::over_video_button);
+        .style(look::over_video);
         let corner = container(container(speaker).id(VOLUME_BUTTON))
             .align_right(Length::Fill)
             .padding(CORNER);

@@ -30,6 +30,7 @@ use photon_api::voice_messages::VoiceState;
 use photon_api::voice_messages::clock;
 
 use crate::focusable_button::focusable_button;
+use crate::icons;
 use crate::icons::Icon;
 use crate::icons::tinted;
 use crate::image_viewer::fit_within;
@@ -155,11 +156,11 @@ impl VideosArea {
         let shown = if goes {
             under
         } else {
-            let play = focusable_button(tinted(Icon::Play, 28.0, look::main), send(VideoMsg::Play(key.clone())))
-                .padding(14)
-                .style(look::secondary);
             // Seen on a picture of any colour.
-            let play = container(play).style(look::over_video);
+            let play = icons::icon(Icon::Play, 28.0, look::TEXT);
+            let play = focusable_button(play, send(VideoMsg::Play(key.clone())))
+                .padding(14)
+                .style(look::over_video);
             stack![under, container(play).center(Fill)]
                 .width(area.width)
                 .height(area.height)
