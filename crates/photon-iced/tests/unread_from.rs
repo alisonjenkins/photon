@@ -54,7 +54,7 @@ fn a_key_marks_the_open_room_read_again() {
     click(&mut shell, UNREAD_FROM);
     let read = client.receipts_sent(GENERAL);
     let keys = Message::Pressed(Pressed {
-        key: Key::L,
+        key: Key::Y,
         modifiers: Modifiers::COMMAND | Modifiers::SHIFT,
     });
     send(&mut shell, keys);

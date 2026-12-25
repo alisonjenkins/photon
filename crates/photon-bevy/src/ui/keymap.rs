@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn every_default_label_is_pinned() {
         use Shortcut as S;
-        let expected: [(Shortcut, &str, &str); 31] = [
+        let expected: [(Shortcut, &str, &str); 32] = [
             (S::QuickSwitcher, "Ctrl+K", "\u{2318}K"),
             (S::PreviousRoom, "Alt+\u{2191}", "\u{2325}\u{2191}"),
             (S::NextRoom, "Alt+\u{2193}", "\u{2325}\u{2193}"),
@@ -312,7 +312,7 @@ mod tests {
                 "Ctrl+Alt+Shift+\u{2193}",
                 "\u{2325}\u{21e7}\u{2318}\u{2193}",
             ),
-            (S::MarkRoomRead, "Ctrl+Shift+L", "\u{21e7}\u{2318}L"),
+            (S::MarkRoomRead, "Ctrl+Shift+Y", "\u{21e7}\u{2318}Y"),
             (S::RoomBack, "Alt+\u{2190}", "\u{2325}\u{2190}"),
             (S::RoomForward, "Alt+\u{2192}", "\u{2325}\u{2192}"),
             (S::ShortcutsHelp, "Ctrl+/", "\u{2318}/"),
@@ -341,6 +341,7 @@ mod tests {
                 "\u{2325}\u{21e7}\u{2318}V",
             ),
             (S::Recovery, "Ctrl+Alt+Shift+R", "\u{2325}\u{21e7}\u{2318}R"),
+            (S::LockApp, "Ctrl+Shift+L", "\u{21e7}\u{2318}L"),
             (S::SignOut, "Ctrl+Alt+Shift+O", "\u{2325}\u{21e7}\u{2318}O"),
             (
                 S::SaveDiagnostics,
