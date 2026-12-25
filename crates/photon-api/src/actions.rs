@@ -273,6 +273,8 @@ user_actions! {
     FollowActiveTab,
     /// Show or fold the chat in a call.
     ToggleWatchChat,
+    /// Look at another person's shared screen before watching it, or stop.
+    PreviewShare,
     /// Watch another person's shared screen, or stop.
     WatchShare,
     /// Draw on a shared screen, or point at a place on it, for everybody who watches.
