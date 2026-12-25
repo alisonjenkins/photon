@@ -272,8 +272,12 @@ mod files {
         let headers = [&vorbis[0][..], &vorbis[2]].concat();
         let vorbis = vorbis[3..].iter().map(|packet| led_by(&headers, packet)).collect();
         let flac = include_bytes!("../../photon-core/tests/data/song.flac");
-        // Behind the stream information lies one more part, and then the packets.
-        let sound = 46 + usize::from(u16::from_be_bytes([flac[44], flac[45]]));
+        // Behind the stream information lie more parts, up to the one marked as last.
+        let mut sound = 42;
+        while flac[sound] & 0x80 == 0 {
+            sound += 4 + usize::from(u16::from_be_bytes([flac[sound + 2], flac[sound + 3]]));
+        }
+        sound += 4 + usize::from(u16::from_be_bytes([flac[sound + 2], flac[sound + 3]]));
         let flac = vec![led_by(&flac[8..42], &flac[sound..])];
         for (codec, packets) in [(TrackCodec::Flac, flac), (TrackCodec::Vorbis, vorbis)] {
             let mut decoder = decoders().file_sound(codec);
@@ -286,9 +290,9 @@ mod files {
             }
             assert!(heard.len() >= 2_048, "{codec:?}");
             assert!(heard.chunks_exact(2).all(|pair| pair[0].to_bits() == pair[1].to_bits()));
-            // The tone was made at an eighth of the loudest.
+            // The tone was made at an eighth of the loudest, shared by both sides.
             let loudest = heard.iter().copied().fold(0.0, f32::max);
-            assert!((0.11..0.14).contains(&loudest), "{codec:?} {loudest}");
+            assert!((0.08..0.1).contains(&loudest), "{codec:?} {loudest}");
         }
     }
 }
