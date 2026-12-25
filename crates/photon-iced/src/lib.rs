@@ -111,6 +111,7 @@ pub mod sessions;
 pub mod settings;
 pub mod share;
 pub mod share_marks;
+pub mod share_presenter;
 pub mod share_sound;
 pub mod share_camera;
 pub mod share_part;
