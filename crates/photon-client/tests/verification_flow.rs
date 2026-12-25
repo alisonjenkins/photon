@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use photon_client::verification::{
-    IncomingRequests, VerificationHandle, VerificationState, incoming_requests,
+    IncomingRequests, StateStream, VerificationHandle, VerificationState, incoming_requests,
 };
 use photon_client::{CorrelationId, VerificationError};
 use futures_util::StreamExt;
@@ -268,9 +268,6 @@ async fn emoji_verification_runs_to_done_on_both_sides() {
     );
     pair.settle().await;
 
-    bob.accept().await.expect("bob accepts the emoji");
-    pair.settle().await;
-
     let (alice_sees, bob_sees) = (now(&alice).await, now(&bob).await);
     assert!(
         matches!(&alice_sees, VerificationState::ShowingEmoji(e) if e.len() == 7),
@@ -287,13 +284,57 @@ async fn emoji_verification_runs_to_done_on_both_sides() {
     assert_eq!(now(&bob).await, VerificationState::Done);
 }
 
+/// The emoji `states` comes to show.
+async fn emoji(states: &mut StateStream) -> Vec<(String, String)> {
+    let found = tokio::time::timeout(WAIT, async {
+        while let Some(state) = states.next().await {
+            match state {
+                VerificationState::ShowingEmoji(emoji) => return emoji,
+                VerificationState::Cancelled { .. } => panic!("cancelled: {state:?}"),
+                _ => {}
+            }
+        }
+        panic!("the flow ended with no emoji");
+    });
+    found.await.expect("emoji within the timeout")
+}
+
+#[tokio::test]
+async fn both_sides_may_start_the_comparison_at_once() {
+    let mut pair = Pair::new().await;
+    let (alice, bob) = pair.ready().await;
+    // As the app does: one stream each, followed from before the press.
+    let (mut alice_states, mut bob_states) = (alice.states(), bob.states());
+    let (_, _) = (alice_states.next().await, bob_states.next().await);
+
+    alice.start_sas().await.expect("alice starts");
+    bob.start_sas().await.expect("bob starts");
+    assert_eq!(alice_states.next().await, Some(VerificationState::Waiting));
+    assert_eq!(bob_states.next().await, Some(VerificationState::Waiting));
+    pair.settle().await;
+
+    assert_eq!(emoji(&mut alice_states).await, emoji(&mut bob_states).await);
+}
+
+#[tokio::test]
+async fn pressing_compare_just_after_the_other_side_joins_theirs() {
+    let mut pair = Pair::new().await;
+    let (alice, bob) = pair.ready().await;
+    let (mut alice_states, mut bob_states) = (alice.states(), bob.states());
+
+    alice.start_sas().await.expect("alice starts");
+    pair.settle().await;
+    bob.start_sas().await.expect("bob presses it too");
+    pair.settle().await;
+
+    assert_eq!(emoji(&mut alice_states).await, emoji(&mut bob_states).await);
+}
+
 #[tokio::test]
 async fn mismatching_emoji_cancels_the_flow_for_us() {
     let mut pair = Pair::new().await;
     let (alice, bob) = pair.ready().await;
     alice.start_sas().await.expect("start sas");
-    pair.settle().await;
-    bob.accept().await.expect("bob accepts the emoji");
     pair.settle().await;
     let before = now(&alice).await;
     assert!(

@@ -358,6 +358,16 @@ fn a_verified_session_is_named_as_this_one() {
 }
 
 #[test]
+fn a_request_from_another_session_reads_as_a_sentence() {
+    let mut vm = incoming(VerificationState::Requested);
+    if let Some(session) = vm.verification.session.as_mut() {
+        session.is_self = true;
+    }
+    let (lines, _) = photon_iced::encryption::verification_view(&vm, None);
+    assert_eq!(lines, ["Your other session wants to verify with you."]);
+}
+
+#[test]
 fn a_cancelled_verification_says_why_and_offers_another() {
     let (lines, actions) = photon_iced::encryption::verification_view(
         &incoming(VerificationState::Cancelled {
