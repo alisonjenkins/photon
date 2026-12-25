@@ -108,6 +108,7 @@ use crate::text_file::file_line;
 use crate::transfers;
 use crate::trust;
 use crate::thread_list::ThreadListMsg;
+use crate::thread_window;
 use crate::typing::typing_view;
 use crate::unreadable;
 use crate::unsent;
@@ -1004,14 +1005,8 @@ impl TimelineArea {
         with_keys(button, &self.keys, Action::SearchMessages)
     }
 
-    /// The open room, with `pictures` for its message pictures and `say` for its words.
-    #[must_use]
-    pub fn view<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Element<'a, Message> {
-        let vm = &self.timeline;
-        if vm.room.is_none() {
-            return text("Pick a room.").boxed();
-        }
-let look = Look {
+    fn look<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Look<'a> {
+        Look {
             pictures,
             pins: &self.pins,
             aloud: &self.aloud,
@@ -1022,7 +1017,44 @@ let look = Look {
             compact: self.compact,
             names: self.names,
             shift: self.shift,
-        };
+        }
+    }
+
+    /// The open thread by itself, for a window of its own. What plays, and how messages look,
+    /// is as in `main`, the main window's timeline.
+    #[must_use]
+    pub fn alone<'a>(
+        &'a self,
+        main: &'a Self,
+        pictures: &'a Pictures,
+        say: Words,
+    ) -> Element<'a, Message> {
+        let lines = Column::<Element<'_, Message>>::new()
+            .spacing(6)
+            .extend(self.thread.failure.map(|failure| text(failure.to_string()).boxed()));
+        let look = main.look(pictures, say);
+        let lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, false, look);
+        scrollable(lines)
+            .id("thread_window.rows")
+            .height(iced::Length::Fill)
+            .anchor_bottom()
+            .boxed()
+    }
+
+    /// The room shown.
+    #[must_use]
+    pub const fn room(&self) -> Option<&RoomId> {
+        self.timeline.room.as_ref()
+    }
+
+    /// The open room, with `pictures` for its message pictures and `say` for its words.
+    #[must_use]
+    pub fn view<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Element<'a, Message> {
+        let vm = &self.timeline;
+        if vm.room.is_none() {
+            return text("Pick a room.").boxed();
+        }
+        let look = self.look(pictures, say);
         if self.thread_root().is_some() {
             return self.thread_view(look);
         }
@@ -1109,6 +1141,11 @@ let look = Look {
         Some(container(line).center_x(iced::Length::Fill).boxed())
     }
 
+    /// Whether the open thread can move to a window of its own: once its messages are here.
+    const fn can_move(&self) -> bool {
+        !self.thread.loading && self.thread.failure.is_none()
+    }
+
     /// The open thread: a way back, then its root and replies.
     fn thread_view<'a>(&'a self, look: Look<'a>) -> Element<'a, Message> {
         let back = Message::Timeline(TimelineMsg::CloseThread);
@@ -1118,6 +1155,7 @@ let look = Look {
                 focusable_button(text(CLOSE_THREAD).size(look::size::SMALL), back)
                     .style(look::ghost)
             ]
+            .extend(self.can_move().then(thread_window::opener).flatten())
             .spacing(8)
         ]
         .spacing(6);

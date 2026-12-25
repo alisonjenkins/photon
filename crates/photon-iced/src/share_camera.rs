@@ -36,7 +36,7 @@ pub fn menu<'a>(call: &CallVm, pictures: Element<'a, Message>) -> Element<'a, Me
     }
     let title = text("Another camera")
         .size(look::size::CAPTION)
-        .color(look::TEXT_3);
+        .style(look::faint_text);
     let cameras = call
         .share_cameras
         .iter()

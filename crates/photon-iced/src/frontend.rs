@@ -108,6 +108,7 @@ use crate::switcher::SwitcherArea;
 use crate::text_file::TextFileArea;
 use crate::tile_chrome::Faces;
 use crate::thread_list::ThreadListArea;
+use crate::thread_window::ThreadWindowArea;
 use crate::timeline::TimelineArea;
 use crate::voice::CameraEffectsArea;
 use crate::voice::VoiceArea;
@@ -197,6 +198,8 @@ pub struct IcedFrontend {
     pub(crate) switcher: SwitcherArea,
     pub(crate) text_file: TextFileArea,
     pub(crate) thread_list: ThreadListArea,
+    /// The thread that has a window of its own.
+    pub(crate) thread_window: ThreadWindowArea,
     pub(crate) timeline: TimelineArea,
     /// The picture viewer card; part of the timeline, so no area of its own.
     pub(crate) viewer: ViewerArea,
@@ -274,6 +277,7 @@ impl IcedFrontend {
             switcher: SwitcherArea::default(),
             text_file: TextFileArea::default(),
             thread_list: ThreadListArea::default(),
+            thread_window: ThreadWindowArea::default(),
             timeline: TimelineArea::default(),
             viewer: ViewerArea::new(S::text),
             voice: VoiceArea::default(),
@@ -363,6 +367,19 @@ impl IcedFrontend {
             self.voice.shown(),
             self.keymap.keymap(),
         )
+    }
+
+    /// The thread that has a window of its own, and its window.
+    #[must_use]
+    pub const fn thread_window(&self) -> &ThreadWindowArea {
+        &self.thread_window
+    }
+
+    /// What the thread's own window shows.
+    #[must_use]
+    pub fn thread_window_view(&self) -> Element<'_, Message> {
+        self.thread_window
+            .view(&self.timeline, &self.pictures, self.say)
     }
 
     /// Every built area, from the latest view-models it was shown.
@@ -613,6 +630,7 @@ impl IcedFrontend {
     #[must_use]
     pub fn wanted_pictures(&self) -> Vec<Wanted> {
         let mut wanted = self.timeline.wanted_pictures();
+        wanted.extend(self.thread_window.timeline.wanted_pictures());
         wanted.extend(self.switcher.wanted_pictures());
         wanted.extend(self.viewer.wanted());
         wanted.extend(self.rail.wanted_pictures());

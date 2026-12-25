@@ -3,6 +3,7 @@
 use std::fmt;
 
 use crate::RoomId;
+use crate::keeping::KeepFor;
 use crate::moderation::RoomRole;
 use crate::room_access::{JoinChoice, WhoReads};
 use crate::room_rules::RoomAction;
@@ -27,6 +28,8 @@ pub struct RoomEditPowers {
     /// The addresses it goes by, and its place in the public room list
     /// ([`crate::addresses`]).
     pub addresses: bool,
+    /// How long messages last.
+    pub keeps: bool,
 }
 
 impl RoomEditPowers {
@@ -40,6 +43,7 @@ impl RoomEditPowers {
             RoomEdit::Joins(_) | RoomEdit::JoinsFrom(_) => self.joins,
             RoomEdit::Reads(_) => self.reads,
             RoomEdit::Needs(..) => self.rules,
+            RoomEdit::Keeps(_) => self.keeps,
         }
     }
 }
@@ -63,10 +67,13 @@ pub enum RoomEdit {
     Reads(WhoReads),
     /// Which role this action needs.
     Needs(RoomAction, RoomRole),
+    /// How long messages last, also those already sent.
+    Keeps(KeepFor),
 }
 
 impl RoomEdit {
-    /// What to tell the user before an edit that lets strangers in; `None` for any other.
+    /// What to tell the user before an edit that lets strangers in or deletes messages; `None`
+    /// for any other.
     #[must_use]
     pub const fn warning(&self) -> Option<&'static str> {
         match self {
@@ -75,6 +82,10 @@ impl RoomEdit {
             }
             Self::Reads(WhoReads::Anyone) => Some(
                 "Anyone will be able to read messages sent from now on, without joining.",
+            ),
+            Self::Keeps(KeepFor::Always) => None,
+            Self::Keeps(_) => Some(
+                "The homeserver will delete every message older than this for everyone, also those already sent. You cannot undo that. Other homeservers and people's devices may keep their copies.",
             ),
             _ => None,
         }
@@ -93,6 +104,7 @@ impl fmt::Debug for RoomEdit {
             Self::JoinsFrom(_) => "JoinsFrom",
             Self::Reads(_) => "Reads",
             Self::Needs(..) => "Needs",
+            Self::Keeps(_) => "Keeps",
         })
     }
 }
@@ -151,53 +163,62 @@ mod tests {
             RoomEdit::Joins(JoinChoice::Invited),
             RoomEdit::Reads(WhoReads::Members),
             RoomEdit::Needs(RoomAction::Ban, RoomRole::Admin),
+            RoomEdit::Keeps(KeepFor::Day),
         ];
         let allowed = |powers: RoomEditPowers| edits.clone().map(|edit| powers.allows(&edit));
         let none = RoomEditPowers::default();
-        assert_eq!(allowed(none), [false; 7]);
+        assert_eq!(allowed(none), [false; 8]);
         assert_eq!(
             allowed(RoomEditPowers { name: true, ..none }),
-            [true, false, false, false, false, false, false]
+            [true, false, false, false, false, false, false, false]
         );
         assert_eq!(
             allowed(RoomEditPowers {
                 topic: true,
                 ..none
             }),
-            [false, true, false, false, false, false, false]
+            [false, true, false, false, false, false, false, false]
         );
         assert_eq!(
             allowed(RoomEditPowers {
                 picture: true,
                 ..none
             }),
-            [false, false, true, true, false, false, false]
+            [false, false, true, true, false, false, false, false]
         );
         assert_eq!(
             allowed(RoomEditPowers {
                 joins: true,
                 ..none
             }),
-            [false, false, false, false, true, false, false]
+            [false, false, false, false, true, false, false, false]
         );
         assert_eq!(
             allowed(RoomEditPowers {
                 reads: true,
                 ..none
             }),
-            [false, false, false, false, false, true, false]
+            [false, false, false, false, false, true, false, false]
         );
         assert_eq!(
             allowed(RoomEditPowers {
                 rules: true,
                 ..none
             }),
-            [false, false, false, false, false, false, true]
+            [false, false, false, false, false, false, true, false]
+        );
+        assert_eq!(
+            allowed(RoomEditPowers {
+                keeps: true,
+                ..none
+            }),
+            [false, false, false, false, false, false, false, true]
         );
     }
 
     #[test]
-    fn only_letting_strangers_in_is_warned_about() {
+    fn only_letting_strangers_in_and_deleting_messages_is_warned_about() {
+        assert!(RoomEdit::Keeps(KeepFor::Year).warning().is_some());
         assert!(RoomEdit::Joins(JoinChoice::Anyone).warning().is_some());
         assert!(RoomEdit::Reads(WhoReads::Anyone).warning().is_some());
         for edit in [
@@ -205,6 +226,7 @@ mod tests {
             RoomEdit::Joins(JoinChoice::Asking),
             RoomEdit::JoinsFrom(vec![RoomId::new("!space:example.org")]),
             RoomEdit::Reads(WhoReads::Members),
+            RoomEdit::Keeps(KeepFor::Always),
             RoomEdit::NoPicture,
         ] {
             assert_eq!(edit.warning(), None, "{edit:?}");

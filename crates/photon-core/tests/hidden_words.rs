@@ -16,6 +16,7 @@ use photon_api::hidden_words::HiddenWordsApi;
 use photon_api::invite_block::InviteBlockApi;
 use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi;
+use photon_api::thread_window::ThreadWindowApi;
 use photon_api::timeline::TimelineApi;
 use photon_client::ItemBody;
 use photon_client::ItemContent;
@@ -169,8 +170,17 @@ fn a_thread_covers_the_same_messages() {
         bodies.collect::<Vec<_>>()
     };
     assert_eq!(bodies(), ["the ending", COVER]);
+
+    // In a window of its own too, and in the next thread opened here.
+    assert!(core.keep_thread());
+    let kept = || core.kept_thread().snapshot().rows[1].body.to_string();
+    assert_eq!(kept(), COVER);
+    block_on(core.open_thread(&session, &EventId::new("$root"))).expect("the thread opens");
+    core.pump();
+    assert_eq!(bodies(), ["the ending", COVER]);
     core.uncover(&EventId::new("$reply"));
     assert_eq!(bodies(), ["the ending", "that finale!"]);
+    assert_eq!(kept(), "that finale!");
 }
 
 #[test]

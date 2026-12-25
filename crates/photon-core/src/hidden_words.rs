@@ -50,7 +50,7 @@ impl HiddenWords {
 }
 
 /// The covers over the rows of one list.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Covers {
     words: HiddenWords,
     /// The messages the user asked to see.

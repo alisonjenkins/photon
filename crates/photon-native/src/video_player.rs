@@ -18,6 +18,7 @@ use photon_decoder::host::SandboxError;
 use photon_decoder::host::TrackDecoder;
 use photon_decoder::wire::TrackCodec;
 use photon_platform::FrameSlot;
+use photon_platform::video_player::PictureCodec;
 use photon_platform::video_player::Piece;
 use photon_platform::video_player::SoundCodec;
 use photon_platform::video_player::Turn;
@@ -81,6 +82,11 @@ impl VideoPlayer for SandboxedVideoPlayer {
                     Some(SoundCodec::Opus) => TrackCodec::Opus,
                     Some(SoundCodec::Aac { .. }) | None => TrackCodec::Aac,
                 };
+                let pictures = match clip.codec {
+                    PictureCodec::Vp8 => TrackCodec::Vp8,
+                    PictureCodec::Vp9 => TrackCodec::Vp9,
+                    PictureCodec::H264 { .. } | PictureCodec::None => TrackCodec::H264File,
+                };
                 let played = Playing {
                     clip: &clip,
                     from,
@@ -88,7 +94,7 @@ impl VideoPlayer for SandboxedVideoPlayer {
                     tell: &*tell,
                 };
                 played.play(
-                    &mut || decoders.file_pictures(),
+                    &mut || decoders.file_pictures(pictures),
                     decoders.file_sound(sound),
                     &mut Output::default(),
                     &mut |picture| slot.put(turned(picture, clip.turn)),
@@ -290,6 +296,8 @@ impl Playing<'_> {
         let mut times: Vec<Duration> = pieces.iter().map(|piece| piece.at).collect();
         times.sort_unstable();
         let mut times = times.into_iter().peekable();
+        // H.264 gives a picture out some packets later, in its order; the others at once.
+        let out_of_order = matches!(self.clip.codec, PictureCodec::H264 { .. });
         let mut index = first;
         loop {
             if (self.stopped)() {
@@ -312,6 +320,10 @@ impl Playing<'_> {
             let Some(picture) = picture else {
                 if ended {
                     return Run::Ended;
+                }
+                if !out_of_order {
+                    // One that is never shown, only kept for those after it.
+                    times.next();
                 }
                 continue;
             };
@@ -530,7 +542,6 @@ mod tests {
 
     use photon_decoder::wire::Refusal;
     use photon_platform::video_player::ClipSound;
-    use photon_platform::video_player::PictureCodec;
 
     use super::*;
 
@@ -695,6 +706,38 @@ mod tests {
         assert!(played.heard.is_empty());
         assert_eq!(played.shown.first(), Some(&1));
         assert_eq!(played.told.last(), Some(&VoiceProgress::Ended));
+    }
+
+    /// Makes a grey picture out of each packet at once, but shows none for a 0.
+    struct AtOnce;
+
+    impl Pictures for AtOnce {
+        fn next(&mut self, packet: &[u8]) -> Result<Option<I420Frame>, SandboxError> {
+            let grey = packet.last().copied().filter(|&grey| grey != 0);
+            Ok(grey.and_then(|grey| I420Frame::from_planes(2, 2, &[grey; 4], &[128], &[128], 0)))
+        }
+    }
+
+    #[test]
+    fn a_picture_that_is_not_shown_does_not_put_the_others_behind() {
+        let mut clip = clip(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]);
+        clip.codec = PictureCodec::Vp8;
+        clip.sound = None;
+        let shown = RefCell::new(Vec::new());
+        let began = Instant::now();
+        let playing = Playing {
+            clip: &clip,
+            from: Duration::ZERO,
+            stopped: &|| false,
+            tell: &|_| {},
+        };
+        playing.play(&mut || AtOnce, Echo, &mut Heard::default(), &mut |picture| {
+            shown.borrow_mut().push((picture.y().first().copied(), began.elapsed()));
+        });
+        let shown = shown.into_inner();
+        assert_eq!(shown.iter().map(|(grey, _)| *grey).collect::<Vec<_>>(), [Some(1), Some(2)]);
+        let last = shown.last().expect("the second").1;
+        assert!(last >= ms(200), "{last:?}");
     }
 
     /// `clip` without its pictures.

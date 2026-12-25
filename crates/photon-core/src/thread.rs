@@ -13,7 +13,7 @@ use photon_api::rooms::RoomRow;
 use photon_api::timeline::{ThreadFailed, ThreadVm};
 use photon_api::{EventId, Observable, RoomId};
 
-use crate::client_port::{ClientPortError, ThreadsPort};
+use crate::client_port::{ClientPortError, ThreadUpdate, ThreadsPort};
 use crate::hidden_words::Covers;
 use crate::hidden_words::HiddenWords;
 use crate::link_names::LinkNames;
@@ -215,6 +215,43 @@ impl ThreadShared {
         self.publish(&mut state);
     }
 
+    /// Hand the open thread, with its messages, to `other` in place of what it shows, and show
+    /// none here. False, and nothing changed, while it has no messages yet.
+    pub fn move_to(&self, other: &Self) -> bool {
+        let mut state = self.lock();
+        if state.open.is_none() || state.loading {
+            return false;
+        }
+        let generation = state.generation.saturating_add(1);
+        let left = State {
+            generation,
+            time: state.time.clone(),
+            covers: state.covers.clone(),
+            ..State::default()
+        };
+        let mut moved = std::mem::replace(&mut *state, left);
+        state.rows.set_redact_others(moved.rows.redact_others());
+        self.publish(&mut state);
+        drop(state);
+        let mut kept = other.lock();
+        moved.generation = kept.generation.saturating_add(1);
+        *kept = moved;
+        other.publish(&mut kept);
+        true
+    }
+
+    /// The room of the open thread.
+    pub(crate) fn room(&self) -> Option<String> {
+        self.lock().open.as_ref().map(|open| open.room.clone())
+    }
+
+    /// Stop showing the open thread, if it is in `room`.
+    pub(crate) fn close_room(&self, room: &RoomId) {
+        if self.room().as_deref() == Some(room.as_str()) {
+            self.close();
+        }
+    }
+
     /// Name the links to the rooms of `list`. The rows are published again when a name changes.
     pub fn name_links(&self, list: &ObservableList<RoomRow>) {
         let mut state = self.lock();
@@ -236,9 +273,18 @@ impl ThreadShared {
     /// Apply what the client has queued for the open thread. Updates for any other thread are
     /// dropped.
     pub fn pump(&self, port: &impl ThreadsPort) {
+        self.apply(|| port.poll_thread());
+    }
+
+    /// As [`Self::pump`], for the thread the client keeps whichever room is open.
+    pub fn pump_kept(&self, port: &impl ThreadsPort) {
+        self.apply(|| port.poll_kept_thread());
+    }
+
+    fn apply(&self, next: impl Fn() -> Option<ThreadUpdate>) {
         let mut state = self.lock();
         let mut changed = false;
-        while let Some(update) = port.poll_thread() {
+        while let Some(update) = next() {
             let current = state
                 .open
                 .as_ref()
