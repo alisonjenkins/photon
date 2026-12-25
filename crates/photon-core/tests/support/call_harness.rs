@@ -52,6 +52,11 @@ impl Call {
 
     /// Joins `ROOM` over the call `builder` makes and waits until it is connected.
     pub fn built_by(builder: Arc<dyn CallBuilder>) -> Self {
+        Self::of(Arc::new(CallShared::new()), builder)
+    }
+
+    /// The same in a core's own call service `shared`, which nothing was wired to yet.
+    pub fn of(shared: Arc<CallShared>, builder: Arc<dyn CallBuilder>) -> Self {
         // One thread and a paused clock: timers fire in order when the call has nothing else
         // to do, so a wait of seconds takes no real time and a test is deterministic.
         let runtime = Rc::new(
@@ -62,7 +67,6 @@ impl Call {
                 .expect("a runtime for the call task"),
         );
         RUNTIME.with_borrow_mut(|slot| *slot = Some(Rc::clone(&runtime)));
-        let shared = Arc::new(CallShared::new());
         let handle = runtime.handle().clone();
         shared.wire(
             builder,

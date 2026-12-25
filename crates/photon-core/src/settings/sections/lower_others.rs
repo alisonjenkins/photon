@@ -151,6 +151,12 @@ impl CallsPage {
         self.show_again();
     }
 
+    /// Whether other apps are turned down while people speak.
+    pub(crate) fn lowers_others(&self) -> bool {
+        let state = self.lower_others.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.apps.is_some() && state.by.leaves().is_some()
+    }
+
     /// Give other apps their volume back, and wait until they have it.
     pub(crate) fn let_other_apps_be(&self) {
         let mut state = self

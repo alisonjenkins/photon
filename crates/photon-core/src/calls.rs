@@ -240,6 +240,11 @@ impl CallShared {
         Arc::clone(&self.video_quality)
     }
 
+    /// Whether something turns down while people speak, so that a call tells at once who does.
+    pub(crate) fn listens_closely(&self) -> bool {
+        self.page.as_ref().is_some_and(|page| page.lowers_others())
+    }
+
     /// Watch who is in the call of the open room through `feed`. The first feed stays.
     pub fn watch_presence(self: &Arc<Self>, feed: Arc<dyn PresenceFeed>) {
         let mut presence = lock(&self.presence);
