@@ -404,6 +404,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines, reason = "one line for each action")]
     fn every_action_is_reported_once_in_order() {
         let Ok(coverage) = run(Stub::new) else {
             panic!("a harness that logs each expected request passes");
