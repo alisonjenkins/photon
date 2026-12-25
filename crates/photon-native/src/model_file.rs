@@ -16,6 +16,31 @@ pub fn is_here(dir: &Path, name: &str, bytes: u64) -> bool {
     fs::metadata(dir.join(name)).is_ok_and(|kept| kept.len() == bytes)
 }
 
+/// The whole files in `dir`, which holds nothing but models, with their sizes. What is on its
+/// way is left out.
+fn kept(dir: &Path) -> Vec<(PathBuf, u64)> {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    let files = entries.filter_map(|entry| Some((entry.path(), entry.metadata().ok()?)));
+    let files = files.filter(|(path, about)| about.is_file() && path.extension().is_none_or(|it| it != "part"));
+    files.map(|(path, about)| (path, about.len())).collect()
+}
+
+/// How many bytes the whole files in `dir` have.
+pub fn kept_bytes(dir: &Path) -> u64 {
+    kept(dir).iter().map(|(_, bytes)| bytes).sum()
+}
+
+/// Deletes the whole files in `dir`.
+///
+/// # Errors
+/// The reason, in words for the user, when some are still there.
+pub fn forget(dir: &Path) -> Result<(), String> {
+    // As many as go, also when one does not.
+    let gone = kept(dir).into_iter().map(|(path, _)| fs::remove_file(path));
+    let failed: Vec<_> = gone.filter_map(Result::err).collect();
+    failed.first().map_or(Ok(()), |error| Err(error.to_string()))
+}
+
 /// A file of the model as it comes. It has another name until it is whole.
 pub struct Part {
     sha256: &'static str,
@@ -113,6 +138,22 @@ mod tests {
         whole.finish().unwrap();
         assert!(is_here(dir.path(), "small", 4));
         assert_eq!(names(dir.path()), ["small"]);
+    }
+
+    #[test]
+    fn what_is_whole_is_counted_and_deleted_and_what_comes_is_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("models");
+        assert_eq!((kept_bytes(&folder), forget(&folder)), (0, Ok(())), "there is none yet");
+        let mut whole = part(&folder);
+        whole.write(b"test").unwrap();
+        whole.finish().unwrap();
+        let coming = part(&folder);
+        assert_eq!(kept_bytes(&folder), 4);
+        assert_eq!(forget(&folder), Ok(()));
+        assert_eq!(kept_bytes(&folder), 0);
+        assert_eq!(names(&folder), ["small.part"]);
+        drop(coming);
     }
 
     #[test]

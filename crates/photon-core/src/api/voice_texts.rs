@@ -27,6 +27,8 @@ impl<P> Core<P> {
         writer: Option<Arc<dyn VoiceWriter>>,
     ) {
         let settings = Arc::clone(&self.settings);
+        self.fetched_models
+            .use_speech(Arc::clone(&captioner), Arc::clone(&settings));
         let model = Arc::new(SpeechModel::new(Arc::clone(&captioner)));
         if let Some(writer) = writer {
             self.media.texts.use_writer(writer, Arc::clone(&model));

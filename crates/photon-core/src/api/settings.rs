@@ -116,6 +116,7 @@ impl<P> SettingsApi for Core<P> {
     fn settings_opened(&self) {
         self.speakers.look_up();
         self.spelling.show();
+        self.fetched_models.show();
         self.startup.show(&self.settings);
         // A snooze may have ended since.
         self.events.snoozer().show();
@@ -208,6 +209,12 @@ impl<P> SettingsApi for Core<P> {
         }
         if page == backup_page::PAGE.id {
             return self.backup.edit(row, &edit, &self.settings);
+        }
+        if page == crate::fetched_models::PAGE.id {
+            let edited = self.fetched_models.edit(row, &edit);
+            // Captions ask before they fetch the model again.
+            self.calls.captions().count_missing();
+            return edited;
         }
         if page == crate::spelling::PAGE.id {
             return self.spelling.edit(row, &edit);
