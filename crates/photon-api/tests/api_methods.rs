@@ -48,6 +48,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("AppLockApi", "unlock_app", User(&[UnlockApp])),
     ("CallApi", "call", Gui(SHOWN)),
     ("CallApi", "choose_device", User(&[PickDevice])),
+    ("CallApi", "hear_first", User(&[HearFirst])),
     ("CallApi", "idle_call", Gui(START)),
     ("CallApi", "join", User(&[JoinOrLeaveCall, AnswerCall])),
     ("CallApi", "leave", User(&[JoinOrLeaveCall])),

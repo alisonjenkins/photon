@@ -939,6 +939,7 @@ impl GuiHarness for Iced {
             | UserAction::WatchShare
             | UserAction::SetParticipantVolume
             | UserAction::HideCallReactions
+            | UserAction::HearFirst
             | UserAction::CloseRoom
             | UserAction::OpenProfile
             | UserAction::EditProfile

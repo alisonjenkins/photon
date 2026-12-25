@@ -8,6 +8,7 @@ mod authorities;
 pub mod backup;
 pub mod calls;
 pub mod camera;
+mod heard_first;
 pub mod hidden_reactions;
 mod lower_others;
 #[cfg(not(target_arch = "wasm32"))]

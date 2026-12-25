@@ -87,6 +87,8 @@ pub enum StageMsg {
     RetryPaused(UserId, UnsupportedTrack),
     /// Hide this person's emoji for the user alone, or show them again.
     HideReactions(UserId, bool),
+    /// Hear a person over the others, or like them again.
+    HearFirst(UserId, bool),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
     /// Move this screen into a window of its own.
@@ -146,6 +148,8 @@ pub struct Stage {
     connection: Option<ConnectionVm>,
     hidden: Hidden,
     levels: HashMap<UserId, Level>,
+    /// The people heard over the others.
+    heard_first: Arc<[UserId]>,
     look: SpeakingLook,
     /// How far each zoomed screen is zoomed; a screen not here shows all of its picture.
     zooms: HashMap<FrameTarget, ShareZoom>,
@@ -223,8 +227,9 @@ impl Stage {
                 None
             }
             // The windows are the call area's: it opens or closes them and tells the stage.
-            // Whose emoji are hidden, and a retry, are the core's.
+            // Whose emoji are hidden, whom to hear first, and a retry, are the core's.
             StageMsg::HideReactions(..)
+            | StageMsg::HearFirst(..)
             | StageMsg::RetryPaused(..)
             | StageMsg::PopOut(_)
             | StageMsg::PutBack(_)
@@ -408,6 +413,11 @@ impl Stage {
         }
     }
 
+    /// Whom the user hears over the others.
+    pub fn show_heard_first(&mut self, people: &Arc<[UserId]>) {
+        self.heard_first = Arc::clone(people);
+    }
+
     /// The tile of this device's own camera preview, which is drawn flipped like a mirror.
     pub fn set_own_camera(&mut self, own_camera: Option<FrameTarget>) {
         self.own_camera = own_camera;
@@ -514,6 +524,8 @@ pub struct TileSizes {
     pub strip: f32,
 }
 
+/// The button of a person's volume card that turns everyone else down while they speak.
+pub const HEAR_FIRST: &str = "Hear them over the others";
 /// The buttons of a person's volume card about the emoji they send.
 pub const HIDE_REACTIONS: &str = "Hide their reactions";
 /// See [`HIDE_REACTIONS`].
@@ -908,6 +920,18 @@ impl Stage {
         .boxed()
     }
 
+    /// The card's button that turns everyone else down while `user` speaks.
+    fn first_button<'a>(&self, user: &UserId) -> Element<'a, StageMsg> {
+        let first = self.heard_first.contains(user);
+        focusable_button(
+            text(HEAR_FIRST).size(look::size::SMALL),
+            StageMsg::HearFirst(user.clone(), !first),
+        )
+        .padding([4, 8])
+        .style(if first { look::selected_row } else { look::ghost })
+        .boxed()
+    }
+
     /// The layers over a person's tile: a small speaker in its top right corner, and while
     /// it is open the card under it, with their volume and, for a camera, its own window. Nothing is stacked under the tile,
     /// so opening it moves no tile.
@@ -993,7 +1017,7 @@ impl Stage {
         let card = card.extend(self.beside_button(slot));
         let card = card.extend(self.order.buttons(slot));
         let card = opaque(
-            container(card.push(self.reactions_button(user)))
+            container(card.push(self.first_button(user)).push(self.reactions_button(user)))
                 .padding([6, 10])
                 .style(look::raised),
         );

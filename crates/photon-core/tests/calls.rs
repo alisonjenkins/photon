@@ -82,6 +82,10 @@ impl CallApi for Fake {
         self.core.choose_device(call, kind, device);
     }
 
+    fn hear_first(&self, user: &UserId, first: bool) {
+        self.core.hear_first(user, first);
+    }
+
     fn set_participant_volume(&self, call: &Call<Joined>, user: &UserId, volume: Volume) {
         self.core.set_participant_volume(call, user, volume);
     }

@@ -408,6 +408,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RetryPausedMedia
             | UserAction::ReactInCall
             | UserAction::HideCallReactions
+            | UserAction::HearFirst
             | UserAction::PushToTalk
             | UserAction::ListThreads
             | UserAction::CopyMessages

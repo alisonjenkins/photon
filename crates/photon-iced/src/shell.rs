@@ -2001,6 +2001,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.core.hide_call_reactions(&user, hidden);
                 return Task::none();
             }
+            StageMsg::HearFirst(user, first) => {
+                self.core.hear_first(&user, first);
+                return Task::none();
+            }
             StageMsg::CallWindow => return self.gui.call_area().toggle_call_window(),
             StageMsg::Focused(id) => return self.gui.call_area().free_call_window(id),
             _ => {}
