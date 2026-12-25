@@ -88,6 +88,7 @@ use crate::video_messages::VideosArea;
 use crate::voice_messages::VoiceMessagesArea;
 use crate::link_previews;
 use crate::pins::PinsArea;
+use crate::read_aloud::ReadAloudArea;
 use crate::room_files::FILES;
 use crate::room_files::RoomFilesMsg;
 use crate::planned_calls;
@@ -341,6 +342,8 @@ pub struct TimelineArea {
     pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
+    /// What is being read aloud.
+    pub aloud: ReadAloudArea,
     /// The voice message that plays, if any.
     pub voice: VoiceMessagesArea,
     /// The video that plays, if any.
@@ -1010,6 +1013,7 @@ impl TimelineArea {
 let look = Look {
             pictures,
             pins: &self.pins,
+            aloud: &self.aloud,
             voice: &self.voice,
             videos: &self.videos,
             saved: &self.saved,
@@ -1235,6 +1239,9 @@ let look = Look {
             Some(Attachment::Voice { key, .. }) => Some(look.voice.sight(key)),
             _ => None,
         };
+        // A planned call says when it reminds.
+        let planned = row.event_id.as_ref().filter(|_| row.planned_call.is_some());
+        let reminds = planned.is_some_and(|event| look.saved.reminder(event).is_some());
         let video = match &row.attachment {
             Some(Attachment::Audio { key, .. } | Attachment::Video { key, .. }) => {
                 Some(look.videos.sight(key))
@@ -1246,12 +1253,12 @@ let look = Look {
         // A plain row in the room is most rows: it keeps its version as it is.
         let previewed = self.preview_of(row).map(|page| page.covered);
         let picking = acts && self.selection.is_on();
-        let more = voice.is_some() || video.is_some() || previewed.is_some();
+        let more = voice.is_some() || video.is_some() || previewed.is_some() || reminds;
         let plain = picture.is_none() && !more && !long;
         if acts && !bar && plain && !look.compact && !picking {
             return placed;
         }
-        let shown = (picture, voice, video, previewed);
+        let shown = (picture, voice, video, previewed, reminds);
         placed.with((acts, bar, shown, long, look.compact, picking))
     }
 
@@ -1871,6 +1878,7 @@ struct Page<'a> {
 struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
+    aloud: &'a ReadAloudArea,
     voice: &'a VoiceMessagesArea,
     videos: &'a VideosArea,
     saved: &'a SavedArea,
@@ -2287,7 +2295,8 @@ impl RowParts for RowLines<'_> {
         if self.bar_open {
             self.body = Some(Arc::from(body));
         }
-        self.push(planned_calls::planned_call(call, self.event));
+        let reminder = self.event.and_then(|event| self.look.saved.reminder(event));
+        self.push(planned_calls::planned_call(call, self.event, reminder));
     }
 
     fn poll(&mut self, poll: &PollRow, body: &str) {
@@ -2535,6 +2544,12 @@ impl<'a> RowLines<'a> {
                     }),
                 ));
             }
+        }
+        // Not while a spoiler is closed, as reading it would give it away.
+        if self.closed_spoiler.is_none()
+            && let Some((label, press)) = self.look.aloud.offer(event)
+        {
+            menu = menu.push(menu_line(label, press));
         }
         if let Some(hide) = self.hide.take() {
             menu = menu.push(menu_line(HIDE, hide));
@@ -3156,6 +3171,7 @@ pub(crate) mod tests {
                 shift: false,
                 pictures,
                 pins: &area.pins,
+                aloud: &area.aloud,
                 voice: &area.voice,
                 videos: &area.videos,
                 saved: &area.saved,
@@ -3234,7 +3250,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
+            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))

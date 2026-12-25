@@ -29,6 +29,11 @@ pub fn card<'a>(rows: &'a [RoomRow], state: &'a RoomsVm) -> Option<Element<'a, M
         lines = lines.push(text(row.name.as_ref()).size(18).boxed());
     }
     lines = lines.push(text(NOTICE).boxed());
+    if let Some(inviter) = &state.inviter {
+        lines = lines
+            .push(text(inviter.from_line()).boxed())
+            .push(text(inviter.known_line()).boxed());
+    }
     let invite = &state.invite;
     lines = if invite.busy {
         lines.push(text(if invite.accepting { JOINING } else { DECLINING }).boxed())

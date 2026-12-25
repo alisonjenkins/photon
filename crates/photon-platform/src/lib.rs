@@ -37,6 +37,7 @@ pub mod secret;
 pub mod share_audio;
 pub mod sound;
 pub mod speakers;
+pub mod speech;
 pub mod start_at_login;
 pub mod traced;
 pub mod tray;

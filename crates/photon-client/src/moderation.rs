@@ -5,6 +5,7 @@ use matrix_sdk::ruma::events::room::power_levels::{RoomPowerLevels, UserPowerLev
 use matrix_sdk::ruma::{Int, RoomId, UserId};
 use matrix_sdk::{Room, RoomMemberships};
 
+use crate::timeouts;
 use crate::{RoomMember, SignedIn};
 
 /// Where someone stands in a room.
@@ -51,6 +52,10 @@ pub enum Moderation {
     Unban,
     /// Give them this power level; the room's default level takes theirs away.
     SetLevel(i64),
+    /// Let them only read until this time, in milliseconds since the Unix epoch.
+    TimeOut { until: u64 },
+    /// End that now.
+    EndTimeout,
 }
 
 /// Why someone was not moderated, or their place in the room not read.
@@ -64,6 +69,8 @@ pub enum ModerationError {
     InvalidLevel { level: i64 },
     #[error("the homeserver did not take it")]
     Request(#[source] matrix_sdk::Error),
+    #[error("what the homeserver keeps does not read")]
+    Unreadable(#[source] serde_json::Error),
 }
 
 fn room_of(signed_in: &SignedIn, room_id: &str) -> Result<Room, ModerationError> {
@@ -113,6 +120,29 @@ pub async fn member_powers(
     });
     let levels = room.power_levels_or_default().await;
     Ok(powers_over(&levels, room.own_user_id(), &user, standing))
+}
+
+/// Whether `user_id` may remove the account from the room `room_id`.
+///
+/// # Errors
+/// [`ModerationError::UnknownRoom`] and [`ModerationError::InvalidUserId`].
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.may_be_removed_by", skip_all, fields(session_id = %signed_in.session_id, room_id))]
+pub async fn may_be_removed_by(
+    signed_in: &SignedIn,
+    room_id: &str,
+    user_id: &str,
+) -> Result<bool, ModerationError> {
+    let room = room_of(signed_in, room_id)?;
+    let user = user_of(user_id)?;
+    let levels = room.power_levels_or_default().await;
+    Ok(levels.user_can_kick_user(&user, room.own_user_id()))
 }
 
 fn powers_over(
@@ -225,6 +255,10 @@ pub async fn moderate(
                 .await
                 .map(|_| ())
         }
+        Moderation::TimeOut { until } => {
+            return timeouts::time_out(signed_in, &room, &user, until).await;
+        }
+        Moderation::EndTimeout => return timeouts::end_timeout(signed_in, &room, &user).await,
     }
     .map_err(ModerationError::Request)?;
     tracing::info!("moderated");
