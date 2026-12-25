@@ -14,6 +14,7 @@ pub const PAGE: PageInfo = PageInfo {
     order: 40,
 };
 
+const OTHER_ACCOUNTS: &str = "other-accounts";
 const REACTIONS: &str = "reactions";
 const SILENCE: &str = "silence";
 
@@ -63,6 +64,8 @@ pub enum OwnCall {
 pub struct NotificationPrefs {
     /// Show a desktop notification for new messages in rooms the user is not reading.
     pub desktop: bool,
+    /// Keep the accounts that are not in use syncing, and show one for their messages too.
+    pub other_accounts: bool,
     /// The time of day when they are held back, with the sounds that ask for attention.
     pub quiet_hours: QuietHours,
     /// Show one, too, when someone reacts to a message of the user's.
@@ -75,6 +78,7 @@ impl Default for NotificationPrefs {
     fn default() -> Self {
         Self {
             desktop: true,
+            other_accounts: true,
             quiet_hours: QuietHours::default(),
             reactions: false,
             silence: Silence::default(),
@@ -96,6 +100,7 @@ impl SettingsPage for NotificationPrefs {
     fn apply(&mut self, row: &str, edit: &Edit) -> Applied {
         match (row, edit) {
             ("desktop", Edit::Toggle(on)) => Applied::of(&mut self.desktop, *on),
+            (OTHER_ACCOUNTS, Edit::Toggle(on)) => Applied::of(&mut self.other_accounts, *on),
             (REACTIONS, Edit::Toggle(on)) => Applied::of(&mut self.reactions, *on),
             (SILENCE, Edit::Choose(index)) => Silence::ALL
                 .get(*index)
@@ -114,6 +119,15 @@ pub fn rows(prefs: NotificationPrefs) -> Vec<Row> {
         Row::toggle("desktop", "Desktop notifications", prefs.desktop).hint(
             "New messages, mentions and invites in rooms you are not reading. Your homeserver's \
              push rules decide which messages count.",
+        ),
+        Row::toggle(
+            OTHER_ACCOUNTS,
+            "Messages to my other accounts",
+            prefs.other_accounts,
+        )
+        .hint(
+            "For accounts signed in on this computer that you are not using now. Off, they do \
+             not connect until you switch to them.",
         ),
         Row::toggle(REACTIONS, "Reactions to my messages", prefs.reactions)
             .hint("Not in rooms you have muted. Your other devices do not follow this."),

@@ -9,6 +9,7 @@ pub mod backup;
 pub mod calls;
 pub mod camera;
 pub mod hidden_reactions;
+mod lower_others;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod network;
 pub mod notifications;

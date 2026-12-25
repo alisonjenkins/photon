@@ -7,6 +7,7 @@ use crate::call::share_marks;
 use crate::calls;
 use photon_api::UserId;
 use photon_api::calls::Call;
+use photon_api::calls::CallDevice;
 use photon_api::calls::Joined;
 use photon_api::frames::FrameTarget;
 use photon_api::share::ShareApi;
@@ -18,6 +19,12 @@ impl<P> ShareApi for Core<P> {
     #[tracing::instrument(name = "share.start_screen", skip_all)]
     fn start_screen_share(&self, _call: &Call<Joined>) {
         self.calls.send(CallControlRequest::StartScreenShare);
+    }
+
+    #[tracing::instrument(name = "share.start_camera", skip_all)]
+    fn share_camera(&self, _call: &Call<Joined>, camera: &CallDevice) {
+        let id = camera.id.to_string();
+        self.calls.send(CallControlRequest::StartCameraShare(id));
     }
 
     #[tracing::instrument(name = "share.list_sounds", skip_all)]

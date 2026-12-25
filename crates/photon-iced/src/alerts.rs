@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_platform::ui_wake;
 use photon_api::RoomId;
+use photon_api::accounts::AccountId;
 use photon_api::sounds::SoundId;
 use photon_api::timeline::NotificationKind;
 use photon_api::timeline::NotificationVm;
@@ -50,6 +51,9 @@ pub struct Alerts {
     /// The last notice of each room, by the room's id, so a click maps back to the core's id. A
     /// GUI cannot make a `RoomId` from a string.
     notified: Mutex<HashMap<String, (RoomId, NotificationKind)>>,
+    /// The rooms of accounts not in use that a notice was shown for, by what stands for the
+    /// room's id in it: two accounts can be in one room.
+    others: Mutex<HashMap<String, (AccountId, RoomId)>>,
 }
 
 impl std::fmt::Debug for Alerts {
@@ -114,6 +118,45 @@ impl Alerts {
                 can_reply: false,
             });
         }
+    }
+
+    /// Show `notice` for a room of `account`, which is not in use, or log it when there is no
+    /// notifier.
+    pub fn notify_other(&self, account: AccountId, notice: NotificationVm) {
+        let Some(notifier) = &self.notifier else {
+            tracing::debug!("no notifier; notice for another account dropped");
+            return;
+        };
+        let id = format!("account-{} {}", account.get(), notice.room);
+        self.others
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.clone(), (account, notice.room));
+        notifier.show(Notice {
+            room_id: id,
+            title: notice.title,
+            body: notice.body,
+            can_mark_read: false,
+            can_reply: false,
+        });
+    }
+
+    /// The room last clicked, since the last call, in a notice for an account that was not in
+    /// use, and that account.
+    pub fn take_other_clicked(&self) -> Option<(AccountId, RoomId)> {
+        let others = self.others.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut last = None;
+        self.clicks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(id, _)| {
+                let clicked = others.get(id).cloned();
+                let keep = clicked.is_none();
+                last = clicked.or_else(|| last.take());
+                keep
+            });
+        drop(others);
+        last
     }
 
     /// Show `words` about a new sign-in to the account, or log that there is no notifier.

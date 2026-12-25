@@ -57,6 +57,13 @@ pub struct SavedAccount {
     pub in_use: bool,
 }
 
+/// Something new for an account that is not in use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherNews {
+    pub account: AccountId,
+    pub news: photon_client::AccountNews,
+}
+
 /// The places of the accounts on this device, one of which is in use.
 pub struct Places {
     first: Place,
@@ -124,6 +131,12 @@ impl Places {
                 })
             })
             .collect()
+    }
+
+    /// The places of the accounts signed in on this device that are not in use.
+    pub fn others(&self) -> Vec<Place> {
+        let others = self.saved().into_iter().filter(|saved| !saved.in_use);
+        others.filter_map(|saved| self.place(saved.id)).collect()
     }
 
     /// Use the place of `next` from now on. `false`, with nothing changed, when there is no such

@@ -309,6 +309,7 @@ impl GuiHarness for Iced {
             | UserAction::CopyRoomLink
             | UserAction::TagRoom
             | UserAction::ArchiveRoom
+            | UserAction::SetOwnSection
             | UserAction::SearchMessages
             | UserAction::ShowMentions
             | UserAction::ShowPastCalls => {
@@ -693,6 +694,13 @@ impl GuiHarness for Iced {
             }
             UserAction::ArchiveRoom => self.pick_in_room_menu(photon_iced::room_menu::ARCHIVE)?,
             UserAction::CopyRoomLink => self.pick_in_room_menu(photon_iced::room_menu::COPY_LINK)?,
+            UserAction::SetOwnSection => {
+                self.pick_in_room_menu(photon_iced::room_menu::OWN_SECTION)?;
+                let shell = self.shell()?;
+                let typed = RoomMenuMsg::NewSection("Work".to_owned());
+                support::send(shell, Message::RoomMenu(typed));
+                support::click(shell, photon_iced::room_menu::ADD_SECTION);
+            }
             UserAction::TagRoom => self.pick_in_room_menu(photon_iced::room_menu::FAVOURITE)?,
             // The join is asked of the port by the task the click starts, so that runs too.
             UserAction::AnswerCall => support::click(self.shell()?, "Join"),
@@ -956,6 +964,7 @@ impl GuiHarness for Iced {
             | UserAction::CheckDevices
             | UserAction::PickDevice
             | UserAction::ToggleScreenShare
+            | UserAction::ShareCamera
             | UserAction::SharePart
             | UserAction::ToggleObsShare
             | UserAction::NextShareAudio
@@ -1021,6 +1030,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "CopyRoomLink",
         "TagRoom",
         "ArchiveRoom",
+        "SetOwnSection",
         "FindPeople",
         "BrowseRooms",
         "ExploreSpace",
