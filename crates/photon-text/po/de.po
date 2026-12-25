@@ -4401,7 +4401,7 @@ msgid "Too many messages wait already."
 msgstr "Es warten schon zu viele Nachrichten."
 
 msgid "The message could not be kept, so it is back in the composer."
-msgstr "Die Nachricht konnte nicht aufbewahrt werden, deshalb steht sie wieder im Schreibfeld."
+msgstr "Die Nachricht konnte nicht aufbewahrt werden, deshalb steht sie wieder im Eingabefeld."
 
 # ---- Selecting messages ----
 
@@ -4974,13 +4974,13 @@ msgstr "Gestern, {time}"
 msgid "{day}, {time}"
 msgstr "{day}, {time}"
 
-msgid "Sharing monitor \\\"{name}\\\""
+msgid "Sharing monitor \"{name}\""
 msgstr "Du teilst den Monitor „{name}“"
 
-msgid "Sharing window \\\"{title}\\\""
+msgid "Sharing window \"{title}\""
 msgstr "Du teilst das Fenster „{title}“"
 
-msgid "Sharing camera \\\"{name}\\\""
+msgid "Sharing camera \"{name}\""
 msgstr "Du teilst die Kamera „{name}“"
 
 msgid "Sharing the stream from {name}"
@@ -6079,22 +6079,22 @@ msgid "stream {name}"
 msgstr "Stream {name}"
 
 msgid "audio from {name}"
-msgstr "von {name}"
+msgstr "mit Ton von {name}"
 
 msgid "all desktop audio"
-msgstr "aller Ton des Computers"
+msgstr "mit dem ganzen Ton des Computers"
 
 msgid "audio from stream {name}"
-msgstr "aus dem Stream {name}"
+msgstr "mit dem Ton des Streams {name}"
 
 msgid "no audio"
-msgstr "keiner"
+msgstr "ohne Ton"
 
 msgid "You are sharing a part of {video}, with {audio}"
-msgstr "Du teilst einen Teil von {video}, Ton: {audio}"
+msgstr "Du teilst einen Teil von {video}, {audio}"
 
 msgid "You are sharing {video}, with {audio}"
-msgstr "Du teilst {video}, Ton: {audio}"
+msgstr "Du teilst {video}, {audio}"
 
 msgid ", following the active tab"
 msgstr ", dem aktiven Tab folgend"
@@ -6890,19 +6890,19 @@ msgstr "Beenden"
 # ---- Saved messages ----
 
 msgid "Reading your saved messages…"
-msgstr "Deine gemerkten Nachrichten werden gelesen…"
+msgstr "Deine gespeicherten Nachrichten werden gelesen…"
 
 msgid "Your saved messages could not be read."
-msgstr "Deine gemerkten Nachrichten konnten nicht gelesen werden."
+msgstr "Deine gespeicherten Nachrichten konnten nicht gelesen werden."
 
 msgid "Nothing is saved. A message's menu has Save for later."
-msgstr "Nichts gemerkt. Im Menü einer Nachricht steht „Für später merken“."
+msgstr "Nichts gespeichert. Im Menü einer Nachricht steht „Für später speichern“."
 
 msgid "You have {most} saved messages, which is all that fit. Remove one first."
-msgstr "Du hast {most} gemerkte Nachrichten, mehr passen nicht. Entferne zuerst eine."
+msgstr "Du hast {most} gespeicherte Nachrichten, mehr passen nicht. Entferne zuerst eine."
 
 msgid "Your saved messages could not be changed."
-msgstr "Deine gemerkten Nachrichten konnten nicht geändert werden."
+msgstr "Deine gespeicherten Nachrichten konnten nicht geändert werden."
 
 # ---- The server's own page ----
 
@@ -6992,7 +6992,7 @@ msgstr "{file} wird gesendet: {there} von {size}"
 msgid "{name} · {size} · Enter to send, Esc to remove"
 msgstr "{name} · {size} · Eingabe zum Senden, Esc zum Entfernen"
 
-msgid "Give the group a name of up to {most} characters, other than \\\"room\\\"."
+msgid "Give the group a name of up to {most} characters, other than \"room\"."
 msgstr "Gib der Gruppe einen Namen mit höchstens {most} Zeichen, aber nicht „room“."
 
 msgid "New sign-in to your account: “{name}”. Was this you?"
@@ -7090,7 +7090,7 @@ msgstr "{actor} hat den Raum in {name} umbenannt"
 msgid "{actor} removed the room name"
 msgstr "{actor} hat den Raumnamen entfernt"
 
-msgid "{actor} changed the topic to \\\"{topic}\\\""
+msgid "{actor} changed the topic to \"{topic}\""
 msgstr "{actor} hat das Thema auf „{topic}“ geändert"
 
 msgid "{actor} removed the topic"
@@ -7902,7 +7902,7 @@ msgid "Reading the rooms of the space"
 msgstr "Das Lesen der Räume des Spaces"
 
 msgid "Reading the saved messages"
-msgstr "Das Lesen der gemerkten Nachrichten"
+msgstr "Das Lesen der gespeicherten Nachrichten"
 
 msgid "Reading the saved session"
 msgstr "Das Lesen der gespeicherten Sitzung"
@@ -7971,7 +7971,7 @@ msgid "Ringing the others"
 msgstr "Das Klingeln bei den anderen"
 
 msgid "Saving a message"
-msgstr "Das Merken der Nachricht"
+msgstr "Das Speichern der Nachricht"
 
 msgid "Saving your profile"
 msgstr "Das Speichern deines Profils"

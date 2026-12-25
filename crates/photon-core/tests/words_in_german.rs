@@ -32,6 +32,6 @@ fn what_the_core_says_is_in_german() {
     };
     assert_eq!(
         failed.to_string(),
-        "Das Öffnen des Raums gibt es in dieser Version noch nicht."
+        "In dieser Version noch nicht verfügbar: Das Öffnen des Raums"
     );
 }
