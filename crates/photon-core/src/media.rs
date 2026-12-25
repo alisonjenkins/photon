@@ -23,6 +23,7 @@ use crate::downloads::Downloads;
 use crate::moving::MovingLimits;
 use crate::moving::decode_moving;
 use crate::picture::decode_bounded;
+use crate::smaller_video::Shrinking;
 use crate::saved_file::{OpenFile, saving_line, write_new};
 use crate::spoken::Voices;
 use crate::videos::Videos;
@@ -65,6 +66,7 @@ struct Files {
 pub struct MediaShared {
     downloads: Arc<Downloads>,
     pub(crate) films: Arc<VideoRecorder>,
+    pub(crate) shrinking: Arc<Shrinking>,
     pub(crate) videos: Videos,
     pub(crate) voice: Arc<Voices>,
     pub(crate) recorder: Arc<VoiceRecorder>,
@@ -92,6 +94,7 @@ impl Default for MediaShared {
         Self {
             downloads: Arc::default(),
             films: Arc::default(),
+            shrinking: Arc::default(),
             videos: Videos::default(),
             voice: Arc::default(),
             recorder: Arc::default(),

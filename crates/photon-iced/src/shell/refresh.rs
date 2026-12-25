@@ -233,6 +233,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_accounts();
         self.show_sessions();
         self.show_settings();
+        self.show_shrinking();
         self.show_sign_out();
         self.show_edits();
         self.show_source();
@@ -1118,6 +1119,17 @@ impl<C: PhotonCore> Shell<C> {
         if area.films_for_another(self.gui.composer.draft()) {
             tracing::info!("another chat is on screen; the camera stops");
             self.core.stop_video();
+        }
+    }
+
+    fn show_shrinking(&mut self) {
+        let can = self.core.shrinks_videos();
+        let done = *self.core.shrinking().snapshot();
+        for files in [&mut self.gui.send_files, &mut self.gui.thread_window.files] {
+            files.shrinks_videos = can;
+            if files.shrinking.is_some() && done.is_some() {
+                files.shrinking = done;
+            }
         }
     }
 

@@ -159,6 +159,8 @@ mod show_media;
 pub mod sign_out;
 mod snooze;
 mod smaller;
+#[cfg_attr(target_arch = "wasm32", path = "smaller_video/in_browser.rs")]
+mod smaller_video;
 pub mod sounds;
 mod source;
 mod space_folders;

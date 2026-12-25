@@ -202,6 +202,7 @@ fn use_downloads<P>(core: &photon_core::Core<P>) {
         let voice = photon_native::voice_player::SandboxedVoicePlayer::default();
         let videos = photon_native::video_player::SandboxedVideoPlayer::beside(&voice);
         core.use_video_player(Arc::new(videos));
+        core.use_video_reader(Arc::new(photon_native::video_reader::SandboxedVideoReader));
         core.use_voice_player(Arc::new(voice));
     }
 }
