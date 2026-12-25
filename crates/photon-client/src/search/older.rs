@@ -6,8 +6,10 @@ use std::time::Duration;
 use std::time::SystemTime;
 
 use matrix_sdk::Room;
+use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::event_cache::EventCache;
 use matrix_sdk::event_cache::EventCacheError;
+use matrix_sdk::ruma::MilliSecondsSinceUnixEpoch;
 use matrix_sdk::ruma::RoomId;
 
 use super::KeepBack;
@@ -74,7 +76,8 @@ pub async fn read_older(
     };
     let mut rooms = signed_in.client.joined_rooms();
     rooms.sort_by_key(|room| std::cmp::Reverse(room.recency_stamp()));
-    let (later, now): (Vec<_>, Vec<_>) = rooms.into_iter().partition(|room| is_open(room.room_id()));
+    let (later, now): (Vec<_>, Vec<_>) =
+        rooms.into_iter().partition(|room| is_open(room.room_id()));
     let mut failed = 0_usize;
     let rooms = now.len().saturating_add(later.len());
     for room in now.into_iter().chain(later) {
@@ -130,9 +133,9 @@ async fn read_back(
             0
         };
         // Newest first, so the last one with a time is the oldest.
-        let oldest = page.events.iter().rev().find_map(|event| event.timestamp());
+        let oldest = page.events.iter().rev().find_map(TimelineEvent::timestamp);
         let age = oldest
-            .and_then(|sent| sent.to_system_time())
+            .and_then(MilliSecondsSinceUnixEpoch::to_system_time)
             .and_then(|sent| SystemTime::now().duration_since(sent).ok());
         if page.reached_start {
             return Ok(Done::Start);
@@ -160,24 +163,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_was_read_lately_is_known_by_its_name() {
-        let kept = tempfile::tempdir().unwrap();
+    fn what_was_read_lately_is_known_by_its_name() -> std::io::Result<()> {
+        let kept = tempfile::tempdir()?;
         let marker = kept.path().join(OLDER_MARKER);
         assert_eq!(read_lately(&marker), None);
-        std::fs::write(&marker, KeepBack::Year.name()).unwrap();
+        std::fs::write(&marker, KeepBack::Year.name())?;
         assert_eq!(read_lately(&marker), Some(KeepBack::Year));
-        std::fs::write(&marker, "a century").unwrap();
+        std::fs::write(&marker, "a century")?;
         assert_eq!(read_lately(&marker), None);
+        Ok(())
     }
 
     #[test]
-    fn what_was_read_long_ago_is_read_again() {
-        let kept = tempfile::tempdir().unwrap();
+    fn what_was_read_long_ago_is_read_again() -> std::io::Result<()> {
+        let kept = tempfile::tempdir()?;
         let marker = kept.path().join(OLDER_MARKER);
-        std::fs::write(&marker, KeepBack::Everything.name()).unwrap();
-        let file = std::fs::File::options().write(true).open(&marker).unwrap();
-        let before = SystemTime::now().checked_sub(READ_EVERY).unwrap();
-        file.set_modified(before).unwrap();
+        std::fs::write(&marker, KeepBack::Everything.name())?;
+        let file = std::fs::File::options().write(true).open(&marker)?;
+        let before = SystemTime::now()
+            .checked_sub(READ_EVERY)
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        file.set_modified(before)?;
         assert_eq!(read_lately(&marker), None);
+        Ok(())
     }
 }
