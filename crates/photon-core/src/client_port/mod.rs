@@ -161,6 +161,23 @@ pub enum ClientPortError {
         #[source]
         source: BoxError,
     },
+    /// The chosen proxy cannot be used, so nothing was sent.
+    #[error("Photon did not connect, because {reason}. Check Settings, then Network.")]
+    Proxy {
+        reason: String,
+        #[source]
+        source: BoxError,
+    },
+    #[error(
+        "Could not reach a Matrix server at {homeserver} through {proxy}. Check that the proxy is running, and both addresses."
+    )]
+    HomeserverThroughProxy {
+        homeserver: String,
+        /// The proxy as shown, without its password.
+        proxy: String,
+        #[source]
+        source: BoxError,
+    },
     /// The homeserver did not sign the user in, for a cause that has a name.
     #[error("signing in to {homeserver}: {refusal:?}")]
     SignInRefused {

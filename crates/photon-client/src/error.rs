@@ -11,6 +11,17 @@ pub enum ClientError {
         #[source]
         source: matrix_sdk::ClientBuildError,
     },
+    /// Requests are never sent directly instead.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error("setting up connections with {proxy}")]
+    HttpClient {
+        proxy: String,
+        #[source]
+        source: reqwest::Error,
+    },
+    #[cfg(target_arch = "wasm32")]
+    #[error("a page in a browser always uses the browser's own proxy settings")]
+    ProxyInBrowser,
 }
 
 /// Why a stored session could not be restored.

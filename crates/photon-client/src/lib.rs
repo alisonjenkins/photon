@@ -68,6 +68,7 @@ mod origin;
 mod pins;
 mod presence;
 mod profile;
+mod proxy;
 mod public_rooms;
 mod reacted;
 pub mod recovery;
@@ -108,8 +109,9 @@ pub use ask_for_key::ask_for_key;
 pub use attachment::{content_type, is_image};
 pub use auth::{
     CarriedOver, OAuthSignInRequest, PasswordCredentials, PhoneSignInError, PhoneSignInRequest,
-    PhoneStep, carry_over_room_keys,
-    retire_ended_session, sign_in_with_oauth, sign_in_with_password, sign_in_with_phone, sign_out,
+    PhoneStep, carry_over_room_keys, retire_ended_session, sign_in_with_oauth,
+    sign_in_with_oauth_through, sign_in_with_password, sign_in_with_password_through,
+    sign_in_with_phone, sign_in_with_phone_through, sign_out,
 };
 pub use call_trust::{CallTrustError, TrustWatch, call_device_trust};
 pub use call_reactions::{
@@ -133,7 +135,7 @@ pub use dm::{StartDmError, dm_target, start_dm, start_group_dm};
 pub use photon_types::CorrelationId;
 pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};
 pub use edits::MessageVersion;
-pub use find_server::{FindServerError, FoundServer, find_server};
+pub use find_server::{FindServerError, FoundServer, find_server, find_server_through};
 pub use error::{
     ClientError, ListDiffError, OAuthSignInError, OpenBrowserError, PasswordSignInError,
     RecoveryRestoreError, RecoverySetupError, SessionRestoreError, SessionSaveError,
@@ -188,6 +190,7 @@ pub use profile::{
     MutualRoomsError, OwnPictureError, ProfileError, RoomNameError, SaveProfileError,
     fetch_profile, mutual_rooms, room_name_of, save_own_profile_field, set_own_picture,
 };
+pub use proxy::{ProxyAddress, ProxyAddressError, ProxyChoice, ProxyScheme};
 pub use public_rooms::{ListedRoom, PublicRoomsError, RoomPage, public_rooms};
 pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
@@ -263,7 +266,7 @@ pub async fn build_client(
     homeserver_url: &str,
     store: &StoreLocation,
 ) -> Result<Client, ClientError> {
-    build_client_with_passphrase(homeserver_url, store, None).await
+    build_client_with_passphrase(homeserver_url, store, None, &ProxyChoice::System).await
 }
 
 /// Threads every client is built with.
@@ -329,7 +332,7 @@ pub fn store_config(
         .passphrase(passphrase)
 }
 
-/// [`build_client`] with the store encrypted under `passphrase`.
+/// [`build_client`] with the store encrypted under `passphrase` and requests going through `proxy`.
 #[cfg_attr(
     target_arch = "wasm32",
     allow(
@@ -341,8 +344,10 @@ pub(crate) async fn build_client_with_passphrase(
     homeserver_url: &str,
     store: &StoreLocation,
     passphrase: Option<&str>,
+    proxy: &ProxyChoice,
 ) -> Result<Client, ClientError> {
-    let builder = Client::builder()
+    // Before the store is opened, so that a proxy nobody can use leaves no files behind.
+    let builder = proxy::client_builder(proxy)?
         .homeserver_url(homeserver_url)
         // Access tokens from an OIDC homeserver expire within minutes; without this the
         // stored refresh token is never used and a restored session ends in `M_UNKNOWN_TOKEN`.
