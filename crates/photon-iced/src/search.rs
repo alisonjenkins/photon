@@ -20,6 +20,7 @@ use photon_api::RoomId;
 use photon_api::search::HitRow;
 use photon_api::search::MENTIONS_ME;
 use photon_api::search::REACTIONS_TO_ME;
+use photon_api::search::REPLIES_TO_ME;
 use photon_api::search::SearchScope;
 use photon_api::search::SearchVm;
 use photon_api::search::Suggestion;
@@ -46,6 +47,8 @@ pub const MENTIONS: &str = "Mentions";
 pub const TO_ME: &str = "Mentions of you";
 /// The button beside it that lists the reactions to the user's messages.
 pub const REACTIONS: &str = "Reactions to you";
+/// The button beside those that lists the answers to the user's messages.
+pub const REPLIES: &str = "Replies to you";
 
 /// Something on the search page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,13 +168,19 @@ fn about_me<'a>(searched: &str) -> Option<Element<'a, Message>> {
         .style(look::row(searched.trim() == words.trim()))
         .boxed()
     };
-    let kinds = [(TO_ME, MENTIONS_ME), (REACTIONS, REACTIONS_TO_ME)];
+    let kinds = [
+        (TO_ME, MENTIONS_ME),
+        (REPLIES, REPLIES_TO_ME),
+        (REACTIONS, REACTIONS_TO_ME),
+    ];
     let shown = kinds
         .iter()
         .any(|(_, words)| searched.trim() == words.trim());
     shown.then(|| {
         row(kinds.map(|(label, words)| button(label, words)))
             .spacing(4)
+            .wrap()
+            .vertical_spacing(4)
             .boxed()
     })
 }
@@ -387,7 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn mentions_and_reactions_are_a_click_apart() {
+    fn mentions_replies_and_reactions_are_a_click_apart() {
         let mentions = SearchVm {
             text: Arc::from(MENTIONS_ME),
             ..vm(Vec::new())
@@ -395,6 +404,10 @@ mod tests {
         assert_eq!(
             click(&area(&mentions), REACTIONS),
             [send(SearchMsg::Suggested(REACTIONS_TO_ME.to_owned()))]
+        );
+        assert_eq!(
+            click(&area(&mentions), REPLIES),
+            [send(SearchMsg::Suggested(REPLIES_TO_ME.to_owned()))]
         );
         let reactions = SearchVm {
             text: Arc::from(REACTIONS_TO_ME),

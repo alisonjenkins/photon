@@ -526,6 +526,68 @@ async fn a_reaction_shows_what_the_message_says_now() {
     assert_eq!(account.reactions(&now, 2).await, ["🎉", "👍"]);
 }
 
+/// A message of the account's and one by Alice in Food, and what was said to each. None of it
+/// mentions anyone.
+async fn answered() -> Account {
+    let account = Account::new().await;
+    let me = user_id!("@me:example.org");
+    let bob = user_id!("@bob:example.org");
+    let f = factory(food());
+    let (mine, hers) = (event_id!("$mine"), event_id!("$hers"));
+    let events = [
+        f.text_msg("Lunch?").sender(me).event_id(mine),
+        f.text_msg("Dinner?").event_id(hers),
+        f.text_msg("Yes!").reply_to(mine).event_id(event_id!("$yes")),
+        f.text_msg("No.").sender(bob).reply_to(hers).event_id(event_id!("$no")),
+        f.text_msg("I mean today").sender(me).reply_to(mine).event_id(event_id!("$self")),
+        f.text_msg("Where?").sender(bob).in_thread(mine, mine).event_id(event_id!("$where")),
+        f.text_msg("Here").sender(me).in_thread(hers, hers).event_id(event_id!("$here")),
+        // It names the message before it only for apps without threads.
+        f.text_msg("There").sender(bob).in_thread(hers, event_id!("$here")).event_id(event_id!("$there")),
+        f.text_msg("Why here?").sender(bob).in_thread_reply(hers, event_id!("$here")).event_id(event_id!("$why")),
+        f.text_msg("Who?").reply_to(event_id!("$unknown")).event_id(event_id!("$who")),
+    ];
+    let mut room = JoinedRoomBuilder::new(food());
+    for (day, event) in (1_u64..).zip(events) {
+        room = room.add_timeline_event(event.server_ts(at(day.saturating_mul(DAY))));
+    }
+    account.receives(room).await;
+    account
+}
+
+fn answers_to_me() -> SearchQuery {
+    SearchQuery {
+        replied_to: vec!["@me:example.org".to_owned()],
+        ..SearchQuery::default()
+    }
+}
+
+#[tokio::test]
+async fn answers_by_others_to_my_messages_and_threads_are_found() {
+    let account = answered().await;
+    assert_eq!(account.finds(&answers_to_me(), 3).await, ["$why", "$where", "$yes"]);
+    let by_bob_there = SearchQuery {
+        senders: vec![BOB.to_owned()],
+        replied_to: answers_to_me().replied_to,
+        ..words("here")
+    };
+    assert_eq!(account.search(&by_bob_there).await, ["$why"]);
+}
+
+#[tokio::test]
+async fn an_answer_counts_after_what_it_answers_was_deleted() {
+    let account = answered().await;
+    account.finds(&answers_to_me(), 3).await;
+    let gone = factory(food())
+        .redaction(event_id!("$mine"))
+        .sender(user_id!("@me:example.org"))
+        .event_id(event_id!("$gone"));
+    account
+        .receives(JoinedRoomBuilder::new(food()).add_timeline_event(gone))
+        .await;
+    assert_eq!(account.finds(&answers_to_me(), 3).await, ["$why", "$where", "$yes"]);
+}
+
 fn days_ago(days: u64) -> MilliSecondsSinceUnixEpoch {
     let ago = std::time::SystemTime::now().checked_sub(Duration::from_hours(days.saturating_mul(24)));
     ago.and_then(MilliSecondsSinceUnixEpoch::from_system_time).expect("a time")
