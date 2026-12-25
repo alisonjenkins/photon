@@ -160,7 +160,7 @@ fn assemble(
     core.use_settings_files(Arc::new(photon_native::settings_files::DesktopSettingsFiles));
     let core = Arc::new(core);
     core.network_page()
-        .start(proxy, secrets, executor.spawner());
+        .start(proxy, Arc::clone(&secrets), executor.spawner());
     // The OBS page reads or makes its stream key now; a call opens what the page chose.
     let obs = Obs::new(Arc::clone(core.obs()), obs_secrets);
     obs.start(Some(executor.spawner()));
