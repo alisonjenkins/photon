@@ -963,26 +963,26 @@ async fn a_reply_in_a_thread_is_reacted_to_through_the_threads_own_timeline() {
         .build()
         .await;
     let room_id = room_id!("!room:example.org");
-    let root = event_id!("$root");
+    let thread_root = event_id!("$root");
     let f = EventFactory::new()
         .room(room_id)
         .sender(user_id!("@alice:example.org"));
-    let start = f.text_msg("start").event_id(root).into();
+    let start = f.text_msg("start").event_id(thread_root).into();
     let reply = f
         .text_msg("first")
         .event_id(event_id!("$r1"))
-        .in_thread(root, root)
+        .in_thread(thread_root, thread_root)
         .into_raw();
     let page = RoomRelationsResponseTemplate::default().events(vec![reply]);
     server.mock_room_event().match_event_id().ok(start).mount().await;
     let relations = server.mock_room_relations();
-    relations.match_target_event(root.to_owned()).ok(page).mount().await;
+    relations.match_target_event(thread_root.to_owned()).ok(page).mount().await;
     server.mock_room_state_encryption().plain().mount().await;
     server.mock_room_send().ok(event_id!("$sent")).mount().await;
     let room = server.sync_joined_room(&client, room_id).await;
     let id = CorrelationId::new();
     let of_room = TimelineHandle::open(&room, &id).await.expect("opens");
-    let of_thread = TimelineHandle::open_thread(&room, root.as_str(), &id)
+    let of_thread = TimelineHandle::open_thread(&room, thread_root.as_str(), &id)
         .await
         .expect("opens the thread");
     let (of_room, of_thread) = (of_room.sender(), of_thread.sender());
