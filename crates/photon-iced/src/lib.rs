@@ -90,6 +90,7 @@ pub mod profile;
 pub mod push_to_talk;
 pub mod readers;
 pub mod rail;
+pub mod read_aloud;
 mod recording;
 pub mod remind;
 pub mod removed;

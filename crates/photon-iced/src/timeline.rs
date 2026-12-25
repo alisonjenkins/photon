@@ -89,6 +89,7 @@ use crate::video_messages::VideosArea;
 use crate::voice_messages::VoiceMessagesArea;
 use crate::link_previews;
 use crate::pins::PinsArea;
+use crate::read_aloud::ReadAloudArea;
 use crate::room_files::FILES;
 use crate::room_files::RoomFilesMsg;
 use crate::planned_calls;
@@ -342,6 +343,8 @@ pub struct TimelineArea {
     pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
     pub pins: PinsArea,
+    /// What is being read aloud.
+    pub aloud: ReadAloudArea,
     /// The voice message that plays, if any.
     pub voice: VoiceMessagesArea,
     /// The video that plays, if any.
@@ -1011,6 +1014,7 @@ impl TimelineArea {
 let look = Look {
             pictures,
             pins: &self.pins,
+            aloud: &self.aloud,
             voice: &self.voice,
             videos: &self.videos,
             saved: &self.saved,
@@ -1875,6 +1879,7 @@ struct Page<'a> {
 struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
+    aloud: &'a ReadAloudArea,
     voice: &'a VoiceMessagesArea,
     videos: &'a VideosArea,
     saved: &'a SavedArea,
@@ -2544,6 +2549,12 @@ impl<'a> RowLines<'a> {
                 ));
             }
         }
+        // Not while a spoiler is closed, as reading it would give it away.
+        if self.closed_spoiler.is_none()
+            && let Some((label, press)) = self.look.aloud.offer(event)
+        {
+            menu = menu.push(menu_line(label, press));
+        }
         if let Some(hide) = self.hide.take() {
             menu = menu.push(menu_line(HIDE, hide));
         }
@@ -3164,6 +3175,7 @@ pub(crate) mod tests {
                 shift: false,
                 pictures,
                 pins: &area.pins,
+                aloud: &area.aloud,
                 voice: &area.voice,
                 videos: &area.videos,
                 saved: &area.saved,
@@ -3242,7 +3254,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea, acts| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
+            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, acts, look))

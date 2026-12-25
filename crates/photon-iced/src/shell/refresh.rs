@@ -88,6 +88,7 @@ pub(super) struct Shown {
     phone_sign_in: Seen,
     pins: Seen,
     profile: Seen,
+    read_aloud: Seen,
     recording: Seen,
     reminders: Seen,
     removed: Seen,
@@ -199,6 +200,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_removed();
         self.show_call_reactions();
         self.show_call_trust();
+        self.show_read_aloud();
         self.show_recording();
         self.show_ring_in();
         self.show_ringing();
@@ -677,6 +679,14 @@ impl<C: PhotonCore> Shell<C> {
                 .call_reactions()
                 .show_call_reactions(&reactions.snapshot());
             tracing::debug!(version, "showed the call's hands and emoji");
+        }
+    }
+
+    fn show_read_aloud(&mut self) {
+        let vm = self.core.read_aloud();
+        if self.shown.read_aloud.moved(vm.version()) {
+            let vm = vm.snapshot();
+            self.gui.timeline_area().aloud.show(vm.as_ref().clone());
         }
     }
 
