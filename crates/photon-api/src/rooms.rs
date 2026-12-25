@@ -280,10 +280,10 @@ impl InviterVm {
     /// Who they are: `From Bob (@bob:example.org)`.
     #[must_use]
     pub fn from_line(&self) -> String {
-        match &self.name {
-            Some(name) => format!("From {name} ({})", self.user),
-            None => format!("From {}", self.user),
-        }
+        self.name.as_ref().map_or_else(
+            || format!("From {}", self.user),
+            |name| format!("From {name} ({})", self.user),
+        )
     }
 
     /// How the account knows them. This device may not know everyone in a big room, so finding
