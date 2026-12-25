@@ -8,6 +8,7 @@
 mod language;
 mod models;
 mod pieces;
+mod sentences;
 
 use std::io::Read as _;
 
@@ -35,15 +36,17 @@ pub enum TranslateError {
     TooLong,
     #[error("there is no model between the two languages")]
     NoModel,
+    #[error("it is not wanted any more")]
+    Unwanted,
     #[error("{name} was not read: {reason}")]
     Unread { name: String, reason: String },
 }
 
 /// `text` as the models of `pairs`, one after the other, put it. `read` gives a file of a
-/// model as it was fetched.
+/// model as it was fetched. Once `wanted` says no, it stops after the sentences it is at.
 ///
 /// It takes about a tenth of a second for each model and as much for each sentence, so not on
-/// the thread that draws.
+/// the thread that draws. Several sentences are translated at once.
 ///
 /// # Errors
 /// When there are no `pairs`, the text is too long, or a model cannot be read.
@@ -51,6 +54,7 @@ pub fn translate(
     pairs: &[&Pair],
     text: &str,
     read: &dyn Fn(&ModelFile) -> std::io::Result<Vec<u8>>,
+    wanted: &(dyn Fn() -> bool + Sync),
 ) -> Result<String, TranslateError> {
     if pairs.is_empty() {
         return Err(TranslateError::NoModel);
@@ -60,15 +64,10 @@ pub fn translate(
     }
     pairs.iter().try_fold(text.to_owned(), |text, pair| {
         let engine = load(pair, read)?;
-        // The model knows no lines and would run them together.
-        let lines = text.split('\n').map(|line| {
-            if line.trim().is_empty() {
-                String::new()
-            } else {
-                pieces::whole(&engine.translate_long(line))
-            }
-        });
-        Ok(lines.collect::<Vec<_>>().join("\n"))
+        sentences::each(&text, wanted, &|sentence| {
+            pieces::whole(&engine.translate_long(sentence))
+        })
+        .ok_or(TranslateError::Unwanted)
     })
 }
 
@@ -110,17 +109,17 @@ mod tests {
     #[test]
     fn what_cannot_be_translated_is_said() {
         let gone = |_: &ModelFile| Err(std::io::Error::other("gone"));
-        assert!(matches!(translate(&[], "Hallo", &gone), Err(TranslateError::NoModel)));
+        assert!(matches!(translate(&[], "Hallo", &gone, &|| true), Err(TranslateError::NoModel)));
         let pairs = route("de", ENGLISH);
         let long = "a".repeat(LONGEST + 1);
-        assert!(matches!(translate(&pairs, &long, &gone), Err(TranslateError::TooLong)));
-        let error = translate(&pairs, "Hallo", &gone).unwrap_err().to_string();
+        assert!(matches!(translate(&pairs, &long, &gone, &|| true), Err(TranslateError::TooLong)));
+        let error = translate(&pairs, "Hallo", &gone, &|| true).unwrap_err().to_string();
         assert_eq!(error, "de-en.model.gz was not read: gone");
     }
 
     #[test]
     fn a_damaged_model_is_an_error() {
         let noise = |_: &ModelFile| Ok(b"no gzip".to_vec());
-        assert!(translate(&route("de", ENGLISH), "Hallo", &noise).is_err());
+        assert!(translate(&route("de", ENGLISH), "Hallo", &noise, &|| true).is_err());
     }
 }

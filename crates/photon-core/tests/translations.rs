@@ -19,6 +19,10 @@ use photon_core::Core;
 use photon_core::FakeCore;
 use photon_core::FakePort;
 use photon_core::client_port::RoomsPort;
+use photon_client::ItemBody;
+use photon_client::ItemContent;
+use photon_client::RoomChange;
+use photon_client::TimelineItem;
 use photon_platform::fake::FakeTranslator;
 use support::SECRET;
 use support::USER;
@@ -37,11 +41,22 @@ struct World {
     session: Session<SignedIn>,
 }
 
+/// `body` by the other person, or the room named so by them where it starts with "#".
+fn said_by_other(id: &str, body: &str) -> TimelineItem {
+    let mut item = message_from_other(id, body);
+    if let (Some(name), ItemBody::Event(event)) = (body.strip_prefix('#'), &mut item.body) {
+        event.content = ItemContent::Room {
+            change: RoomChange::Name(Some(name.to_owned())),
+        };
+    }
+    item
+}
+
 /// A room open on `said`, each by the other person, and one message of this account.
 fn opened(translator: Option<FakeTranslator>, said: &[&str]) -> World {
     let client = fake_client();
     let ids = ["m0", "m1", "m2", "m3"];
-    let mut items: Vec<_> = ids.iter().zip(said).map(|(id, body)| message_from_other(id, body)).collect();
+    let mut items: Vec<_> = ids.iter().zip(said).map(|(id, body)| said_by_other(id, body)).collect();
     items.push(own_message("mine", "Hello"));
     drop(client.clone().with_room(room_summary(ROOM), items));
     let port = FakePort::new(client);
@@ -109,6 +124,20 @@ fn a_few_words_are_told_by_what_the_same_person_wrote_besides() {
     let world = opened(Some(FakeTranslator::default()), &["Na", "Hallo du"]);
     let shown = world.ask("Na", TranslationAsk::default());
     assert_eq!(shown.state, done("(de-en) Na"));
+}
+
+#[test]
+fn what_photon_says_of_the_room_tells_nothing_about_a_persons_language() {
+    let world = opened(Some(FakeTranslator::default()), &["#Bonjour", "Na"]);
+    let shown = world.ask("Na", TranslationAsk::default());
+    assert_eq!(shown.state, TranslationState::WhichLanguage);
+}
+
+#[test]
+fn a_message_in_another_language_than_the_rest_is_not_taken_for_the_users_own() {
+    let world = opened(Some(FakeTranslator::default()), &["Hello you", "Moin"]);
+    let shown = world.ask("Moin", TranslationAsk::default());
+    assert_eq!(shown.state, done("(de-en) Moin"));
 }
 
 #[test]

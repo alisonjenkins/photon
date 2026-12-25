@@ -10,7 +10,8 @@ use crate::translator::KnownLanguage;
 use crate::translator::Translator;
 
 /// A [`Translator`] for tests. It knows English, French and German, tells them by their
-/// greetings, and puts "Hallo" into English as "(de-en) Hallo".
+/// greetings, and puts "Hallo" into English as "(de-en) Hallo". "Moin" it takes for German only
+/// when nothing else tells.
 #[derive(Debug, Clone, Default)]
 pub struct FakeTranslator {
     files: FakeCaptioner,
@@ -50,10 +51,11 @@ impl Translator for FakeTranslator {
 
     fn guess(&self, text: &str, more: &str) -> Option<Arc<str>> {
         let greetings = [("Hallo", "de"), ("Hello", "en"), ("Bonjour", "fr")];
-        [text, more].into_iter().find_map(|text| {
+        let told = [text, more].into_iter().find_map(|text| {
             let mut greetings = greetings.into_iter();
             greetings.find_map(|(greeting, code)| text.contains(greeting).then(|| code.into()))
-        })
+        });
+        told.or_else(|| text.contains("Moin").then(|| "de".into()))
     }
 
     fn missing(&self, _: &str, _: &str) -> Vec<ModelPart> {
@@ -64,7 +66,13 @@ impl Translator for FakeTranslator {
         self.files.begin(part)
     }
 
-    fn translate(&self, from: &str, into: &str, text: &str) -> Result<String, String> {
+    fn translate(
+        &self,
+        from: &str,
+        into: &str,
+        text: &str,
+        _wanted: &(dyn Fn() -> bool + Sync),
+    ) -> Result<String, String> {
         if text.contains("unreadable") {
             return Err("the model gave up".to_owned());
         }

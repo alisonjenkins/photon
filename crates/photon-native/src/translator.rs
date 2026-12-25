@@ -99,10 +99,17 @@ impl Translator for ModelTranslator {
         Ok(Box::new(Part::new(&self.dir, &part.name, file.bytes, file.sha256)?))
     }
 
-    fn translate(&self, from: &str, into: &str, text: &str) -> Result<String, String> {
+    fn translate(
+        &self,
+        from: &str,
+        into: &str,
+        text: &str,
+        wanted: &(dyn Fn() -> bool + Sync),
+    ) -> Result<String, String> {
         let start = Instant::now();
         let read = |file: &ModelFile| fs::read(self.dir.join(file.name()));
-        let said = translate(&route(from, into), text, &read).map_err(|error| error.to_string())?;
+        let said = translate(&route(from, into), text, &read, wanted)
+            .map_err(|error| error.to_string())?;
         tracing::info!(from, into, took = ?start.elapsed(), "translated a message");
         Ok(said)
     }
@@ -136,7 +143,7 @@ mod tests {
             bytes: 1,
         };
         assert!(translator.begin(&other).is_err());
-        assert!(translator.translate("de", "en", "Hallo").is_err(), "nothing was fetched");
+        assert!(translator.translate("de", "en", "Hallo", &|| true).is_err(), "nothing was fetched");
     }
 
     #[test]

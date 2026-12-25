@@ -5,6 +5,7 @@ use std::sync::Arc;
 use photon_api::EventId;
 use photon_api::Observable;
 use photon_api::session::BoxFuture;
+use photon_api::timeline::RowKind;
 use photon_api::timeline::TimelineRow;
 use photon_api::translations::TranslationAsk;
 use photon_api::translations::TranslationsApi;
@@ -29,7 +30,12 @@ impl<P> Core<P> {
     fn others_of(&self, row: &TimelineRow) -> String {
         let timeline = self.timeline.vm().snapshot();
         let rows = timeline.rows.iter().rev();
-        let others = rows.filter(|other| other.sender_id == row.sender_id && other.id != row.id);
+        // What Photon itself says of a file or a change to the room is in English.
+        let wrote = |other: &&TimelineRow| {
+            other.kind == RowKind::Message && other.attachment.is_none() && other.poll.is_none()
+        };
+        let others = rows.filter(wrote);
+        let others = others.filter(|other| other.sender_id == row.sender_id && other.id != row.id);
         others.take(OTHERS).map(words).collect::<Vec<_>>().join("\n")
     }
 }

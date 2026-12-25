@@ -151,7 +151,14 @@ impl Translations {
         let into = self.into(&*translator, &settings, ask.into.as_deref());
         let text = words(row);
         let before = state.held.get(event).and_then(|held| held.shown.from.clone());
-        let from = ask.from.or(before).or_else(|| translator.guess(&text, more));
+        let from = ask.from.or(before).or_else(|| {
+            let told = translator.guess(&text, more);
+            if told.as_ref() != Some(&into) {
+                return told;
+            }
+            // Who asks does not read it as their own language: the other messages may mislead.
+            translator.guess(&text, "").or(told)
+        });
         state.turn = state.turn.wrapping_add(1);
         let turn = state.turn;
         let (shown, work) = match &from {
@@ -238,7 +245,11 @@ impl Translations {
         } = &work;
         let (translator, from) = (Arc::clone(translator), Arc::clone(from));
         let (into, text) = (Arc::clone(into), text.clone());
-        let said = off_thread(move || translator.translate(&from, &into, &text)).await;
+        let (shared, event, turn) = (Arc::clone(&self), work.event.clone(), work.turn);
+        let said = off_thread(move || {
+            translator.translate(&from, &into, &text, &|| shared.is_wanted(&event, turn))
+        })
+        .await;
         match said.unwrap_or_else(|| Err("the translator broke off".to_owned())) {
             Ok(said) => {
                 self.show(&work, TranslationState::Done(said.into()));
@@ -264,6 +275,9 @@ impl Translations {
     }
 
     fn failed(&self, work: &Work, reason: String) {
+        if !self.is_wanted(&work.event, work.turn) {
+            return;
+        }
         tracing::warn!(%reason, from = %work.from, into = %work.into, "a message was not translated");
         let reason = reason.into();
         self.show(work, TranslationState::Failed { reason });
@@ -271,6 +285,11 @@ impl Translations {
 
     fn show(&self, work: &Work, state: TranslationState) -> bool {
         self.show_as(&work.event, work.turn, state)
+    }
+
+    /// Whether what `turn` of `event` was asked for is still to be shown.
+    fn is_wanted(&self, event: &EventId, turn: u64) -> bool {
+        self.lock().held.get(event).is_some_and(|held| held.turn == turn)
     }
 
     /// Say how `turn` of `event` is doing; `false` when it is not wanted any more.

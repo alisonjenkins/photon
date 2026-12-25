@@ -21,7 +21,7 @@ fn main() {
     let said = translate(&pairs, &text, &|file| {
         let path = std::path::Path::new(&folder).join(file.name());
         std::fs::read(path).inspect_err(|_| println!("{} is at {}", file.name(), file.url()))
-    });
+    }, &|| true);
     match said {
         Ok(said) => println!("{said}\n{:?}", start.elapsed()),
         Err(error) => println!("{error}"),

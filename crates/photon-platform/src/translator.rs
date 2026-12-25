@@ -38,9 +38,16 @@ pub trait Translator: Send + Sync {
     /// The reason, in words for the user, when it cannot be kept here.
     fn begin(&self, part: &ModelPart) -> Result<Box<dyn PartWriter>, String>;
 
-    /// `text` in the language `into`. Takes a while, so not on the thread that draws.
+    /// `text` in the language `into`. Takes a while, so not on the thread that draws. It gives up
+    /// soon after `wanted` says no.
     ///
     /// # Errors
     /// The reason, in words for the user, when it could not be translated.
-    fn translate(&self, from: &str, into: &str, text: &str) -> Result<String, String>;
+    fn translate(
+        &self,
+        from: &str,
+        into: &str,
+        text: &str,
+        wanted: &(dyn Fn() -> bool + Sync),
+    ) -> Result<String, String>;
 }
