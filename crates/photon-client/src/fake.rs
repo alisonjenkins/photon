@@ -402,6 +402,7 @@ struct State {
     levels: HashMap<String, RoomLevels>,
     /// The addresses of each room that has any, or is listed.
     addresses: HashMap<String, RoomAddresses>,
+    lists_no_rooms: bool,
     /// The account's sessions.
     devices: Vec<crate::AccountDevice>,
     new_devices: devices::NewDevices,
@@ -578,6 +579,7 @@ impl FakeClient {
                 let_in: HashMap::new(),
                 levels: HashMap::new(),
                 addresses: HashMap::new(),
+                lists_no_rooms: false,
                 room_notify: HashMap::new(),
                 account_notify: AccountNotify {
                     direct: Some(NotifyMode::All),
@@ -1877,6 +1879,11 @@ impl FakeClient {
             .unwrap_or_else(no_addresses))
     }
 
+    /// The homeserver refuses to list rooms in its directory from now on.
+    pub fn list_no_rooms(&self) {
+        self.state().lists_no_rooms = true;
+    }
+
     /// Make `edit` to the addresses of `room_id`. An address any room has is taken.
     ///
     /// # Errors
@@ -1904,6 +1911,9 @@ impl FakeClient {
         };
         if matches!(&edit, AddressEdit::Add(address) if taken(address)) {
             return Ok(AddressChange::Taken);
+        }
+        if matches!(edit, AddressEdit::List(true)) && state.lists_no_rooms {
+            return Ok(AddressChange::Refused);
         }
         let now = state
             .addresses

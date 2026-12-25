@@ -3,12 +3,24 @@
 //! Since Matrix 1.16 (MSC4133) a profile is an open set of JSON fields, so this returns them
 //! all, unchecked. `photon-core` decides which it trusts.
 
+use std::collections::HashSet;
+use std::time::Duration;
+
+use matrix_sdk::config::RequestConfig;
+use matrix_sdk::ruma::OwnedRoomId;
+use matrix_sdk::ruma::api::Metadata as _;
+use matrix_sdk::ruma::api::client::membership::get_mutual_rooms;
 use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::profile::{ProfileFieldName, ProfileFieldValue};
 use matrix_sdk::ruma::{RoomId, UserId};
 use serde_json::{Map, Value};
 
 use crate::SignedIn;
+
+/// The longest to wait for each page of the rooms shared with someone.
+const MUTUAL_ROOMS_TIMEOUT: Duration = Duration::from_secs(5);
+/// The most pages of them to read.
+const MUTUAL_ROOMS_PAGES: usize = 10;
 
 /// Why a profile was not read.
 #[derive(Debug, thiserror::Error)]
@@ -94,11 +106,12 @@ pub async fn fetch_profile(
     Ok(fields)
 }
 
-/// The ids of the joined rooms `user_id` has also joined, as this device's store knows them.
+/// The ids of the joined rooms `user_id` has also joined, as this device's store and the
+/// homeserver know them.
 ///
-/// Read locally, never from the server: MSC2666's endpoint is unstable and off on most
-/// servers (spec 018 FR-006). Rooms whose members this device has not loaded yet may be
-/// missed; the person's direct message never is, as its members are always loaded.
+/// Sync names few of a room's members, so the store misses most rooms that were not opened
+/// here. A homeserver that offers Matrix 1.19's list of mutual rooms (MSC2666) is asked for the
+/// rest. Without an answer the store's are all there is.
 ///
 /// # Errors
 /// [`MutualRoomsError::InvalidUserId`] for text that is not a user id;
@@ -118,8 +131,13 @@ pub async fn mutual_rooms(
     let id = UserId::parse(user_id).map_err(|_| MutualRoomsError::InvalidUserId {
         user_id: user_id.to_owned(),
     })?;
+    let theirs = rooms_from_server(signed_in, &id).await;
     let mut shared = Vec::new();
     for room in signed_in.client.joined_rooms() {
+        if theirs.contains(room.room_id()) {
+            shared.push(room.room_id().to_string());
+            continue;
+        }
         let member = room
             .get_member_no_sync(&id)
             .await
@@ -130,6 +148,52 @@ pub async fn mutual_rooms(
     }
     tracing::debug!(count = shared.len(), "mutual rooms read");
     Ok(shared)
+}
+
+/// The rooms the homeserver says the account shares with `user`. Empty when it does not offer
+/// the list, or gives no answer in time.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn rooms_from_server(signed_in: &SignedIn, user: &UserId) -> HashSet<OwnedRoomId> {
+    let mut rooms = HashSet::new();
+    let offered = match signed_in.client.supported_versions().await {
+        Ok(versions) => get_mutual_rooms::v1::Request::PATH_BUILDER.is_supported(&versions),
+        Err(error) => {
+            tracing::debug!(%error, "not known if the homeserver lists mutual rooms");
+            false
+        }
+    };
+    if !offered {
+        return rooms;
+    }
+    // Whoever looks at an invite or a profile waits for this.
+    let config = RequestConfig::new()
+        .disable_retry()
+        .timeout(MUTUAL_ROOMS_TIMEOUT);
+    let mut from = None;
+    for _ in 0..MUTUAL_ROOMS_PAGES {
+        let mut request = get_mutual_rooms::v1::Request::new(user.to_owned());
+        request.from = from.take();
+        match signed_in.client.send(request).with_request_config(config).await {
+            Ok(page) => {
+                rooms.extend(page.joined);
+                from = page.next_batch;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the homeserver did not list the mutual rooms");
+                break;
+            }
+        }
+        if from.is_none() {
+            break;
+        }
+    }
+    rooms
 }
 
 /// Set the signed-in user's own profile field `key` to `value`, or remove it for `None`.

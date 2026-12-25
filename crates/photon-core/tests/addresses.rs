@@ -119,6 +119,16 @@ fn an_address_of_another_room_is_said_to_be_taken() {
 }
 
 #[test]
+fn a_homeserver_that_lists_no_rooms_is_said_not_to_allow_it() {
+    let opened = opened(true);
+    opened.client.list_no_rooms();
+    assert!(!opened.change(AddressEdit::List(true)));
+    let now = shown(&opened.core);
+    assert_eq!(now.failure, Some(AddressFailure::Refused));
+    assert!(now.read.is_some_and(|read| !read.listed));
+}
+
+#[test]
 fn what_is_refused_or_changes_nothing_is_not_sent() {
     let opened = opened(true);
     let try_it = |edit| {
