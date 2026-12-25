@@ -50,6 +50,7 @@ fn answering(mut item: TimelineItem, to: &TimelineItem) -> TimelineItem {
             quoted: Some(QuotedEvent {
                 sender: to.sender.clone(),
                 content: to.content.clone(),
+                decryption: to.decryption.clone(),
             }),
         });
     }

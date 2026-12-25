@@ -287,6 +287,7 @@ async fn a_reply_quotes_the_message_it_answers_and_stays_in_the_room() {
                 quoted: Some(QuotedEvent {
                     sender: asked.sender.clone(),
                     content: asked.content.clone(),
+                    decryption: asked.decryption.clone(),
                 }),
             }),
             Some(ReplyQuote {

@@ -138,6 +138,7 @@ pub struct ReplyQuote {
 pub struct QuotedEvent {
     pub sender: Sender,
     pub content: ItemContent,
+    pub decryption: Decryption,
 }
 
 /// The server's event id, or the local id of an echo the server has not accepted yet.
@@ -1016,6 +1017,14 @@ pub fn map_timeline_item(
     }
 }
 
+/// What `item` says, and how it was sent.
+pub fn content_of(item: &EventTimelineItem) -> (ItemContent, Decryption) {
+    let shield = item.get_shield(false);
+    let trust = item.encryption_info().map(|_| map_trust(shield));
+    let (content, decryption) = map_content(item.content(), trust);
+    (content, map_sent_in_clear(decryption, shield))
+}
+
 fn map_event_item(item: &EventTimelineItem, own_user_id: &UserId) -> EventItem {
     let event_ref = match item.identifier() {
         TimelineEventItemId::EventId(event_id) => EventRef::Remote {
@@ -1035,10 +1044,7 @@ fn map_event_item(item: &EventTimelineItem, own_user_id: &UserId) -> EventItem {
         ),
         _ => (None, None),
     };
-    let shield = item.get_shield(false);
-    let trust = item.encryption_info().map(|_| map_trust(shield));
-    let (mut content, decryption) = map_content(item.content(), trust);
-    let decryption = map_sent_in_clear(decryption, shield);
+    let (mut content, decryption) = content_of(item);
     if let (
         ItemContent::CallNotice { declined_by_me, .. },
         TimelineItemContent::RtcNotification { declined_by, .. },
@@ -1178,6 +1184,8 @@ fn map_reply(details: &InReplyToDetails) -> ReplyQuote {
                 },
             },
             content: map_content(&event.content, None).0,
+            // The SDK keeps no word of it, so `quotes::Origins` finds out.
+            decryption: Decryption::Plain,
         }),
         _ => None,
     };
@@ -1412,8 +1420,9 @@ impl TimelineHandle {
         let (key_tx, key_rx) = mpsc::unbounded_channel();
         let (quote_tx, quote_rx) = mpsc::unbounded_channel();
         let room = timeline.room().clone();
-        let task = spawn_guarded(forward_timeline(items, stream, room.clone(), tx, key_tx, quote_tx));
-        let quotes = spawn_guarded(quotes::fetch(quote_rx, Arc::clone(&timeline)));
+        let origins = quotes::Origins::new(Arc::clone(&timeline));
+        let task = spawn_guarded(forward_timeline(items, stream, origins.clone(), tx, key_tx, quote_tx));
+        let quotes = spawn_guarded(quotes::fetch(quote_rx, origins));
         let key_backfill = spawn_guarded(key_backfill::fetch_sessions(key_rx, move |id| {
             let room = room.clone();
             async move { fetch_room_key(&room, &id).await }
@@ -2200,13 +2209,14 @@ async fn forward_timeline(
             matrix_sdk_ui::eyeball_im::VectorDiff<Arc<matrix_sdk_ui::timeline::TimelineItem>>,
         >,
     >,
-    room: Room,
+    origins: quotes::Origins,
     tx: mpsc::UnboundedSender<Vec<ListDiff<TimelineItem>>>,
     keys: mpsc::UnboundedSender<String>,
     quotes: mpsc::UnboundedSender<quotes::Unfetched>,
 ) {
     use futures_util::future::{Fuse, FutureExt as _};
     use futures_util::stream::StreamExt as _;
+    let room = origins.room().clone();
     let own_user_id = room.own_user_id().to_owned();
     let mut namer = mention_names::MentionNamer::new(room.clone());
     let members = Fuse::terminated();
@@ -2223,6 +2233,7 @@ async fn forward_timeline(
             .collect(),
     }];
     loop {
+        origins.tell(&mut diffs).await;
         if namer.name(&mut diffs).await {
             // In the background: messages show ids until the names are here.
             members.set(mention_names::fetch_members(room.clone()).fuse());
