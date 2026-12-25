@@ -1080,6 +1080,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         ),
         UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
         UserAction::SetCallTopic => control("call.topic"),
+        UserAction::CopyCallLink => control("call.copy_link"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
         UserAction::RecordCall => control("call_bar.record"),
         UserAction::ToggleCamera => control("call_bar.camera"),

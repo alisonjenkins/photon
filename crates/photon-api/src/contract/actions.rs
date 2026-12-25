@@ -146,6 +146,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::SharePart
         | UserAction::ToggleDeafen
         | UserAction::SetCallTopic
+        | UserAction::CopyCallLink
         | UserAction::OpenSettings
         | UserAction::EditSetting
         | UserAction::ToggleRoomList

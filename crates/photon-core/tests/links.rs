@@ -147,3 +147,11 @@ fn a_link_in_a_message_reads_as_the_room_it_opens() {
     let joined = Some("#!joined:example.org".to_owned());
     assert_eq!(link_names(&core), [joined, None, None]);
 }
+
+#[test]
+fn a_copied_call_link_leads_to_the_call() {
+    let (core, _session) = listed();
+    let room = photon_api::RoomId::new(JOINED);
+    let link = block_on(core.copy_call_link(&room)).expect("the link is made");
+    assert_eq!(core.classify_link(&link), Some(LinkGo::Call(room)));
+}

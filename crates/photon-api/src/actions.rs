@@ -107,6 +107,8 @@ user_actions! {
     MarkRoomUnread,
     /// Copy a link to a room of the list.
     CopyRoomLink,
+    /// Copy a link to the call this device is in.
+    CopyCallLink,
     /// Make a room a favourite or low priority, or neither.
     TagRoom,
     /// Archive a room until something new is said in it, or bring it back.

@@ -201,6 +201,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("LinkPreviewsApi", "link_previews", Gui(SHOWN)),
     ("LinkPreviewsApi", "load_link_previews", Gui(LOOP)),
     ("LinksApi", "classify_link", User(&[OpenLink])),
+    ("LinksApi", "copy_call_link", User(&[CopyCallLink])),
     ("LinksApi", "copy_permalink", User(&[CopyPermalink])),
     ("LinksApi", "copy_room_link", User(&[CopyRoomLink])),
     ("MarkAllReadApi", "mark_all_read", Gui(SHOWN)),
