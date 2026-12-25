@@ -13,6 +13,8 @@ pub mod awake;
 pub mod camera_effects;
 pub mod clipboard;
 #[cfg(target_os = "linux")]
+mod desktop_entry;
+#[cfg(target_os = "linux")]
 pub mod device_check;
 #[cfg(target_os = "linux")]
 pub mod devices;
@@ -29,6 +31,8 @@ pub mod games;
 pub mod idle;
 pub mod links;
 pub mod logging;
+#[cfg(target_os = "linux")]
+pub mod matrix_links;
 pub mod memory;
 #[cfg(target_os = "linux")]
 pub mod music;
@@ -46,9 +50,12 @@ pub mod obs;
 pub mod outside_keys;
 #[cfg(target_os = "linux")]
 pub mod real;
+#[cfg(target_os = "linux")]
+pub mod recorder;
 pub mod running;
 #[cfg(target_os = "linux")]
 pub mod screen;
+pub mod screenshot;
 #[cfg(target_os = "linux")]
 pub mod secrets;
 #[cfg(not(target_arch = "wasm32"))]

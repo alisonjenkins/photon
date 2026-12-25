@@ -19,7 +19,8 @@ use photon_api::strings::MessageId;
 
 use crate::Core;
 use crate::rail::{
-    every_chat, filtered_rooms, in_order, rail_entries, rail_moved, rail_title, rail_unread,
+    every_chat, filtered_rooms, in_order, is_space, rail_entries, rail_moved, rail_title,
+    rail_unread, visible_rooms,
 };
 use crate::room_label::can_be_marked;
 use crate::room_search::{FoundRoom, found_rooms};
@@ -128,6 +129,17 @@ const fn empty_text(
     })
 }
 
+/// The spaces of `rail` that hold `room`, itself or through a subspace.
+pub fn spaces_of(rows: &[RoomRow], rail: &[RailItem], room: &RoomId) -> Vec<RailItem> {
+    let holds = |item: &&RailItem| {
+        matches!(item.entry, RailEntry::Space(_))
+            && visible_rooms(rows, &item.entry)
+                .iter()
+                .any(|row| row.id == *room)
+    };
+    rail.iter().filter(holds).cloned().collect()
+}
+
 /// The entry to show after a move from `shown`: one of `rows`' rail.
 pub fn moved(rows: &[RoomRow], shown: &RailEntry, down: bool) -> RailEntry {
     rail_moved(&rail_entries(rows), shown, down)
@@ -149,13 +161,18 @@ pub const fn open_room(open: &RoomOpenState) -> Option<&RoomId> {
     }
 }
 
-/// The room `step` leads to from `open`, among the `listed` ones.
+/// The room `step` leads to from `open`, among the `listed` ones, or for the next mention among
+/// every chat.
 pub fn stepped(
     rows: &[RoomRow],
     listed: &[RoomId],
     open: Option<&RoomId>,
     step: RoomStep,
 ) -> Option<RoomId> {
+    if step == RoomStep::NextMention {
+        let chats: Vec<&RoomRow> = rows.iter().filter(|row| !is_space(row)).collect();
+        return step_room(&chats, open.map(RoomId::as_str), step).map(|row| row.id.clone());
+    }
     let visible: Vec<&RoomRow> = listed
         .iter()
         .filter_map(|id| rows.iter().find(|row| row.id == *id))
@@ -273,6 +290,10 @@ impl<P> NavigationApi for Core<P> {
 
     fn move_rail(&self, down: bool) {
         self.rooms.move_rail(down);
+    }
+
+    fn spaces_of(&self, room: &RoomId) -> Vec<RailItem> {
+        self.rooms.spaces_of(room)
     }
 
     fn step_room(&self, step: RoomStep) -> Option<RoomId> {

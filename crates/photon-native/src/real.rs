@@ -77,6 +77,7 @@ use photon_decoder::SandboxedDecoders;
 use photon_platform::VideoDecoderFactory;
 use photon_platform::encoded_share::EncodedShareProvider;
 use photon_platform::loudness::EvenLoudness;
+use photon_platform::voice_places::VoicePlaces;
 
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
@@ -87,6 +88,7 @@ pub struct RealCallBuilder {
     port: Arc<dyn ClientPort + Send + Sync>,
     streams: Option<Arc<dyn EncodedShareProvider>>,
     even_loudness: EvenLoudness,
+    voice_places: VoicePlaces,
 }
 
 impl std::fmt::Debug for RealCallBuilder {
@@ -102,6 +104,7 @@ impl RealCallBuilder {
             port,
             streams: None,
             even_loudness: EvenLoudness::default(),
+            voice_places: VoicePlaces::default(),
         }
     }
 
@@ -109,6 +112,13 @@ impl RealCallBuilder {
     #[must_use]
     pub fn with_stream_provider(mut self, provider: Arc<dyn EncodedShareProvider>) -> Self {
         self.streams = Some(provider);
+        self
+    }
+
+    /// Play each person in a call from where `places` says.
+    #[must_use]
+    pub fn with_voice_places(mut self, places: VoicePlaces) -> Self {
+        self.voice_places = places;
         self
     }
 
@@ -182,6 +192,7 @@ impl CallBuilder for RealCallBuilder {
                     voice,
                     camera_effects: Arc::clone(status.camera_effects()),
                     quality: status.video_quality(),
+                    topic: Arc::clone(status.topic()),
                 },
                 start,
             );
@@ -199,6 +210,7 @@ impl CallBuilder for RealCallBuilder {
             let played = Arc::clone(status.voice());
             photon_media::playback_tap::set(Some(Arc::new(move |samples, rate, channels| {
                 played.played().offer(samples, rate, channels);
+                played.tape().offer_heard(samples, rate, channels);
             })));
             run_call(parts, room_id, requests, status).await;
             photon_media::playback_tap::set(None);
@@ -258,7 +270,7 @@ fn assemble(
     };
     let source: Box<dyn KeySource> = Box::new(OsKeySource);
     let keys = KeyExchange {
-        port: to_device,
+        port: Arc::new(to_device),
         incoming,
         ring: CallKeyRing::new(
             room_id,
@@ -292,7 +304,8 @@ fn assemble(
         livekit_service_url.starts_with("http://"),
     );
     let media = LiveKitCallMedia::new(Arc::new(SandboxedDecoders::for_this_system()))
-        .with_even_loudness(builder.even_loudness);
+        .with_even_loudness(builder.even_loudness)
+        .with_voice_places(builder.voice_places);
     let media = MultiSfu::new(
         Arc::new(Traced::new(media, id.clone())),
         Arc::new(HttpRemoteSfus::new(remotes, grant_request.clone())),
@@ -312,6 +325,7 @@ fn assemble(
         sent: SentJoin::default(),
         held: HeldLeave::default(),
         voice: Arc::clone(&choices.voice),
+        topic: Arc::clone(&choices.topic),
     };
     let keep_alive = membership.keep_alive(photon_core::runtime::call_clock());
     let participants = SyncParticipants {

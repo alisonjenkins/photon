@@ -81,6 +81,7 @@ use photon_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia, VideoPictu
 
 use super::controls::{MediaTap, error_chain};
 use super::video_quality::{FRAMERATE, SendLimits, VideoQuality, VideoQualityControl};
+use super::topic::TopicControl;
 use crate::camera_effect::{CameraEffectControl, CameraEffectRunner};
 use crate::voice::{VoiceControl, VoiceProcessor};
 
@@ -1286,6 +1287,8 @@ pub struct CallChoices {
     pub camera_effects: Arc<CameraEffectControl>,
     /// How the camera and a shared screen are sent; see [`crate::CallShared::video_quality`].
     pub quality: Arc<VideoQualityControl>,
+    /// What the call is about; see [`crate::CallShared::topic`].
+    pub topic: Arc<TopicControl>,
 }
 
 /// One call's encode-and-send pipeline. Give its sinks to the capture controls and its [`MediaTap`]
@@ -1352,7 +1355,7 @@ impl MediaPipeline {
         let choices = CallChoices {
             voice,
             camera_effects,
-            quality: Arc::default(),
+            ..CallChoices::default()
         };
         Self::start_following(encoders, camera, screen, choices)
     }

@@ -13,6 +13,7 @@ use iced::{Color, Length};
 pub enum Icon {
     AtSign,
     ChevronUp,
+    Eye,
     Hand,
     Headphones,
     HeadphonesOff,
@@ -23,10 +24,12 @@ pub enum Icon {
     Music,
     MonitorX,
     Pause,
+    Phone,
     PhoneOff,
     Play,
     Plus,
     Radio,
+    Record,
     Settings,
     Sliders,
     Smile,
@@ -45,6 +48,9 @@ impl Icon {
                 r#"<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>"#
             }
             Self::ChevronUp => r#"<path d="m18 15-6-6-6 6"/>"#,
+            Self::Eye => {
+                r#"<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>"#
+            }
             Self::Hand => {
                 r#"<path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>"#
             }
@@ -75,11 +81,17 @@ impl Icon {
             Self::Music => {
                 r#"<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>"#
             }
+            Self::Phone => {
+                r#"<path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/>"#
+            }
             Self::PhoneOff => {
                 r#"<path d="M10.1 13.9a14 14 0 0 0 3.732 2.668 1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2 18 18 0 0 1-12.728-5.272"/><path d="M22 2 2 22"/><path d="M4.76 13.582A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 .244.473"/>"#
             }
             Self::Radio => {
                 r#"<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>"#
+            }
+            Self::Record => {
+                r#"<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/>"#
             }
             Self::Sliders => {
                 r#"<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>"#
@@ -123,6 +135,7 @@ impl Icon {
     pub const ALL: &[Self] = &[
         Self::AtSign,
         Self::ChevronUp,
+        Self::Eye,
         Self::Hand,
         Self::MessageSquare,
         Self::Headphones,
@@ -133,10 +146,12 @@ impl Icon {
         Self::Music,
         Self::MonitorX,
         Self::Pause,
+        Self::Phone,
         Self::PhoneOff,
         Self::Play,
         Self::Plus,
         Self::Radio,
+        Self::Record,
         Self::Settings,
         Self::Sliders,
         Self::Smile,
@@ -188,7 +203,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_one_well_formed_svg() {
-        for icon in Icon::ALL {
+        for icon in Icon::ALL.iter().copied() {
             let svg = icon.svg();
             assert!(svg.starts_with("<svg "), "{icon:?}");
             assert!(svg.ends_with("</svg>"), "{icon:?}");

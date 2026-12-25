@@ -66,6 +66,7 @@ pub use fake::{
 pub use real::{RealPort, RealPortConfig};
 
 pub use photon_api::encryption::VerificationCommand;
+use photon_api::phone_sign_in::PhoneSignInFailure;
 pub use photon_api::session::{Password, PasswordSignIn, SsoSignIn};
 
 /// The signed-in account, as the UI shows it.
@@ -90,6 +91,9 @@ pub struct TimelineUpdate {
     /// The event the timeline was opened around with [`RoomsPort::open_room_at`]; `None` for the
     /// live timeline. A room's two timelines hold different items, so their diffs must not mix.
     pub around: Option<String>,
+    /// The event the user marked the room unread from, with the first batch of a live timeline
+    /// opened while the mark stands.
+    pub unread_from: Option<String>,
     pub diffs: Vec<ListDiff<TimelineItem>>,
 }
 
@@ -157,6 +161,23 @@ pub enum ClientPortError {
         #[source]
         source: BoxError,
     },
+    /// The chosen proxy cannot be used, so nothing was sent.
+    #[error("Photon did not connect, because {reason}. Check Settings, then Network.")]
+    Proxy {
+        reason: String,
+        #[source]
+        source: BoxError,
+    },
+    #[error(
+        "Could not reach a Matrix server at {homeserver} through {proxy}. Check that the proxy is running, and both addresses."
+    )]
+    HomeserverThroughProxy {
+        homeserver: String,
+        /// The proxy as shown, without its password.
+        proxy: String,
+        #[source]
+        source: BoxError,
+    },
     /// The homeserver did not sign the user in, for a cause that has a name.
     #[error("signing in to {homeserver}: {refusal:?}")]
     SignInRefused {
@@ -171,9 +192,13 @@ pub enum ClientPortError {
     BrowserNotOpened,
     #[error("The sign-in in your browser did not finish in time. Try again.")]
     SsoTimedOut,
-    /// The user closed the sign-in window (the browser build's pop-up) before it finished.
+    /// The user closed the sign-in window (the browser build's pop-up) before it finished, or
+    /// gave up a sign-in with a phone.
     #[error("The sign-in was cancelled.")]
     SsoCancelled,
+    /// A phone did not sign this window in.
+    #[error("{0}")]
+    Phone(PhoneSignInFailure),
     #[error("There is no saved session. Sign in with your password.")]
     NoSavedSession,
     #[error(
@@ -197,6 +222,8 @@ pub enum ClientPortError {
     WrongExportPassphrase,
     #[error("There is no verification to do that on.")]
     NoVerification,
+    #[error("The message is deleted, but not everything it said before.")]
+    EditsLeft,
     #[error("Sign in first.")]
     NotSignedIn,
     #[error("Your session has ended. Sign in again.")]

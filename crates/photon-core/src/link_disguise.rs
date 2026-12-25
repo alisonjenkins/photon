@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use photon_api::formatted::RunLink;
 use photon_api::formatted::TextRun;
+use url::Url;
 
 use crate::links::link_spans;
 
@@ -14,19 +15,15 @@ const ENDINGS: [&str; 24] = [
     "fr", "gov", "info", "io", "it", "me", "net", "nl", "org", "uk",
 ];
 
-/// The site that the web address `href` opens, without `www.`.
+/// The site that the web address `href` opens, without `www.`. It is read by the rules browsers
+/// have, which open more spellings of an address than the usual one.
 fn site(href: &str) -> Option<String> {
-    let (scheme, rest) = href.split_once("://")?;
-    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+    let address = Url::parse(href).ok()?;
+    if !matches!(address.scheme(), "https" | "http") {
         return None;
     }
-    // A backslash ends the site too: browsers read it as a slash.
-    let server = rest.split(['/', '\\', '?', '#']).next()?;
-    // What stands before an @ is a user name, whatever it looks like.
-    let host = server.rsplit('@').next()?;
-    let host = host.split(':').next()?.trim_end_matches('.');
-    let host = host.to_lowercase();
-    let host = host.strip_prefix("www.").unwrap_or(&host);
+    let host = address.host_str()?.trim_end_matches('.');
+    let host = host.strip_prefix("www.").unwrap_or(host);
     (!host.is_empty()).then(|| host.to_owned())
 }
 
@@ -101,6 +98,24 @@ mod tests {
             says("bank.com", "https://bank.com.evil.example"),
             Some("bank.com".to_owned())
         );
+    }
+
+    #[test]
+    fn every_spelling_a_browser_opens_is_read() {
+        for href in [
+            "https:/evil.example",
+            "https:evil.example",
+            "https:\\\\evil.example",
+            "https:///evil.example",
+            "HTTPS:\\/evil.example",
+            "https://bank.com%40evil.example@evil.example",
+        ] {
+            assert_eq!(says("bank.com", href).as_deref(), Some("bank.com"), "{href}");
+        }
+        // What is not seen in a name is not part of it either.
+        let unseen = says("ba\u{ad}nk.com", "https://evil.example");
+        assert_eq!(unseen.as_deref(), Some("bank.com"));
+        assert_eq!(says("bücher.de", "https://xn--bcher-kva.de/"), None);
     }
 
     #[test]

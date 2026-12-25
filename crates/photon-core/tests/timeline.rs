@@ -284,6 +284,7 @@ fn batch(room: &str, diffs: Vec<ListDiff<TimelineItem>>) -> TimelineUpdate {
     TimelineUpdate {
         room_id: room.to_owned(),
         around: None,
+        unread_from: None,
         diffs,
     }
 }
@@ -656,4 +657,23 @@ fn a_reason_goes_with_a_delete_and_a_blank_one_does_not() {
             [(event.to_string(), sent.map(ToOwned::to_owned))]
         );
     }
+}
+
+#[test]
+fn a_deleted_message_whose_edits_stay_is_told_apart_from_one_that_stays() {
+    let fake = Fake::new();
+    let room = fake.open_room_with_own_message("oops");
+    fake.show_room(Some(&room));
+    let session = fake.signed_in();
+    fake.pump();
+    let vm = fake.timeline().snapshot();
+    let row = vm.rows.iter().find(|row| &*row.body == "oops");
+    let row = row.expect("the own message is a row");
+    let event = row.event_id.as_ref().expect("it was sent");
+    let cap = row.redact.as_ref().expect("it may be deleted");
+    fake.client.keep_next_edits();
+    assert_eq!(
+        fake.block_on(fake.redact(&session, event, cap, "")),
+        Err(photon_api::timeline::TimelineError::EditsLeft)
+    );
 }

@@ -41,6 +41,7 @@ fn area(tracks: &[VideoTrack]) -> CallArea {
             user: alice(),
             speaking: false,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: photon_api::calls::LinkQuality::Fine,
         }]
@@ -257,4 +258,9 @@ fn a_camera_goes_full_screen_only_in_a_window_of_its_own() {
     assert!(area.fullscreen(&camera).units() > 0);
     let id = area.windows().id_of(&camera).expect("a window");
     assert!(area.windows().is_fullscreen(id));
+}
+
+#[test]
+fn a_persons_card_says_how_large_their_picture_arrives() {
+    assert!(shows(&camera_area(), "Picture: 16 \u{d7} 9"));
 }

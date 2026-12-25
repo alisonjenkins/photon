@@ -8,7 +8,7 @@ use photon_api::room_access::{JoinChoice, WhoReads};
 use photon_api::room_rules::RoomAction;
 
 use crate::SignedIn;
-use crate::room_access::{history_rule, join_rule};
+use crate::room_access::{history_rule, join_rule, joins_from};
 use crate::room_rules::set_needed;
 
 /// Which of a room's details the account may change.
@@ -25,6 +25,8 @@ pub struct RoomEditPowers {
     pub reads: bool,
     /// The power level an action needs.
     pub rules: bool,
+    /// The addresses the room names.
+    pub addresses: bool,
 }
 
 /// One change to a room.
@@ -36,6 +38,8 @@ pub enum RoomEdit {
     Picture(Vec<u8>),
     NoPicture,
     Joins(JoinChoice),
+    /// The members of these spaces, besides those who may join as it is.
+    JoinsFrom(Vec<String>),
     Reads(WhoReads),
     /// The power level this action needs.
     Needs(RoomAction, i64),
@@ -108,6 +112,20 @@ pub async fn edit_room(
             let rule = join_rule(choice);
             room.privacy_settings().update_join_rule(rule).await
         }
+        RoomEdit::JoinsFrom(spaces) => {
+            // An id from the room's own rule or the room list; one that is neither is no space.
+            let spaces = spaces
+                .iter()
+                .filter_map(|space| RoomId::parse(space).ok())
+                .collect();
+            let both = room
+                .clone_info()
+                .room_version_rules_or_default()
+                .authorization
+                .knock_restricted_join_rule;
+            let rule = joins_from(room.join_rule().as_ref(), spaces, both);
+            room.privacy_settings().update_join_rule(rule).await
+        }
         RoomEdit::Reads(who) => {
             let rule = history_rule(who);
             room.privacy_settings()
@@ -149,6 +167,7 @@ pub fn edit_powers(levels: &RoomPowerLevels, me: &UserId) -> RoomEditPowers {
         joins: may(StateEventType::RoomJoinRules),
         reads: may(StateEventType::RoomHistoryVisibility),
         rules: may(StateEventType::RoomPowerLevels),
+        addresses: may(StateEventType::RoomCanonicalAlias),
     }
 }
 

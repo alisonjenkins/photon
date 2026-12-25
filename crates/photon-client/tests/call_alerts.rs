@@ -13,7 +13,7 @@ use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use photon_client::{
     CallAlert, CallAlerts, CallIntent, DeclineCallError, PasswordCredentials, SignedIn, announce_call,
-    decline_call, ring_person, sign_in_with_password,
+    decline_call, ring_person, sign_in_with_password, tell_call,
 };
 use photon_platform::fake::FakeSecretStore;
 use serde_json::{Value, json};
@@ -38,10 +38,14 @@ fn event(event_type: &str, sender: &str, content: &Value) -> Raw<AnySyncTimeline
 }
 
 fn ring() -> Value {
+    call_sent(now_ms(), "ring")
+}
+
+fn call_sent(at: u64, kind: &str) -> Value {
     json!({
-        "sender_ts": now_ms(),
+        "sender_ts": at,
         "lifetime": 30_000,
-        "notification_type": "ring",
+        "notification_type": kind,
         "m.call.intent": "video",
         "m.mentions": {"room": true, "user_ids": []},
         "m.relates_to": {"rel_type": "m.reference", "event_id": "$member"},
@@ -75,6 +79,27 @@ async fn a_ring_from_someone_else_is_an_alert_under_either_name() {
         assert!(call.rings_for > Duration::from_secs(20), "{call:?}");
         assert!(call.rings_for <= Duration::from_secs(30), "{call:?}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_ring_that_comes_too_late_is_a_call_of_the_past() {
+    let hour_ago = now_ms() - 3_600_000;
+    let late = |kind: &str| {
+        let event = json!({
+            "type": "org.matrix.msc4075.rtc.notification",
+            "sender": "@ana:example.org",
+            "event_id": "$late",
+            "origin_server_ts": hour_ago,
+            "content": call_sent(hour_ago, kind),
+        });
+        Raw::from_json(serde_json::value::to_raw_value(&event).unwrap())
+    };
+    let alerts = alerts_of(vec![late("ring")]).await;
+    let [CallAlert::Past { call, sent_ms }] = alerts.as_slice() else {
+        panic!("{alerts:?}");
+    };
+    assert_eq!((call.room_id.as_str(), *sent_ms), (ROOM, hour_ago));
+    assert!(alerts_of(vec![late("notification")]).await.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -231,4 +256,24 @@ async fn ringing_someone_into_a_call_names_them_and_not_the_room() {
     assert_eq!(body.get("notification_type"), Some(&json!("ring")));
     let wrong = ring_person(&session, ROOM, "bob", CallIntent::Audio).await;
     assert!(wrong.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_about_a_call_go_to_its_room_as_a_quiet_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = homeserver::password_homeserver("syt_tell", "TELLDEV").await;
+    let session = alice(&server, &dir.path().join("store")).await;
+    server
+        .sync_joined_room(&session.client, room_id!("!call:example.org"))
+        .await;
+    server.mock_room_state_encryption().plain().mount().await;
+    let words = "I am recording this call.";
+    let sent = Mock::given(method("PUT"))
+        .and(path_regex(r"/rooms/.*/send/m\.room\.message/"))
+        .and(body_partial_json(
+            json!({"msgtype": "m.notice", "body": words}),
+        ));
+    expect_once(&server, sent, json!({"event_id": "$told"})).await;
+    tell_call(&session, ROOM, words).await.expect("told");
+    assert!(tell_call(&session, "nowhere", words).await.is_err());
 }

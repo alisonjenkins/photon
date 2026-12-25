@@ -14,6 +14,7 @@ use std::time::Duration;
 use photon_types::observability::CorrelationId;
 use zeroize::Zeroizing;
 
+use crate::phone_sign_in::PhoneSignInFailure;
 use crate::{Observable, UserId};
 
 /// A boxed future the GUI runs on its own executor. `Send` except in the browser, where
@@ -90,6 +91,15 @@ pub enum SessionFailure {
     Homeserver {
         homeserver: String,
     },
+    /// The proxy chosen on the network settings page cannot be used, so nothing was sent.
+    Proxy {
+        reason: String,
+    },
+    HomeserverThroughProxy {
+        homeserver: String,
+        /// The proxy as shown, without its password.
+        proxy: String,
+    },
     /// Nothing answered at `homeserver`, or the connection broke.
     NoConnection {
         homeserver: String,
@@ -118,6 +128,8 @@ pub enum SessionFailure {
     SsoUnavailable,
     BrowserNotOpened,
     SsoTimedOut,
+    /// A phone did not sign this window in.
+    Phone(PhoneSignInFailure),
     NoSavedSession,
     SecretStore,
     SessionEnded,
@@ -142,6 +154,14 @@ impl fmt::Display for SessionFailure {
             Self::Homeserver { homeserver } => write!(
                 f,
                 "Could not reach a Matrix server at {homeserver}. Check the address."
+            ),
+            Self::Proxy { reason } => write!(
+                f,
+                "Photon did not connect, because {reason}. Check Settings, then Network."
+            ),
+            Self::HomeserverThroughProxy { homeserver, proxy } => write!(
+                f,
+                "Could not reach a Matrix server at {homeserver} through {proxy}. Check that the proxy is running, and both addresses."
             ),
             Self::NoConnection { homeserver } => write!(
                 f,
@@ -177,6 +197,7 @@ impl fmt::Display for SessionFailure {
             Self::SsoTimedOut => {
                 f.write_str("The sign-in in your browser did not finish in time. Try again.")
             }
+            Self::Phone(failure) => failure.fmt(f),
             Self::NoSavedSession => {
                 f.write_str("There is no saved session. Sign in with your password.")
             }
@@ -369,11 +390,11 @@ pub trait SessionApi: Sized {
         request: SsoSignIn,
     ) -> BoxFuture<Result<Session<SignedIn>, SignInFailed>>;
 
-    /// Stop a single sign-on that waits on the browser. Its future then resolves with
+    /// Stop a sign-in that waits on the browser or a phone. Its future then resolves with
     /// [`SessionFailure::Cancelled`]. Does nothing when none is waiting.
     fn cancel_sign_in(&self);
 
-    /// Stop a single sign-on that waits on the browser because another sign-in starts at
+    /// Stop a sign-in that waits on the browser or a phone because another sign-in starts at
     /// once. Its future resolves with [`SessionFailure::Cancelled`] and the view-model
     /// stays [`SessionState::SigningIn`], never showing signed out in between. The caller
     /// then starts the next sign-in with the session it gets back. Does nothing when none

@@ -43,7 +43,9 @@ pub(super) struct Shown {
     call: Seen,
     call_prefs: Seen,
     call_reactions: Seen,
+    call_trust: Seen,
     camera_effects: Seen,
+    connection: Seen,
     device_check: Seen,
     drafted_rooms: Seen,
     edits: Seen,
@@ -61,6 +63,7 @@ pub(super) struct Shown {
     keys: Seen,
     leave: Seen,
     link_device: Seen,
+    link_previews: Seen,
     mark_all_read: Seen,
     members: Seen,
     mentions: Seen,
@@ -71,8 +74,10 @@ pub(super) struct Shown {
     new_sessions: Seen,
     outgoing: Seen,
     people: Seen,
+    phone_sign_in: Seen,
     pins: Seen,
     profile: Seen,
+    recording: Seen,
     removed: Seen,
     report: Seen,
     ringing: Seen,
@@ -90,7 +95,9 @@ pub(super) struct Shown {
     settings: Seen,
     sign_out: Seen,
     source: Seen,
+    space_folders: Seen,
     status_end: Seen,
+    text_file: Seen,
     thread_list: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
@@ -140,6 +147,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_call_frames();
         self.show_call_prefs();
         self.show_camera_effects();
+        self.show_connection();
         self.show_device_check();
         self.show_drafted_rooms();
         self.show_encryption();
@@ -155,6 +163,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_key_check();
         self.show_keys();
         self.show_leave();
+        self.show_link_previews();
         self.show_link_device();
         self.show_report();
         self.show_mark_all_read();
@@ -165,10 +174,13 @@ impl<C: PhotonCore> Shell<C> {
         self.show_nav();
         self.show_new_sessions();
         self.show_people();
+        self.show_phone_sign_in();
         self.show_pins();
         self.show_profile();
         self.show_removed();
         self.show_call_reactions();
+        self.show_call_trust();
+        self.show_recording();
         self.show_ring_in();
         self.show_ringing();
         self.show_room_files();
@@ -183,6 +195,8 @@ impl<C: PhotonCore> Shell<C> {
         self.show_sign_out();
         self.show_edits();
         self.show_source();
+        self.show_text_file();
+        self.show_space_folders();
         self.show_streamer();
         self.show_switcher();
         self.show_tile_sights();
@@ -192,6 +206,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_voice();
         self.show_voice_messages();
         self.show_voice_recording();
+        self.show_voice_places();
         self.show_watch();
         self.gui.pictures().settle();
     }
@@ -216,6 +231,17 @@ impl<C: PhotonCore> Shell<C> {
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
+        }
+    }
+
+    /// Read the connection of whoever's card is open on the stage, and show it there.
+    fn show_connection(&mut self) {
+        self.core.watch_connection(self.gui.call().open_card());
+        let connection = self.core.connection();
+        if self.shown.connection.moved(connection.version()) {
+            self.gui
+                .call()
+                .show_connection(connection.snapshot().as_ref().as_ref());
         }
     }
 
@@ -366,6 +392,15 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_text_file(&mut self) {
+        let card = self.core.text_file();
+        let version = card.version();
+        if self.shown.text_file.moved(version) {
+            self.gui.text_file.show(card.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed a text file");
+        }
+    }
+
     fn show_join(&mut self) {
         let card = self.core.joining();
         let version = card.version();
@@ -477,6 +512,15 @@ impl<C: PhotonCore> Shell<C> {
         let nav = self.core.navigation();
         if self.shown.nav.moved(nav.version()) {
             self.gui.show_nav(&nav.snapshot());
+            self.show_room_spaces();
+        }
+    }
+
+    /// The folders of spaces, for the rail and the card that changes them.
+    fn show_space_folders(&mut self) {
+        let folders = self.core.space_folders();
+        if self.shown.space_folders.moved(folders.version()) {
+            self.gui.rail.show_folders(folders.snapshot());
         }
     }
 
@@ -512,6 +556,23 @@ impl<C: PhotonCore> Shell<C> {
             let people = people.snapshot();
             self.gui.dialogs.show_people(&people);
             self.gui.room_info.show_people(&people);
+        }
+    }
+
+    fn show_link_previews(&mut self) {
+        let previews = self.core.link_previews();
+        if self.shown.link_previews.moved(previews.version()) {
+            self.gui.timeline_area().previews = previews.snapshot().as_ref().clone();
+        }
+    }
+
+    fn show_phone_sign_in(&mut self) {
+        let step = self.core.phone_sign_in();
+        let version = step.version();
+        if self.shown.phone_sign_in.moved(version) {
+            let area = &mut self.gui.sign_in_area().phone;
+            area.show(step.snapshot().as_ref().as_ref());
+            tracing::debug!(version, "showed the sign-in with a phone");
         }
     }
 
@@ -555,6 +616,22 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    fn show_call_trust(&mut self) {
+        let trust = self.core.call_trust();
+        if self.shown.call_trust.moved(trust.version()) {
+            self.gui.call().show_call_trust(&trust.snapshot());
+        }
+    }
+
+    fn show_recording(&mut self) {
+        let recording = self.core.recording();
+        let version = recording.version();
+        if self.shown.recording.moved(version) {
+            self.gui.call_area().show_recording(&recording.snapshot());
+            tracing::debug!(version, "showed the call's recording");
+        }
+    }
+
     fn show_ringing(&mut self) {
         let ringing = self.core.ringing();
         let version = ringing.version();
@@ -587,6 +664,7 @@ impl<C: PhotonCore> Shell<C> {
         let version = panel.version();
         if self.shown.room_info.moved(version) {
             self.gui.room_info.show(panel.snapshot().as_ref().as_ref());
+            self.show_room_spaces();
             tracing::debug!(version, "showed the room panel");
         }
     }
@@ -634,6 +712,7 @@ impl<C: PhotonCore> Shell<C> {
         let rows = list.snapshot();
         let shown = rooms.snapshot();
         self.gui.room_list().show_rooms(&rows, &shown);
+        self.show_room_spaces();
         let open = match &shown.open {
             RoomOpenState::Open { room } => Some(room.as_str()),
             _ => None,

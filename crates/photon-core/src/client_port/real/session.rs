@@ -5,25 +5,34 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
-use photon_client::{FindServerError, FoundServer};
+use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::UnboundedSender;
+use photon_client::{
+    FindServerError, FoundServer, PhoneSignInRequest, PhoneStep, find_server_through,
+    sign_in_with_phone_through,
+};
 
 use super::*;
 use crate::client_port::SessionPort;
+use crate::client_port::session::phone_failed;
 
 impl SessionPort for RealPort {
     fn find_server(
         &self,
         server: String,
     ) -> BoxFuture<'static, Result<FoundServer, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            photon_client::find_server(&server)
+            let proxy = inner.proxy().await?;
+            find_server_through(&proxy, &server)
                 .await
                 .map_err(|error| match error {
                     FindServerError::NotSecure { .. } => ClientPortError::HomeserverNotSecure,
-                    FindServerError::NotFound { .. } => ClientPortError::Failed {
-                        operation: "Finding your server",
-                        source: cause(&error),
-                    },
+                    FindServerError::NotFound { .. } | FindServerError::Connection(_) => {
+                        let source = cause(&error);
+                        let homeserver = server;
+                        through(&proxy, ClientPortError::Homeserver { homeserver, source })
+                    }
                 })
         })
     }
@@ -39,19 +48,21 @@ impl SessionPort for RealPort {
     ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
+            let proxy = inner.proxy().await?;
             let credentials = PasswordCredentials {
                 homeserver: &request.homeserver,
                 username: &request.username,
                 password: request.password.expose(),
             };
-            let signed_in = sign_in_with_password(
+            let signed_in = sign_in_with_password_through(
+                &proxy,
                 &credentials,
                 &inner.config.device_name,
                 &*inner.config.secrets,
                 &inner.config.store,
             )
             .await
-            .map_err(|error| map_sign_in(&error))?;
+            .map_err(|error| through(&proxy, map_sign_in(&error)))?;
             // The password has done its job; zero it before the slower sync start.
             drop(request);
             inner.carry_over(&signed_in).await;
@@ -65,6 +76,7 @@ impl SessionPort for RealPort {
     ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
+            let proxy = inner.proxy().await?;
             let oauth = OAuthSignInRequest {
                 homeserver: &request.homeserver,
                 client_name: photon_types::product::DISPLAY_NAME,
@@ -72,14 +84,47 @@ impl SessionPort for RealPort {
                 timeout: SSO_TIMEOUT,
                 create_account: request.create_account,
             };
-            let signed_in = sign_in_with_oauth(
+            let signed_in = sign_in_with_oauth_through(
+                &proxy,
                 &oauth,
                 |url| crate::runtime::open_in_browser(url.as_str()).map_err(Into::into),
                 &*inner.config.secrets,
                 &inner.config.store,
             )
             .await
-            .map_err(|error| map_sso(&error))?;
+            .map_err(|error| through(&proxy, map_sso(&error)))?;
+            inner.carry_over(&signed_in).await;
+            inner.go_live(signed_in).await
+        })
+    }
+
+    fn sign_in_with_phone(
+        &self,
+        homeserver: String,
+        steps: UnboundedSender<PhoneStep>,
+        digits: UnboundedReceiver<u8>,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let proxy = inner.proxy().await?;
+            let request = PhoneSignInRequest {
+                homeserver: &homeserver,
+                client_name: photon_types::product::DISPLAY_NAME,
+                client_uri: CLIENT_URI,
+            };
+            let secrets = &*inner.config.secrets;
+            let store = &inner.config.store;
+            let signed_in =
+                sign_in_with_phone_through(&proxy, &request, steps, digits, secrets, store)
+                    .await
+                    .map_err(|error| {
+                        let refusal = error.refusal();
+                        let failed = refusal.map_or_else(
+                            || phone_failed(&error),
+                            |_| not_signed_in(&homeserver, refusal, &error),
+                        );
+                        through(&proxy, failed)
+                    })?;
             inner.carry_over(&signed_in).await;
             inner.go_live(signed_in).await
         })
@@ -89,9 +134,15 @@ impl SessionPort for RealPort {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let meta = saved_meta(inner.config.session_file.as_ref())?;
-            let signed_in = SignedIn::restore(meta, &*inner.config.secrets, &inner.config.store)
-                .await
-                .map_err(|error| map_restore(&error))?;
+            let proxy = inner.proxy().await?;
+            let signed_in = SignedIn::restore_through(
+                &proxy,
+                meta,
+                &*inner.config.secrets,
+                &inner.config.store,
+            )
+            .await
+            .map_err(|error| through(&proxy, map_restore(&error)))?;
             inner.go_live(signed_in).await
         })
     }

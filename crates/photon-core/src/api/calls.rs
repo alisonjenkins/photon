@@ -67,6 +67,10 @@ impl<P: CallsPort> CallApi for Core<P> {
         self.calls.show_tile_sights(sights);
     }
 
+    fn place_voices(&self, places: &[(UserId, f32)]) {
+        self.calls_page.place_voices(places);
+    }
+
     fn idle_call(&self) -> Call<Idle> {
         Call::idle()
     }
@@ -92,6 +96,8 @@ impl<P: CallsPort> CallApi for Core<P> {
         self.cut_off.joining();
         self.ringing.offer_cut_off(None);
         let cut_off = Arc::clone(&self.cut_off);
+        self.call_log.of(&session.user().user_id);
+        let call_log = Arc::clone(&self.call_log);
         let user = session.user().user_id.clone();
         let (start, released) = self.device_check.finish(&room, kind);
         let intent = match start.kind {
@@ -111,8 +117,8 @@ impl<P: CallsPort> CallApi for Core<P> {
                 .announce_call(room.as_str().to_owned(), intent)
         });
         // Only a chat between two people rings.
-        let rung = (starts && self.rooms.is_direct(room.as_str()))
-            .then(|| self.rooms.name_of(room.as_str()))
+        let rung = starts
+            .then(|| self.rooms.rung_by_call(room.as_str(), me.as_str()))
             .flatten();
         let (outgoing, clock) = (Arc::clone(&self.outgoing), self.ringing.clock());
         Box::pin(
@@ -122,6 +128,7 @@ impl<P: CallsPort> CallApi for Core<P> {
                 match Arc::clone(&shared).join(room.as_str().to_owned()).await {
                     Ok(()) => {
                         cut_off.joined(&user, &room, kind);
+                        call_log.joined(&room, kind, starts);
                         if let Some(announced) = announced {
                             shared.spawn(announce(announced, &room));
                         }
@@ -152,6 +159,7 @@ impl<P: CallsPort> CallApi for Core<P> {
     fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>> {
         self.cut_off.forget();
         self.outgoing.over();
+        self.call_log.left();
         let left = self.calls.leave();
         Box::pin(
             async move {
@@ -170,6 +178,12 @@ impl<P: CallsPort> CallApi for Core<P> {
     #[tracing::instrument(name = "call.set_deafened", skip_all, fields(deafened = deafened))]
     fn set_deafened(&self, _call: &Call<Joined>, deafened: bool) {
         self.calls.send(CallControlRequest::SetDeafened(deafened));
+    }
+
+    #[tracing::instrument(name = "call.set_topic", skip_all, fields(length = topic.len()))]
+    fn set_call_topic(&self, _call: &Call<Joined>, topic: &str) {
+        self.calls
+            .send(CallControlRequest::SetTopic(topic.to_owned()));
     }
 
     #[tracing::instrument(name = "call.set_camera_on", skip_all, fields(on = on))]

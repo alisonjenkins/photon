@@ -165,6 +165,9 @@ pub enum RoomStep {
     PreviousUnread,
     /// The nearest room below with unread messages.
     NextUnread,
+    /// The next room with a mention, unread direct chat or invite, in any space, starting again
+    /// from the top after the last.
+    NextMention,
 }
 
 /// A move through the rooms opened since sign-in, as a browser moves through pages.
@@ -231,9 +234,13 @@ pub trait NavigationApi: Sized {
     /// Show the entry below the shown one (`down`), or above it. Stops at either end.
     fn move_rail(&self, down: bool);
 
+    /// The top-level spaces that hold `room`, itself or through a subspace, in the rail's order.
+    /// Show one with [`Self::show_rail_entry`]. Empty when it is in none, or is not in the list.
+    fn spaces_of(&self, room: &RoomId) -> Vec<RailItem>;
+
     /// The room `step` leads to from the open room, among the rooms the rail shows, or `None`
     /// when there is none that way. With no room open (or one not shown) Next starts at the
-    /// top and Previous at the bottom. The GUI opens it through `RoomsApi::open_room`.
+    /// top and Previous at the bottom. [`RoomStep::NextMention`] looks through every chat. The GUI opens it through `RoomsApi::open_room`.
     fn step_room(&self, step: RoomStep) -> Option<RoomId>;
 
     /// Go `visit` through the rooms opened since sign-in and say which room that is, or `None`
