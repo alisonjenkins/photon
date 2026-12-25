@@ -29,8 +29,8 @@ const fn is_video(kind: TrackKind) -> bool {
 /// The session's video tracks that have a frame slot: published ones first, then subscribed.
 /// `own` is this device, which sends the local preview.
 ///
-/// A remote camera turned off is left out, so its owner shows as an avatar rather than as the
-/// last frame the camera sent.
+/// A remote camera turned off or held back is left out, so its owner shows as an avatar rather
+/// than as the last frame the camera sent.
 #[must_use]
 pub fn tracks_of<M, G, S>(session: &CallSession<M, G, S>, own: &ParticipantId) -> Vec<TileTrack>
 where
@@ -47,7 +47,9 @@ where
         .subscribed()
         .iter()
         .filter(|(who, kind, _)| {
-            *kind != TrackKind::Camera || cameras_on.as_ref().is_none_or(|on| on.contains(who))
+            *kind != TrackKind::Camera
+                || (!session.cameras_held()
+                    && cameras_on.as_ref().is_none_or(|on| on.contains(who)))
         })
         .map(|(who, kind, id)| (Some(who.clone()), *kind, id));
     local

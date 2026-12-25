@@ -59,6 +59,7 @@ const OWN_CAMERA: &str = "show-own-camera";
 const WITHOUT_VIDEO: &str = "show-without-video";
 const CAMERA_QUALITY: &str = "camera-quality";
 const SHARE_QUALITY: &str = "share-quality";
+const LOW_BANDWIDTH: &str = "low-bandwidth";
 
 /// Whether Photon encodes the video it sends. In a browser, the browser does.
 const SENDS_VIDEO_ITSELF: bool = cfg!(not(target_arch = "wasm32"));
@@ -357,6 +358,24 @@ struct KeptQuality {
 
 impl Setting for KeptQuality {
     const KEY: &'static str = "call_quality";
+}
+
+/// Whether calls use as little data as they can.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct KeptLowBandwidth {
+    on: bool,
+}
+
+impl Setting for KeptLowBandwidth {
+    const KEY: &'static str = "call_low_bandwidth";
+}
+
+fn low_bandwidth_row(on: bool) -> Row {
+    Row::toggle(LOW_BANDWIDTH, "Low bandwidth", on).hint(
+        "For a slow or metered connection. Other people's cameras stop, yours is sent very \
+         small and your screen share at 720p. Sound and the shares you watch go on.",
+    )
 }
 
 /// The choices of how the camera and a shared screen are sent.
@@ -765,6 +784,9 @@ impl CallsPage {
                     gpu_jpeg_decode: *on,
                 })
             }
+            (LOW_BANDWIDTH, Edit::Toggle(on)) if SENDS_VIDEO_ITSELF => {
+                settings.set(&KeptLowBandwidth { on: *on })
+            }
             (CAMERA_QUALITY | SHARE_QUALITY, Edit::Choose(index)) if SENDS_VIDEO_ITSELF => {
                 let mut kept = settings.value::<KeptQuality>().unwrap_or_default();
                 let (listed, picked) = if row == CAMERA_QUALITY {
@@ -824,6 +846,9 @@ impl CallsPage {
         if SENDS_VIDEO_ITSELF {
             let kept = settings.value::<KeptQuality>().unwrap_or_default();
             self.quality.set(kept.camera, kept.share);
+            let low = settings.value::<KeptLowBandwidth>().unwrap_or_default().on;
+            self.quality.set_low_bandwidth(low);
+            rows.push(low_bandwidth_row(low));
             rows.extend(quality_rows(kept));
         }
         rows.extend(start_rows(
@@ -877,6 +902,7 @@ fn keep(settings: &SettingsService) {
     settings.keep::<KeptTalkingMuted>();
     settings.keep::<KeptTiles>();
     settings.keep::<VideoPrefs>();
+    settings.keep::<KeptLowBandwidth>();
     settings.keep::<KeptQuality>();
 }
 

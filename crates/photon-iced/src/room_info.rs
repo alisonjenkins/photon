@@ -573,6 +573,7 @@ mod tests {
             spaces: Arc::default(),
             rules: Arc::default(),
             people: Some(3),
+            bots: 0,
             direct: false,
             loading: false,
             failed: false,
