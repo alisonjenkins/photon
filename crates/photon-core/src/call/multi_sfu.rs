@@ -306,6 +306,11 @@ impl MediaSession for MultiSession {
             .unwrap_or_default()
     }
 
+    fn sound_sharers(&self) -> Vec<ParticipantId> {
+        self.gather(|session| Some(session.sound_sharers()))
+            .unwrap_or_default()
+    }
+
     fn camera_senders(&self) -> Option<Vec<ParticipantId>> {
         self.gather(|session| session.camera_senders())
     }

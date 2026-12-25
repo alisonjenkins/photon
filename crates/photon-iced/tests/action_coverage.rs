@@ -52,6 +52,7 @@ use photon_iced::saved::SavedMsg;
 use photon_iced::source::SourceMsg;
 use photon_iced::search::SearchMsg;
 use photon_iced::send_later::SendLaterMsg;
+use photon_iced::accounts::AccountsMsg;
 use photon_iced::link_device::LinkMsg;
 use photon_iced::phone_sign_in::PhoneSignInMsg;
 use photon_iced::sessions::SessionsMsg;
@@ -469,6 +470,12 @@ impl GuiHarness for Iced {
                 self.signed_in_shell()?;
                 support::send(self.shell()?, Message::OpenRoom(RoomId::new(ROOM)));
             }
+            UserAction::SwitchAccount | UserAction::AddAccount => {
+                let client = self.port.client().clone();
+                drop(client.with_other_account("@work:example.org"));
+                self.signed_in_shell()?;
+                support::send(self.shell()?, Message::Accounts(AccountsMsg::Open));
+            }
             UserAction::SetRoomNotify => {
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
@@ -866,6 +873,8 @@ impl GuiHarness for Iced {
                 }
                 support::click(shell, photon_iced::keys::EXPORT);
             }
+            UserAction::SwitchAccount => support::click(self.shell()?, "Use @work:example.org"),
+            UserAction::AddAccount => support::click(self.shell()?, photon_iced::accounts::ADD),
             UserAction::ResetIdentity => {
                 support::click(self.shell()?, photon_iced::identity_reset::RESET);
             }
@@ -928,6 +937,8 @@ impl GuiHarness for Iced {
             | UserAction::PlayCallSound
             | UserAction::ToggleMicrophone
             | UserAction::ToggleDeafen
+            | UserAction::AskToMute
+            | UserAction::DismissMuteAsk
             | UserAction::ToggleCamera
             | UserAction::CheckDevices
             | UserAction::PickDevice
@@ -935,6 +946,7 @@ impl GuiHarness for Iced {
             | UserAction::SharePart
             | UserAction::ToggleObsShare
             | UserAction::NextShareAudio
+            | UserAction::ShareSound
             | UserAction::PauseShare
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
@@ -983,6 +995,8 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "SignInPassword",
         "SignInSso",
         "SignInWithPhone",
+        "SwitchAccount",
+        "AddAccount",
         "OpenRoom",
         "LeaveRoom",
         "ReportMessage",

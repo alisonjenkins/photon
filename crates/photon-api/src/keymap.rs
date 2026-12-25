@@ -254,6 +254,8 @@ pub enum Action {
     NextUnreadRoom,
     /// The next room with a mention or an unread direct message, in any space.
     NextMention,
+    /// Mark the open room read, wherever it is scrolled to.
+    MarkRoomRead,
     /// To the room that was open before.
     RoomBack,
     /// To the room that going back left.
@@ -293,13 +295,14 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::QuickSwitcher,
         Self::PreviousRoom,
         Self::NextRoom,
         Self::PreviousUnreadRoom,
         Self::NextUnreadRoom,
         Self::NextMention,
+        Self::MarkRoomRead,
         Self::RoomBack,
         Self::RoomForward,
         Self::PreviousSpace,

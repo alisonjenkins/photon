@@ -160,6 +160,8 @@ pub const fn default_chord(action: Action) -> KeyChord {
         Action::NextUnreadRoom => KeyChord::alt(ArrowDown).with_shift(),
         // Discord's "next unread channel with mentions".
         Action::NextMention => KeyChord::ctrl_shift(ArrowDown).with_alt(),
+        // Free in the other chat clients.
+        Action::MarkRoomRead => KeyChord::ctrl_shift(Key::Y),
         // Every browser's back and forward.
         Action::RoomBack => KeyChord::alt(ArrowLeft),
         Action::RoomForward => KeyChord::alt(ArrowRight),
@@ -215,6 +217,7 @@ pub const fn description(action: Action) -> &'static str {
         Action::PreviousUnreadRoom => "Previous unread room",
         Action::NextUnreadRoom => "Next unread room",
         Action::NextMention => "Next mention or direct message",
+        Action::MarkRoomRead => "Mark this room read",
         Action::RoomBack => "Go back to the last room",
         Action::RoomForward => "Go forward again",
         Action::PreviousSpace => "Previous space",
@@ -255,6 +258,7 @@ pub const fn group(action: Action) -> ActionGroup {
         | Action::PreviousUnreadRoom
         | Action::NextUnreadRoom
         | Action::NextMention
+        | Action::MarkRoomRead
         | Action::RoomBack
         | Action::RoomForward
         | Action::PreviousSpace

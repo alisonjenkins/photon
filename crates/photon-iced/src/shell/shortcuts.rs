@@ -23,6 +23,7 @@ use crate::settings::SettingsMsg;
 use crate::shortcuts::Pressed;
 use crate::shortcuts::SEARCH_FIELD;
 use crate::shortcuts::ShortcutsMsg;
+use crate::room_menu::RoomMenuMsg;
 use crate::sign_out::SignOutMsg;
 use crate::switcher::SwitcherMsg;
 use crate::watch::WatchMsg;
@@ -112,6 +113,7 @@ impl<C: PhotonCore> Shell<C> {
             Action::NextMention => Message::StepRoom(RoomStep::NextMention),
             Action::PreviousSpace => Message::MoveRail { down: false },
             Action::NextSpace => Message::MoveRail { down: true },
+            Action::MarkRoomRead => Message::RoomMenu(RoomMenuMsg::MarkOpenRead),
             Action::RoomBack => Message::VisitRoom(Visit::Back),
             Action::RoomForward => Message::VisitRoom(Visit::Forward),
             Action::SaveDiagnostics => Message::SaveDiagnostics,

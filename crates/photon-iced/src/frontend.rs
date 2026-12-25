@@ -65,6 +65,7 @@ use crate::jump_date::JumpDateArea;
 use crate::key_check::KeyCheckArea;
 use crate::keys::KeysArea;
 use crate::leave::LeaveArea;
+use crate::accounts::AccountsArea;
 use crate::link_device::LinkDeviceArea;
 use crate::link_warning::LinkWarning;
 use crate::past_calls::PastCallsArea;
@@ -118,6 +119,7 @@ use crate::watch::WatchArea;
 #[derive(Debug)]
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub struct IcedFrontend {
+    pub(crate) accounts: AccountsArea,
     pub(crate) app_lock: AppLockArea,
     pub(crate) banner: BannerArea,
     pub(crate) call: CallArea,
@@ -229,6 +231,7 @@ impl IcedFrontend {
             key_check: KeyCheckArea::default(),
             keys: KeysArea::default(),
             leave: LeaveArea::default(),
+            accounts: AccountsArea::default(),
             link_device: LinkDeviceArea::default(),
             link_warning: LinkWarning::default(),
             members: MembersArea::default(),
@@ -371,7 +374,7 @@ impl IcedFrontend {
                 self.key_check.line(),
             ]
             .boxed(),
-            sign_in: self.sign_in.view(),
+            sign_in: self.sign_in.view(self.accounts.instead()),
             rail: (!self.rail.is_hidden()).then(|| self.rail.view(&self.pictures)),
             rooms: self.room_list.view(&self.pictures),
             // The command, emoji or mention list sits between the timeline and the composer it fills.
@@ -564,6 +567,7 @@ impl IcedFrontend {
             .card(&self.pictures, &self.space_rooms)
             .or_else(|| self.link_device.card())
             .or_else(|| self.sessions.card())
+            .or_else(|| self.accounts.card())
             .or_else(|| self.profile.ignore.card())
             .or_else(|| self.app_lock.card())
             .or_else(|| self.profile.view(&self.pictures))
@@ -1065,6 +1069,12 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),
+        // A person's Volume button on their tile, then the button under its slider.
+        UserAction::AskToMute => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.ask_to_mute"),
+        ),
+        UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
         UserAction::SetCallTopic => control("call.topic"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
         UserAction::RecordCall => control("call_bar.record"),
@@ -1075,6 +1085,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleObsShare => control("call_bar.obs_share"),
         UserAction::PauseShare => control("call_bar.pause_share"),
         UserAction::NextShareAudio => control("call_bar.share_audio"),
+        UserAction::ShareSound => control("call_bar.share_sound"),
         UserAction::FollowActiveTab => control("call_bar.follow_tab"),
         // Watch in the share prompt or on the person's tile.
         UserAction::WatchShare => control("call.watch_share"),
@@ -1096,6 +1107,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AcceptSession => control("new_sessions.accept"),
         UserAction::RenameSession => control("sessions.rename"),
         // Show code… beside Link another device on the settings' account page.
+        UserAction::SwitchAccount => control("accounts.use"),
+        UserAction::AddAccount => control("accounts.add"),
         UserAction::LinkDevice => control("settings.link_device"),
         UserAction::EndSession => control("sessions.sign_out"),
         // Beside Password and email, and Close your account, on the same page.
@@ -1228,6 +1241,7 @@ mod tests {
             participants: ["ana", "cy"]
                 .iter()
                 .map(|name| ParticipantRow {
+                    me: false,
                     user: photon_api::UserId::new(format!("@{name}:example.org")),
                     speaking: false,
                     microphone_muted: false,

@@ -263,6 +263,22 @@ fn a_forgotten_pin_is_answered_by_signing_out() {
 }
 
 #[test]
+fn a_forgotten_pin_does_not_open_another_account() {
+    let mut shell = with_pin(den().with_other_account("@work:example.org"));
+    send(&mut shell, Message::AppLock(AppLockMsg::Lock));
+
+    click(&mut shell, FORGOT);
+    click(&mut shell, "Sign out");
+    click(&mut shell, "Use @work:example.org");
+
+    assert!(shell.is_covered(), "signing out took the other account's lock");
+    click(&mut shell, FORGOT);
+    click(&mut shell, "Sign out");
+    support::sign_in(&mut shell);
+    assert!(!shell.is_covered(), "the lock outlived the last account");
+}
+
+#[test]
 fn locking_without_a_pin_says_where_to_set_one() {
     let mut shell = signed_in(client());
 
