@@ -456,6 +456,7 @@ impl Frontend for BevyFrontend {
             | UserAction::ShowSavedFile
             | UserAction::ExportRoomKeys
             | UserAction::ImportRoomKeys
+            | UserAction::ShareSound
             | UserAction::ResetIdentity
             | UserAction::NextMention
             | UserAction::RoomBack

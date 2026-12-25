@@ -51,6 +51,8 @@ use super::locked_media::LockedMedia;
 use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::{RemoteMedia, visible_tiles};
+use super::others_sharing::OthersSharing;
+use super::others_sharing::others_sharing;
 use super::running_time::CallLength;
 use super::session::{CallSession, CallSessionError, MembershipPort};
 use super::peer_words::{self, Said, Told};
@@ -215,7 +217,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 &own,
                 status.voice().voice().music(),
             ),
-            remote: RemoteMedia::new(others_sharing(session, &own), session.playback()),
+            remote: others_sharing(session, &own).shown(session.playback()),
             cameras_held: session.cameras_held(),
             share_watchers,
             topic: status.topic().shown(),
@@ -248,7 +250,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let mut speaking = Speaking::default();
     let mut weak_links = WeakLinks::default();
     let mut microphones = None;
-    let mut sharing = Vec::<String>::new();
+    let mut sharing = OthersSharing::default();
     let mut missing = Vec::new();
     let mut paused = Vec::new();
     loop {
@@ -496,25 +498,6 @@ where
 
 /// What the call's diagnostics line reports: the transport's counters and the media
 /// pipeline's own.
-/// The other people sharing a screen now, by user id, sorted. Our own device is left out;
-/// another device of ours sharing is someone to watch like anyone else.
-fn others_sharing<M, G, S>(session: &CallSession<M, G, S>, own: &ParticipantId) -> Vec<String>
-where
-    M: CallMediaBackend,
-    G: SfuGrantProvider,
-    S: MembershipPort,
-{
-    let mut users: Vec<String> = session
-        .screen_sharers()
-        .into_iter()
-        .filter(|sharer| sharer != own)
-        .map(|sharer| sharer.user_id)
-        .collect();
-    users.sort();
-    users.dedup();
-    users
-}
-
 /// The devices whose screen share is watched here.
 fn watched_sharers<M, G, S>(
     session: &CallSession<M, G, S>,
@@ -538,7 +521,7 @@ where
 fn sharers_changed<M, G, S>(
     session: &mut CallSession<M, G, S>,
     own: &ParticipantId,
-    last: &mut Vec<String>,
+    last: &mut OthersSharing,
 ) -> bool
 where
     M: CallMediaBackend,

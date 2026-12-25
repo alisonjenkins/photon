@@ -933,6 +933,7 @@ impl GuiHarness for Iced {
             | UserAction::SharePart
             | UserAction::ToggleObsShare
             | UserAction::NextShareAudio
+            | UserAction::ShareSound
             | UserAction::PauseShare
             | UserAction::FollowActiveTab
             | UserAction::ToggleWatchChat
