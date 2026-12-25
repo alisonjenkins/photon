@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use crate::calls::{Call, CallDevice, Joined};
+use crate::calls::{Call, Joined};
 use crate::ids::UserId;
 use crate::share_cut::{ShareCut, SharePart};
 
@@ -23,6 +23,10 @@ use crate::share_cut::{ShareCut, SharePart};
 pub trait ShareApi: Sized {
     /// Ask the platform for a monitor or window and share it, with its audio when it has any.
     fn start_screen_share(&self, call: &Call<Joined>);
+
+    /// Share `camera`, one of [`crate::calls::CallVm::share_cameras`], as a screen is shared: to
+    /// show a whiteboard or a desk beside the user's own picture.
+    fn share_camera(&self, call: &Call<Joined>, camera: &crate::calls::CallDevice);
 
     /// Look up the sounds that can be shared with no picture; they show in
     /// [`crate::calls::CallVm::share_sounds`].
@@ -56,10 +60,6 @@ pub trait ShareApi: Sized {
 
     /// Turn "Follow active tab" on or off. Kept across shares.
     fn set_follow_active_tab(&self, call: &Call<Joined>, on: bool);
-
-    /// Share `camera`, one of [`crate::calls::CallVm::share_cameras`], as a screen is shared: to
-    /// show a whiteboard or a desk beside the user's own picture.
-    fn share_camera(&self, call: &Call<Joined>, camera: &CallDevice);
 
     /// Pause the live share, or go on with it. The others keep the last picture meanwhile. A
     /// share always starts running.

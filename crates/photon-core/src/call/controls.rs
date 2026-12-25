@@ -1117,28 +1117,6 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         .map(|()| None)
     }
 
-    /// Shares the camera with `id`, of those last looked up.
-    async fn share_camera<M, G, S>(
-        &mut self,
-        session: &mut CallSession<M, G, S>,
-        id: &str,
-    ) -> Result<(), ControlsError<X::Error>>
-    where
-        M: CallMediaBackend,
-        G: SfuGrantProvider,
-        S: MembershipPort,
-        X: ShareControl<M, G, S>,
-    {
-        let Some(device) = self.cameras.iter().find(|camera| camera.id == id) else {
-            tracing::warn!("the camera to share is not among those found");
-            return Ok(());
-        };
-        let started = self.share.start_camera(session, &self.camera, device).await;
-        self.share
-            .set_error(started.as_ref().err().map(|error| error_chain(error)));
-        started.map_err(ControlsError::Share)
-    }
-
     async fn start_microphone<M, G, S>(
         &mut self,
         session: &mut CallSession<M, G, S>,
@@ -1160,6 +1138,28 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             self.microphone.capture = Some(capture);
         }
         self.publish_or_stop_microphone(session).await
+    }
+
+    /// Shares the camera with `id`, of those last looked up.
+    async fn share_camera<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        id: &str,
+    ) -> Result<(), ControlsError<X::Error>>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+        X: ShareControl<M, G, S>,
+    {
+        let Some(device) = self.cameras.iter().find(|camera| camera.id == id) else {
+            tracing::warn!("the camera to share is not among those found");
+            return Ok(());
+        };
+        let started = self.share.start_camera(session, &self.camera, device).await;
+        self.share
+            .set_error(started.as_ref().err().map(|error| error_chain(error)));
+        started.map_err(ControlsError::Share)
     }
 
     async fn stop_microphone<M, G, S>(
