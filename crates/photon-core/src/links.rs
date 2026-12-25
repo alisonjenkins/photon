@@ -87,6 +87,7 @@ pub fn link_spans(body: &str) -> Vec<LinkSpan> {
                 start: found.start(),
                 end: found.start().saturating_add(text.len()),
                 href: href.into(),
+                name: None,
             })
         })
         .collect()
