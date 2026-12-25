@@ -28,6 +28,8 @@ mod devices;
 mod devices;
 
 pub use devices::CheckDevices;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use devices::{Meter, microphone_error_message};
 
 /// What a call starts with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,6 +142,16 @@ impl DeviceCheck {
             return;
         }
         self.page.offer_device_check();
+    }
+
+    /// The devices of the check, which a voice message is recorded with too.
+    pub(crate) fn devices(&self) -> Option<&CheckDevices> {
+        self.devices.get()
+    }
+
+    /// The microphone chosen for calls; `None` is the system's.
+    pub(crate) fn microphone(&self) -> Option<String> {
+        self.page.kept_devices().microphone
     }
 
     pub(crate) const fn vm(&self) -> &Observable<Option<DeviceCheckVm>> {

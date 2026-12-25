@@ -1,6 +1,7 @@
 //! [`SettingsApi`](photon_api) for [`Core`].
 
 use crate::Core;
+use crate::app_lock::LockAfter;
 use crate::background::BackgroundShared;
 use crate::settings::sections::account as account_page;
 use crate::settings::sections::appearance as appearance_page;
@@ -31,6 +32,35 @@ use std::sync::Arc;
 
 use crate::snooze::Snoozer;
 use crate::sounds::own::OwnSounds;
+
+impl<P> Core<P> {
+    /// Take `edit` of a row of the privacy page that is more than a stored value; whether it
+    /// was one.
+    fn edit_privacy(&self, row: &str, edit: &Edit) -> bool {
+        match edit {
+            Edit::Action(_) if row == privacy_page::LOCK_NOW => {
+                self.events.lock().lock();
+            }
+            Edit::Choose(choice) if row == privacy_page::LOCK_AFTER => {
+                let Some((after, _)) = LockAfter::ALL.get(*choice) else {
+                    return false;
+                };
+                self.events.lock().lock_after(*after);
+            }
+            Edit::Toggle(block) if row == privacy_page::BLOCK_INVITES => {
+                self.events.push(Event::BlockInvites(*block));
+            }
+            Edit::Action(action) => {
+                let Some(surface) = privacy_page::surface_of(action) else {
+                    return false;
+                };
+                self.events.push(Event::Open(surface));
+            }
+            _ => return false,
+        }
+        true
+    }
+}
 
 impl<P> SettingsApi for Core<P> {
     fn settings(&self) -> &Observable<SettingsVm> {
@@ -95,11 +125,7 @@ impl<P> SettingsApi for Core<P> {
             self.events.push(event);
             return Ok(());
         }
-        if page == privacy_page::PAGE.id
-            && row == privacy_page::BLOCK_INVITES
-            && let Edit::Toggle(block) = edit
-        {
-            self.events.push(Event::BlockInvites(block));
+        if page == privacy_page::PAGE.id && self.edit_privacy(row, &edit) {
             return Ok(());
         }
         if page == appearance_page::PAGE.id && BackgroundShared::has(row) {
@@ -146,6 +172,10 @@ impl<P> SettingsApi for Core<P> {
         }
         if page == voice_page::PAGE.id {
             return self.voice_page.edit(row, &edit);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if page == crate::settings::sections::network::PAGE.id {
+            return self.network_page.edit(row, &edit);
         }
         #[cfg(target_os = "linux")]
         if page == crate::settings::sections::obs::PAGE.id {

@@ -6,15 +6,21 @@
 //! alone to enable.
 
 use crate::account_notify::AccountNotifyApi;
+use crate::accounts::AccountsApi;
+use crate::app_lock::AppLockApi;
+use crate::call_log::CallLogApi;
 use crate::call_reactions::CallReactionsApi;
+use crate::call_trust::CallTrustApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
 use crate::close_room::CloseRoomApi;
 use crate::commands::CommandsApi;
+use crate::connection::ConnectionApi;
 use crate::delete_several::DeleteSeveralApi;
 use crate::device_check::DeviceCheckApi;
 use crate::drafts::DraftsApi;
+use crate::addresses::AddressesApi;
 use crate::edit_room::EditRoomApi;
 use crate::emoji::EmojiApi;
 use crate::encryption::EncryptionApi;
@@ -36,26 +42,34 @@ use crate::key_check::KeyCheckApi;
 use crate::keymap::KeymapApi;
 use crate::keys::KeysApi;
 use crate::leave::LeaveApi;
+use crate::link_previews::LinkPreviewsApi;
 use crate::link_device::LinkDeviceApi;
+use crate::reminders::RemindersApi;
 use crate::report::ReportApi;
 use crate::links::LinksApi;
 use crate::mark_all_read::MarkAllReadApi;
 use crate::media::MediaApi;
 use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
+use crate::mute_ask::MuteAskApi;
 use crate::navigation::NavigationApi;
 use crate::people::PeopleApi;
+use crate::picture_edit::PictureEditApi;
 use crate::polls::PollsApi;
+use crate::phone_sign_in::PhoneSignInApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::removed::RemovedApi;
+use crate::ring_ask::RingAskApi;
 use crate::ring_in::RingInApi;
+use crate::recording::RecordingApi;
 use crate::ringing::RingingApi;
 use crate::room_files::RoomFilesApi;
 use crate::room_info::RoomInfoApi;
 use crate::room_menu::RoomMenuApi;
 use crate::room_notify::RoomNotifyApi;
 use crate::rooms::RoomsApi;
+use crate::scheduled::ScheduledApi;
 use crate::saved::SavedApi;
 use crate::search::SearchApi;
 use crate::server_page::ServerPageApi;
@@ -63,21 +77,28 @@ use crate::session::SessionApi;
 use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
+use crate::smaller::SmallerApi;
 use crate::sounds::SoundsApi;
 use crate::edits::EditsApi;
 use crate::source::SourceApi;
+use crate::space_folders::SpaceFoldersApi;
+use crate::space_rooms::SpaceRoomsApi;
 use crate::spaces::SpacesApi;
 use crate::spelling::SpellingApi;
 use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
+use crate::text_file::TextFileApi;
 use crate::thread_list::ThreadListApi;
 use crate::timeline::TimelineApi;
+use crate::unread_from::UnreadFromApi;
+use crate::unreadable::UnreadableApi;
 use crate::vault::VaultApi;
 use crate::voice::VoiceApi;
 use crate::videos::VideosApi;
 use crate::voice_messages::VoiceMessagesApi;
+use crate::voice_recording::VoiceRecordingApi;
 
 mod private {
     /// Implemented by the core type, and only nameable with feature `implementor`.
@@ -97,7 +118,9 @@ pub trait PhotonCore:
     + RoomsApi
     + NavigationApi
     + TimelineApi
+    + UnreadFromApi
     + DraftsApi
+    + AddressesApi
     + EditRoomApi
     + EncryptionApi
     + IdentityResetApi
@@ -107,9 +130,12 @@ pub trait PhotonCore:
     + ChatLogApi
     + ShareApi
     + SettingsApi
+    + SmallerApi
     + SoundsApi
     + EditsApi
     + SourceApi
+    + SpaceFoldersApi
+    + SpaceRoomsApi
     + SpacesApi
     + SpellingApi
     + StatusEndApi
@@ -124,17 +150,21 @@ pub trait PhotonCore:
     + MediaApi
     + EventsApi
     + PeopleApi
+    + PictureEditApi
     + PollsApi
+    + PhoneSignInApi
     + PinsApi
     + ExploreApi
     + SavedApi
     + ExportApi
     + FindServerApi
+    + ScheduledApi
     + SearchApi
     + ServerPageApi
     + SessionsApi
     + ProfilesApi
     + MembersApi
+    + MuteAskApi
     + IgnoreApi
     + InviteBlockApi
     + ModerationApi
@@ -143,29 +173,41 @@ pub trait PhotonCore:
     + MarkAllReadApi
     + RoomMenuApi
     + RoomNotifyApi
+    + UnreadableApi
     + VaultApi
     + VoiceApi
     + VideosApi
     + VoiceMessagesApi
+    + VoiceRecordingApi
     + JumpApi
     + KeptDraftsApi
     + JumpDateApi
     + LeaveApi
+    + LinkPreviewsApi
     + LinkDeviceApi
+    + RemindersApi
     + ReportApi
     + LinksApi
     + EmojiApi
     + SyncApi
     + CloseRoomApi
+    + TextFileApi
     + ThreadListApi
     + CommandsApi
+    + ConnectionApi
     + DeleteSeveralApi
     + DeviceCheckApi
     + RemovedApi
+    + RingAskApi
     + RingInApi
+    + RecordingApi
     + RingingApi
     + AccountNotifyApi
+    + AccountsApi
+    + AppLockApi
+    + CallLogApi
     + CallReactionsApi
+    + CallTrustApi
 {
 }
 
@@ -175,7 +217,9 @@ impl<T> PhotonCore for T where
         + RoomsApi
         + NavigationApi
         + TimelineApi
+        + UnreadFromApi
         + DraftsApi
+        + AddressesApi
         + EditRoomApi
         + EncryptionApi
         + IdentityResetApi
@@ -185,9 +229,12 @@ impl<T> PhotonCore for T where
         + ChatLogApi
         + ShareApi
         + SettingsApi
+        + SmallerApi
         + SoundsApi
         + EditsApi
         + SourceApi
+        + SpaceFoldersApi
+        + SpaceRoomsApi
         + SpacesApi
         + SpellingApi
         + StatusEndApi
@@ -202,17 +249,21 @@ impl<T> PhotonCore for T where
         + MediaApi
         + EventsApi
         + PeopleApi
+        + PictureEditApi
         + PollsApi
+        + PhoneSignInApi
         + PinsApi
         + ExploreApi
         + SavedApi
         + ExportApi
         + FindServerApi
+        + ScheduledApi
         + SearchApi
         + ServerPageApi
         + SessionsApi
         + ProfilesApi
         + MembersApi
+        + MuteAskApi
         + IgnoreApi
         + InviteBlockApi
         + ModerationApi
@@ -221,28 +272,40 @@ impl<T> PhotonCore for T where
         + MarkAllReadApi
         + RoomMenuApi
         + RoomNotifyApi
+        + UnreadableApi
         + VaultApi
     + VoiceApi
     + VideosApi
     + VoiceMessagesApi
+    + VoiceRecordingApi
         + JumpApi
         + KeptDraftsApi
         + JumpDateApi
         + LeaveApi
+        + LinkPreviewsApi
         + LinkDeviceApi
+        + RemindersApi
         + ReportApi
         + LinksApi
         + EmojiApi
         + SyncApi
         + CloseRoomApi
+        + TextFileApi
         + ThreadListApi
         + CommandsApi
+        + ConnectionApi
         + DeleteSeveralApi
         + DeviceCheckApi
         + RemovedApi
+        + RingAskApi
         + RingInApi
+        + RecordingApi
         + RingingApi
         + AccountNotifyApi
+        + AccountsApi
+        + AppLockApi
+        + CallLogApi
         + CallReactionsApi
+        + CallTrustApi
 {
 }

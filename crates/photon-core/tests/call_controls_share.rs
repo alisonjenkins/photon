@@ -21,8 +21,9 @@ use photon_platform::call_media::{MediaWriter, TrackKind, TransportStats};
 use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
 use photon_platform::fake::{FakeAudioDevices, FakeCallMedia, FakeCamera};
 use photon_platform::{AudioScope, MaybeSend};
+use photon_api::share_cut::{ShareCut, SharePart, ShareSends};
 use photon_core::call::controls::{
-    CallControlRequest, CallControls, ControlsStatus, MediaTap, ShareChange, ShareControl, ShareState, error_chain,
+    CallControlRequest, CallControls, ControlsStatus, CutShare, MediaTap, ShareChange, ShareControl, ShareState, error_chain,
 };
 use photon_core::call::session::{CallSession, CallSessionConfig, MembershipPort};
 use photon_core::call::state::ReconnectPolicy;
@@ -86,6 +87,8 @@ struct Tap {
     binds: Mutex<Vec<bool>>,
     stats_calls: AtomicUsize,
     share_ended: AtomicUsize,
+    /// How much of the share may go out, each time that changed.
+    cuts: Mutex<Vec<ShareCut>>,
 }
 
 impl MediaTap for Tap {
@@ -100,7 +103,19 @@ impl MediaTap for Tap {
 
     fn share_ended(&self) {
         self.share_ended.fetch_add(1, Ordering::SeqCst);
+        self.cuts.lock().unwrap().push(ShareCut::default());
     }
+
+    fn cut_share(&self, cut: ShareCut) {
+        self.cuts.lock().unwrap().push(cut);
+    }
+}
+
+/// What the user does with the platform's picker.
+#[derive(PartialEq, Eq)]
+enum Picker {
+    Picks,
+    Closed,
 }
 
 /// A screen share the test scripts: what each end and start check answers, and what the
@@ -110,6 +125,7 @@ struct Share {
     gone: ShareChange,
     stream_ready: bool,
     follow: bool,
+    picker: Picker,
     live: bool,
     stops: usize,
 }
@@ -121,6 +137,7 @@ impl Default for Share {
             gone: ShareChange::Unchanged,
             stream_ready: false,
             follow: false,
+            picker: Picker::Picks,
             live: false,
             stops: 0,
         }
@@ -141,6 +158,8 @@ impl ShareState for Share {
     fn set_error(&mut self, _error: Option<String>) {}
 
     fn set_follow_active_tab(&mut self, _on: bool) {}
+
+    async fn list_sounds(&mut self) {}
 
     async fn follow_audio(&mut self, _now: Duration) -> bool {
         self.follow
@@ -172,6 +191,18 @@ where
         &mut self,
         _session: &mut CallSession<M, G, S>,
     ) -> impl Future<Output = Result<(), ShareError>> + MaybeSend {
+        if self.picker == Picker::Closed {
+            return std::future::ready(Err(ShareError));
+        }
+        self.live = true;
+        std::future::ready(Ok(()))
+    }
+
+    fn start_sound(
+        &mut self,
+        _session: &mut CallSession<M, G, S>,
+        _scope: AudioScope,
+    ) -> impl Future<Output = Result<(), ShareError>> + MaybeSend {
         std::future::ready(Ok(()))
     }
 
@@ -199,6 +230,7 @@ where
         _session: &mut CallSession<M, G, S>,
     ) -> impl Future<Output = ()> + MaybeSend {
         self.stops += 1;
+        self.live = false;
         std::future::ready(())
     }
 
@@ -399,6 +431,77 @@ async fn begin_captures_only_the_tracks_the_session_publishes() {
         !controls.status().microphone_live,
         "a microphone the session never published is not captured"
     );
+}
+
+/// How much of the share the tap was told may go out, over a run of `requests`.
+async fn cuts(controls: Controls, requests: Vec<CallControlRequest>) -> Vec<ShareCut> {
+    let tap = Arc::new(Tap::default());
+    let mut controls = controls.with_media_tap(as_tap(&tap));
+    let mut session = session(Vec::new());
+    for request in requests {
+        // A refused start is what one of the tests is about.
+        let _ = controls.apply(&mut session, request, NOW).await;
+        let told = tap.cuts.lock().unwrap().last().copied().unwrap_or_default();
+        assert_eq!(controls.status().screen_cut, told, "the user is told the same");
+    }
+    tap.cuts.lock().unwrap().clone()
+}
+
+const HELD: ShareCut = ShareCut {
+    sends: ShareSends::Nothing,
+    choosing: true,
+};
+
+#[tokio::test]
+async fn a_share_of_a_part_is_held_before_it_starts_and_sends_the_part_once_marked() {
+    let sent = cuts(
+        controls(),
+        vec![
+            CallControlRequest::CutShare(CutShare::Hold),
+            CallControlRequest::StartScreenShare,
+            CallControlRequest::CutShare(CutShare::Send(Some(SharePart::LEFT_HALF))),
+            // Asking again while it is up holds nothing back.
+            CallControlRequest::CutShare(CutShare::Hold),
+            CallControlRequest::CutShare(CutShare::Choose(false)),
+            CallControlRequest::CutShare(CutShare::Send(None)),
+        ],
+    )
+    .await;
+    let half = ShareCut {
+        sends: ShareSends::Part(SharePart::LEFT_HALF),
+        choosing: false,
+    };
+    let marking = ShareCut {
+        choosing: true,
+        ..half
+    };
+    assert_eq!(sent, [HELD, half, marking, half, ShareCut::default()]);
+}
+
+#[tokio::test]
+async fn the_next_share_is_whole_however_the_last_one_ended() {
+    let sent = cuts(
+        controls(),
+        vec![
+            CallControlRequest::CutShare(CutShare::Hold),
+            CallControlRequest::StartScreenShare,
+            CallControlRequest::StopScreenShare,
+        ],
+    )
+    .await;
+    assert_eq!(sent, [HELD, ShareCut::default()]);
+
+    let mut refusing = controls();
+    refusing.share_mut().picker = Picker::Closed;
+    let sent = cuts(
+        refusing,
+        vec![
+            CallControlRequest::CutShare(CutShare::Hold),
+            CallControlRequest::StartScreenShare,
+        ],
+    )
+    .await;
+    assert_eq!(sent, [HELD, ShareCut::default()]);
 }
 
 /// A pause holds the share's tracks back at the session's writer and nothing else, and ends

@@ -10,7 +10,13 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
-use photon_platform::{AudioScope, BoxFuture, ShareSource};
+use photon_api::call_trust::CallTrust;
+use photon_api::share_cut::ShareCut;
+use photon_matrixrtc::share_mark::ShareMark;
+use photon_platform::call_media::ParticipantId;
+use photon_platform::call_media::PausedMedia;
+use photon_platform::call_media::TrackKind;
+use photon_platform::{AudioScope, StreamActivity, BoxFuture, ShareSource};
 use photon_types::{MediaDevice, MediaDeviceKind};
 use futures_channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures_util::StreamExt as _;
@@ -19,9 +25,11 @@ use futures_util::stream;
 use super::FakePort;
 use crate::CallShared;
 use crate::call::controls::CallControlRequest;
+use crate::call::controls::CutShare;
 use crate::call::indicator::ShareIndicator;
 use crate::call::owner::{CallBuilder, joining};
 use crate::call::remote::FULL_VOLUME_PERCENT;
+use crate::call::share_marks::ShownMark;
 use crate::call::state::{CallError, CallState, LeavingProgress, ReconnectPhase};
 use crate::call::status::CallDetail;
 use crate::client_port::{CallsPort, ClientPortError};
@@ -43,6 +51,11 @@ pub enum FakeCallCommand {
     Deafen {
         on: bool,
     },
+    AskToMute {
+        user_id: String,
+    },
+    /// Say what the call is about.
+    Topic(String),
     Camera {
         on: bool,
     },
@@ -51,8 +64,11 @@ pub enum FakeCallCommand {
         percent: u16,
     },
     ShareScreen,
+    CutShare(CutShare),
     ShareStream,
+    ShareSound(AudioScope),
     StopShare,
+    MarkShare(ShareMark),
     ShareAudio(AudioScope),
     SharePaused(bool),
     FollowActiveTab {
@@ -61,6 +77,10 @@ pub enum FakeCallCommand {
     WatchShare {
         user_id: String,
         watched: bool,
+    },
+    RetryPaused {
+        user_id: String,
+        track: TrackKind,
     },
     ListDevices,
     /// `None` is the system default.
@@ -80,6 +100,20 @@ pub static FAKE_SHARE_AUDIO: LazyLock<[AudioScope; 3]> = LazyLock::new(|| {
         AudioScope::SystemMix,
     ]
 });
+
+/// The sounds a fake call finds to share with no picture: one playing, one paused.
+fn fake_sounds() -> Vec<StreamActivity> {
+    [("Fake player", "1", true), ("Fake browser", "2", false)]
+        .map(|(name, stream, playing)| StreamActivity {
+            scope: AudioScope::Application {
+                name: name.to_owned(),
+                stream: Some(stream.to_owned()),
+            },
+            application: name.to_owned(),
+            playing,
+        })
+        .to_vec()
+}
 
 fn fake_devices<const N: usize>(
     kind: MediaDeviceKind,
@@ -123,6 +157,12 @@ enum ConnectionEvent {
     Ended,
     /// These people share a screen now.
     Sharing(Vec<String>),
+    /// This person's track is paused now; they are in the call.
+    Paused(PausedMedia),
+    /// These devices of others are in the call now.
+    Others(Vec<ParticipantId>),
+    /// These people share sound, with no picture.
+    SharingSound(Vec<String>),
 }
 
 /// The scripted call: the failure the next join gets, the commands received, and a line to
@@ -144,6 +184,14 @@ pub struct FakeCalls {
     emoji: Vec<(String, String)>,
     /// Hands and emoji are refused, as by a homeserver that is away.
     refuse_reactions: bool,
+    /// What is known about each device; the last word on a device counts.
+    trust: Vec<((String, String), CallTrust)>,
+    /// `trust` changed since the last poll.
+    trust_changed: bool,
+    /// How often devices were looked up.
+    trust_looks: usize,
+    /// The room and the words of each message about a call, oldest first.
+    told: Vec<(String, String)>,
     /// The room, the person and the kind of call of each who was rung in, oldest first.
     rung: Vec<(String, String, CallIntent)>,
 }
@@ -203,13 +251,43 @@ impl FakePort {
         lock(&self.calls).emoji.clone()
     }
 
+    /// Tell the running call that these devices of others, (user id, device id), are in it now.
+    pub fn set_call_devices(&self, devices: &[(&str, &str)]) {
+        let others = devices.iter().map(|(user, device)| ParticipantId {
+            user_id: (*user).to_owned(),
+            device_id: (*device).to_owned(),
+        });
+        self.script(ConnectionEvent::Others(others.collect()));
+    }
+
+    /// `trust` is what is known about `device` of `user` from now on, and that is news.
+    pub fn set_call_trust(&self, user: &str, device: &str, trust: CallTrust) {
+        let mut calls = lock(&self.calls);
+        let device = (user.to_owned(), device.to_owned());
+        calls.trust.push((device, trust));
+        calls.trust_changed = true;
+    }
+
+    /// How often the devices in the call were looked up.
+    #[must_use]
+    pub fn call_trust_looks(&self) -> usize {
+        lock(&self.calls).trust_looks
+    }
+
+    /// The room and the words of each message about a call, oldest first.
+    #[must_use]
+    pub fn told_of_calls(&self) -> Vec<(String, String)> {
+        lock(&self.calls).told.clone()
+    }
+
     /// The room, the person and the kind of call of each who was rung in, oldest first.
     #[must_use]
     pub fn rung_people(&self) -> Vec<(String, String, CallIntent)> {
         lock(&self.calls).rung.clone()
     }
 
-    /// Refuse hands, emoji and ringing someone in from now on, or take them again.
+    /// Refuse hands, emoji, messages about a call and ringing someone in from
+    /// now on, or take them again.
     pub fn refuse_call_reactions(&self, refuse: bool) {
         lock(&self.calls).refuse_reactions = refuse;
     }
@@ -232,6 +310,18 @@ impl FakePort {
         let mut users: Vec<String> = users.iter().map(|user| (*user).to_owned()).collect();
         users.sort();
         self.script(ConnectionEvent::Sharing(users));
+    }
+
+    /// Tell the running call that these people (user ids) share sound with no picture now.
+    pub fn set_call_sound_sharers(&self, users: &[&str]) {
+        let mut users: Vec<String> = users.iter().map(|user| (*user).to_owned()).collect();
+        users.sort();
+        self.script(ConnectionEvent::SharingSound(users));
+    }
+
+    /// Tell the running call that this track of someone in it is paused.
+    pub fn pause_call_media(&self, media: PausedMedia) {
+        self.script(ConnectionEvent::Paused(media));
     }
 
     /// Give the running call its connection back: it reports connected again.
@@ -281,6 +371,49 @@ impl CallsPort for FakePort {
 
     fn poll_call_reaction(&self) -> Option<CallReaction> {
         lock(&self.calls).reactions.pop_front()
+    }
+
+    fn poll_trust_changed(&self) -> bool {
+        std::mem::take(&mut lock(&self.calls).trust_changed)
+    }
+
+    fn call_device_trust(
+        &self,
+        devices: Vec<(String, String)>,
+    ) -> BoxFuture<'static, Result<Vec<(String, CallTrust)>, ClientPortError>> {
+        let mut calls = lock(&self.calls);
+        calls.trust_looks = calls.trust_looks.saturating_add(1);
+        let known = calls.trust.clone();
+        drop(calls);
+        let trust = |device: &(String, String)| {
+            let mut words = known.iter().rev();
+            words
+                .find(|(of, _)| of == device)
+                .map_or(CallTrust::UnknownDevice, |(_, trust)| *trust)
+        };
+        let answers = devices
+            .into_iter()
+            .map(|device| {
+                let trust = trust(&device);
+                (device.0, trust)
+            })
+            .collect();
+        Box::pin(std::future::ready(Ok(answers)))
+    }
+
+    fn tell_call(
+        &self,
+        room_id: String,
+        words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("tell_call");
+        let mut calls = lock(&self.calls);
+        let refused = calls.refuse_reactions;
+        if !refused {
+            calls.told.push((room_id, words));
+        }
+        drop(calls);
+        Box::pin(std::future::ready(refusal(refused, "Telling the call's room")))
     }
 
     fn ring_person(
@@ -388,7 +521,7 @@ impl CallBuilder for FakeCallBuilder {
     ) -> BoxFuture<'static, ()> {
         self.port.log_request("join_call");
         Box::pin(run_fake_call(
-            Arc::clone(&self.port.calls),
+            self.port.clone(),
             room_id,
             requests,
             status,
@@ -447,6 +580,18 @@ fn apply_connection(detail: &mut CallDetail, event: ConnectionEvent) {
         ConnectionEvent::Restored => detail.call.state = CallState::Connected,
         ConnectionEvent::Ended => detail.call.state = CallState::Idle,
         ConnectionEvent::Sharing(users) => set_sharers(detail, users),
+        ConnectionEvent::Paused(media) => {
+            let others = &mut detail.members.others;
+            if !others.contains(&media.participant) {
+                others.push(media.participant.clone());
+            }
+            detail.paused.push(media);
+        }
+        ConnectionEvent::Others(others) => detail.members.others = others,
+        ConnectionEvent::SharingSound(users) => {
+            set_sharers(detail, users.clone());
+            detail.remote.sound_only = users;
+        }
     }
 }
 
@@ -455,6 +600,7 @@ fn end_share(detail: &mut CallDetail) {
     detail.controls.screen_live = false;
     detail.controls.screen_paused = false;
     detail.controls.screen_indicator = None;
+    detail.controls.screen_cut = ShareCut::default();
     detail.controls.screen_audio_choices.clear();
     detail.controls.stream_waiting = false;
 }
@@ -464,11 +610,12 @@ fn end_share(detail: &mut CallDetail) {
     reason = "one arm per control the fake call answers"
 )]
 async fn run_fake_call(
-    calls: Arc<Mutex<FakeCalls>>,
+    port: FakePort,
     room_id: String,
     requests: UnboundedReceiver<CallControlRequest>,
     status: Arc<CallShared>,
 ) {
+    let calls = Arc::clone(&port.calls);
     let (connection, events) = mpsc::unbounded();
     let failure = {
         let mut calls = lock(&calls);
@@ -486,6 +633,7 @@ async fn run_fake_call(
     detail.controls.microphone_live = !failed && start.microphone_on;
     detail.controls.microphone_device = start.microphone;
     detail.controls.camera_device = start.camera;
+    detail.controls.share_sounds = Some(Vec::new());
     detail.remote.volumes = start.volumes;
     status.publish_detail(detail.clone());
 
@@ -523,6 +671,18 @@ async fn run_fake_call(
                 detail.controls.microphone_live = !on && live_before;
                 status.publish_detail(detail.clone());
             }
+            Input::Request(CallControlRequest::AskToMute { user_id }) => {
+                record(FakeCallCommand::AskToMute { user_id });
+            }
+            Input::Request(CallControlRequest::DismissMuteAsks) => {
+                detail.mute_asks.clear();
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::SetTopic(text)) => {
+                detail.topic = Some(text.clone()).filter(|text| !text.is_empty());
+                record(FakeCallCommand::Topic(text));
+                status.publish_detail(detail.clone());
+            }
             Input::Request(CallControlRequest::SetCameraOn(on)) => {
                 record(FakeCallCommand::Camera { on });
                 detail.controls.camera_live = on;
@@ -543,9 +703,32 @@ async fn run_fake_call(
                 share_screen(&mut detail, AudioScope::NoAudio);
                 status.publish_detail(detail.clone());
             }
+            Input::Request(CallControlRequest::CutShare(change)) => {
+                record(FakeCallCommand::CutShare(change));
+                let controls = &mut detail.controls;
+                controls.screen_cut = change.apply(controls.screen_cut, controls.screen_live);
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::MarkShare(mark)) => {
+                record(FakeCallCommand::MarkShare(mark.clone()));
+                let by = detail.members.own.as_ref();
+                let by = by.map(|own| own.user_id.clone()).unwrap_or_default();
+                detail.share_marks.push(ShownMark { by, mark });
+                status.publish_detail(detail.clone());
+            }
             Input::Request(CallControlRequest::StartStreamShare) => {
                 record(FakeCallCommand::ShareStream);
                 detail.controls.stream_waiting = true;
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::ListShareSounds) => {
+                detail.controls.share_sounds = Some(fake_sounds());
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::StartSoundShare(scope)) => {
+                record(FakeCallCommand::ShareSound(scope.clone()));
+                detail.controls.screen_live = true;
+                detail.controls.screen_indicator = Some(ShareIndicator::for_sound(scope));
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::StopScreenShare) => {
@@ -572,6 +755,14 @@ async fn run_fake_call(
             }
             Input::Request(CallControlRequest::WatchShare { user_id, watched }) => {
                 watch_share(&calls, &mut detail, user_id, watched);
+                status.publish_detail(detail.clone());
+            }
+            Input::Request(CallControlRequest::RetryPaused { user_id, track }) => {
+                detail
+                    .paused
+                    .retain(|it| it.participant.user_id != user_id || it.track != track);
+                port.log_request("retry_paused");
+                record(FakeCallCommand::RetryPaused { user_id, track });
                 status.publish_detail(detail.clone());
             }
             Input::Request(CallControlRequest::ListDevices) => {

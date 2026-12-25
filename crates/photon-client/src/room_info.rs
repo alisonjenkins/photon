@@ -11,9 +11,10 @@ use matrix_sdk::{EncryptionState, Room};
 use photon_api::room_access::RoomAccess;
 use photon_api::room_notify::RoomNotify;
 
+use crate::bots::people_and_bots;
 use crate::edit_room::edit_powers;
 use crate::join_requests::{JoinRequest, join_requests};
-use crate::room_access::room_access;
+use crate::room_access::{let_in, room_access};
 use crate::room_notify::room_notify;
 use crate::room_rules::{RoomLevels, room_levels};
 use crate::{Media, RoomEditPowers, RoomKind, RoomSummary, SignedIn};
@@ -29,10 +30,14 @@ pub struct RoomDetails {
     pub encrypted: Option<bool>,
     /// Who may join and read.
     pub access: RoomAccess,
+    /// The rooms, spaces as a rule, whose members may join.
+    pub let_in: Vec<String>,
     /// The power level each action needs.
     pub levels: RoomLevels,
     /// How many people have joined.
     pub people: u64,
+    /// How many bots that keep the room going have joined; `people` leaves them out.
+    pub bots: u64,
     pub direct: bool,
     /// What the account may change.
     pub may: RoomEditPowers,
@@ -119,6 +124,7 @@ async fn read(room: &Room, settings: &NotificationSettings) -> RoomDetails {
     let summary = RoomSummary::from_room(room).await;
     let levels = room.power_levels_or_default().await;
     let me = room.own_user_id();
+    let (people, bots) = people_and_bots(room).await;
     RoomDetails {
         name: summary.display_name,
         topic: room.topic().filter(|topic| !topic.trim().is_empty()),
@@ -128,8 +134,10 @@ async fn read(room: &Room, settings: &NotificationSettings) -> RoomDetails {
             state => Some(state.is_encrypted()),
         },
         access: room_access(room),
+        let_in: let_in(room),
         levels: room_levels(&levels, me),
-        people: room.joined_members_count(),
+        people,
+        bots,
         direct: summary.kind == RoomKind::Direct,
         may: edit_powers(&levels, me),
         may_invite: levels.user_can_invite(me),

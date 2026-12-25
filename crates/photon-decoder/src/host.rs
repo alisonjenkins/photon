@@ -18,10 +18,12 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use photon_platform::DecoderStats;
 use photon_types::I420Frame;
 use thiserror::Error;
 
 use crate::link::{ChildEnd, DecoderLink, DecoderSandbox, LinkError, SpawnError, Started};
+use crate::tally::Tally;
 use crate::wire::{
     MAX_SAMPLES, MediaKind, Refusal, Reply, Request, TrackCodec, WireError, picture_bytes,
 };
@@ -155,6 +157,7 @@ impl Slot {
         sandbox: &dyn DecoderSandbox,
         kind: MediaKind,
         now: Instant,
+        tally: &Tally,
     ) -> Result<&mut Box<dyn DecoderLink>, SandboxError> {
         if self.link.is_none() {
             let waited = self
@@ -166,6 +169,7 @@ impl Slot {
             match sandbox.spawn(kind) {
                 Ok(Started { link, layers }) => {
                     self.generation = self.generation.saturating_add(1);
+                    tally.started(layers);
                     tracing::info!(
                         ?kind,
                         ?layers,
@@ -334,6 +338,7 @@ struct Host {
     next_track: u32,
     /// Tracks that are gone and had crashed, by stream: publishing again does not start over.
     past: HashMap<String, Track>,
+    tally: Arc<Tally>,
 }
 
 impl Host {
@@ -375,6 +380,7 @@ impl Host {
             return Err(SandboxError::Paused);
         };
         let result = self.decode_track(id, &mut track, packet, now);
+        self.tally.packet(result.is_ok());
         self.tracks.insert(id, track);
         result
     }
@@ -398,7 +404,7 @@ impl Host {
         } else {
             &mut track.own
         };
-        slot.running(&*self.sandbox, self.kind, now)?;
+        slot.running(&*self.sandbox, self.kind, now, &self.tally)?;
         if track.decoder_in != Some(slot.generation) {
             // The first decoder of a track is new too, but waiting for its first keyframe is
             // the ordinary start of a call and is asked for elsewhere.
@@ -415,7 +421,13 @@ impl Host {
         let Some(link) = slot.link.as_mut() else {
             return Err(SandboxError::Restarting);
         };
-        match exchange(link.as_mut(), self.kind, request, slot.seq, packet) {
+        let asked_at = (self.clock)();
+        let answer = exchange(link.as_mut(), self.kind, request, slot.seq, packet);
+        if answer.is_ok() {
+            let took = (self.clock)().saturating_duration_since(asked_at);
+            self.tally.round_trip(took);
+        }
+        match answer {
             Ok(Answer::Refused(refusal)) => Err(SandboxError::Refused(refusal)),
             Ok(Answer::Decoded(Output::Nothing))
                 if track.fresh && self.kind == MediaKind::Video =>
@@ -432,6 +444,7 @@ impl Host {
                     .take()
                     .map_or(ChildEnd::Unknown, |mut link| link.end());
                 slot.note_failure((self.clock)());
+                self.tally.crashed();
                 Err(self.crashed(id, track, failure, end).into())
             }
         }
@@ -589,7 +602,11 @@ fn exchange(
 
 /// Decodes one kind of media in confined children. Clones share them.
 #[derive(Clone)]
-pub struct DecoderHost(Arc<Mutex<Host>>);
+pub struct DecoderHost {
+    host: Arc<Mutex<Host>>,
+    kind: MediaKind,
+    tally: Arc<Tally>,
+}
 
 impl DecoderHost {
     #[must_use]
@@ -604,7 +621,8 @@ impl DecoderHost {
         kind: MediaKind,
         clock: impl Fn() -> Instant + Send + 'static,
     ) -> Self {
-        Self(Arc::new(Mutex::new(Host {
+        let tally = Arc::<Tally>::default();
+        let host = Host {
             kind,
             sandbox,
             clock: Box::new(clock),
@@ -612,11 +630,17 @@ impl DecoderHost {
             tracks: HashMap::new(),
             next_track: 0,
             past: HashMap::new(),
-        })))
+            tally: Arc::clone(&tally),
+        };
+        Self {
+            host: Arc::new(Mutex::new(host)),
+            kind,
+            tally,
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Host> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.host.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// A decoder for one track. The track is forgotten when it is dropped.
@@ -635,6 +659,12 @@ impl DecoderHost {
             id: self.lock().add(codec, stream),
             host: self.clone(),
         }
+    }
+
+    /// What the children did so far. Never waits for one.
+    #[must_use]
+    pub fn stats(&self) -> DecoderStats {
+        self.tally.stats(self.kind)
     }
 
     /// Let `stream` try again at its next packet if it is paused. One that sent what only a

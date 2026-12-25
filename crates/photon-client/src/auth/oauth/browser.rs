@@ -22,6 +22,7 @@ use wasm_bindgen::closure::Closure;
 
 use super::OAuthSignInRequest;
 use super::flow::{self, Registration};
+use crate::Connection;
 use crate::auth::page_redirect;
 use crate::error::OAuthSignInError;
 use crate::{CorrelationId, SignedIn, StoreLocation};
@@ -38,6 +39,7 @@ const POPUP_FEATURES: &str = "popup,width=520,height=720";
     reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
 )]
 pub(super) async fn sign_in(
+    connection: &Connection,
     request: &OAuthSignInRequest<'_>,
     secrets: &dyn SecretStore,
     store: &StoreLocation,
@@ -53,6 +55,7 @@ pub(super) async fn sign_in(
         })?;
     let origin = location.origin().unwrap_or_default();
     let pending = flow::start(
+        connection,
         Registration {
             homeserver: request.homeserver,
             kind: ApplicationType::Web,
@@ -66,11 +69,11 @@ pub(super) async fn sign_in(
     .await?;
     let redirect = wait_in_popup(
         &window,
-        &pending.authorization.url,
+        &pending.page.url,
         Expected {
             origin,
             redirect_uri,
-            state: pending.authorization.state.secret().to_owned(),
+            state: pending.page.state.clone(),
         },
         request.timeout,
     )

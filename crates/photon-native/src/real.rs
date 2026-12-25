@@ -52,12 +52,15 @@ use photon_platform::capture::AudioFrameSink;
 use photon_platform::{BoxFuture, Traced};
 use photon_types::CorrelationId;
 use photon_webrtc::LiveKitCallMedia;
+use photon_webrtc::livekit::SfuTrust;
 use futures_channel::mpsc::UnboundedReceiver;
 
+use photon_core::authorities::AuthoritySettings;
 use photon_core::call::controls::CallControlRequest;
 use photon_core::call::keys::KeyExchange;
 use photon_core::call::media_pipeline::{CallChoices, MediaPipeline};
 use photon_core::call::multi_sfu::{HttpRemoteSfus, MultiSfu};
+use photon_core::proxy::ProxySettings;
 use photon_core::call::owner::{CallBuilder, CallParts, fail_until_left, run_call};
 use photon_core::call::participants::SyncParticipants;
 use photon_core::call::delayed_leave::HeldLeave;
@@ -77,6 +80,7 @@ use photon_decoder::SandboxedDecoders;
 use photon_platform::VideoDecoderFactory;
 use photon_platform::encoded_share::EncodedShareProvider;
 use photon_platform::loudness::EvenLoudness;
+use photon_platform::voice_places::VoicePlaces;
 
 /// Lifetime of the membership event we send; the contract's captured value (4 h).
 const MEMBERSHIP_EXPIRES_MS: u64 = 14_400_000;
@@ -87,6 +91,8 @@ pub struct RealCallBuilder {
     port: Arc<dyn ClientPort + Send + Sync>,
     streams: Option<Arc<dyn EncodedShareProvider>>,
     even_loudness: EvenLoudness,
+    voice_places: VoicePlaces,
+    authorities: AuthoritySettings,
 }
 
 impl std::fmt::Debug for RealCallBuilder {
@@ -102,13 +108,30 @@ impl RealCallBuilder {
             port,
             streams: None,
             even_loudness: EvenLoudness::default(),
+            voice_places: VoicePlaces::default(),
+            authorities: AuthoritySettings::beside(ProxySettings::system()),
         }
+    }
+
+    /// Let calls connect to a media server whose certificate comes from one of `authorities`,
+    /// read as each call starts.
+    #[must_use]
+    pub fn trusting(mut self, authorities: AuthoritySettings) -> Self {
+        self.authorities = authorities;
+        self
     }
 
     /// Let calls share the stream `provider` opens (OBS over WHIP).
     #[must_use]
     pub fn with_stream_provider(mut self, provider: Arc<dyn EncodedShareProvider>) -> Self {
         self.streams = Some(provider);
+        self
+    }
+
+    /// Play each person in a call from where `places` says.
+    #[must_use]
+    pub fn with_voice_places(mut self, places: VoicePlaces) -> Self {
+        self.voice_places = places;
         self
     }
 
@@ -182,6 +205,7 @@ impl CallBuilder for RealCallBuilder {
                     voice,
                     camera_effects: Arc::clone(status.camera_effects()),
                     quality: status.video_quality(),
+                    topic: Arc::clone(status.topic()),
                 },
                 start,
             );
@@ -199,6 +223,7 @@ impl CallBuilder for RealCallBuilder {
             let played = Arc::clone(status.voice());
             photon_media::playback_tap::set(Some(Arc::new(move |samples, rate, channels| {
                 played.played().offer(samples, rate, channels);
+                played.tape().offer_heard(samples, rate, channels);
             })));
             run_call(parts, room_id, requests, status).await;
             photon_media::playback_tap::set(None);
@@ -227,6 +252,19 @@ fn publish(camera: bool, microphone: bool) -> Vec<TrackKind> {
     let camera = camera.then_some(TrackKind::Camera);
     let microphone = microphone.then_some(TrackKind::Microphone);
     camera.into_iter().chain(microphone).collect()
+}
+
+/// The authorities the person added, for this call. Without them a media server they signed is not
+/// reached, and the call says so; one with a public certificate still is.
+fn sfu_trust(added: &AuthoritySettings) -> SfuTrust {
+    let trust = added
+        .read()
+        .map_err(|error| error.to_string())
+        .and_then(|added| SfuTrust::with(added.der()).map_err(|error| error.to_string()));
+    trust.unwrap_or_else(|reason| {
+        tracing::warn!(%reason, "the added certificate authorities are not used for this call");
+        SfuTrust::default()
+    })
 }
 
 /// Everything one call runs on. Opens no device and no socket: the session and controls do that
@@ -258,7 +296,7 @@ fn assemble(
     };
     let source: Box<dyn KeySource> = Box::new(OsKeySource);
     let keys = KeyExchange {
-        port: to_device,
+        port: Arc::new(to_device),
         incoming,
         ring: CallKeyRing::new(
             room_id,
@@ -292,7 +330,9 @@ fn assemble(
         livekit_service_url.starts_with("http://"),
     );
     let media = LiveKitCallMedia::new(Arc::new(SandboxedDecoders::for_this_system()))
-        .with_even_loudness(builder.even_loudness);
+        .trusting(sfu_trust(&builder.authorities))
+        .with_even_loudness(builder.even_loudness)
+        .with_voice_places(builder.voice_places);
     let media = MultiSfu::new(
         Arc::new(Traced::new(media, id.clone())),
         Arc::new(HttpRemoteSfus::new(remotes, grant_request.clone())),
@@ -312,6 +352,7 @@ fn assemble(
         sent: SentJoin::default(),
         held: HeldLeave::default(),
         voice: Arc::clone(&choices.voice),
+        topic: Arc::clone(&choices.topic),
     };
     let keep_alive = membership.keep_alive(photon_core::runtime::call_clock());
     let participants = SyncParticipants {

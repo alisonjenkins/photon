@@ -9,6 +9,9 @@ use std::time::Duration;
 
 use photon_observability_test::LogCapture;
 use photon_platform::AudioScope;
+use photon_platform::DecodedMedia;
+use photon_platform::DecoderLayers;
+use photon_platform::DecoderStats;
 use photon_platform::call_media::{
     AudioTrackSource, CallState, CallStats, InboundTrackStats, OutboundAudioStats,
     OutboundVideoStats, ParticipantId, TransportStats, VideoTrackSource,
@@ -52,6 +55,7 @@ const fn video(encoder_kind: CodecImpl) -> OutboundVideoStats {
 
 fn golden_stats() -> TransportStats {
     TransportStats {
+        outbound_links: Vec::new(),
         call: CallStats {
             state: CallState::Connected,
             participants: 2,
@@ -91,6 +95,7 @@ fn golden_stats() -> TransportStats {
             capture_overruns: 0,
         }],
         inbound: vec![inbound("@alice:example.org", "DEVICE_A", Some(3))],
+        decoders: Vec::new(),
     }
 }
 
@@ -100,6 +105,8 @@ fn inbound(user: &str, device: &str, playout_underruns: Option<u64>) -> InboundT
             user_id: user.to_owned(),
             device_id: device.to_owned(),
         },
+        kind: None,
+        bytes_received: None,
         frames_received: 10,
         frames_decrypted: 9,
         frames_decoded: 8,
@@ -109,6 +116,7 @@ fn inbound(user: &str, device: &str, playout_underruns: Option<u64>) -> InboundT
         fps_shown: Some(24.0),
         jitter_ms: None,
         packet_loss_pct: Some(0.5),
+        rtt_ms: None,
         playout_underruns,
     }
 }
@@ -316,5 +324,40 @@ fn finish_emits_the_closing_line_once_and_stops_later_ticks() {
     assert_eq!(
         event.field("line"),
         Some(format_line(&stats, true).as_str())
+    );
+}
+
+#[test]
+fn the_confined_decoders_have_a_section_each() {
+    let stats = TransportStats {
+        decoders: vec![
+            DecoderStats::default(),
+            DecoderStats {
+                media: DecodedMedia::Video,
+                layers: Some(DecoderLayers {
+                    syscalls: true,
+                    limits: true,
+                    files: true,
+                    network: false,
+                }),
+                children: 2,
+                crashes: 1,
+                packets: 300,
+                dropped: 4,
+                round_trip_us: Some(1500),
+            },
+        ],
+        ..TransportStats::default()
+    };
+    let line = format_line(&stats, false);
+    let sections: Vec<&str> = line.split(" | ").skip(1).collect();
+    assert_eq!(
+        sections,
+        [
+            "decoder media=audio layers=na children=0 crashes=0 packets=0 packets_dropped=0 \
+             round_trip_us=na",
+            "decoder media=video layers=syscalls+limits+files children=2 crashes=1 packets=300 \
+             packets_dropped=4 round_trip_us=1500",
+        ]
     );
 }

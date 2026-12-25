@@ -6,6 +6,7 @@
 )]
 
 use super::*;
+use photon_api::call_trust::CallTrust;
 use photon_client::CallAlert;
 use photon_client::CallIntent;
 use photon_client::CallReaction;
@@ -64,6 +65,38 @@ pub trait CallsPort {
     /// rooms. `None` when nothing waits. Never blocks.
     fn poll_call_reaction(&self) -> Option<CallReaction> {
         None
+    }
+
+    /// Whether any device or identity this account knows changed since the last call. Never
+    /// blocks.
+    fn poll_trust_changed(&self) -> bool {
+        false
+    }
+
+    /// What this account's keys know about each of `devices`, (user id, device id) pairs.
+    fn call_device_trust(
+        &self,
+        _devices: Vec<(String, String)>,
+    ) -> BoxFuture<'static, Result<Vec<(String, CallTrust)>, ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Checking who is in a call",
+            })
+        })
+    }
+
+    /// Tell `room_id`, where this device is in a call, `words` about it, in a message that
+    /// every client shows. Resolves once the homeserver took it.
+    fn tell_call(
+        &self,
+        _room_id: String,
+        _words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Telling the call's room",
+            })
+        })
     }
 
     /// Ring `user_id`, and nobody else, into the call this device is in in `room_id`.
@@ -135,6 +168,25 @@ pub trait CallsPort {
 impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
     fn poll_call_reaction(&self) -> Option<CallReaction> {
         (**self).poll_call_reaction()
+    }
+
+    fn poll_trust_changed(&self) -> bool {
+        (**self).poll_trust_changed()
+    }
+
+    fn call_device_trust(
+        &self,
+        devices: Vec<(String, String)>,
+    ) -> BoxFuture<'static, Result<Vec<(String, CallTrust)>, ClientPortError>> {
+        (**self).call_device_trust(devices)
+    }
+
+    fn tell_call(
+        &self,
+        room_id: String,
+        words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).tell_call(room_id, words)
     }
 
     fn ring_person(

@@ -5,8 +5,11 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::{SpaceChildEdit, SpaceChildren};
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
+use photon_client::AddressChange;
+use photon_client::AddressEdit;
 use photon_client::FoundRoom;
 use photon_client::Invited;
 use photon_client::ChatPart;
@@ -15,6 +18,7 @@ use photon_client::MemberPowers;
 use photon_client::Moderation;
 use photon_client::Reacted;
 use photon_client::Removed;
+use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomFilesPart;
@@ -63,6 +67,34 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn room_addresses(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomAddresses, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .room_addresses(&room_id)
+                .await
+                .map_err(|error| map_error("Reading the room's addresses", error))
+        })
+    }
+
+    fn change_addresses(
+        &self,
+        room_id: String,
+        edit: AddressEdit,
+    ) -> BoxFuture<'static, Result<AddressChange, ClientPortError>> {
+        self.log_request("change_addresses");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .change_addresses(&room_id, edit)
+                .await
+                .map_err(|error| map_error("Changing the room's addresses", error))
+        })
+    }
+
     fn edit_room(
         &self,
         room_id: String,
@@ -105,6 +137,14 @@ impl RoomsPort for FakePort {
                 .await
                 .map_err(|error| map_error("Reading who is banned", error))
         })
+    }
+
+    fn room_bots(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let bots = self.client.bots(&room_id);
+        Box::pin(async move { Ok(bots) })
     }
 
     fn invited_members(
@@ -330,6 +370,7 @@ impl RoomsPort for FakePort {
                 .map_err(|error| map_error("Opening the room", error))?;
             *timeline.lock().unwrap_or_else(PoisonError::into_inner) = OpenTimeline {
                 room_id: Some(room_id.clone()),
+                unread_from: client.unread_from(&room_id),
                 diffs: VecDeque::from([vec![ListDiff::Reset { values: items }]]),
                 ..OpenTimeline::default()
             };
@@ -395,6 +436,7 @@ impl RoomsPort for FakePort {
             *timeline.lock().unwrap_or_else(PoisonError::into_inner) = OpenTimeline {
                 room_id: Some(room_id.clone()),
                 around: Some(event_id),
+                unread_from: None,
                 window,
                 diffs: VecDeque::from([vec![ListDiff::Reset { values }]]),
             };
@@ -565,6 +607,34 @@ impl RoomsPort for FakePort {
         })
     }
 
+    fn space_children(
+        &self,
+        space_id: String,
+    ) -> BoxFuture<'static, Result<SpaceChildren, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .space_children(&space_id)
+                .await
+                .map_err(|error| map_error("Reading the rooms of the space", error))
+        })
+    }
+
+    fn edit_space_child(
+        &self,
+        space_id: String,
+        edit: SpaceChildEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("edit_space_child");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .edit_space_child(&space_id, &edit)
+                .await
+                .map_err(|error| map_error("Changing the rooms of the space", error))
+        })
+    }
+
     fn space_rooms(
         &self,
         space_id: String,
@@ -711,6 +781,24 @@ impl RoomsPort for FakePort {
         Box::pin(async move {
             client
                 .mark_unread(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            report_room_list(&client, &diffs, OPERATION).await
+        })
+    }
+
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Marking the room unread";
+        self.log_request("mark_unread_from");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            client
+                .mark_unread_from(&room_id, &event_id)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             report_room_list(&client, &diffs, OPERATION).await

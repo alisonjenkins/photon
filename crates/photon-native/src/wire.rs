@@ -5,6 +5,7 @@
 //! default store, and hands back the services around it. What a notification click does is
 //! the caller's closure, so no GUI toolkit is named here.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use photon_platform::{NetworkWatch, SecretStore, Traced};
@@ -12,7 +13,10 @@ use photon_types::CorrelationId;
 use photon_media::sound_effects::CpalSoundOutput;
 use photon_core::client_port::{RealPort, RealPortConfig};
 use photon_core::paths;
+use photon_core::authorities::AuthoritySettings;
+use photon_core::proxy::ProxySettings;
 use photon_core::session_meta::SessionMetaFile;
+use photon_core::settings::FsStorage;
 use photon_core::store_lock::StoreLockError;
 
 use crate::notify::{DesktopNotifier, Notifier, OnClick};
@@ -92,10 +96,10 @@ pub fn sound_player(id: &CorrelationId) -> SoundPlayer {
 pub fn wire(options: Options) -> Result<Wired, WireError> {
     let store = paths::default_store_location().ok_or(WireError::NoDataDir)?;
     let session_file = paths::default_session_meta_path().map(SessionMetaFile::new);
-    wire_at(options, store, session_file)
+    wire_at(options, store, session_file, paths::default_settings_dir())
 }
 
-/// [`wire`] with the store and session file named, so a test can use a private directory.
+/// [`wire`] with the store, session file and settings directory named, so a test can use a private directory.
 ///
 /// # Errors
 /// [`WireError::Store`] when another Photon has the store.
@@ -103,16 +107,20 @@ pub fn wire_at(
     options: Options,
     store: photon_client::StoreLocation,
     session_file: Option<SessionMetaFile>,
+    settings_dir: Option<PathBuf>,
 ) -> Result<Wired, WireError> {
     let id = CorrelationId::default();
     let secrets = secrets(options.secret_passphrase, &id);
+    let proxy = ProxySettings::kept_in(Arc::new(FsStorage), settings_dir);
     let port = RealPort::new(RealPortConfig {
         secrets: Arc::clone(&secrets),
         store,
+        proxy: proxy.clone(),
         device_name: photon_types::product::DISPLAY_NAME.to_owned(),
         session_file,
     })?;
-    let calls = RealCallBuilder::new(Arc::new(port.clone()));
+    let calls = RealCallBuilder::new(Arc::new(port.clone()))
+        .trusting(AuthoritySettings::beside(proxy));
     Ok(Wired {
         port,
         secrets,
@@ -138,7 +146,7 @@ mod tests {
     #[test]
     fn wiring_over_a_private_store_opens_no_keyring_and_plays_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let wired = wire_at(options(), dir.path().join("store"), None).unwrap();
+        let wired = wire_at(options(), dir.path().join("store"), None, None).unwrap();
         assert!(wired.secrets.capabilities().persistent);
     }
 
@@ -146,8 +154,8 @@ mod tests {
     fn a_second_wiring_over_the_same_store_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let store = dir.path().join("store");
-        let first = wire_at(options(), store.clone(), None).unwrap();
-        let second = wire_at(options(), store, None);
+        let first = wire_at(options(), store.clone(), None, None).unwrap();
+        let second = wire_at(options(), store, None, None);
         assert!(matches!(second, Err(WireError::Store(_))), "{second:?}");
         drop(first);
     }

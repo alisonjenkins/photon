@@ -10,4 +10,5 @@ pub mod passthrough;
 pub mod picker;
 pub mod preview;
 pub mod publish;
+pub mod sound;
 pub mod transcode;

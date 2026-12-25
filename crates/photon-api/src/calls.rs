@@ -12,10 +12,12 @@ use std::sync::Arc;
 pub use photon_types::LinkQuality;
 
 use crate::frames::{FrameSink, FrameTarget, TileSight};
+use crate::share::ShareMarkVm;
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
-use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
+use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareSoundVm, ShareVm};
 use crate::{Millis, Observable, RoomId, UserId, Volume};
+use crate::sounds::OwnSoundVm;
 
 /// How a call tile shows that its person is speaking. Chosen on the calls settings page.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -137,10 +139,18 @@ pub enum CallStatus {
 
 /// One other person's device in the call.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is an independent fact about one person"
+)]
 pub struct ParticipantRow {
     pub user: UserId,
+    /// This is the user's own row.
+    pub me: bool,
     pub speaking: bool,
     pub microphone_muted: bool,
+    /// They hear nobody, by their client's own word; only Photon says so.
+    pub deafened: bool,
     /// Their microphone is tuned for music (spec 020), so the GUI can show a Music badge.
     pub music: bool,
     /// How their connection to the call holds up; this user's own on their row.
@@ -186,6 +196,17 @@ pub struct UnsupportedVm {
     pub track: UnsupportedTrack,
     /// What the GUI shows, such as "Cannot show @bob:example.org's video: …".
     pub notice: Arc<str>,
+}
+
+/// One person's track that is not received for now, because it kept crashing the decoder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PausedVm {
+    pub user: UserId,
+    pub track: UnsupportedTrack,
+    /// What the GUI shows, such as "Paused: this camera kept crashing the decoder".
+    pub notice: Arc<str>,
+    /// Whether to offer a retry, by [`CallApi::retry_paused`].
+    pub can_retry: bool,
 }
 
 /// Another homeserver's media server the call cannot join, and the sentence that says so.
@@ -252,6 +273,9 @@ pub struct CallVm {
     pub devices: DevicesVm,
     /// The screen share this device sends; `None` while nothing is shared.
     pub local_share: Option<ShareVm>,
+    /// The sounds that can be shared with no picture, found by the last
+    /// [`crate::share::ShareApi::list_share_sounds`]; `None` where that cannot be done.
+    pub share_sounds: Option<Arc<[ShareSoundVm]>>,
     /// What the user is shown about a share that is not live.
     pub share_prompt: Option<SharePromptVm>,
     /// Who is in the call of the open room; `None` while no room is open or before its
@@ -261,19 +285,40 @@ pub struct CallVm {
     pub missing_servers: Arc<[MissingServerVm]>,
     /// The tracks of the running call that cannot be shown, oldest first, each once.
     pub unsupported: Arc<[UnsupportedVm]>,
+    /// The others' tracks that are paused, each once.
+    pub paused: Arc<[PausedVm]>,
+    /// The user is in this call on another device as well, so this one joined deafened: two in
+    /// one room would echo. `false` once this one is heard again or the other left.
+    pub second_device: bool,
     /// Where OBS streams to, while sharing from OBS is turned on; `None` when it is off or
     /// this platform cannot listen for it. Set apart from the call: it holds outside one.
     pub obs_endpoint: Option<ObsEndpointVm>,
     /// The screens other people share now, sorted by user.
     pub remote_shares: Arc<[RemoteShareVm]>,
+    /// Low bandwidth mode is on in the running call: nobody else's camera is received.
+    pub cameras_held: bool,
+    /// Who watches this device's own share, sorted; empty while nothing is shared. Only
+    /// people whose client says so are here: another client may watch and send no word.
+    pub share_watchers: Arc<[UserId]>,
+    /// Who asks this user to mute, the first to ask first. Empty while the microphone is off.
+    pub mute_asks: Arc<[UserId]>,
     /// The tile this device's own camera preview is shown on, while it sends one. GUIs draw
     /// it flipped left to right, like a mirror; the people in the call see it unflipped.
     pub own_camera: Option<FrameTarget>,
+    /// The tile this user's own shared screen is shown on, while there is one.
+    pub own_screen: Option<FrameTarget>,
+    /// What people draw on the shared screens now, the oldest first. Each fades by itself.
+    pub share_marks: Arc<[ShareMarkVm]>,
     /// How loud each person of the call plays here, for those not at full volume, sorted by
     /// user. A call starts with the volumes set in earlier ones; none is somebody muted.
     pub volumes: Arc<[(UserId, Volume)]>,
+    /// The user's own sounds for the soundboard, in order. Set apart from the call: they hold
+    /// outside one.
+    pub own_sounds: Arc<[OwnSoundVm]>,
     /// Whole minutes since the first person joined the call; `None` until it is up here.
     pub minutes: Option<u64>,
+    /// What the call is about, as someone in it wrote.
+    pub topic: Option<Arc<str>>,
 }
 
 impl CallVm {
@@ -412,11 +457,17 @@ pub trait CallApi: Sized {
     /// resolves.
     fn leave(&self, call: Call<Joined>) -> BoxFuture<Call<Idle>>;
 
+    /// Receive `user`'s paused `track` again now, on every device it is paused for.
+    fn retry_paused(&self, call: &Call<Joined>, user: &UserId, track: UnsupportedTrack);
+
     fn set_microphone_muted(&self, call: &Call<Joined>, muted: bool);
 
     /// Hear nobody and mute the microphone, or hear everybody again and put the microphone
     /// back as it was. Unmuting the microphone while deafened ends that as well.
     fn set_deafened(&self, call: &Call<Joined>, deafened: bool);
+
+    /// Say what the call is about, for everyone in it; empty takes it away.
+    fn set_call_topic(&self, call: &Call<Joined>, topic: &str);
 
     fn set_camera_on(&self, call: &Call<Joined>, on: bool);
 
@@ -450,6 +501,11 @@ pub trait CallApi: Sized {
     /// not named counts as in full view; a GUI that never calls this gets every camera whole.
     /// Sound is not affected.
     fn show_tile_sights(&self, sights: &[(FrameTarget, TileSight)]);
+
+    /// Say where across the call each person is, replacing what was said before: -1 is the
+    /// far left and 1 the far right. Someone who wants it hears each voice from there; whoever
+    /// is not named is heard from the middle.
+    fn place_voices(&self, places: &[(UserId, f32)]);
 }
 
 #[cfg(test)]

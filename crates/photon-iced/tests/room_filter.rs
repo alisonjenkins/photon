@@ -6,11 +6,13 @@ mod support;
 
 use iced_test::simulator;
 use photon_api::navigation::{NavigationApi, RoomFilter, RoomSort};
-use photon_client::{RoomKind, RoomSummary, UnreadCounts};
+use photon_client::{RoomKind, RoomMarks, RoomSummary, RoomTag, UnreadCounts};
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
 use photon_client::fake::{FakeClient, Operation};
-use photon_iced::room_filter::{BUTTON, FilterMsg, HIDE_SPACES, MARK_ALL_READ, SHOW_SPACES};
+use photon_iced::room_filter::{
+    BUTTON, FAVOURITES_EVERYWHERE, FilterMsg, HIDE_SPACES, MARK_ALL_READ, SHOW_SPACES,
+};
 use photon_iced::shell::{Message, Shell};
 use support::{click, client, room, send, shell, shows};
 
@@ -134,4 +136,54 @@ fn the_menu_sorts_the_list_by_name_and_back() {
     send(&mut shell, Message::RoomFilter(FilterMsg::Open));
     click(&mut shell, RoomSort::Newest.label());
     assert_eq!(order(&shell), newest);
+}
+
+#[test]
+fn a_heading_folds_its_rooms_away_and_shows_them_again() {
+    let marked = |tag: RoomTag| RoomMarks {
+        tag,
+        ..RoomMarks::default()
+    };
+    let client = client()
+        .with_room(room("!plain:example.org", "Plain"), Vec::new())
+        .with_room(
+            RoomSummary {
+                marks: marked(RoomTag::LowPriority),
+                unread: UnreadCounts {
+                    messages: 4,
+                    notifications: 4,
+                    highlights: 0,
+                },
+                ..room("!old:example.org", "Old club")
+            },
+            Vec::new(),
+        );
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "Old club") && shows(&shell, "Rooms"));
+
+    click(&mut shell, "Low priority");
+    assert!(!shows(&shell, "Old club"), "its room still shows");
+    assert!(shows(&shell, "4"), "the heading does not say what is new");
+    assert!(shows(&shell, "Plain"), "another section folded");
+
+    click(&mut shell, "Low priority");
+    assert!(shows(&shell, "Old club"));
+}
+
+#[test]
+fn the_menu_shows_the_favourites_in_every_list() {
+    let mut shell = listed();
+    send(&mut shell, Message::RoomFilter(FilterMsg::Open));
+    click(&mut shell, FAVOURITES_EVERYWHERE);
+    let everywhere = |shell: &Shell<FakeCore>| {
+        let nav = shell.core().navigation().snapshot();
+        nav.favourites_everywhere
+    };
+    assert!(everywhere(&shell));
+    assert!(!shows(&shell, FAVOURITES_EVERYWHERE), "the menu stayed open");
+    send(&mut shell, Message::RoomFilter(FilterMsg::Open));
+    click(&mut shell, FAVOURITES_EVERYWHERE);
+    assert!(!everywhere(&shell));
 }

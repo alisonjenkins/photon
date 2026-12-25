@@ -12,7 +12,9 @@ use photon_api::session::{Session, SignedOut};
 use photon_core::Core;
 use photon_core::client_port::{RealPort, RealPortConfig};
 use photon_core::paths;
+use photon_core::proxy::ProxySettings;
 use photon_core::session_meta::SessionMetaFile;
+use photon_core::settings::FsStorage;
 
 /// The variable that carries the test passphrase for the encrypted secrets file.
 pub const PASSPHRASE_ENV: &str = "PHOTON_TEST_SECRET_PASSPHRASE";
@@ -61,6 +63,7 @@ pub fn core() -> Result<(TestAccountCore, Session<SignedOut>), TestAccountError>
     let port = RealPort::new(RealPortConfig {
         secrets: Arc::new(secrets),
         store,
+        proxy: ProxySettings::kept_in(Arc::new(FsStorage), paths::default_settings_dir()),
         device_name: photon_types::product::DISPLAY_NAME.to_owned(),
         session_file: paths::default_session_meta_path().map(SessionMetaFile::new),
     })?;

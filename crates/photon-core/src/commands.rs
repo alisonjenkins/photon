@@ -6,6 +6,7 @@ use photon_api::commands::Command;
 use photon_api::commands::CommandAct;
 use photon_api::commands::CommandRead;
 use photon_api::commands::CommandSuggestions;
+use photon_api::commands::Offer;
 use photon_api::drafts::MentionSpan;
 use photon_api::drafts::MentionTarget;
 use photon_api::moderation::ModerationStep;
@@ -56,7 +57,7 @@ pub fn read(message: &OutgoingMessage, room: &RoomId, moderates: bool) -> Option
     let someone = || person(rest, at, &message.mentions);
     let act = match command {
         Command::Shrug => return None,
-        Command::Me | Command::Plain => {
+        Command::Me | Command::Plain | Command::Silent => {
             return rest.is_empty().then_some(CommandRead::Incomplete(command));
         }
         Command::Leave => Some(CommandAct::Leave(room.clone())),
@@ -87,7 +88,7 @@ fn person(rest: &str, at: usize, mentions: &[MentionSpan]) -> Option<UserId> {
     })
 }
 
-/// `message` as its `/me`, `/plain` or `/shrug` says to send it. `//me` sends `/me` itself.
+/// `message` as its `/me`, `/plain`, `/shrug` or `/silent` says to send it. `//me` sends `/me` itself.
 pub fn written(mut message: OutgoingMessage) -> OutgoingMessage {
     if let Some(escaped) = message.body.strip_prefix('/')
         && split(escaped).is_some_and(|(word, _)| named(word).is_some())
@@ -104,6 +105,7 @@ pub fn written(mut message: OutgoingMessage) -> OutgoingMessage {
         Command::Me => message.style = MessageStyle::Action,
         // Markdown would take the backslash out of the shrug.
         Command::Plain | Command::Shrug => message.style = MessageStyle::Plain,
+        Command::Silent => message.style = MessageStyle::Silent,
         _ => return message,
     }
     cut(&mut message, at);
@@ -133,10 +135,11 @@ pub fn suggest(text: &str, caret: usize, moderates: bool) -> Option<CommandSugge
         return None;
     }
     let typed = typed.to_lowercase();
-    let results: Vec<Command> = Command::ALL
+    let results: Vec<Offer> = Command::ALL
         .into_iter()
         .filter(|command| moderates || !needs_moderator(*command))
         .filter(|command| command.names().iter().any(|name| name.starts_with(&typed)))
+        .map(Offer::Photon)
         .collect();
     let word = text.find(char::is_whitespace).unwrap_or(text.len());
     // A pick brings its own space.
@@ -202,6 +205,7 @@ mod tests {
             ("/ban bob", Command::Ban),
             ("/ban @bob:example.org @al:example.org", Command::Ban),
             ("/me ", Command::Me),
+            ("/silent", Command::Silent),
         ] {
             assert_eq!(
                 read_text(text),
@@ -242,6 +246,7 @@ mod tests {
         let is = |body: &str, style| (body.to_owned(), style);
         assert_eq!(sent("/me waves"), is("waves", MessageStyle::Action));
         assert_eq!(sent("/plain *a*"), is("*a*", MessageStyle::Plain));
+        assert_eq!(sent("/silent *a*"), is("*a*", MessageStyle::Silent));
         assert_eq!(sent("/shrug"), is(SHRUG, MessageStyle::Plain));
         assert_eq!(
             sent("/shrug why"),
@@ -268,15 +273,16 @@ mod tests {
         let offered = |text: &str, caret, moderates| {
             suggest(text, caret, moderates).map(|list| (list.results, list.end))
         };
+        let own = |command| vec![Offer::Photon(command)];
         assert_eq!(
             offered("/", 1, true),
-            Some((Command::ALL.to_vec(), 1)),
+            Some((Command::ALL.map(Offer::Photon).to_vec(), 1)),
             "a bare slash offers everything"
         );
-        assert_eq!(offered("/UN", 3, true), Some((vec![Command::Unban], 3)));
+        assert_eq!(offered("/UN", 3, true), Some((own(Command::Unban), 3)));
         assert_eq!(offered("/un", 3, false), None);
-        assert_eq!(offered("/ki", 3, true), Some((vec![Command::Remove], 3)));
-        assert_eq!(offered("/m x", 2, true), Some((vec![Command::Me], 3)));
+        assert_eq!(offered("/ki", 3, true), Some((own(Command::Remove), 3)));
+        assert_eq!(offered("/m x", 2, true), Some((own(Command::Me), 3)));
         for (text, caret) in [("/me x", 4), ("hi", 2), (" /m", 3), ("/m", 0), ("//", 2)] {
             assert_eq!(offered(text, caret, true), None, "{text} at {caret}");
         }

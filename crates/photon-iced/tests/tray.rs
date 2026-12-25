@@ -13,6 +13,7 @@ use iced_test::runtime::Action;
 use iced_test::runtime::window::Action as WindowAction;
 use photon_api::settings::{Edit, SettingsApi};
 use photon_client::{RoomSummary, UnreadCounts};
+use photon_iced::asked::{Ask, Asks};
 use photon_iced::shell::Message;
 use photon_platform::tray::{OnTrayPress, Tray, TrayPress, TrayState};
 use support::{client, room, send, shell_core_port};
@@ -127,6 +128,22 @@ fn with_the_icon_the_window_closes_alone_and_the_icon_brings_it_back() {
 
     bar.press(TrayPress::Quit);
     assert_eq!(asked(shell.update(Message::CoreChanged)), [Asked::Exit]);
+}
+
+#[test]
+fn a_link_from_another_app_opens_the_window_again() {
+    let (shell, core, _port) = shell_core_port(client());
+    let asks = Asks::default();
+    let mut shell = shell.with_asks(asks.clone());
+    core.use_tray(Arc::new(Bar::default()));
+    core.edit_setting("startup", "tray", Edit::Toggle(true))
+        .expect("switched on");
+    let _ = shell.open_main();
+    let main = shell.main_window().expect("a window");
+    let _ = shell.update(Message::CloseRequested(main));
+
+    asks.ask(Ask::Open("matrix:u/ann:example.org".to_owned()));
+    assert_eq!(asked(shell.update(Message::CoreChanged)), [Asked::Open]);
 }
 
 #[test]

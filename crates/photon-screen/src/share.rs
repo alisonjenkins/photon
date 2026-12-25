@@ -867,6 +867,14 @@ impl photon_platform::ShareAudioBackend for PipewireShareAudio {
         share_audio_activity(&self.nodes(), self.own_pid)
     }
 
+    fn offers_sound_alone(&self) -> bool {
+        true
+    }
+
+    fn sounds(&self) -> Vec<photon_platform::StreamActivity> {
+        share_audio_activity(&self.nodes(), self.own_pid)
+    }
+
     fn start(
         &self,
         scope: photon_platform::AudioScope,

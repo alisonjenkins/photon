@@ -12,6 +12,7 @@ use photon_api::UserId;
 use photon_api::calls::CallVm;
 use photon_api::frontend::ScreenShareView;
 use photon_api::share::{RemoteShareVm, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo};
+use photon_api::share_cut::ShareSends;
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -73,7 +74,9 @@ impl ScreenShareView for ShareArea {
 
 /// A card above the stage, because a new share must not be missed.
 fn offer<'a>(share: &RemoteShareVm) -> Element<'a, Message> {
-    let (line, label, watch) = if share.watching {
+    let (line, label, watch) = if share.sound_only {
+        sound_offer(share)
+    } else if share.watching {
         (
             format!("Watching {}'s screen", share.user),
             "Stop watching",
@@ -102,6 +105,15 @@ fn offer<'a>(share: &RemoteShareVm) -> Element<'a, Message> {
         .boxed()
 }
 
+/// The words of [`offer`] for a share with no picture.
+fn sound_offer(share: &RemoteShareVm) -> (String, &'static str, bool) {
+    if share.watching {
+        (format!("Listening to {}'s sound", share.user), "Stop listening", false)
+    } else {
+        (format!("{} is sharing sound", share.user), "Listen", true)
+    }
+}
+
 /// Why the user's share is not live.
 #[must_use]
 pub const fn prompt_line(prompt: &SharePromptVm) -> &'static str {
@@ -114,10 +126,27 @@ pub const fn prompt_line(prompt: &SharePromptVm) -> &'static str {
 /// What the user's own live share sends.
 #[must_use]
 pub fn indicator_line(share: &ShareVm) -> String {
+    let sound_only = share.video == SharedVideo::SoundOnly;
+    if share.cut.sends == ShareSends::Nothing {
+        return "Nothing of your share goes out yet".to_owned();
+    }
     if share.flow == ShareFlow::Paused {
-        return "Your share is paused. The others keep its last picture.".to_owned();
+        return if sound_only {
+            "Your share is paused. The others hear nothing of it.".to_owned()
+        } else {
+            "Your share is paused. The others keep its last picture.".to_owned()
+        };
+    }
+    if sound_only {
+        return match &share.audio {
+            SharedAudio::Application { name } => format!("You are sharing only the sound of {name}"),
+            SharedAudio::SystemMix | SharedAudio::Stream { .. } | SharedAudio::None => {
+                "You are sharing only sound".to_owned()
+            }
+        };
     }
     let video = match &share.video {
+        SharedVideo::SoundOnly => "sound".to_owned(),
         SharedVideo::Monitor { name } => format!("monitor {name}"),
         SharedVideo::Window { title } => format!("window {title}"),
         SharedVideo::Stream { name } => format!("stream {name}"),
@@ -128,7 +157,12 @@ pub fn indicator_line(share: &ShareVm) -> String {
         SharedAudio::Stream { name } => format!("audio from stream {name}"),
         SharedAudio::None => "no audio".to_owned(),
     };
-    let mut line = format!("You are sharing {video}, with {audio}");
+    let part = if matches!(share.cut.sends, ShareSends::Part(_)) {
+        "a part of "
+    } else {
+        ""
+    };
+    let mut line = format!("You are sharing {part}{video}, with {audio}");
     if share.follow_active_tab {
         line.push_str(", following the active tab");
     }
@@ -141,6 +175,8 @@ pub fn indicator_line(share: &ShareVm) -> String {
 #[cfg(test)]
 mod tests {
     use iced_test::simulator;
+    use photon_api::share_cut::ShareCut;
+    use photon_api::share_cut::SharePart;
 
     use super::*;
 
@@ -153,6 +189,7 @@ mod tests {
             follow_active_tab: false,
             transcoded: true,
             audio_can_change: false,
+            cut: ShareCut::default(),
             flow: ShareFlow::Running,
         }
     }
@@ -197,12 +234,28 @@ mod tests {
     }
 
     #[test]
+    fn the_line_says_when_only_a_part_or_nothing_goes_out() {
+        let cut = |sends| {
+            let mut live = share(SharedAudio::None);
+            live.cut.sends = sends;
+            indicator_line(&live)
+        };
+        assert!(cut(ShareSends::Whole).starts_with("You are sharing window Notes"));
+        assert!(
+            cut(ShareSends::Part(SharePart::LEFT_HALF))
+                .starts_with("You are sharing a part of window Notes")
+        );
+        assert!(cut(ShareSends::Nothing).starts_with("Nothing of your share goes out"));
+    }
+
+    #[test]
     fn another_persons_share_comes_from_the_call() {
         let area = ShareArea::default();
         let call = CallVm {
             remote_shares: vec![RemoteShareVm {
                 user: UserId::new("@bob:example.org"),
                 watching: false,
+                sound_only: false,
             }]
             .into(),
             ..CallVm::default()
@@ -210,5 +263,36 @@ mod tests {
         let mut ui = simulator(area.view(&call));
         assert!(ui.find("@bob:example.org is sharing their screen").is_ok());
         assert!(ui.find("Watch").is_ok());
+    }
+
+    /// Sound with no picture is something to listen to, not to watch.
+    #[test]
+    fn a_share_of_sound_only_is_listened_to() {
+        let bob = |watching| RemoteShareVm {
+            user: UserId::new("@bob:example.org"),
+            watching,
+            sound_only: true,
+        };
+        let words = |share: &RemoteShareVm| {
+            let (line, label, watch) = sound_offer(share);
+            (line, label.to_owned(), watch)
+        };
+        assert_eq!(
+            words(&bob(false)),
+            ("@bob:example.org is sharing sound".to_owned(), "Listen".to_owned(), true)
+        );
+        assert_eq!(
+            words(&bob(true)),
+            ("Listening to @bob:example.org's sound".to_owned(), "Stop listening".to_owned(), false)
+        );
+    }
+
+    #[test]
+    fn the_line_of_a_share_of_sound_names_the_application() {
+        let mut sound = share(SharedAudio::Application {
+            name: "Player".into(),
+        });
+        sound.video = SharedVideo::SoundOnly;
+        assert_eq!(indicator_line(&sound), "You are sharing only the sound of Player");
     }
 }

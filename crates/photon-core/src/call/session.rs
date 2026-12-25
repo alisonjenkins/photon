@@ -12,6 +12,7 @@ use std::time::Duration;
 use photon_matrixrtc::http::HttpPort;
 use photon_matrixrtc::membership_send::{self, JoinParams, SendError};
 use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantProvider};
+use photon_matrixrtc::topic::CallTopic;
 use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::{
     CallMediaBackend, CallState as MediaCallState, CameraView, FrameKey, FrameSlot, MediaSession,
@@ -31,6 +32,7 @@ use super::state::{
     CallAction, CallError, CallEvent, CallMachine, CallState, InvalidTransition, JoinStep,
     LeaveStep, ReconnectPolicy,
 };
+use super::topic::TopicControl;
 
 /// Sends and removes our call membership event.
 pub trait MembershipPort: MaybeSync {
@@ -86,6 +88,8 @@ struct SentRecord {
     expires_ms: u64,
     /// Whether it said this device sends music.
     music: bool,
+    /// What it said the call is about.
+    topic: Option<CallTopic>,
 }
 
 impl SentJoin {
@@ -119,10 +123,17 @@ pub struct HttpMembership<P> {
     pub held: HeldLeave,
     /// The voice choices, whose music setting the join carries (spec 020).
     pub voice: Arc<VoiceControl>,
+    /// The call's topic, which the join carries when this device says it.
+    pub topic: Arc<TopicControl>,
 }
 
 impl<P> HttpMembership<P> {
-    fn params(&self, expires_ms: u64, music: bool) -> JoinParams<'_> {
+    fn params<'a>(
+        &'a self,
+        expires_ms: u64,
+        music: bool,
+        topic: Option<&'a CallTopic>,
+    ) -> JoinParams<'a> {
         JoinParams {
             user_id: &self.user_id,
             device_id: &self.device_id,
@@ -130,6 +141,7 @@ impl<P> HttpMembership<P> {
             livekit_alias: &self.livekit_alias,
             intent: &self.intent,
             expires_ms,
+            topic,
             music,
         }
     }
@@ -150,7 +162,8 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
             tracing::warn!(%error, "could not clear a membership an earlier run left live");
         }
         let music = self.voice.voice().music();
-        let params = self.params(self.expires_ms, music);
+        let topic = self.topic.own();
+        let params = self.params(self.expires_ms, music, topic.as_ref());
         let event_id =
             membership_send::send_join(&self.port, &self.homeserver, &self.room_id, &params)
                 .await?;
@@ -159,6 +172,7 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
             created_ts_ms: None,
             expires_ms: self.expires_ms,
             music,
+            topic,
         });
         self.held.join_sent();
         Ok(())
@@ -192,11 +206,12 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
         };
         let expires_ms = sent.expires_ms.saturating_add(self.expires_ms);
         let music = self.voice.voice().music();
+        let topic = self.topic.own();
         let event_id = membership_send::send_renewal(
             &self.port,
             &self.homeserver,
             &self.room_id,
-            &self.params(expires_ms, music),
+            &self.params(expires_ms, music, topic.as_ref()),
             created_ts_ms,
         )
         .await?;
@@ -205,6 +220,7 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
             created_ts_ms: Some(created_ts_ms),
             expires_ms,
             music,
+            topic,
         });
         Ok(())
     }
@@ -212,7 +228,9 @@ impl<P: HttpPort> MembershipPort for HttpMembership<P> {
     fn content_changed(&self) -> bool {
         self.sent
             .get()
-            .is_some_and(|sent| sent.music != self.voice.voice().music())
+            .is_some_and(|sent| {
+                sent.music != self.voice.voice().music() || sent.topic != self.topic.own()
+            })
     }
 
     async fn send_leave(&self) -> Result<(), SendError> {
@@ -365,6 +383,10 @@ pub struct CallSession<M, G, S> {
     sfus: Vec<(ParticipantId, SfuAddress)>,
     /// What is needed of each remote camera, kept across media sessions like `playback`.
     camera_views: Vec<(ParticipantId, CameraView)>,
+    /// Whether every remote camera is held back, whatever `camera_views` says.
+    cameras_held: bool,
+    /// What the media was last told of the cameras.
+    told_views: Vec<(ParticipantId, CameraView)>,
     /// Our membership's renewal while it is live: when it lapses and when to try next.
     renewal: Option<Renewal>,
     share_pause: SharePause,
@@ -413,6 +435,8 @@ where
             identities: Vec::new(),
             sfus: Vec::new(),
             camera_views: Vec::new(),
+            cameras_held: false,
+            told_views: Vec::new(),
             renewal: None,
             share_pause: SharePause::default(),
         }
@@ -509,6 +533,28 @@ where
             .unwrap_or_default()
     }
 
+    /// The tracks not received for now because they kept crashing the decoder; empty without a
+    /// media session.
+    #[must_use]
+    pub fn paused_media(&self) -> Vec<photon_platform::call_media::PausedMedia> {
+        self.media
+            .as_ref()
+            .map(photon_platform::call_media::MediaSession::paused_media)
+            .unwrap_or_default()
+    }
+
+    /// Receives `track` of `user_id` again, on each device it is paused for.
+    pub fn retry_paused(&self, user_id: &str, track: TrackKind) {
+        let Some(media) = self.media.as_ref() else {
+            return;
+        };
+        for paused in media.paused_media() {
+            if paused.participant.user_id == user_id && paused.track == track {
+                media.retry_paused(&paused.participant, track);
+            }
+        }
+    }
+
     /// The media transport's counters; empty without a media session.
     #[must_use]
     pub fn transport_stats(&self) -> TransportStats {
@@ -557,6 +603,15 @@ where
             return Vec::new();
         };
         media.screen_sharers()
+    }
+
+    /// The devices sharing sound now, with or without a picture, as [`Self::screen_sharers`].
+    #[must_use]
+    pub fn sound_sharers(&self) -> Vec<ParticipantId> {
+        let Some(media) = self.media.as_ref() else {
+            return Vec::new();
+        };
+        media.sound_sharers()
     }
 
     /// The other devices sending camera video now; `None` when the media cannot tell or the
@@ -652,8 +707,44 @@ where
             .count();
         tracing::debug!(call_id = %self.call_id, cameras = views.len(), hidden, "camera views set");
         self.camera_views = views;
+        self.tell_camera_views();
+    }
+
+    /// Holds back every remote camera while `held`, also of people who join later, or goes
+    /// back to receiving what the views say. Called often: it tells the media only what
+    /// changed. Returns whether `held` is new.
+    pub fn hold_cameras(&mut self, held: bool) -> bool {
+        let changed = self.cameras_held != held;
+        if changed {
+            tracing::info!(call_id = %self.call_id, held, "holding back remote cameras");
+            self.cameras_held = held;
+        }
+        if changed || held {
+            self.tell_camera_views();
+        }
+        changed
+    }
+
+    /// Whether every remote camera is held back.
+    #[must_use]
+    pub const fn cameras_held(&self) -> bool {
+        self.cameras_held
+    }
+
+    /// Gives the media what is needed of each camera now, if it was told otherwise.
+    fn tell_camera_views(&mut self) {
+        let views = if self.cameras_held {
+            let cameras = self.subscribed.iter().filter(|(_, kind, _)| *kind == TrackKind::Camera);
+            cameras.map(|(who, _, _)| (who.clone(), CameraView::Hidden)).collect()
+        } else {
+            self.camera_views.clone()
+        };
+        if views == self.told_views {
+            return;
+        }
+        self.told_views = views;
         if let Some(media) = self.media.as_ref() {
-            media.set_camera_views(self.camera_views.clone());
+            media.set_camera_views(self.told_views.clone());
         }
     }
 
@@ -695,6 +786,7 @@ where
         let sharing: Vec<String> = self
             .screen_sharers()
             .into_iter()
+            .chain(self.sound_sharers())
             .map(|sharer| sharer.user_id)
             .collect();
         let ended = self.playback.forget_ended(&sharing);
@@ -768,8 +860,8 @@ where
         if !self.sfus.is_empty() {
             media.set_participant_sfus(self.sfus.clone());
         }
-        if !self.camera_views.is_empty() {
-            media.set_camera_views(self.camera_views.clone());
+        if !self.told_views.is_empty() {
+            media.set_camera_views(self.told_views.clone());
         }
     }
 

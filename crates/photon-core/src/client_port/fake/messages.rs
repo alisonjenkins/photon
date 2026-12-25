@@ -6,6 +6,8 @@
 )]
 
 use photon_client::FetchWatch;
+use photon_client::LinkedPage;
+use photon_client::KeyAsked;
 use photon_client::MessageVersion;
 use photon_client::MessageSource;
 
@@ -19,10 +21,12 @@ impl MessagesPort for FakePort {
         let mut open = self.timeline.lock().unwrap_or_else(PoisonError::into_inner);
         let diffs = open.diffs.pop_front()?;
         let (room_id, around) = (open.room_id.clone()?, open.around.clone());
+        let unread_from = open.unread_from.take();
         drop(open);
         Some(TimelineUpdate {
             room_id,
             around,
+            unread_from,
             diffs,
         })
     }
@@ -102,6 +106,21 @@ impl MessagesPort for FakePort {
         })
     }
 
+    fn ask_for_key(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<KeyAsked, ClientPortError>> {
+        self.log_request("ask_for_key");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .ask_for_key(&room_id, &event_id)
+                .await
+                .map_err(|error| map_error("Asking for a message's key", error))
+        })
+    }
+
     fn toggle_reaction(
         &self,
         room_id: String,
@@ -160,6 +179,7 @@ impl MessagesPort for FakePort {
             bytes,
             caption,
             in_reply_to,
+            voice,
         } = file;
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
@@ -167,10 +187,14 @@ impl MessagesPort for FakePort {
         Box::pin(async move {
             let caption = caption.as_deref();
             if let Some(root) = thread_root {
-                client
-                    .send_thread_file(&room_id, &root, &filename, &bytes, caption)
-                    .await
-                    .map_err(|error| map_error(OPERATION, error))?;
+                let sent = if let Some(note) = voice {
+                    client.send_voice(&room_id, Some(&root), &filename, &bytes, note, None)
+                } else {
+                    client
+                        .send_thread_file(&room_id, &root, &filename, &bytes, caption)
+                        .await
+                };
+                sent.map_err(|error| map_error(OPERATION, error))?;
                 let replies = client
                     .open_thread(&room_id, &root)
                     .await
@@ -183,10 +207,15 @@ impl MessagesPort for FakePort {
                 port.push_root_change(&room_id, &root, &items);
                 return Ok(());
             }
-            client
-                .send_file(&room_id, &filename, &bytes, caption, in_reply_to.as_deref())
-                .await
-                .map_err(|error| map_error(OPERATION, error))?;
+            let in_reply_to = in_reply_to.as_deref();
+            let sent = if let Some(note) = voice {
+                client.send_voice(&room_id, None, &filename, &bytes, note, in_reply_to)
+            } else {
+                client
+                    .send_file(&room_id, &filename, &bytes, caption, in_reply_to)
+                    .await
+            };
+            sent.map_err(|error| map_error(OPERATION, error))?;
             let items = client
                 .open_timeline(&room_id)
                 .await
@@ -360,6 +389,22 @@ impl MessagesPort for FakePort {
                 .map_err(|error| map_error(OPERATION, error))?;
             push_changed_event(&timeline, &room_id, items, &event_id);
             Ok(())
+        })
+    }
+
+    fn link_preview(
+        &self,
+        room_id: String,
+        url: String,
+        even_encrypted: bool,
+    ) -> BoxFuture<'static, Result<Option<LinkedPage>, ClientPortError>> {
+        self.log_request("link_preview");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .link_preview(&room_id, &url, even_encrypted)
+                .await
+                .map_err(|error| map_error("Looking up a link", error))
         })
     }
 

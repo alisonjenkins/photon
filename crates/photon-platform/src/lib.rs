@@ -14,6 +14,7 @@ pub mod call_media;
 pub mod camera_effect;
 pub mod capture;
 pub mod codec;
+pub mod decoder_stats;
 pub mod devices;
 pub mod dictionaries;
 pub mod do_not_disturb;
@@ -24,9 +25,11 @@ pub mod games;
 pub mod idle;
 pub mod local_actor;
 pub mod loudness;
+pub mod matrix_links;
 pub mod maybe_send;
 pub mod music;
 pub mod network;
+pub mod recording;
 pub mod screen;
 pub mod secret;
 pub mod share_audio;
@@ -40,6 +43,7 @@ pub mod upstream;
 pub mod voice;
 pub mod video_player;
 pub mod voice_player;
+pub mod voice_places;
 pub mod window_owner;
 pub mod xr;
 
@@ -58,11 +62,14 @@ pub use capture::{AudioFrameSink, CaptureEnd, CaptureHandle, CaptureStopError, V
 pub use codec::{
     CodecCaps, CodecImpl, DecoderError, EncoderError, VideoDecoderFactory, VideoEncoderFactory,
 };
+pub use decoder_stats::DecodedMedia;
+pub use decoder_stats::DecoderLayers;
+pub use decoder_stats::DecoderStats;
 pub use devices::{
     AudioDeviceError, AudioDevices, AudioDevicesCaps, AudioPlayback, CameraBackend, CameraCaps,
     CameraError,
 };
-pub use idle::{IdleSink, IdleWatch, IdleWatchError};
+pub use idle::{IdleGuard, IdleSink, IdleWatch, IdleWatchError};
 pub use maybe_send::{BoxAny, BoxFnOnce, BoxFuture, MaybeSend, MaybeSync, Sink};
 pub use network::{NetworkChangeSink, NetworkWatch, NetworkWatchError};
 pub use screen::{

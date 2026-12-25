@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use crate::app_lock::PinChange;
 use crate::server_page::ServerPage;
 use crate::session::SessionFailure;
 use crate::sounds::SoundId;
@@ -79,6 +80,8 @@ impl std::fmt::Debug for CopyText {
 /// A surface a frontend owns and the core can only ask it to open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
+    /// The card that lists the accounts signed in on this device.
+    Accounts,
     /// Setting up or restoring the recovery key.
     Recovery,
     /// The list of the account's sessions.
@@ -89,6 +92,8 @@ pub enum Surface {
     SignOut,
     /// The card of ignored people.
     IgnoredPeople,
+    /// The card that sets, replaces or removes the PIN that locks Photon.
+    Pin(PinChange),
     /// The picker that switches the microphone and camera of the call held.
     DevicePicker,
 }

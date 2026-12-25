@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_matrixrtc::keys::{CallKeyRing, KeySource, OsKeySource};
 use photon_matrixrtc::to_device::{ToDeviceError, ToDeviceMessage, ToDevicePort};
+use photon_platform::call_media::InboundTrackStats;
 use photon_platform::call_media::LinkQuality;
+use photon_platform::call_media::PausedMedia;
 use photon_platform::call_media::{
     CameraView,
     CallMediaBackend, CallMediaCaps, CallState, ConnectError, FrameKey, FrameSlot, MediaSession,
@@ -98,6 +100,8 @@ impl std::fmt::Debug for InstalledKey {
 struct HarnessState {
     /// Reports of media this client cannot show, not yet taken by the session.
     unsupported: Vec<UnsupportedMedia>,
+    /// The tracks the media reports as paused.
+    paused: Vec<PausedMedia>,
     /// How many times the membership was renewed.
     renewals: u32,
     /// How far a test moved the call's clock past real time, in milliseconds.
@@ -128,8 +132,11 @@ struct HarnessState {
     locked: Vec<(ParticipantId, TrackKind)>,
     /// Whose connection the media sessions report as weak.
     weak_links: Vec<(ParticipantId, LinkQuality)>,
+    /// What the media sessions report of the tracks that arrive.
+    inbound: Vec<InboundTrackStats>,
     /// Who the media sessions report as sharing a screen.
     sharers: Vec<ParticipantId>,
+    sound_sharers: Vec<ParticipantId>,
     /// Every volume and share-audio change a media session was asked for, in order.
     playback: Vec<PlaybackChange>,
     /// Every remote track a media session was asked to subscribe to, in order.
@@ -187,6 +194,7 @@ fn joined_now(state: &HarnessState) -> Vec<Joined> {
                     .map_or(0, |(_, count)| *count),
                 member_id: None,
             },
+            topic: None,
             identities: Vec::new(),
             music: false,
             sfu: state.sfus.get(peer).cloned(),
@@ -316,6 +324,7 @@ impl MediaSession for RecordingSession {
         if lock(&self.state).epoch != self.epoch {
             stats.call.state = CallState::Ended;
         }
+        stats.inbound.clone_from(&lock(&self.state).inbound);
         stats
     }
 
@@ -339,8 +348,22 @@ impl MediaSession for RecordingSession {
         std::mem::take(&mut lock(&self.state).unsupported)
     }
 
+    fn paused_media(&self) -> Vec<PausedMedia> {
+        lock(&self.state).paused.clone()
+    }
+
+    fn retry_paused(&self, participant: &ParticipantId, track: TrackKind) {
+        lock(&self.state)
+            .paused
+            .retain(|paused| &paused.participant != participant || paused.track != track);
+    }
+
     fn screen_sharers(&self) -> Vec<ParticipantId> {
         lock(&self.state).sharers.clone()
+    }
+
+    fn sound_sharers(&self) -> Vec<ParticipantId> {
+        lock(&self.state).sound_sharers.clone()
     }
 
     fn set_participant_sfus(&self, sfus: Vec<(ParticipantId, SfuAddress)>) {
@@ -559,14 +582,29 @@ impl FakeCallHarness {
         lock(&self.state).weak_links = links;
     }
 
+    /// Replaces what the call's media reports of the tracks that arrive.
+    pub fn set_inbound(&self, inbound: Vec<InboundTrackStats>) {
+        lock(&self.state).inbound = inbound;
+    }
+
     /// Queue a report that `media` cannot be shown; the session hands it out once.
     pub fn report_unsupported(&self, media: UnsupportedMedia) {
         lock(&self.state).unsupported.push(media);
     }
 
+    /// Replaces the tracks the call's media reports as paused.
+    pub fn set_paused(&self, paused: Vec<PausedMedia>) {
+        lock(&self.state).paused = paused;
+    }
+
     /// Replaces who the call's media reports as sharing a screen.
     pub fn set_sharers(&self, sharers: Vec<ParticipantId>) {
         lock(&self.state).sharers = sharers;
+    }
+
+    /// The devices that share sound, with or without a picture.
+    pub fn set_sound_sharers(&self, sharers: Vec<ParticipantId>) {
+        lock(&self.state).sound_sharers = sharers;
     }
 
     /// Every volume and share-audio change the call's media was asked for, in order.
@@ -682,6 +720,8 @@ impl ShareState for NoShare {
 
     fn set_follow_active_tab(&mut self, _on: bool) {}
 
+    async fn list_sounds(&mut self) {}
+
     async fn follow_audio(&mut self, _now: std::time::Duration) -> bool {
         false
     }
@@ -704,6 +744,14 @@ where
     async fn start_screen(
         &mut self,
         _session: &mut CallSession<M, G, S>,
+    ) -> Result<(), NoShareError> {
+        Err(NoShareError)
+    }
+
+    async fn start_sound(
+        &mut self,
+        _session: &mut CallSession<M, G, S>,
+        _scope: AudioScope,
     ) -> Result<(), NoShareError> {
         Err(NoShareError)
     }
@@ -798,7 +846,7 @@ impl FakeCallHarness {
             ),
             participants: HarnessPeers(Arc::clone(&self.state)),
             keys: KeyExchange {
-                port: HarnessToDevice(Arc::clone(&self.state)),
+                port: Arc::new(HarnessToDevice(Arc::clone(&self.state))),
                 incoming,
                 ring,
                 own,

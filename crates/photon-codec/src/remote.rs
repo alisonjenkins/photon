@@ -6,6 +6,7 @@
 
 use std::time::Instant;
 
+use photon_platform::DecoderStats;
 use photon_platform::{BoxError, SlotFrame};
 use photon_types::{AudioFrame, PlaintextMedia};
 
@@ -56,6 +57,11 @@ pub trait RemoteDecoders: Send + Sync {
 
     /// Try `stream` again now if it is paused, rather than when its wait is over.
     fn retry(&self, _stream: &str) {}
+
+    /// How the decoders are doing, one entry for each kind of media.
+    fn stats(&self) -> Vec<DecoderStats> {
+        Vec::new()
+    }
 }
 
 /// Decodes one remote video track.

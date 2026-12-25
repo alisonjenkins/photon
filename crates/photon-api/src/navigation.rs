@@ -46,13 +46,13 @@ pub struct RailItem {
     pub unread: RailUnread,
 }
 
-/// How the room list is ordered. Favourites come first and low priority rooms last either way.
+/// How the rooms of each [`RoomSection`] are ordered.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum RoomSort {
     /// The room with the newest message first.
     #[default]
     Newest,
-    /// By name, whatever its case, after the invites.
+    /// By name, whatever its case.
     Name,
 }
 
@@ -68,6 +68,33 @@ impl RoomSort {
             Self::Name => "A to Z",
         }
     }
+}
+
+/// A part of the room list with a heading of its own, in the order they come.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RoomSection {
+    /// The rooms the user is asked into.
+    Invites,
+    Favourites,
+    /// The rooms in none of the others.
+    Rooms,
+    /// In a space's list, the rooms of this space inside it.
+    Space(RoomId),
+    LowPriority,
+}
+
+/// One section of the list as it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SectionVm {
+    pub section: RoomSection,
+    /// What the heading says: the section's name, or its space's.
+    pub title: Arc<str>,
+    /// The user folded its rooms away.
+    pub folded: bool,
+    /// The rooms under the heading, in order. Folded, that is only the open room.
+    pub rooms: Arc<[RoomId]>,
+    /// What is new in the rooms folded away, for the heading to say; nothing while they show.
+    pub unread: RailUnread,
 }
 
 /// Which rooms the list shows of those its rail entry holds.
@@ -128,10 +155,15 @@ pub struct NavVm {
     pub filter: RoomFilter,
     /// How it orders them.
     pub sort: RoomSort,
+    /// The favourites from elsewhere are on Home and in every space's list too.
+    pub favourites_everywhere: bool,
     /// The rooms the list shows under `shown` and `filter`, in the order of `sort`. Spaces are never
     /// listed. A filter on Home looks through every chat, those in a space and People too. The
     /// open room stays when reading it takes it out of the filter, until another is opened.
     pub visible: Arc<[RoomId]>,
+    /// `visible` by section, folded ones too. Empty when no heading is to show: with a filter
+    /// on, or when every room is in the same section.
+    pub sections: Arc<[SectionVm]>,
     /// One of `visible` can be marked read:
     /// [`MarkAllReadApi`](crate::mark_all_read::MarkAllReadApi) marks them all.
     pub unread: bool,
@@ -149,7 +181,9 @@ impl Default for NavVm {
             title: Arc::from(""),
             filter: RoomFilter::All,
             sort: RoomSort::Newest,
+            favourites_everywhere: false,
             visible: Arc::from([]),
+            sections: Arc::from([]),
             unread: false,
             empty: Some(MessageId::LoadingRooms),
         }
@@ -165,6 +199,9 @@ pub enum RoomStep {
     PreviousUnread,
     /// The nearest room below with unread messages.
     NextUnread,
+    /// The next room with a mention, unread direct chat or invite, in any space, starting again
+    /// from the top after the last.
+    NextMention,
 }
 
 /// A move through the rooms opened since sign-in, as a browser moves through pages.
@@ -225,15 +262,28 @@ pub trait NavigationApi: Sized {
     /// Order the list by `sort`. Kept between launches.
     fn sort_rooms(&self, sort: RoomSort);
 
+    /// Whether every favourite is on Home and in each space's list, wherever it belongs, so
+    /// they stay in reach. A list with a filter on keeps to its own rooms. Kept between
+    /// launches.
+    fn show_favourites_everywhere(&self, everywhere: bool);
+
+    /// Fold the rooms of `section` away under its heading, or show them again. Kept between
+    /// launches.
+    fn fold_section(&self, section: RoomSection, folded: bool);
+
     /// Hide the rail, or show it again on Home. Kept between launches.
     fn hide_rail(&self, hidden: bool);
 
     /// Show the entry below the shown one (`down`), or above it. Stops at either end.
     fn move_rail(&self, down: bool);
 
+    /// The top-level spaces that hold `room`, itself or through a subspace, in the rail's order.
+    /// Show one with [`Self::show_rail_entry`]. Empty when it is in none, or is not in the list.
+    fn spaces_of(&self, room: &RoomId) -> Vec<RailItem>;
+
     /// The room `step` leads to from the open room, among the rooms the rail shows, or `None`
     /// when there is none that way. With no room open (or one not shown) Next starts at the
-    /// top and Previous at the bottom. The GUI opens it through `RoomsApi::open_room`.
+    /// top and Previous at the bottom. [`RoomStep::NextMention`] looks through every chat. The GUI opens it through `RoomsApi::open_room`.
     fn step_room(&self, step: RoomStep) -> Option<RoomId>;
 
     /// Go `visit` through the rooms opened since sign-in and say which room that is, or `None`

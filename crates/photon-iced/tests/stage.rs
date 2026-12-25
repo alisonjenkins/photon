@@ -7,6 +7,7 @@ use std::sync::Arc;
 use iced_test::simulator;
 use photon_api::Volume;
 use photon_api::calls::{CallStatus, CallVm, ParticipantRow};
+use photon_api::connection::{Carries, ConnectionVm, MEASURING, TrackConnection};
 use photon_api::frontend::CallView;
 use photon_api::ids::UserId;
 use photon_iced::call::CallArea;
@@ -22,9 +23,11 @@ fn area(names: &[&str]) -> CallArea {
         participants: names
             .iter()
             .map(|name| ParticipantRow {
+                me: false,
                 user: UserId::new(format!("@{name}:example.org")),
                 speaking: false,
                 microphone_muted: false,
+                deafened: false,
                 music: false,
                 connection: photon_api::calls::LinkQuality::Fine,
             })
@@ -131,6 +134,8 @@ fn a_tile_says_why_its_person_has_no_picture_or_sound() {
                 user,
                 speaking: false,
                 microphone_muted: false,
+                deafened: false,
+                me: false,
                 music: false,
                 connection: photon_api::calls::LinkQuality::Fine,
             })
@@ -178,6 +183,50 @@ fn mute_for_me_sets_the_volume_to_nothing_and_offers_unmute() {
     assert!(shows(&area, "Unmute for me"));
 }
 
+/// Each person's place, to two decimals.
+fn placed(slots: &[Slot]) -> Vec<(String, f32)> {
+    photon_iced::stage::places(slots)
+        .into_iter()
+        .map(|(user, place)| (user.as_str().to_owned(), (place * 100.0).round() / 100.0))
+        .collect()
+}
+
+#[test]
+fn people_are_heard_from_their_place_in_the_grid() {
+    let near = |area: &CallArea, wanted: &[f32]| {
+        let places = area.places();
+        places.len() == wanted.len()
+            && places
+                .iter()
+                .zip(wanted)
+                .all(|((_, place), wanted)| (place - wanted).abs() < 0.01)
+    };
+    assert!(near(&area(&[]), &[]));
+    assert!(near(&area(&["alice"]), &[0.0]));
+    assert!(near(&area(&["alice", "bob"]), &[-0.5, 0.5]));
+    // Two rows: the second has one tile, which takes the whole width.
+    assert!(near(&area(&["alice", "bob", "carol"]), &[-0.5, 0.5, 0.0]));
+}
+
+#[test]
+fn a_person_with_a_camera_and_a_share_is_heard_from_their_face() {
+    use photon_api::frames::{FrameTarget, VideoTrack};
+    let video = |name: &str, track| {
+        Slot::Video(FrameTarget {
+            user: UserId::new(format!("@{name}:x")),
+            device: photon_api::ids::DeviceId::new("D"),
+            track,
+        })
+    };
+    let slots = [video("a", VideoTrack::Screen), video("a", VideoTrack::Camera)];
+    assert_eq!(placed(&slots), [("@a:x".to_owned(), 0.5)]);
+    let slots = [video("a", VideoTrack::Screen), video("b", VideoTrack::Camera)];
+    assert_eq!(
+        placed(&slots),
+        [("@b:x".to_owned(), 0.5), ("@a:x".to_owned(), -0.5)]
+    );
+}
+
 #[test]
 fn a_call_that_ends_forgets_the_volumes() {
     let mut area = area(&["alice"]);
@@ -187,6 +236,33 @@ fn a_call_that_ends_forgets_the_volumes() {
     assert_eq!(change.map(|c| c.volume), Some(Volume::new(0)));
     let back = area.stage_update(StageMsg::ToggleMute(alice()));
     assert_eq!(back.map(|c| c.volume), Some(Volume::new(100)));
+}
+
+#[test]
+fn the_open_card_says_how_its_person_reaches_this_device_and_nobody_elses() {
+    let mut area = area(&["alice", "bob"]);
+    let of = |name: &str| ConnectionVm {
+        user: UserId::new(format!("@{name}:example.org")),
+        own: false,
+        unmeasured: false,
+        tracks: vec![TrackConnection {
+            carries: Carries::Voice,
+            kbps: 32,
+            fps: None,
+            lost_percent: Some(0.4),
+            jitter_ms: None,
+        }],
+        round_trip_ms: Some(24.0),
+    };
+    assert!(!shows(&area, MEASURING), "no card is open");
+
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    assert!(shows(&area, MEASURING));
+    area.show_connection(Some(&of("bob")));
+    assert!(shows(&area, MEASURING), "Bob's figures on Alice's card");
+    area.show_connection(Some(&of("alice")));
+    assert!(shows(&area, "Voice: 32 kb/s, 0.4% lost"));
+    assert!(shows(&area, "Call server: 24 ms there and back"));
 }
 
 #[test]
@@ -218,9 +294,11 @@ fn a_person_with_no_camera_gets_an_avatar_card_with_their_initial_and_name() {
 #[test]
 fn a_muted_microphone_shows_a_badge_in_the_pill() {
     let muted = call_with(ParticipantRow {
+        me: false,
         user: alice(),
         speaking: false,
         microphone_muted: true,
+        deafened: false,
         music: false,
         connection: photon_api::calls::LinkQuality::Fine,
     });
@@ -229,11 +307,28 @@ fn a_muted_microphone_shows_a_badge_in_the_pill() {
 }
 
 #[test]
+fn a_deafened_person_wears_that_badge_in_place_of_muted() {
+    let deafened = call_with(ParticipantRow {
+        me: false,
+        user: alice(),
+        speaking: false,
+        microphone_muted: true,
+        deafened: true,
+        music: false,
+        connection: photon_api::calls::LinkQuality::Fine,
+    });
+    assert!(shows(&deafened, "Deafened"));
+    assert!(!shows(&deafened, "Muted"));
+}
+
+#[test]
 fn a_person_sending_music_shows_a_music_badge_in_the_pill() {
     let music = call_with(ParticipantRow {
+        me: false,
         user: alice(),
         speaking: false,
         microphone_muted: false,
+        deafened: false,
         music: true,
         connection: photon_api::calls::LinkQuality::Fine,
     });
@@ -244,9 +339,11 @@ fn a_person_sending_music_shows_a_music_badge_in_the_pill() {
 #[test]
 fn a_speaking_person_keeps_their_name_and_the_look_follows_the_setting() {
     let mut area = call_with(ParticipantRow {
+        me: false,
         user: alice(),
         speaking: true,
         microphone_muted: false,
+        deafened: false,
         music: false,
         connection: photon_api::calls::LinkQuality::Fine,
     });
@@ -281,4 +378,59 @@ fn people_without_video_leave_the_stage_when_the_setting_says_so() {
     });
     assert!(!shows(&area, "alice"));
     assert!(shows(&area, "bob"));
+}
+
+#[test]
+fn someone_whose_microphone_is_on_can_be_asked_to_mute_once() {
+    let mut area = area(&["alice"]);
+    assert!(!shows(&area, "Ask to mute"));
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    let pressed = click(&area, "Ask to mute");
+    assert!(
+        matches!(&pressed[..], [Message::Stage(StageMsg::AskToMute(user))] if *user == alice()),
+        "{pressed:?}"
+    );
+    area.stage_update(StageMsg::AskToMute(alice()));
+    assert!(!shows(&area, "Ask to mute"));
+    assert!(shows(&area, "Asked. They see it if they use Photon."));
+}
+
+#[test]
+fn nobody_is_asked_whose_microphone_is_off_and_ones_own_tile_has_no_menu() {
+    let row = ParticipantRow {
+        user: alice(),
+        me: false,
+        speaking: false,
+        microphone_muted: true,
+        deafened: false,
+        music: false,
+        connection: photon_api::calls::LinkQuality::Fine,
+    };
+    let mut muted = call_with(row.clone());
+    muted.stage_update(StageMsg::ToggleMenu(alice()));
+    assert!(shows(&muted, "Mute for me"));
+    assert!(!shows(&muted, "Ask to mute"));
+    let mut mine = call_with(ParticipantRow {
+        me: true,
+        microphone_muted: false,
+        ..row
+    });
+    mine.stage_update(StageMsg::ToggleMenu(alice()));
+    assert!(!shows(&mine, "Mute for me"));
+}
+
+#[test]
+fn a_tile_moves_past_the_one_beside_it_from_its_card() {
+    use photon_iced::tile_order::{EARLIER, LATER};
+
+    let mut area = area(&["alice", "bob"]);
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    assert!(!shows(&area, EARLIER), "the first tile has nobody before it");
+    let pressed = click(&area, LATER);
+    let moved = pressed.into_iter().find_map(|message| match message {
+        Message::Stage(moved) => Some(moved),
+        _ => None,
+    });
+    area.stage_update(moved.expect("the button moves the tile"));
+    assert!(shows(&area, EARLIER) && !shows(&area, LATER));
 }

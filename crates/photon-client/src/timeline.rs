@@ -8,6 +8,8 @@
 use std::sync::Arc;
 
 use matrix_sdk::Room;
+use matrix_sdk::attachment::AttachmentInfo;
+use matrix_sdk::attachment::BaseAudioInfo;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
@@ -21,6 +23,7 @@ use matrix_sdk::ruma::events::room::message::VideoMessageEventContent;
 use matrix_sdk::ruma::events::room::message::{
     FormattedBody, MessageFormat, MessageType, RoomMessageEventContent, TextMessageEventContent,
 };
+use matrix_sdk::ruma::UInt;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, RoomId, UserId};
 use matrix_sdk_base::crypto::types::events::UtdCause;
@@ -33,7 +36,9 @@ use matrix_sdk_ui::timeline::{
 };
 use tokio::sync::mpsc;
 
+use crate::delete::Edits;
 use crate::media::Media;
+use crate::room_marks::{forget_unread_from, unread_from};
 use crate::rooms::{TaskGuard, spawn_guarded};
 use crate::unsent::{self, SendFailure, send_failure};
 use crate::{CorrelationId, ListDiff, ListUpdates, Mention, SignedIn, TimelineError, key_backfill, mention_names};
@@ -694,6 +699,14 @@ fn shown_text(body: &str, formatted: Option<&FormattedBody>) -> String {
 /// The most steps of loudness kept of a voice message; other clients send about a hundred.
 const MOST_LOUDNESS: usize = 256;
 
+/// What goes with the sound of a voice message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VoiceNote {
+    pub length: std::time::Duration,
+    /// How loud it is from start to end, each step from 0 to 1024.
+    pub loudness: Vec<u16>,
+}
+
 fn map_voice(audio: &AudioMessageEventContent) -> ItemContent {
     let info = audio.info.as_deref();
     let details = audio.audio.as_ref();
@@ -1118,6 +1131,8 @@ pub struct TimelineHandle {
     session_id: CorrelationId,
     /// The first batch is a `Reset` with the current items.
     pub updates: ListUpdates<TimelineItem>,
+    /// The event the account marked the room unread from, when it was opened with that mark.
+    pub unread_from: Option<String>,
     _task: TaskGuard,
     /// Fetches the keys of undecryptable messages from the key backup.
     _key_backfill: TaskGuard,
@@ -1153,7 +1168,9 @@ impl TimelineHandle {
                 room_id: room_id.clone(),
                 source,
             })?;
-        Ok(Self::subscribe(timeline, room_id, session_id).await)
+        let mut handle = Self::subscribe(timeline, room_id, session_id).await;
+        handle.unread_from = unread_from(room).await;
+        Ok(handle)
     }
 
     /// Open the thread of `room` that starts at `root_event_id`: the root, then its replies.
@@ -1313,6 +1330,7 @@ impl TimelineHandle {
             room_id,
             session_id: session_id.clone(),
             updates: ListUpdates::new(rx),
+            unread_from: None,
             _task: task,
             _key_backfill: key_backfill,
         }
@@ -1550,6 +1568,47 @@ impl TimelineSender {
         caption: Option<&str>,
         in_reply_to: Option<&str>,
     ) -> Result<(), TimelineError> {
+        let config = AttachmentConfig {
+            caption: caption.map(TextMessageEventContent::plain),
+            ..AttachmentConfig::default()
+        };
+        self.send_attachment(filename, bytes, config, in_reply_to)
+            .await
+    }
+
+    /// Send the Ogg file `bytes` as a voice message, as [`Self::send_file`] sends a file.
+    ///
+    /// # Errors
+    /// As [`Self::send_file`].
+    pub async fn send_voice(
+        &self,
+        filename: &str,
+        bytes: Vec<u8>,
+        note: VoiceNote,
+        in_reply_to: Option<&str>,
+    ) -> Result<(), TimelineError> {
+        let steps = note.loudness.iter().copied();
+        let info = BaseAudioInfo {
+            duration: Some(note.length),
+            size: UInt::try_from(bytes.len()).ok(),
+            // The SDK counts from 0 to 1, and writes 0 to 1024.
+            waveform: Some(steps.map(|step| f32::from(step) / 1024.0).collect()),
+        };
+        let config = AttachmentConfig {
+            info: Some(AttachmentInfo::Voice(info)),
+            ..AttachmentConfig::default()
+        };
+        self.send_attachment(filename, bytes, config, in_reply_to)
+            .await
+    }
+
+    async fn send_attachment(
+        &self,
+        filename: &str,
+        bytes: Vec<u8>,
+        config: AttachmentConfig,
+        in_reply_to: Option<&str>,
+    ) -> Result<(), TimelineError> {
         let in_reply_to = in_reply_to
             .map(EventId::parse)
             .transpose()
@@ -1565,9 +1624,8 @@ impl TimelineSender {
             filename: filename.to_owned(),
         };
         let config = AttachmentConfig {
-            caption: caption.map(TextMessageEventContent::plain),
             in_reply_to,
-            ..AttachmentConfig::default()
+            ..config
         };
         self.timeline
             .send_attachment(source, mime_type, config)
@@ -1796,12 +1854,14 @@ impl TimelineSender {
     }
 
     /// Deletes (redacts) a message, for `reason` if there is one, which everyone in the room
-    /// can read. The timeline shows it as deleted once the server has it.
+    /// can read, and with it the edits its sender made to it. The timeline shows it as deleted
+    /// once the server has it.
     ///
     /// # Errors
     /// [`TimelineError::InvalidEventId`] for a malformed id; [`TimelineError::Redact`] when the
     /// event is not in the timeline or the server refuses, such as for someone else's message
-    /// without the power to delete it.
+    /// without the power to delete it; [`TimelineError::EditsLeft`] when the message is
+    /// deleted and what it was edited to may still be on the server.
     #[tracing::instrument(name = "timeline.redact", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
     pub async fn redact(
         &self,
@@ -1812,6 +1872,13 @@ impl TimelineSender {
             event_id: event_id.to_owned(),
             source,
         })?;
+        let room = self.timeline.room();
+        let message = self.timeline.item_by_event_id(&parsed).await;
+        // Asked for first: a homeserver may not say what belongs to a deleted event.
+        let edits = match &message {
+            Some(message) => Some(Edits::of(room, &parsed, message.sender()).await),
+            None => None,
+        };
         self.timeline
             .redact(&TimelineEventItemId::EventId(parsed), reason)
             .await
@@ -1821,7 +1888,23 @@ impl TimelineSender {
                 source,
             })?;
         tracing::debug!("message deleted");
-        Ok(())
+        let Some(edits) = edits else {
+            return Ok(());
+        };
+        let edited = message.is_some_and(|message| {
+            let message = message.content().as_message();
+            message.is_some_and(matrix_sdk_ui::timeline::Message::is_edited)
+        });
+        // Not every homeserver can list them, and most messages have none.
+        let known = edits.all || (edits.is_empty() && !edited);
+        if edits.delete(room, reason).await && known {
+            Ok(())
+        } else {
+            Err(TimelineError::EditsLeft {
+                room_id: self.room_id.clone(),
+                event_id: event_id.to_owned(),
+            })
+        }
     }
 
     /// Marks the thread this timeline shows read up to its newest reply, with a receipt for the
@@ -1889,6 +1972,7 @@ pub async fn read_to_end(timeline: &Timeline, private: bool) -> matrix_sdk::Resu
     // The SDK clears the unread mark only along with a receipt it sends, and a room marked
     // unread by hand has often been read to its end already.
     timeline.room().set_unread_flag(false).await?;
+    forget_unread_from(timeline.room()).await?;
     Ok(latest.is_some())
 }
 
@@ -1944,7 +2028,7 @@ impl TimelinePager {
 }
 
 /// Fetch the key of Megolm session `session_id` in `room` from the key backup.
-async fn fetch_room_key(room: &Room, session_id: &str) -> key_backfill::Fetched {
+pub async fn fetch_room_key(room: &Room, session_id: &str) -> key_backfill::Fetched {
     match room
         .client()
         .encryption()

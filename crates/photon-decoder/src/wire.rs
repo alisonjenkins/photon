@@ -160,6 +160,15 @@ impl Layers {
 
     const ALL: u8 = 15;
 
+    pub(crate) const fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// Of [`Self::bits`].
+    pub(crate) const fn from_bits(bits: u8) -> Self {
+        Self(bits & Self::ALL)
+    }
+
     #[must_use]
     pub const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)

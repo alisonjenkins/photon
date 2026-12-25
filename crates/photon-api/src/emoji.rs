@@ -174,8 +174,8 @@ pub trait EmojiApi: Sized {
     /// between launches. Not an emoji: nothing changes.
     fn emoji_used(&self, glyph: &str);
 
-    /// The reactions a message's action bar offers at one press: those used last, filled up
-    /// with [`QUICK_REACTIONS`]. One that stays among them stays in its place.
+    /// The reactions a message's action bar offers at one press: those the user chose in the
+    /// settings, then those used last, filled up with [`QUICK_REACTIONS`]. One that stays among them stays in its place.
     fn quick_reactions(&self) -> QuickReactions;
 
     /// The `:` just typed before byte `caret` of `text` may close a name, as in `:arrow_up:`:

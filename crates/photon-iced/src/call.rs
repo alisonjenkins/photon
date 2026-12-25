@@ -10,14 +10,23 @@ use iced::Widget as _;
 use iced::time::Instant;
 use iced::widget::{column, row, shader, text};
 use iced::window;
+use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::{CallPrefs, CallStatus, CallVm, MissingServerVm};
 use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
+use photon_api::connection::ConnectionVm;
+use photon_api::recording::RecordingVm;
 use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::CallView;
+use photon_api::ids::UserId;
+use photon_api::keymap::KeymapVm;
 use photon_api::ringing::OutgoingCallVm;
+use photon_api::voice::VoiceVm;
 
+use crate::call_bar;
 use crate::call_bar::BarMenu;
+use crate::call_topic::{CallTopicMsg, TopicField};
+use crate::call_window;
 use crate::share_window;
 use crate::share_zoom::ZoomMsg;
 use crate::shell::Message;
@@ -37,19 +46,29 @@ pub struct CallArea {
     frames: VideoFrames,
     /// Why people of other homeservers are missing, one sentence each.
     missing: Vec<Arc<str>>,
+    recording: RecordingVm,
     stage: Stage,
+    topic: TopicField,
     windows: Windows,
 }
 
 impl CallView for CallArea {
     fn show_call(&mut self, call: &CallVm) {
+        if call.second_device && !self.call.second_device {
+            self.bar_menu = Some(BarMenu::SecondDevice);
+        } else if !call.second_device && self.bar_menu == Some(BarMenu::SecondDevice) {
+            self.bar_menu = None;
+        }
         self.call.clone_from(call);
         if call.status == CallStatus::Idle {
             self.stage.reset();
             self.bar_menu = None;
+            self.topic = TopicField::default();
         }
+        self.stage.show_marks(&call.share_marks);
         self.stage.show_notices(&call.unsupported);
         self.stage.show_volumes(&call.volumes);
+        self.stage.show_paused(&call.paused);
         self.stage.set_own_camera(call.own_camera.clone());
     }
 
@@ -58,6 +77,10 @@ impl CallView for CallArea {
             .iter()
             .map(|server| Arc::clone(&server.notice))
             .collect();
+    }
+
+    fn show_call_trust(&mut self, trust: &CallTrustVm) {
+        self.stage.show_trust(trust);
     }
 
     fn frames(&mut self) -> &mut impl FrameSink {
@@ -72,10 +95,26 @@ impl CallReactionsView for CallArea {
 }
 
 impl CallArea {
+    /// Apply `message` to the topic's field; what to say the call is about, if that was asked.
+    pub fn write_topic(&mut self, message: CallTopicMsg) -> Option<String> {
+        self.topic.update(message, self.call.topic.as_deref())
+    }
+
     /// The hands and emoji of the call, as the core last showed them.
     #[must_use]
     pub const fn reactions(&self) -> &CallReactionsVm {
         self.stage.reactions()
+    }
+
+    /// Show how recording the call stands.
+    pub fn show_recording(&mut self, recording: &RecordingVm) {
+        self.recording.clone_from(recording);
+    }
+
+    /// How recording the call stands, as the core last showed it.
+    #[must_use]
+    pub const fn recording(&self) -> &RecordingVm {
+        &self.recording
     }
 
     /// The call bar's menu open above it, if any.
@@ -100,9 +139,27 @@ impl CallArea {
         &self.frames
     }
 
+    /// Where across the stage each person in the call is; see [`crate::stage::places`].
+    #[must_use]
+    pub fn places(&self) -> Vec<(photon_api::UserId, f32)> {
+        let targets = self.frames.pictures().map(|(target, _)| target);
+        crate::stage::places(&self.stage.slots(&self.call.participants, targets))
+    }
+
     /// Apply a stage message; the volume the core should play a person at, if it changed one.
     pub fn stage_update(&mut self, message: StageMsg) -> Option<VolumeChange> {
         self.stage.update(message)
+    }
+
+    /// Whose card is open on the stage.
+    #[must_use]
+    pub const fn open_card(&self) -> Option<&UserId> {
+        self.stage.open_card()
+    }
+
+    /// The open card says how its person's voice and pictures arrive.
+    pub fn show_connection(&mut self, connection: Option<&ConnectionVm>) {
+        self.stage.show_connection(connection);
     }
 
     /// Whether a call is held (joining, in it, reconnecting, failed or leaving), so the
@@ -160,6 +217,58 @@ impl CallArea {
         self.stage.unpin(&Slot::Video(target.clone()));
         tracing::info!(user = %target.user, track = ?target.track, "popped out into its own window");
         Task::batch([open.map(|_| Message::Done), leave_fullscreen])
+    }
+
+    /// Opens the small window with the whole call in it, or closes it. There is none out of a
+    /// call.
+    pub fn toggle_call_window(&mut self) -> Task<Message> {
+        if let Some(id) = self.windows.close_call() {
+            tracing::info!("the small call window closes");
+            return window::close(id);
+        }
+        if !call_bar::is_up(&self.call.status) {
+            return Task::none();
+        }
+        let (id, open) = window::open(call_window::settings());
+        self.windows.open_call(id);
+        tracing::info!("the call opens in a small window");
+        open.map(|_| Message::Done)
+    }
+
+    /// Window `id` has the focus, so it is on screen: the small call window may be resized
+    /// from now on.
+    pub fn free_call_window(&mut self, id: window::Id) -> Task<Message> {
+        if self.windows.free_call(id) {
+            call_window::free(id)
+        } else {
+            Task::none()
+        }
+    }
+
+    /// What the small call window shows, each avatar card with its person's picture from
+    /// `faces`.
+    #[must_use]
+    pub fn small_view(
+        &self,
+        faces: &Faces,
+        voice: Option<&VoiceVm>,
+        keys: &KeymapVm,
+    ) -> Element<'_, Message> {
+        let shown = self.stage.slots(
+            &self.call.participants,
+            self.frames.pictures().map(|(target, _)| target),
+        );
+        // What has a window of its own is seen there.
+        let here = |slot: &Slot| !matches!(slot, Slot::Video(t) if self.windows.is_popped(t));
+        let shown: Vec<Slot> = shown.into_iter().filter(here).collect();
+        call_window::view(
+            &self.call,
+            self.stage.small_focus(&shown, &self.call.participants),
+            &self.stage,
+            &self.frames,
+            faces,
+            call_bar::small(&self.call, voice, keys),
+        )
     }
 
     /// Takes the main window out of full screen when it is filled by `target`, which is
@@ -225,7 +334,8 @@ impl CallArea {
         if self.windows.is_fullscreen(id) {
             return Some(self.leave_fullscreen_task(id));
         }
-        self.windows.is_pop_out(id).then(Task::none)
+        let small = self.windows.call() == Some(id);
+        (small || self.windows.is_pop_out(id)).then(Task::none)
     }
 
     /// The clock moved on, or the user did something in window `id`: calm is judged afresh.
@@ -256,13 +366,19 @@ impl CallArea {
 
     /// The user asked window `id` to close: closes it if it is a pop-out, and says so.
     pub fn close_requested(&mut self, id: window::Id) -> Option<Task<Message>> {
+        if self.windows.call() == Some(id) {
+            return Some(self.toggle_call_window());
+        }
         let target = self.windows.target_of(id)?.clone();
         Some(self.put_back(&target))
     }
 
     /// Window `id` is gone: its screen goes back to the stage.
     pub fn window_closed(&mut self, id: window::Id) {
-        if self.windows.forget(id).is_some() {
+        if self.windows.call() == Some(id) {
+            self.windows.close_call();
+            tracing::info!("small call window closed");
+        } else if self.windows.forget(id).is_some() {
             tracing::info!(?id, "pop-out window closed");
         }
     }
@@ -295,9 +411,12 @@ impl CallArea {
         ))
     }
 
-    /// The title of pop-out window `id`, or `None` when it is not one.
+    /// The title of pop-out window `id` or of the small call window, `None` for any other.
     #[must_use]
     pub fn window_title(&self, id: window::Id) -> Option<String> {
+        if self.windows.call() == Some(id) {
+            return Some(call_window::TITLE.to_owned());
+        }
         let target = self.windows.target_of(id)?;
         let theirs = self
             .call
@@ -324,6 +443,12 @@ impl CallArea {
         &self.call
     }
 
+    /// The button that opens the small call window, or closes it, while the call is up.
+    fn window_button(&self) -> Option<Element<'_, Message>> {
+        call_bar::is_up(&self.call.status)
+            .then(|| call_window::opener(self.windows.call().is_some()).map(Message::Stage).boxed())
+    }
+
     /// The call, each avatar card showing its person's picture from `faces`.
     #[must_use]
     pub fn view(&self, faces: &Faces) -> Element<'_, Message> {
@@ -342,26 +467,21 @@ impl CallArea {
         let waiting = outgoing.filter(|_| matches!(self.call.status, CallStatus::Connected));
         let (line, color) = waiting.map_or_else(
             || {
-                let status = status_line(&self.call.status);
-                let line = with_length(status, self.call.minutes);
-                (line, crate::look::TEXT_3)
+                (line_of(&self.call), crate::look::TEXT_3)
             },
             |call| (call.line(), crate::look::TEXT),
         );
-        let area =
-            column![
-                row![
-                    text(crate::call_reactions::beside_status(
-                        line,
-                        self.reactions(),
-                    ))
-                        .size(crate::look::size::SMALL)
-                        .color(color),
-                    connector
-                ]
-                .spacing(4)
-            ]
-            .spacing(6);
+        let status = row![
+            text(crate::call_reactions::beside_status(line, self.reactions()))
+                .size(crate::look::size::SMALL)
+                .color(color),
+            connector
+        ]
+        .extend(self.topic.view(&self.call))
+        .extend(self.window_button())
+        .spacing(4)
+        .align_y(iced::Center);
+        let area = column![status].spacing(6);
         let area = self.missing.iter().fold(area, |area, notice| {
             area.push(
                 text(notice.to_string())
@@ -375,6 +495,17 @@ impl CallArea {
             .view(&self.call.participants, &self.frames, &self.windows, faces)
             .map(Message::Stage);
         area.push(stage.boxed()).boxed()
+    }
+}
+
+/// The line the area shows for `call`: its status, and why nobody's camera shows when low
+/// bandwidth mode is the reason.
+fn line_of(call: &CallVm) -> String {
+    let status = with_length(status_line(&call.status), call.minutes);
+    if call.cameras_held {
+        format!("{status} Low bandwidth is on, so other people's cameras are off.")
+    } else {
+        status
     }
 }
 
