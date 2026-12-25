@@ -222,14 +222,18 @@ pub fn colours(file: &[u8]) -> Option<Colours> {
         entry.take(78)?;
         let mut held = entry.find(*b"colr")?;
         let kind = held.array::<4>()?;
-        let [a, b, c, d, e, f] = held.array()?;
+        let meanings = held.array::<6>()?;
         // QuickTime's own has no word on the range, which is then the narrow one.
         let full = match &kind {
             b"nclx" => held.u8()? & 0x80,
             b"nclc" => 0,
             _ => return None,
         };
-        Some(Colours([a, b, c, d, e, f, full]))
+        let mut colours = [0, 0, 0, 0, 0, 0, full];
+        for (to, from) in colours.iter_mut().zip(meanings) {
+            *to = from;
+        }
+        Some(Colours(colours))
     };
     let mut tracks = movie.boxes().filter(|(name, _)| *name == *b"trak");
     tracks.find_map(|(_, track)| said(track).filter(|_| size_of(track).is_some()))

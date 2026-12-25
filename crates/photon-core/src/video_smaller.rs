@@ -24,7 +24,7 @@ use crate::share_clip::mp4::SoundEntry;
 const A_SECOND: u32 = 30;
 
 /// How many pixels get a thousand bits a second: 2,500 of them for 1280 by 720.
-const PIXELS_A_KBIT: u32 = 369;
+const PIXELS_A_KBIT: u64 = 369;
 
 /// What a video of few pixels gets at least, in thousands of bits a second.
 const LEAST_KBPS: u32 = 400;
@@ -71,7 +71,7 @@ fn wanted((width, height): (u32, u32)) -> SmallerPictures {
         .saturating_mul(side.saturating_mul(side))
         .checked_div(longest.saturating_mul(longest))
         .unwrap_or(0);
-    let kbps = u32::try_from(pixels / u64::from(PIXELS_A_KBIT)).unwrap_or(u32::MAX);
+    let kbps = u32::try_from(pixels / PIXELS_A_KBIT).unwrap_or(u32::MAX);
     SmallerPictures {
         side: SMALLER_VIDEO_SIDE,
         a_second: A_SECOND,
