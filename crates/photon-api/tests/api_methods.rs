@@ -214,6 +214,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("LinksApi", "copy_call_link", User(&[CopyCallLink])),
     ("LinksApi", "copy_permalink", User(&[CopyPermalink])),
     ("LinksApi", "copy_room_link", User(&[CopyRoomLink])),
+    ("LinksApi", "room_link_code", User(&[ShowRoomCode])),
     ("MarkAllReadApi", "mark_all_read", Gui(SHOWN)),
     ("MarkAllReadApi", "mark_listed_read", User(&[MarkAllRead])),
     ("MediaApi", "downloads", Gui(SHOWN)),

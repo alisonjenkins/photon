@@ -77,7 +77,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::ReportMessage => Ok("report_message"),
         UserAction::MarkAllRead | UserAction::MarkRoomRead => Ok("mark_room_read"),
         UserAction::MarkRoomUnread => Ok("mark_room_unread"),
-        UserAction::CopyRoomLink => Ok("room_permalink"),
+        UserAction::CopyRoomLink | UserAction::ShowRoomCode => Ok("room_permalink"),
         UserAction::TagRoom => Ok("set_room_tag"),
         UserAction::ArchiveRoom => Ok("set_room_archived"),
         UserAction::SetOwnSection => Ok("set_own_section"),
@@ -434,6 +434,7 @@ mod tests {
                 UserAction::MarkRoomRead,
                 UserAction::MarkRoomUnread,
                 UserAction::CopyRoomLink,
+                UserAction::ShowRoomCode,
                 UserAction::TagRoom,
                 UserAction::ArchiveRoom,
                 UserAction::SetOwnSection,
@@ -508,6 +509,13 @@ mod tests {
                 UserAction::ResetIdentity
             ]
         );
+    }
+
+    #[test]
+    fn an_action_that_asks_the_port_for_nothing_says_so() {
+        let Ok(coverage) = run(Stub::new) else {
+            panic!("a harness that logs each expected request passes");
+        };
         assert!(
             coverage
                 .declined()

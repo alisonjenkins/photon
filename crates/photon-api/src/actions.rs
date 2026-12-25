@@ -111,6 +111,8 @@ user_actions! {
     MarkRoomUnread,
     /// Copy a link to a room of the list.
     CopyRoomLink,
+    /// Show a link to a room of the list as a code for a phone to scan.
+    ShowRoomCode,
     /// Copy a link to the call this device is in.
     CopyCallLink,
     /// Make a room a favourite or low priority, or neither.
