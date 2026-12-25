@@ -90,6 +90,7 @@ impl<C: PhotonCore> Shell<C> {
     /// Tell the core whether the person can read the window.
     pub(super) fn tell_focus(&self) {
         self.core.focus_changed(self.is_read());
+        self.tell_room_window_focus();
     }
 
     /// Tell the core whether the person can see the app, and mark the room read on return.
@@ -122,7 +123,9 @@ impl<C: PhotonCore> Shell<C> {
 
     /// A tick while a failed receipt waits to go again; nothing otherwise.
     pub(super) fn receipt_retry(&self) -> Subscription<Message> {
-        if self.receipt_due.is_some() && self.focused {
+        let main = self.receipt_due.is_some() && self.focused;
+        let kept = self.kept_receipt_due.is_some() && self.gui.room_window.focused;
+        if main || kept {
             iced::time::every(RETRY_CHECK).map(|_| Message::ReceiptDue)
         } else {
             Subscription::none()

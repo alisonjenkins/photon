@@ -1,4 +1,4 @@
-//! Editing a sent message in the field of the main window, or of the thread's own.
+//! Editing a sent message in the field of the main window, or of a window of its own.
 
 use std::sync::Arc;
 
@@ -20,7 +20,6 @@ use crate::composer;
 use crate::composer::ComposerMsg;
 use crate::composer::Editing;
 use crate::send_files::At;
-use crate::thread_window;
 
 impl<C: PhotonCore> Shell<C> {
     /// Put `event`'s text, `body`, in the field of window `at`, whose next send replaces it.
@@ -46,7 +45,7 @@ impl<C: PhotonCore> Shell<C> {
         let written = self.written_at(at, edits);
         let field = match at {
             At::Main => composer::FIELD_ID,
-            At::Thread => thread_window::FIELD_ID,
+            At::Window(which) => which.field_id(),
         };
         Task::batch([operation::focus(field), written])
     }
@@ -55,7 +54,7 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn edit_last(&mut self, at: At) -> Task<Message> {
         let timeline = match at {
             At::Main => &self.gui.timeline,
-            At::Thread => &self.gui.thread_window.timeline,
+            At::Window(which) => &self.gui.own_window(which).timeline,
         };
         timeline
             .last_editable()
@@ -77,7 +76,7 @@ impl<C: PhotonCore> Shell<C> {
         };
         let composer = match at {
             At::Main => &mut self.gui.composer,
-            At::Thread => &mut self.gui.thread_window.composer,
+            At::Window(which) => &mut self.gui.own_window(which).composer,
         };
         let Some(draft) = composer.draft().cloned() else {
             return Task::none();
@@ -147,7 +146,7 @@ impl<C: PhotonCore> Shell<C> {
     fn apply_edits(&mut self, at: At, edits: Vec<DraftEdit>) {
         match at {
             At::Main => self.apply_draft_edits(edits),
-            At::Thread => self.edit_thread_draft(edits),
+            At::Window(which) => self.edit_window_draft(which, edits),
         }
     }
 
@@ -164,7 +163,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.suggest_emoji();
                 self.typing()
             }
-            At::Thread => self.suggest_in_window(),
+            At::Window(which) => self.after_writing(which),
         }
     }
 }

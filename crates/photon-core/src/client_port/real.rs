@@ -98,6 +98,28 @@ struct OpenTimeline {
     identities: IdentityWatch,
 }
 
+impl OpenTimeline {
+    /// The next batch of changes, if one waits.
+    fn next(&mut self) -> Option<TimelineUpdate> {
+        let diffs = self.handle.updates.try_next()?;
+        Some(TimelineUpdate {
+            room_id: self.room_id.clone(),
+            around: self.around.clone(),
+            unread_from: self.handle.unread_from.take(),
+            diffs,
+        })
+    }
+
+    /// Who types now, if it changed.
+    fn typing(&mut self) -> Option<TypingUpdate> {
+        let names = self.typing.try_latest()?;
+        Some(TypingUpdate {
+            room_id: self.room_id.clone(),
+            names,
+        })
+    }
+}
+
 struct OpenThread {
     room_id: String,
     root: String,
@@ -118,6 +140,8 @@ struct Live {
     new_devices: photon_client::NewDevicesWatch,
     rooms: Option<RoomListUpdates>,
     timeline: Option<OpenTimeline>,
+    /// The room that stays open whichever other one is.
+    kept_room: Option<OpenTimeline>,
     thread: Option<OpenThread>,
     /// The thread that stays open whichever room is.
     kept_thread: Option<OpenThread>,
@@ -151,9 +175,19 @@ struct Live {
 }
 
 impl Live {
-    /// The room of the thread that stays open whichever room is.
-    fn kept_room(&self) -> Option<String> {
-        self.kept_thread.as_ref().map(|open| open.room_id.clone())
+    /// The rooms of the thread and of the room that stay open whichever other one is.
+    fn kept_rooms(&self) -> Vec<String> {
+        let thread = self.kept_thread.as_ref().map(|open| &open.room_id);
+        let room = self.kept_room.as_ref().map(|open| &open.room_id);
+        thread.into_iter().chain(room).cloned().collect()
+    }
+
+    /// The timelines of `room_id`: the open one first, then the kept one.
+    fn timelines_of(&self, room_id: &str) -> impl Iterator<Item = &OpenTimeline> {
+        [&self.timeline, &self.kept_room]
+            .into_iter()
+            .flatten()
+            .filter(move |open| open.room_id == room_id)
     }
 }
 
@@ -291,6 +325,7 @@ async fn stop_live(live: Live) -> (SignedIn, SessionWatch, Place) {
         new_devices,
         rooms,
         timeline,
+        kept_room,
         thread,
         kept_thread,
         verification,
@@ -317,6 +352,7 @@ async fn stop_live(live: Live) -> (SignedIn, SessionWatch, Place) {
         new_devices,
         rooms,
         timeline,
+        kept_room,
         thread,
         kept_thread,
         verification,
@@ -594,6 +630,7 @@ impl Inner {
             incoming,
             pending: VecDeque::new(),
             timeline: None,
+            kept_room: None,
             thread: None,
             kept_thread: None,
             call_keys,
@@ -743,23 +780,31 @@ fn map_restore(error: &SessionRestoreError) -> ClientPortError {
 /// The senders of everything open in `room_id`: the room itself first, then its threads.
 fn senders_in(live: Option<&Live>, room_id: &str) -> Result<Vec<TimelineSender>, ClientPortError> {
     let live = live.ok_or(ClientPortError::NotSignedIn)?;
-    let room = live
-        .timeline
-        .as_ref()
-        .filter(|open| open.room_id == room_id)
-        .map(|open| open.sender.clone());
+    let rooms = live.timelines_of(room_id).map(|open| open.sender.clone());
     let threads = [&live.thread, &live.kept_thread]
         .into_iter()
         .flatten()
         .filter(|open| open.room_id == room_id)
         .map(|open| open.sender.clone());
-    let senders: Vec<_> = room.into_iter().chain(threads).collect();
+    let senders: Vec<_> = rooms.chain(threads).collect();
     if senders.is_empty() {
         return Err(ClientPortError::UnknownRoom {
             room_id: room_id.to_owned(),
         });
     }
     Ok(senders)
+}
+
+/// The sender of `room_id`'s own timeline, the live one where the room is open twice.
+fn room_sender(live: Option<&Live>, room_id: &str) -> Result<TimelineSender, ClientPortError> {
+    let live = live.ok_or(ClientPortError::NotSignedIn)?;
+    let newest = live.timelines_of(room_id).find(|open| open.around.is_none());
+    newest
+        .or_else(|| live.timelines_of(room_id).next())
+        .map(|open| open.sender.clone())
+        .ok_or_else(|| ClientPortError::UnknownRoom {
+            room_id: room_id.to_owned(),
+        })
 }
 
 /// A sender of `room_id`, for what the room's queue does, which they share.
@@ -792,15 +837,7 @@ fn live_sender(
 ) -> Result<TimelineSender, ClientPortError> {
     let live = live.ok_or(ClientPortError::NotSignedIn)?;
     thread_root.map_or_else(
-        || {
-            live.timeline
-                .as_ref()
-                .filter(|open| open.room_id == room_id)
-                .map(|open| open.sender.clone())
-                .ok_or_else(|| ClientPortError::UnknownRoom {
-                    room_id: room_id.to_owned(),
-                })
-        },
+        || room_sender(Some(live), room_id),
         |root| {
             [&live.thread, &live.kept_thread]
                 .into_iter()

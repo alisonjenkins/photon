@@ -9,6 +9,13 @@ use crate::Core;
 
 impl<P> CloseRoomApi for Core<P> {
     fn close_room(&self, _: &Session<SignedIn>) -> Option<RoomId> {
+        self.close_open_room()
+    }
+}
+
+impl<P> Core<P> {
+    /// Show no room in place of the open one, and say which that was.
+    pub(crate) fn close_open_room(&self) -> Option<RoomId> {
         let room = self.rooms.close_open()?;
         tracing::info!(%room, "closing the open room");
         self.calls.forget_room(&room);

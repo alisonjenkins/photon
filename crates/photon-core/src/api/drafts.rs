@@ -184,7 +184,11 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
 
     #[tracing::instrument(name = "drafts.reply_to", skip_all)]
     fn reply_to(&self, id: &DraftId, event: &EventId) -> Option<ReplyVm> {
-        let Some(reply) = replies::reply_in(&self.timeline.vm().snapshot(), id, event) else {
+        let shown = [&self.timeline, &self.kept_room];
+        let reply = shown
+            .into_iter()
+            .find_map(|room| replies::reply_in(&room.vm().snapshot(), id, event));
+        let Some(reply) = reply else {
             tracing::warn!(%event, "reply asked for a message not shown");
             return None;
         };

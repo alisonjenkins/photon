@@ -26,7 +26,7 @@ impl<C: PhotonCore> Shell<C> {
     const fn picker_at(&mut self, at: At) -> &mut EmojiPickerArea {
         match at {
             At::Main => &mut self.gui.emoji,
-            At::Thread => &mut self.gui.thread_window.reactions,
+            At::Window(which) => &mut self.gui.own_window(which).reactions,
         }
     }
 

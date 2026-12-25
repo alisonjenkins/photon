@@ -37,6 +37,7 @@ use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_checkbox;
 use crate::look;
 use crate::shell::Message;
+use crate::thread_window::OwnWindow;
 use crate::thread_window::ThreadWindowMsg;
 
 /// The hint in the caption field.
@@ -97,8 +98,8 @@ pub enum SendFilesMsg {
 pub enum At {
     /// The main window, for the open room or its open thread.
     Main,
-    /// The window of a thread, for that thread.
-    Thread,
+    /// The window of a thread or of a room, for that.
+    Window(OwnWindow),
 }
 
 impl At {
@@ -107,7 +108,7 @@ impl At {
     pub const fn files(self, message: SendFilesMsg) -> Message {
         match self {
             Self::Main => Message::SendFiles(message),
-            Self::Thread => Message::ThreadWindow(ThreadWindowMsg::SendFiles(message)),
+            Self::Window(which) => which.message(ThreadWindowMsg::SendFiles(message)),
         }
     }
 
@@ -116,7 +117,7 @@ impl At {
     pub const fn composer(self, message: ComposerMsg) -> Message {
         match self {
             Self::Main => Message::Composer(message),
-            Self::Thread => Message::ThreadWindow(ThreadWindowMsg::Composer(message)),
+            Self::Window(which) => which.message(ThreadWindowMsg::Composer(message)),
         }
     }
 }
