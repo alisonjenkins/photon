@@ -12,10 +12,12 @@ use photon_core::FakePort;
 use photon_iced::accounts::ADD;
 use photon_iced::accounts::AccountsMsg;
 use photon_iced::composer::ComposerMsg;
+use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
 use support::click;
 use support::client;
+use support::message_from_bob;
 use support::room;
 use support::send;
 use support::shell_with_port;
@@ -88,6 +90,82 @@ fn the_open_room_goes_with_its_account_and_its_draft_waits_there() {
     click(&mut shell, ALICE);
     send(&mut shell, Message::OpenRoom(RoomId::new(GENERAL)));
     assert!(shows(&shell, "half a thought"), "the draft is gone");
+}
+
+/// Alice reads "for alice only" in General, with the members beside it.
+fn reading() -> Shell<FakeCore> {
+    let messages = vec![message_from_bob("$1", "for alice only")];
+    let client = client()
+        .with_room(room(GENERAL, "General"), messages)
+        .with_other_account("@work:example.org");
+    let (mut shell, _port) = shell_with_port(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    send(&mut shell, Message::OpenRoom(RoomId::new(GENERAL)));
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Members");
+    assert!(shows(&shell, "for alice only") && shows(&shell, "Voice call"));
+    assert!(shows(&shell, "Close members"));
+    shell
+}
+
+/// Nothing of the room Alice was reading is on screen, nor a way to write or call there.
+fn shows_no_room(shell: &mut Shell<FakeCore>) {
+    assert!(!shows(shell, "for alice only"), "the messages stayed");
+    assert!(!shows(shell, "Voice call"), "the room can still be called");
+    assert!(!shows(shell, "Close members"), "the members stayed");
+    assert!(shell.gui().open_room_id().is_none());
+}
+
+#[test]
+fn nothing_of_the_open_room_stays_when_another_account_is_used() {
+    let mut shell = reading();
+    open_card(&mut shell);
+
+    click(&mut shell, WORK);
+
+    assert_eq!(user(&shell).as_deref(), Some("@work:example.org"));
+    shows_no_room(&mut shell);
+}
+
+#[test]
+fn nothing_of_the_open_room_stays_beside_the_form_for_another_account() {
+    let mut shell = reading();
+    send(&mut shell, Message::Settings(SettingsMsg::Toggle));
+    assert!(shows(&shell, "Close settings"));
+    open_card(&mut shell);
+
+    click(&mut shell, ADD);
+
+    shows_no_room(&mut shell);
+    assert!(!shows(&shell, "Close settings"), "the settings cover the form");
+}
+
+#[test]
+fn nothing_of_the_open_room_stays_after_signing_out() {
+    let mut shell = reading();
+    send(
+        &mut shell,
+        Message::SignOut(photon_iced::sign_out::SignOutMsg::Toggle),
+    );
+
+    click(&mut shell, "Sign out");
+
+    assert_eq!(user(&shell), None);
+    shows_no_room(&mut shell);
+}
+
+#[test]
+fn a_refused_switch_leaves_the_open_room() {
+    let mut shell = reading();
+    click(&mut shell, "Voice call");
+    send(&mut shell, Message::CoreChanged);
+    open_card(&mut shell);
+
+    click(&mut shell, WORK);
+
+    assert_eq!(user(&shell).as_deref(), Some("@alice:example.org"));
+    assert!(shell.gui().open_room_id().is_some());
 }
 
 #[test]

@@ -6,23 +6,30 @@ mod support;
 
 use std::sync::Arc;
 
+use photon_api::accounts::AccountChoice;
 use photon_api::accounts::AccountId;
 use photon_api::accounts::AccountsApi;
 use photon_api::contract::events::Recorder;
 use photon_api::events::Event;
 use photon_api::events::EventsApi;
+use photon_api::ids::RoomId;
+use photon_api::rooms::RoomsApi;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use photon_api::settings::Edit;
 use photon_api::settings::SettingsApi;
 use photon_api::sounds::SoundId;
+use photon_api::timeline::TimelineApi;
 use photon_client::AccountNews;
 use photon_client::NewsKind;
 use photon_core::FakeCore;
 use support::block_on;
 use support::fake_client;
+use support::own_message;
+use support::room_summary;
 use support::signed_in_core;
 
+const ROOM: &str = "!general:example.org";
 const WORK: AccountId = AccountId::new(2);
 
 struct World {
@@ -161,4 +168,22 @@ fn one_account_alone_asks_for_nothing() {
     let (core, session) = signed_in_core(&fake_client());
     core.read_accounts();
     assert!(core.poll_other_accounts(&session).is_none());
+}
+
+#[test]
+fn an_account_that_makes_way_leaves_no_open_room_behind() {
+    let client = fake_client()
+        .with_room(room_summary(ROOM), vec![own_message("$1", "for one account only")])
+        .with_other_account("@work:example.org");
+    let (core, session) = signed_in_core(&client);
+    core.show_room(Some(ROOM));
+    block_on(core.open_room(&session, RoomId::new(ROOM))).expect("the room opens");
+    core.pump();
+    assert!(!core.timeline_rows().snapshot().is_empty());
+
+    let leaving = core.leave_account(session, AccountChoice::New);
+    drop(leaving.ok().map(block_on));
+
+    assert_eq!(core.timeline().snapshot().room, None);
+    assert!(core.timeline_rows().snapshot().is_empty());
 }

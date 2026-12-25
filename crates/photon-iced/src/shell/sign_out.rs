@@ -104,9 +104,10 @@ impl<C: PhotonCore> Shell<C> {
                     return Task::none();
                 };
                 tracing::info!("signing out");
-                Task::perform(self.core.sign_out(session), |ended| {
+                let ended = Task::perform(self.core.sign_out(session), |ended| {
                     Message::SignedOut(Handoff::new(ended))
-                })
+                });
+                Task::batch([self.put_room_away(), ended])
             }
         }
     }

@@ -29,6 +29,12 @@ impl<P> Core<P> {
     /// it stays.
     pub(crate) fn let_go_of_account(&self) {
         self.forget_drafts();
+        // The rooms themselves are cleared once their sync has ended.
+        self.timeline.show_room(None, 0);
+        self.thread.close();
+        self.members.close();
+        self.profiles.close();
+        self.encryption.reset();
         self.keys.forget();
         self.identity_reset.close();
         self.key_check.forget();
