@@ -15,6 +15,7 @@ use photon_api::contract::share::{ShareSubject, share_contract};
 use photon_api::ringing::CallKind;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::share::{RemoteShareVm, ShareApi};
+use photon_api::share::ShareSoundVm;
 use photon_api::share_cut::SharePart;
 use photon_api::{Observable, RoomId, UserId, Volume};
 use photon_core::call::state::CallError;
@@ -146,6 +147,14 @@ impl ShareApi for Fake {
 
     fn start_stream_share(&self, call: &Call<Joined>) {
         self.core.start_stream_share(call);
+    }
+
+    fn list_share_sounds(&self, call: &Call<Joined>) {
+        self.core.list_share_sounds(call);
+    }
+
+    fn share_sound(&self, call: &Call<Joined>, sound: &ShareSoundVm) {
+        self.core.share_sound(call, sound);
     }
 
     fn stop_share(&self, call: &Call<Joined>) {
@@ -338,7 +347,8 @@ fn another_persons_share_is_offered_and_watched_only_when_chosen() {
         *core.call().snapshot().remote_shares,
         [RemoteShareVm {
             user: bob.clone(),
-            watching: false
+            watching: false,
+            sound_only: false,
         }]
     );
 
@@ -348,7 +358,8 @@ fn another_persons_share_is_offered_and_watched_only_when_chosen() {
         *core.call().snapshot().remote_shares,
         [RemoteShareVm {
             user: bob,
-            watching: true
+            watching: true,
+            sound_only: false,
         }]
     );
 

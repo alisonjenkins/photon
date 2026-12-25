@@ -44,6 +44,15 @@ async fn a_homeserver_with_its_own_page_offers_it_and_new_accounts_there() {
 }
 
 #[tokio::test]
+async fn a_homeserver_with_the_older_page_offers_it_but_no_new_accounts() {
+    let server = homeserver(json!([{ "type": "m.login.sso" }, { "type": "m.login.token" }])).await;
+    let found = find_server(&server.uri()).await.expect("found");
+    assert!(!found.password);
+    assert!(found.sso);
+    assert!(!found.sign_up);
+}
+
+#[tokio::test]
 async fn a_homeserver_that_keeps_codes_offers_the_phone() {
     let server = MatrixMockServer::new().await;
     let versions = server.mock_versions();

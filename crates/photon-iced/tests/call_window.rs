@@ -37,6 +37,7 @@ fn person(name: &str, speaking: bool) -> ParticipantRow {
         speaking,
         microphone_muted: false,
         deafened: false,
+        me: false,
         music: false,
         connection: LinkQuality::Fine,
     }
