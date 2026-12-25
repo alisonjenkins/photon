@@ -226,7 +226,7 @@ mod tests {
         }
     }
 
-    /// Gives a grey picture of 128 by 96 for each packet, up to `last`.
+    /// Gives the same grey picture of 128 by 96 for each packet, up to `last`.
     struct Greys {
         given: usize,
         last: usize,
@@ -238,9 +238,8 @@ mod tests {
             if packet.is_empty() || self.given > self.last {
                 return Ok(None);
             }
-            // Close to the one before, so that no picture starts a new scene.
-            let shade = u8::try_from(self.given % 8).expect("small");
-            let (y, uv) = (vec![shade; 128 * 96], vec![128; 64 * 48]);
+            // All alike, so that none starts a new scene.
+            let (y, uv) = (vec![90; 128 * 96], vec![128; 64 * 48]);
             Ok(I420Frame::from_planes(128, 96, &y, &uv, &uv, 0))
         }
     }
