@@ -7,6 +7,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::observable::Observable;
 use crate::rooms::RoomsFailure;
@@ -37,10 +38,49 @@ impl RoomRole {
     }
 }
 
+/// How long to time someone out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TimeoutLength {
+    TenMinutes,
+    Hour,
+    Day,
+    Week,
+}
+
+impl TimeoutLength {
+    /// The lengths, the shortest first.
+    pub const ALL: [Self; 4] = [Self::TenMinutes, Self::Hour, Self::Day, Self::Week];
+
+    /// "10 minutes".
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::TenMinutes => "10 minutes",
+            Self::Hour => "1 hour",
+            Self::Day => "1 day",
+            Self::Week => "1 week",
+        }
+    }
+
+    #[must_use]
+    pub const fn duration(self) -> Duration {
+        match self {
+            Self::TenMinutes => Duration::from_mins(10),
+            Self::Hour => Duration::from_hours(1),
+            Self::Day => Duration::from_hours(24),
+            Self::Week => Duration::from_hours(7 * 24),
+        }
+    }
+}
+
 /// Something the user may do about the person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ModerationStep {
     SetRole(RoomRole),
+    /// Let them only read for a while. Offered with one length; any other can be asked about.
+    TimeOut(TimeoutLength),
+    /// End that now.
+    EndTimeout,
     /// Make them leave. They can come back if the room lets them.
     Remove,
     /// Take back an invite they have not answered.
@@ -65,6 +105,8 @@ impl ModerationStep {
             Self::SetRole(RoomRole::Admin) => "Make admin",
             Self::SetRole(RoomRole::Moderator) => "Make moderator",
             Self::SetRole(RoomRole::Member) => "Make ordinary member",
+            Self::TimeOut(_) => "Time out…",
+            Self::EndTimeout => "End timeout",
             Self::Remove => "Remove from room",
             Self::TakeBackInvite => "Take back invite",
             Self::Ban => "Ban from room",
@@ -80,6 +122,8 @@ impl ModerationStep {
     pub const fn yes(self) -> &'static str {
         match self {
             Self::SetRole(_) => "Change role",
+            Self::TimeOut(_) => "Time out",
+            Self::EndTimeout => "End timeout",
             Self::Remove => "Remove",
             Self::TakeBackInvite => "Take back",
             Self::Ban | Self::BanEverywhere => "Ban",
@@ -95,7 +139,8 @@ impl ModerationStep {
     }
 }
 
-/// Why a step cannot be taken back, for the user to know before they confirm.
+/// What the user has to know about a step before they confirm it, such as why it cannot be
+/// taken back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ModerationWarning {
     /// The user lowers their own role.
@@ -104,6 +149,8 @@ pub enum ModerationWarning {
     Equals,
     /// Messages are deleted, and only those loaded.
     LoadedMessages,
+    /// Photon has to run somewhere for a timeout to end.
+    EndsWithPhoton,
 }
 
 impl ModerationWarning {
@@ -119,6 +166,9 @@ impl ModerationWarning {
             }
             Self::LoadedMessages => {
                 "You cannot undo this. It deletes the messages loaded here now. To reach older ones, scroll up in the room first."
+            }
+            Self::EndsWithPhoton => {
+                "They can read, but not write or join calls. Photon ends it on any of your devices; if it runs on none then, it ends when you next open it."
             }
         }
     }
@@ -170,6 +220,8 @@ pub struct ModerationVm {
     pub room_name: Arc<str>,
     pub user: UserId,
     pub standing: RoomStanding,
+    /// Until when the user timed them out: "Friday 25 December 2026 at 09:00".
+    pub timed_out: Option<Arc<str>>,
     /// What the user has the power to do, roles first. Empty for most people.
     pub steps: Arc<[ModerationStep]>,
     /// How many of their messages [`ModerationStep::DeleteMessages`] would delete.
@@ -194,6 +246,10 @@ impl ModerationVm {
             ModerationStep::SetRole(role) => {
                 format!("Make {name} {} of {room}?", role.a_name())
             }
+            ModerationStep::TimeOut(length) => {
+                format!("Time {name} out of {room} for {}?", length.name())
+            }
+            ModerationStep::EndTimeout => format!("Let {name} write in {room} again?"),
             ModerationStep::Remove => format!("Remove {name} from {room}?"),
             ModerationStep::TakeBackInvite => {
                 format!("Take back {name}'s invite to {room}?")
@@ -228,7 +284,8 @@ pub trait ModerationApi: Sized {
         user: UserId,
     ) -> Option<BoxFuture<()>>;
 
-    /// Ask the user to confirm `step`. Ignored unless it is one of [`ModerationVm::steps`].
+    /// Ask the user to confirm `step`. Ignored unless it is one of [`ModerationVm::steps`], or
+    /// another length of a timeout that is.
     fn ask_moderation(&self, step: ModerationStep);
 
     /// Do the step asked about, with `reason` if the step takes one and it is not blank. When it
@@ -246,6 +303,16 @@ pub trait ModerationApi: Sized {
 
     /// Forget the person. A step already with the homeserver still ends as it would.
     fn close_moderation(&self);
+
+    /// Read whom the user timed out. A GUI asks once someone signs in.
+    fn read_timeouts(&self, session: &Session<SignedIn>) -> BoxFuture<()>;
+
+    /// How long until [`Self::end_timeouts`] should be called; `None` while nobody is timed
+    /// out. Ask again after each call, after a step, and after [`Self::read_timeouts`].
+    fn next_timeout(&self) -> Option<Duration>;
+
+    /// Let those write again whose timeout is over.
+    fn end_timeouts(&self, session: &Session<SignedIn>) -> BoxFuture<()>;
 }
 
 #[cfg(test)]
@@ -259,13 +326,16 @@ mod tests {
             room_name: Arc::from("Books"),
             user: UserId::new("@bob:example.org"),
             standing: RoomStanding::Role(RoomRole::Member),
+            timed_out: None,
             steps: Arc::new([]),
             messages: 4,
             elsewhere: 2,
             asking: None,
         };
         let roles = RoomRole::ALL.map(ModerationStep::SetRole);
+        let lengths = TimeoutLength::ALL.map(ModerationStep::TimeOut);
         let others = [
+            ModerationStep::EndTimeout,
             ModerationStep::Remove,
             ModerationStep::TakeBackInvite,
             ModerationStep::Ban,
@@ -275,7 +345,7 @@ mod tests {
             ModerationStep::DeleteMessages,
         ];
         let mut asked = std::collections::BTreeSet::new();
-        for step in roles.into_iter().chain(others) {
+        for step in roles.into_iter().chain(lengths).chain(others) {
             let question = vm.question(step, "Bob");
             assert!(question.contains("Bob") && question.contains("Books"));
             assert!(asked.insert(question), "{step:?} asks what another does");

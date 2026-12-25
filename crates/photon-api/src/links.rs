@@ -45,6 +45,9 @@ pub enum LinkGo {
         room: RoomId,
         event: Option<EventId>,
     },
+    /// The call of a room this account is in: open the room, and offer to join if the call is
+    /// still going on. Never join at once, as anybody can write a link.
+    Call(RoomId),
     /// A room this account is not in: look it up ([`crate::join::JoinApi::look_up_room`]) by
     /// this address, the link itself.
     Join(Arc<str>),
@@ -64,6 +67,7 @@ impl fmt::Debug for LinkGo {
                 .field("room", room)
                 .field("event", event)
                 .finish(),
+            Self::Call(room) => f.debug_tuple("Call").field(room).finish(),
             Self::Join(_) => f.write_str("Join"),
             Self::Person(_) => f.write_str("Person"),
             Self::Write(_) => f.write_str("Write"),
@@ -106,6 +110,10 @@ pub trait LinksApi: Sized {
     /// A `matrix.to` permalink to `room`, by its address when it has one, for others to open or
     /// join the room in any Matrix client. The GUI puts it on the clipboard.
     fn copy_room_link(&self, room: &RoomId) -> BoxFuture<Result<Arc<str>, PermalinkFailed>>;
+
+    /// A link to the call in `room` ([`LinkGo::Call`]). Other Matrix clients take it for a link
+    /// to the room. The GUI puts it on the clipboard.
+    fn copy_call_link(&self, room: &RoomId) -> BoxFuture<Result<Arc<str>, PermalinkFailed>>;
 }
 
 #[cfg(test)]

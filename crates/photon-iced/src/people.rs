@@ -16,6 +16,7 @@ use iced::widget::scrollable;
 use iced::widget::text;
 use iced::widget::text_input;
 use photon_api::UserId;
+use photon_api::invite::WhoIsThere;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::people::FoundPerson;
@@ -115,6 +116,18 @@ impl PeoplePicker {
         sends: Sends,
         pictures: &Pictures,
     ) -> Element<'a, Message> {
+        self.view_among(id, sends, pictures, &WhoIsThere::new())
+    }
+
+    /// [`Self::view`], where nobody in `there` can be picked, and the list says why.
+    #[must_use]
+    pub fn view_among<'a>(
+        &'a self,
+        id: &'static str,
+        sends: Sends,
+        pictures: &Pictures,
+        there: &WhoIsThere,
+    ) -> Element<'a, Message> {
         let field = text_input("Name or @name:example.org", &self.typed)
             .id(id)
             .on_input(sends.typed)
@@ -125,7 +138,7 @@ impl PeoplePicker {
                 self.people
                     .people
                     .iter()
-                    .map(|person| person_row(person, sends, pictures)),
+                    .map(|person| person_row(person, sends, pictures, there)),
             )
             .spacing(2);
             lines = lines.push(scrollable(rows).height(Fit.max(LIST_HEIGHT)).boxed());
@@ -151,6 +164,7 @@ fn person_row<'a>(
     person: &'a FoundPerson,
     sends: Sends,
     pictures: &Pictures,
+    there: &WhoIsThere,
 ) -> Element<'a, Message> {
     let picture = person
         .avatar
@@ -177,6 +191,16 @@ fn person_row<'a>(
     ]
     .spacing(10)
     .align_y(iced::Alignment::Center);
+    if let Some(there) = there.get(&person.user) {
+        let why = text(there.label())
+            .size(look::size::SMALL)
+            .style(look::quiet_text);
+        return row![line.width(Fill), why]
+            .spacing(10)
+            .padding([4, 10])
+            .align_y(iced::Alignment::Center)
+            .boxed();
+    }
     let pick = focusable_button(line, (sends.picked)(person.user.clone()))
         .width(Fill)
         .padding([4, 10])

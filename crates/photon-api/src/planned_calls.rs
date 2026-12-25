@@ -120,6 +120,9 @@ pub trait PlannedCallsApi: Sized {
 
     /// Answer the planned call `event`, or take the answer back when it was given before. It
     /// replaces the other answer. `None` when `event` is no planned call that can be answered.
+    ///
+    /// Who goes is reminded ten minutes before ([`crate::reminders`]), unless a reminder of the
+    /// message waits already; who does not go any more is not.
     fn answer_planned_call(
         &self,
         session: &Session<SignedIn>,

@@ -1,5 +1,6 @@
 //! [`ModerationApi`](photon_api) for [`Core`].
 
+use super::scheduled::until;
 use crate::Core;
 use crate::client_port::MessagesPort;
 use crate::client_port::RoomsPort;
@@ -7,6 +8,7 @@ use crate::moderation::Confirmed;
 use crate::moderation::Person;
 use crate::moderation::Work;
 use crate::rooms::failure_of;
+use crate::timeouts::Following;
 use photon_api::EventId;
 use photon_api::Observable;
 use photon_api::RoomId;
@@ -21,6 +23,7 @@ use photon_api::session::SignedIn;
 use photon_client::Moderation;
 use photon_client::Standing;
 use std::sync::Arc;
+use std::time::Duration;
 use tracing::Instrument;
 
 impl<P: RoomsPort + MessagesPort + Clone + Send + Sync + 'static> ModerationApi for Core<P> {
@@ -45,6 +48,7 @@ impl<P: RoomsPort + MessagesPort + Clone + Send + Sync + 'static> ModerationApi 
             is_me: user == session.user().user_id,
             messages: self.deletable_from(&room, &user),
             elsewhere: self.rooms.moderated_beside(&room),
+            timeout: self.following().of(&room, &user),
             room: room.clone(),
             user: user.clone(),
         })?;
@@ -68,7 +72,7 @@ impl<P: RoomsPort + MessagesPort + Clone + Send + Sync + 'static> ModerationApi 
     }
 
     fn confirm_moderation(&self, _: &Session<SignedIn>, reason: &str) -> Option<BoxFuture<()>> {
-        let confirmed = self.moderation.confirm(reason)?;
+        let confirmed = self.moderation.confirm(reason, self.scheduled.now())?;
         let span = tracing::info_span!("moderation.step", room = %confirmed.room);
         let moderation = match &confirmed.work {
             Work::Moderate(moderation) => moderation.clone(),
@@ -82,6 +86,10 @@ impl<P: RoomsPort + MessagesPort + Clone + Send + Sync + 'static> ModerationApi 
                 return Some(Box::pin(going.instrument(span)));
             }
         };
+        if matches!(moderation, Moderation::TimeOut { .. } | Moderation::EndTimeout) {
+            let changing = self.change_timeout(confirmed, moderation);
+            return Some(Box::pin(changing.instrument(span)));
+        }
         let answer = self.port.moderate(
             confirmed.room.to_string(),
             confirmed.user.to_string(),
@@ -107,6 +115,92 @@ impl<P: RoomsPort + MessagesPort + Clone + Send + Sync + 'static> ModerationApi 
 
     fn close_moderation(&self) {
         self.moderation.close();
+    }
+
+    fn read_timeouts(&self, _: &Session<SignedIn>) -> BoxFuture<()> {
+        let following = self.following();
+        let session = following.timeouts.session();
+        let port = self.port.clone();
+        Box::pin(
+            async move {
+                // Not while one changes, or the older list would replace the new one.
+                let _turn = following.timeouts.turn.lock().await;
+                match port.timeouts().await {
+                    Ok(people) => following.known(session, people),
+                    Err(error) => tracing::warn!(%error, "timeouts not read"),
+                }
+            }
+            .instrument(tracing::info_span!("timeouts.read")),
+        )
+    }
+
+    fn next_timeout(&self) -> Option<Duration> {
+        Some(until(self.timeouts.next()?, self.scheduled.now()))
+    }
+
+    fn end_timeouts(&self, _: &Session<SignedIn>) -> BoxFuture<()> {
+        let following = self.following();
+        let session = following.timeouts.session();
+        let port = self.port.clone();
+        Box::pin(
+            async move {
+                let _turn = following.timeouts.turn.lock().await;
+                let now = following.scheduled.now();
+                let due = following.timeouts.next().is_some_and(|next| next <= now);
+                if !due || following.timeouts.session() != session {
+                    return;
+                }
+                match port.end_due_timeouts(now).await {
+                    Ok(people) => {
+                        if people.iter().any(|one| one.until <= now) {
+                            following.timeouts.try_later(session, now);
+                        }
+                        following.known(session, people);
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "timeouts not ended; trying again later");
+                        following.timeouts.try_later(session, now);
+                    }
+                }
+            }
+            .instrument(tracing::info_span!("timeouts.end")),
+        )
+    }
+}
+
+impl<P> Core<P> {
+    fn following(&self) -> Following {
+        Following {
+            timeouts: Arc::clone(&self.timeouts),
+            moderation: Arc::clone(&self.moderation),
+            members: Arc::clone(&self.members),
+            scheduled: Arc::clone(&self.scheduled),
+        }
+    }
+}
+
+impl<P: RoomsPort + Clone + Send + Sync + 'static> Core<P> {
+    /// Start, change or end a timeout as `confirmed`, and read the list it is then on.
+    fn change_timeout(&self, confirmed: Confirmed, moderation: Moderation) -> BoxFuture<()> {
+        let following = self.following();
+        let session = following.timeouts.session();
+        let port = self.port.clone();
+        Box::pin(async move {
+            let _turn = following.timeouts.turn.lock().await;
+            let (room, user) = (confirmed.room.to_string(), confirmed.user.to_string());
+            let changed = match port.moderate(room, user, moderation).await {
+                Ok(()) => port.timeouts().await,
+                Err(error) => Err(error),
+            };
+            let failure = match changed {
+                Ok(people) => {
+                    following.known(session, people);
+                    None
+                }
+                Err(error) => Some(failure_of(&error, "Changing their timeout")),
+            };
+            following.moderation.ended(&confirmed, failure);
+        })
     }
 }
 

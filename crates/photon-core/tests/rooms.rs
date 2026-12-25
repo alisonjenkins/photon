@@ -884,3 +884,68 @@ fn a_space_needs_a_name() {
     assert_eq!(made, Err(RoomsFailure::MissingName));
     assert!(!core.rooms().snapshot().create.busy);
 }
+
+#[test]
+fn an_open_invite_says_who_sent_it_and_how_they_are_known() {
+    let with_friend = || {
+        vec![photon_client::RoomMember {
+            user_id: FRIEND.to_owned(),
+            display_name: None,
+            avatar: None,
+            power_level: 0,
+        }]
+    };
+    let mut chat = summary("!chat:example.org", "Friend", PortMembership::Joined);
+    chat.kind = PortKind::Direct;
+    let client = seeded()
+        .with_inviter(INVITE, FRIEND, Some("Friend"))
+        .with_room(chat, vec![])
+        .with_members(JOINED, with_friend())
+        .with_members("!chat:example.org", with_friend());
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+
+    block_on(core.open_room(&session, id(&core, INVITE))).expect("the invite card opens");
+
+    let inviter = core.rooms().snapshot().inviter.clone();
+    let inviter = inviter.expect("the sender is read");
+    assert_eq!(inviter.user.as_str(), FRIEND);
+    assert_eq!(inviter.name.as_deref(), Some("Friend"));
+    assert!(inviter.chat);
+    let shared: Vec<&str> = inviter.shared.iter().map(AsRef::as_ref).collect();
+    assert_eq!(shared, ["General"]);
+
+    block_on(core.open_room(&session, id(&core, JOINED))).expect("the room opens");
+    assert_eq!(core.rooms().snapshot().inviter, None);
+}
+
+#[test]
+fn a_late_answer_about_an_invite_does_not_show_on_another_room() {
+    let client = seeded().with_inviter(INVITE, FRIEND, None);
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+
+    let late = core.open_room(&session, id(&core, INVITE));
+    block_on(core.open_room(&session, id(&core, JOINED))).expect("the room opens");
+    block_on(late).expect("the invite was shown");
+
+    assert_eq!(core.rooms().snapshot().inviter, None);
+}
+
+#[test]
+fn an_invite_whose_sender_cannot_be_read_still_opens() {
+    let client = seeded().with_inviter(INVITE, FRIEND, None);
+    client.fail_next(Operation::Inviter, "secret-internal-detail");
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+
+    block_on(core.open_room(&session, id(&core, INVITE))).expect("the invite card opens");
+
+    let invite = id(&core, INVITE);
+    let rooms = core.rooms().snapshot();
+    assert_eq!(rooms.open, RoomOpenState::Invited { room: invite });
+    assert_eq!(rooms.inviter, None);
+}

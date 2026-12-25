@@ -96,6 +96,7 @@ pub mod present;
 mod private_file;
 mod reacted;
 mod reactors;
+mod read_aloud;
 mod readers;
 pub mod profile;
 pub mod profile_book;
@@ -158,6 +159,7 @@ mod text_file;
 pub mod thread;
 mod thread_list;
 pub mod timeline;
+mod timeouts;
 mod tray;
 mod typing;
 mod unread;
@@ -265,6 +267,7 @@ pub struct Core<P> {
     room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
     reminders: Arc<reminders::RemindersShared>,
+    timeouts: Arc<timeouts::TimeoutsShared>,
     scheduled: Arc<scheduled::ScheduledShared>,
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
@@ -275,6 +278,7 @@ pub struct Core<P> {
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     edits: Arc<edits::EditsShared>,
+    read_aloud: Arc<read_aloud::ReadAloudShared>,
     source: Arc<source::SourceShared>,
     text_file: Arc<text_file::TextFileShared>,
     space_folders: space_folders::SpaceFoldersShared,
@@ -401,6 +405,7 @@ impl<P> Core<P> {
             watch: watch_calm::WatchShared::default(),
             sign_out,
             edits: Arc::new(edits::EditsShared::new()),
+            read_aloud: Arc::new(read_aloud::ReadAloudShared::new()),
             source: Arc::new(source::SourceShared::new()),
             text_file: Arc::new(text_file::TextFileShared::new()),
             space_folders: space_folders::SpaceFoldersShared::new(),
@@ -440,6 +445,7 @@ impl<P> Core<P> {
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
             reminders: Arc::new(reminders::RemindersShared::new()),
+            timeouts: Arc::new(timeouts::TimeoutsShared::new()),
             scheduled: Arc::new(scheduled::ScheduledShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
