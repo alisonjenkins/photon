@@ -411,28 +411,23 @@ impl Inner {
 
     /// The syncs of the accounts that are not in use.
     fn other_syncs(&self) -> Vec<Arc<SyncHandle>> {
-        let set_aside = self.set_aside();
-        let following = set_aside.values().filter_map(|it| it.following.as_ref());
-        following.map(|it| Arc::clone(&it.sync)).collect()
+        self.set_aside()
+            .values()
+            .filter_map(|account| Some(Arc::clone(&account.following.as_ref()?.sync)))
+            .collect()
     }
 
     /// Have the account at `place`, which is not in use, sync and say what is new. The caller
     /// holds [`Self::opening`].
     async fn follow(&self, place: Place) -> Result<(), ClientPortError> {
         let id = place.id;
-        let (followed, open) = {
-            let set_aside = self.set_aside();
-            let account = set_aside.get(&id);
-            (
-                account.is_some_and(|account| account.following.is_some()),
-                account.map(|account| account.signed_in.clone()),
-            )
-        };
-        if followed {
-            return Ok(());
-        }
+        let open = self
+            .set_aside()
+            .get(&id)
+            .map(|account| (account.signed_in.clone(), account.following.is_some()));
         let signed_in = match open {
-            Some(signed_in) => signed_in,
+            Some((_, true)) => return Ok(()),
+            Some((signed_in, false)) => signed_in,
             None => self.open_aside(place).await?,
         };
         let news = photon_client::AccountNewsWatch::start(&signed_in.client).await;
@@ -793,6 +788,7 @@ fn map_invite(operation: &'static str, error: InviteError) -> ClientPortError {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
+    use futures_util::FutureExt as _;
     use super::*;
     use photon_client::AuthKind;
 
@@ -830,6 +826,23 @@ mod tests {
 
         drop(first);
         assert!(port_over(&store).is_ok(), "the store stayed locked");
+    }
+
+    #[test]
+    fn a_restore_waits_while_another_account_is_opened() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let port = port_over(&dir.path().join("store")).expect("the port");
+        let opening = port.inner.opening.try_lock().expect("nothing is opened");
+        let mut restoring = port.restore_session();
+
+        assert!(
+            (&mut restoring).now_or_never().is_none(),
+            "it could open a store that is being opened"
+        );
+
+        drop(opening);
+        let restored = restoring.now_or_never().expect("there is nothing to restore");
+        assert!(matches!(restored, Err(ClientPortError::NoSavedSession)));
     }
 
     /// Hands work to a blocking thread when dropped, as the store's connection pool does.

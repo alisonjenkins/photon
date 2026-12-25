@@ -250,7 +250,7 @@ async fn an_account_not_in_use_syncs_while_it_is_followed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_switch_while_the_others_are_opened_still_opens_each_store_once() {
+async fn a_switch_while_the_others_are_opened_ends_at_the_right_account() {
     let (computer, server) = (Computer::new(), homeserver().await);
     drop(two_accounts(&computer, &server).await);
     let port = computer.start();
