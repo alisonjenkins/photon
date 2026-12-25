@@ -49,7 +49,7 @@ pub fn card<'a>(
     let small = |words: &Arc<str>| {
         text(words.to_string())
             .size(look::size::SMALL)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
             .wrapping(text::Wrapping::WordOrGlyph)
             .boxed()
     };

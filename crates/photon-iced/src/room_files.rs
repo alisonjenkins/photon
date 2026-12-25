@@ -141,7 +141,7 @@ fn foot(page: &RoomFilesVm) -> Vec<Element<'_, Message>> {
     let quiet = |words| {
         text(words)
             .size(look::size::SMALL)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
             .width(Fill)
             .boxed()
     };
@@ -175,7 +175,7 @@ fn file_lines<'a>(
     let small = |words: String| {
         text(words)
             .size(look::size::SMALL)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
             .width(Fill)
             .boxed()
     };
