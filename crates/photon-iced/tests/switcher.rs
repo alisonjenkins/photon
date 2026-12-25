@@ -108,6 +108,18 @@ fn enter_opens_the_highlighted_room_and_closes_the_card() {
 }
 
 #[test]
+fn enter_with_nothing_typed_goes_between_the_two_rooms_used_last() {
+    let mut shell = signed_in();
+    send(&mut shell, Message::OpenRoom(RoomId::new(GENERAL)));
+    send(&mut shell, Message::OpenRoom(RoomId::new(RANDOM)));
+    for wanted in [GENERAL, RANDOM] {
+        send(&mut shell, Message::Switcher(SwitcherMsg::Open));
+        send(&mut shell, Message::Switcher(SwitcherMsg::Enter));
+        assert_eq!(open(&mut shell), Some(RoomId::new(wanted)));
+    }
+}
+
+#[test]
 fn a_row_is_reached_with_tab_and_opens_its_room() {
     let mut shell = signed_in();
     send(&mut shell, Message::Switcher(SwitcherMsg::Open));
