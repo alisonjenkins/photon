@@ -6,7 +6,9 @@ use iced::widget::{Column, column, container, popover, row, text, tooltip};
 use iced::{Center, Fill};
 use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
 use photon_api::calls::{CallStatus, CallVm};
-use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectEdit, CameraEffectVm};
+use photon_api::camera_effects::{
+    BlurStrength, CameraEffect, CameraEffectEdit, CameraEffectVm, CameraFilter,
+};
 use photon_api::ids::UserId;
 use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
@@ -126,6 +128,8 @@ pub enum BackgroundPick {
     Brighten(bool),
     /// Soften skin, or stop.
     Soften(bool),
+    /// Send the picture in these colours.
+    Colours(CameraFilter),
 }
 
 impl BackgroundPick {
@@ -135,12 +139,13 @@ impl BackgroundPick {
         match self {
             Self::Brighten(on) => Some(CameraEffectEdit::Brighten(on)),
             Self::Soften(on) => Some(CameraEffectEdit::Soften(on)),
+            Self::Colours(filter) => Some(CameraEffectEdit::Filter(filter)),
             _ => self.effect(effects).map(CameraEffectEdit::Effect),
         }
     }
 
     /// The effect this pick stands for in `effects`; `None` for a picture no longer offered,
-    /// and for the brightening and softening, which are beside the effect.
+    /// and for the colours, brightening and softening, which are beside the effect.
     #[must_use]
     pub fn effect(self, effects: &CameraEffectVm) -> Option<CameraEffect> {
         match self {
@@ -151,7 +156,7 @@ impl BackgroundPick {
                 .backgrounds
                 .get(index)
                 .map(|choice| CameraEffect::Replace(choice.id.clone())),
-            Self::Brighten(_) | Self::Soften(_) => None,
+            Self::Brighten(_) | Self::Soften(_) | Self::Colours(_) => None,
         }
     }
 }
@@ -301,7 +306,8 @@ fn menu_card<'a>(title: &'a str, items: Vec<(String, CallBarMsg, bool)>) -> Elem
 }
 
 /// The background menu's buttons for `effects`, as label and pick, the chosen one ticked; then
-/// softening and brightening, each ticked while it is on.
+/// the colours, where a press goes on to the next, and softening and brightening, each ticked
+/// while it is on.
 #[must_use]
 pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPick)> {
     let fixed = [
@@ -315,6 +321,7 @@ pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPi
         .enumerate()
         .map(|(index, choice)| (&*choice.label, BackgroundPick::Picture(index)));
     let (soften, brighten) = (effects.prefs.soften, effects.prefs.brighten);
+    let filter = effects.prefs.filter;
     let ticked = |label: &str, on: bool| {
         let tick = if on { "\u{2713} " } else { "" };
         format!("{tick}{label}")
@@ -330,6 +337,13 @@ pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPi
             }
         })
         .chain([
+            (
+                ticked(
+                    &format!("Colours: {}", filter.label()),
+                    filter != CameraFilter::None,
+                ),
+                BackgroundPick::Colours(filter.next()),
+            ),
             (ticked(SOFTEN, soften), BackgroundPick::Soften(!soften)),
             (
                 ticked(BRIGHTEN, brighten),
@@ -913,6 +927,7 @@ mod tests {
                 "Strong blur",
                 "Dusk",
                 "\u{2713} Ocean",
+                "Colours: None",
                 SOFTEN,
                 BRIGHTEN
             ]
@@ -975,6 +990,27 @@ mod tests {
                 Some(CameraEffectEdit::Soften(!on))
             );
         }
+    }
+
+    #[test]
+    fn a_press_on_the_colours_goes_on_to_the_next() {
+        let mut vm = camera_vm(CameraEffect::Off);
+        let shown = |vm: &CameraEffectVm| {
+            let mut buttons = background_buttons(vm).into_iter();
+            buttons.find(|(label, _)| label.contains("Colours"))
+        };
+        let warm = BackgroundPick::Colours(CameraFilter::Warm);
+        assert_eq!(shown(&vm), Some(("Colours: None".to_owned(), warm)));
+        assert_eq!(
+            warm.edit(&vm),
+            Some(CameraEffectEdit::Filter(CameraFilter::Warm))
+        );
+        vm.prefs.filter = CameraFilter::Warm;
+        let cool = BackgroundPick::Colours(CameraFilter::Cool);
+        assert_eq!(
+            shown(&vm),
+            Some(("\u{2713} Colours: Warm".to_owned(), cool))
+        );
     }
 
     #[test]
