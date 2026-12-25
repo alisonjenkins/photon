@@ -159,6 +159,8 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::RoomBack
         | UserAction::RoomForward
         | UserAction::NextMention
+        | UserAction::NextSpace
+        | UserAction::PreviousSpace
         | UserAction::ShowPastCalls
         | UserAction::ShowShortcuts
         | UserAction::TakeScreenshot

@@ -441,6 +441,8 @@ impl Frontend for BevyFrontend {
             | UserAction::ImportRoomKeys
             | UserAction::ResetIdentity
             | UserAction::NextMention
+            | UserAction::NextSpace
+            | UserAction::PreviousSpace
             | UserAction::RoomBack
             | UserAction::RoomForward => WayIn::declined::<VrOnly>(),
             UserAction::StartDm => WayIn::Shortcut(Chord::StartChat),
@@ -521,8 +523,10 @@ mod way_in_tests {
     }
 
     /// The chords of actions left to the desktop client, which shares the keymap.
-    const DESKTOP_ONLY: [(Chord, UserAction); 5] = [
+    const DESKTOP_ONLY: [(Chord, UserAction); 7] = [
         (Chord::NextMention, UserAction::NextMention),
+        (Chord::NextSpace, UserAction::NextSpace),
+        (Chord::PreviousSpace, UserAction::PreviousSpace),
         (Chord::RoomBack, UserAction::RoomBack),
         (Chord::RoomForward, UserAction::RoomForward),
         (Chord::SearchMessages, UserAction::SearchMessages),

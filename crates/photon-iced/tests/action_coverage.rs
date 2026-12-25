@@ -766,6 +766,8 @@ impl GuiHarness for Iced {
             | UserAction::NextUnreadRoom
             | UserAction::PreviousUnreadRoom
             | UserAction::NextMention
+            | UserAction::NextSpace
+            | UserAction::PreviousSpace
             | UserAction::RoomBack
             | UserAction::RoomForward
             | UserAction::OpenSwitcher

@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn every_default_label_is_pinned() {
         use Shortcut as S;
-        let expected: [(Shortcut, &str, &str); 29] = [
+        let expected: [(Shortcut, &str, &str); 31] = [
             (S::QuickSwitcher, "Ctrl+K", "\u{2318}K"),
             (S::PreviousRoom, "Alt+\u{2191}", "\u{2325}\u{2191}"),
             (S::NextRoom, "Alt+\u{2193}", "\u{2325}\u{2193}"),
@@ -314,6 +314,8 @@ mod tests {
             ),
             (S::RoomBack, "Alt+\u{2190}", "\u{2325}\u{2190}"),
             (S::RoomForward, "Alt+\u{2192}", "\u{2325}\u{2192}"),
+            (S::PreviousSpace, "Ctrl+Alt+\u{2191}", "\u{2325}\u{2318}\u{2191}"),
+            (S::NextSpace, "Ctrl+Alt+\u{2193}", "\u{2325}\u{2318}\u{2193}"),
             (S::ShortcutsHelp, "Ctrl+/", "\u{2318}/"),
             (S::OpenSettings, "Ctrl+,", "\u{2318},"),
             (S::StartChat, "Ctrl+Shift+K", "\u{21e7}\u{2318}K"),
