@@ -96,6 +96,7 @@ mod session_watch;
 mod sign_in_refusal;
 mod slow_join;
 mod source;
+mod space_children;
 mod space_rooms;
 mod threads;
 mod timeline;
@@ -239,13 +240,17 @@ pub use server_page::ServerPageFor;
 pub use server_page::server_page;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
+pub use space_children::{
+    SpaceChild, SpaceChildEdit, SpaceChildren, SpaceChildrenError, edit_space_child,
+    space_children,
+};
 pub use space_rooms::{SpaceRoomsError, space_rooms};
 pub use timeline::Reactor;
 pub use timeline::Reader;
 pub use timeline::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendState,
-    Sender, TimelineHandle, TimelineItem, TimelinePager, TimelineSender, Trust, TrustDoubt, UtdReason,
+    Sender, TimelineHandle, TimelineItem, TimelinePager, TimelineSender, Trust, TrustDoubt, UtdReason, VoiceNote,
     map_content, map_membership_change, map_profile_change, map_room_change, map_send_state,
     map_sent_in_clear, map_timeline_item, map_trust, map_utd_reason,
 };

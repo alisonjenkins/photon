@@ -390,6 +390,11 @@ const METHODS: &[(&str, &str, By)] = &[
     ("SourceApi", "source", Gui(SHOWN)),
     ("SpaceFoldersApi", "change_space_folders", User(&[ArrangeSpaces])),
     ("SpaceFoldersApi", "space_folders", Gui(SHOWN)),
+    ("SpaceRoomsApi", "change_space", User(&[ArrangeSpace])),
+    ("SpaceRoomsApi", "close_space_rooms", Gui(CLOSES)),
+    ("SpaceRoomsApi", "open_space_rooms", User(&[ArrangeSpace])),
+    ("SpaceRoomsApi", "rooms_to_add", Gui(SHOWN)),
+    ("SpaceRoomsApi", "space_rooms", Gui(SHOWN)),
     ("SpacesApi", "create_space", User(&[CreateSpace])),
     ("SpellingApi", "fix_spelling", User(&[FixSpelling])),
     ("SpellingApi", "learn_word", User(&[LearnWord])),
@@ -446,6 +451,12 @@ const METHODS: &[(&str, &str, By)] = &[
     ("VoiceMessagesApi", "play_voice", User(&[PlayVoice])),
     ("VoiceMessagesApi", "plays_voice_messages", Gui(SHOWN)),
     ("VoiceMessagesApi", "voice_playing", Gui(SHOWN)),
+    ("VoiceRecordingApi", "discard_voice", User(&[RecordVoice])),
+    ("VoiceRecordingApi", "record_voice", User(&[RecordVoice])),
+    ("VoiceRecordingApi", "records_voice", Gui(SHOWN)),
+    ("VoiceRecordingApi", "send_voice", User(&[RecordVoice])),
+    ("VoiceRecordingApi", "stop_voice", User(&[RecordVoice])),
+    ("VoiceRecordingApi", "voice_recording", Gui(SHOWN)),
 ];
 
 /// Actions a GUI answers with no call to the core.
