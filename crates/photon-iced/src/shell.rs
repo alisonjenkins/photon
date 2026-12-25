@@ -124,6 +124,7 @@ use crate::planned_calls::PlannedCallMsg;
 use crate::polls::PollsMsg;
 use crate::profile::ProfileMsg;
 use crate::push_to_talk::TalkKeyMsg;
+use crate::read_aloud::ReadAloudMsg;
 use crate::room_info::RoomInfoMsg;
 use crate::room_files::RoomFilesMsg;
 use crate::room_filter::FilterMsg;
@@ -217,6 +218,7 @@ mod pop_out;
 mod presence;
 mod call_topic;
 mod quote;
+mod read_aloud;
 mod ring_ask;
 mod receipts;
 mod refresh;
@@ -452,6 +454,8 @@ pub enum Message {
     ProfileFetched,
     /// Close the window and end the app.
     Quit,
+    /// Something about reading a message aloud.
+    ReadAloud(ReadAloudMsg),
     /// A failed read receipt may be due to go again.
     ReceiptDue,
     /// Something about reminders of messages.
@@ -975,6 +979,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Profile(message) => self.edit_profile(message),
             Message::ProfileFetched => self.profile_changed(false),
             Message::Quit => self.quit(),
+            Message::ReadAloud(message) => self.read_aloud(&message),
             Message::ReceiptDue => self.mark_read(),
             Message::Remind(message) => self.remind(message),
             Message::Report(message) => self.report(message),
