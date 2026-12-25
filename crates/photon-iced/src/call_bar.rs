@@ -35,6 +35,8 @@ pub enum CallBarMsg {
     Start(CallKind),
     Leave,
     ToggleMicrophone,
+    /// Send away those who ask this user to mute.
+    DismissMuteAsk,
     ToggleDeafen,
     ToggleCamera,
     /// Start the screen share, or stop the one that is live.
@@ -394,7 +396,7 @@ pub fn view<'a>(
     let stream = sharing_stream(call);
     let open_card = |which: BarMenu| open_card(which, menu, voice, camera);
     let mut controls = row![with_menu(
-        mic(call, voice, keys),
+        crate::mute_ask::over(mic(call, voice, keys), &call.mute_asks),
         voice.map(|_| (BarMenu::Microphone, MICROPHONE_MENU)),
         open_card(BarMenu::Microphone),
     )]

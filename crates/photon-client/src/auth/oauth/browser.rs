@@ -69,11 +69,11 @@ pub(super) async fn sign_in(
     .await?;
     let redirect = wait_in_popup(
         &window,
-        &pending.authorization.url,
+        &pending.page.url,
         Expected {
             origin,
             redirect_uri,
-            state: pending.authorization.state.secret().to_owned(),
+            state: pending.page.state.clone(),
         },
         request.timeout,
     )

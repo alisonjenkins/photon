@@ -8,6 +8,7 @@
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
 //! `PREVIEW_LOCK=1` sets the PIN 2468 and locks the window; `PREVIEW_PIN=1` opens its card.
 //! `PREVIEW_RESET=1` opens the card that resets the account's identity.
+//! `PREVIEW_ACCOUNTS=1` signs a second account in on this device and opens the list of both.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
@@ -50,6 +51,7 @@ use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakeCore, FakePort};
 use photon_iced::app_lock::AppLockMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
+use photon_iced::accounts::AccountsMsg;
 use photon_iced::link_device::LinkMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Message, Shell};
@@ -751,6 +753,9 @@ fn main() -> iced::Result {
     if std::env::var_os("PREVIEW_NEW_SESSION").is_some() {
         client.sign_in_elsewhere("BROWSER", Some("Element Web: Firefox"));
     }
+    if std::env::var_os("PREVIEW_ACCOUNTS").is_some() {
+        drop(client.clone().with_other_account("@ada:work.example.com"));
+    }
     if std::env::var_os("PREVIEW_KEYS").is_some() {
         client.set_encryption_status(photon_client::EncryptionStatus {
             recovery: photon_client::RecoveryStatus::Enabled,
@@ -795,6 +800,11 @@ fn main() -> iced::Result {
             .chain(
                 std::env::var_os("PREVIEW_OWN_CARD").map_or_else(Task::none, |_| {
                     Task::done(Message::OpenProfile(UserId::new(USER)))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_ACCOUNTS").map_or_else(Task::none, |_| {
+                    Task::done(Message::Accounts(AccountsMsg::Open))
                 }),
             )
             .chain(
