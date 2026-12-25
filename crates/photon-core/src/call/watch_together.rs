@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use photon_matrixrtc::to_device::{ReceivedToDevice, ToDeviceMessage};
 pub use photon_matrixrtc::watch_word::Showing;
+use photon_matrixrtc::watch_word::Host;
 use photon_matrixrtc::watch_word::WatchWord;
 use photon_platform::call_media::ParticipantId;
 
@@ -163,8 +164,15 @@ impl WatchTogether {
             return before.is_some();
         };
         let before = before.filter(|before| before.showing.event_id == showing.event_id);
+        // One who comes later hears of it from others than its host. A host who is not in the
+        // call says nothing.
+        let host = word.host.as_ref().and_then(|host| {
+            in_call.iter().find(|participant| {
+                participant.user_id == host.user_id && participant.device_id == host.device_id
+            })
+        });
         let (host, joined) = before.map_or_else(
-            || (Some(from.clone()), false),
+            || (Some(host.unwrap_or(from).clone()), false),
             |before| (before.host, before.joined),
         );
         self.shown = Some(Shown {
@@ -195,7 +203,11 @@ impl WatchTogether {
             let host = shown.host.as_ref();
             !shown.joined && host.is_some_and(|host| !in_call.contains(host))
         });
-        let ours = self.shown.as_ref().is_some_and(|shown| shown.by.is_none());
+        // Its host tells them too: whoever changed it last may have left.
+        let ours = self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.by.is_none() || shown.host.is_none());
         let words = if ours && !new.is_empty() {
             self.tell(&new, now)
         } else {
@@ -210,9 +222,17 @@ impl WatchTogether {
             at: position(&shown.showing, shown.since, now),
             ..shown.showing.clone()
         });
+        let host = self.shown.as_ref().map(|shown| {
+            let host = shown.host.as_ref().unwrap_or(&self.own);
+            Host {
+                user_id: host.user_id.clone(),
+                device_id: host.device_id.clone(),
+            }
+        });
         let word = WatchWord {
             turn: self.turn,
             showing,
+            host,
         };
         let content = word.content(&self.room_id);
         devices
@@ -398,6 +418,28 @@ mod tests {
         assert!(cat.hears(&amy, &words, 50));
         assert_eq!(cat.shown().showing, video("$one", true, 5));
         assert_eq!(position(&cat.shown().showing, at(50), at(53)), at(8));
+    }
+
+    #[test]
+    fn those_who_come_later_know_who_shows_it() {
+        let (mut amy, mut bob) = amy_shows_bob();
+        bob.together.look(&bob.others.clone(), at(20));
+        bob.wants(WatchRequest::Join, 21);
+        let words = bob.wants(WatchRequest::Show(video("$one", true, 25)), 22);
+        assert!(amy.hears(&bob, &words, 13));
+        amy.together.look(&amy.others.clone(), at(13));
+        for (teller, others) in [(&mut bob, ["amy", "cat"]), (&mut amy, ["bob", "cat"])] {
+            let mut cat = Side::new("cat", &["amy", "bob"]);
+            let (words, _) = teller.together.look(&others.map(who), at(30));
+            assert!(cat.hears(teller, &words, 50), "either of them tells");
+            assert_eq!(cat.shown().host, "@amy:x");
+            assert!(!cat.shown().hosting);
+        }
+        let mut cat = Side::new("cat", &["bob"]);
+        bob.together.known.clear();
+        let (words, _) = bob.together.look(&["cat"].map(who), at(31));
+        assert!(cat.hears(&bob, &words, 51));
+        assert_eq!(cat.shown().host, "@bob:x", "amy left");
     }
 
     #[test]

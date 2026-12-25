@@ -60,7 +60,12 @@ fn a_video_somebody_shows_is_offered_until_they_stop() {
             event_type: WatchWord::event_type(),
             user_id: PEER.to_owned(),
             device_id: peer().device_id,
-            content: WatchWord { turn, showing }.content(ROOM),
+            content: WatchWord {
+                turn,
+                showing,
+                host: None,
+            }
+            .content(ROOM),
         }));
     };
     says(1, Some(video()));
