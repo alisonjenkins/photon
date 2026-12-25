@@ -67,9 +67,6 @@ const ROOM_SYNC_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// request usually fills the view without a long wait.
 const HISTORY_PAGE: u16 = 30;
 
-/// How long the sync of an account that is not in use rests after an error.
-const OTHERS_RETRY: std::time::Duration = std::time::Duration::from_mins(5);
-
 /// Shown to the user on the homeserver's consent page.
 const CLIENT_URI: &str = "https://github.com/alisonjenkins/photon";
 
@@ -161,7 +158,6 @@ struct SetAside {
 
 /// The sync of an account that is not in use.
 struct Following {
-    _restarts: photon_client::TaskGuard,
     sync: Arc<SyncHandle>,
     news: photon_client::AccountNewsWatch,
 }
@@ -441,15 +437,10 @@ impl Inner {
                 operation: "Starting sync",
                 source: cause(&source),
             })?;
-        let restarts = sync.restart_after(OTHERS_RETRY);
         sync.start().await;
         let sync = Arc::new(sync);
         if let Some(account) = self.set_aside().get_mut(&id) {
-            account.following = Some(Following {
-                _restarts: restarts,
-                sync,
-                news,
-            });
+            account.following = Some(Following { sync, news });
         }
         Ok(())
     }

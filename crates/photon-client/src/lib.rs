@@ -216,7 +216,7 @@ pub use room_rules::RoomLevels;
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
     CallMember, ClientCounts, Membership, RoomKind, RoomListUpdates, RoomPowers, RoomSummary,
-    RoomVersions, ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, TaskGuard, UnreadCounts, map_membership,
+    RoomVersions, ServerCounts, SyncHandle, SyncStatus, SyncStatusReceiver, UnreadCounts, map_membership,
     map_sync_state,
 };
 pub use scheduled::KeptScheduledError;

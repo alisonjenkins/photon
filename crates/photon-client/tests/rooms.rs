@@ -120,38 +120,6 @@ async fn status_follows_start_and_stop() {
     until(&handle, |status| *status == SyncStatus::Idle).await;
 }
 
-/// How many requests to sync `server` got.
-async fn syncs(server: &MatrixMockServer) -> usize {
-    let requests = server.server().received_requests().await;
-    let requests = requests.expect("requests are recorded");
-    let syncs = requests.iter().filter(|it| it.url.path().ends_with("/sync"));
-    syncs.count()
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_sync_that_failed_starts_again_while_somebody_asks_for_that() {
-    // The homeserver knows of no sync, so each start ends in an error.
-    let server = MatrixMockServer::new().await;
-    let client = server.client_builder().build().await;
-    let handle = SyncHandle::new(client, &CorrelationId::new())
-        .await
-        .expect("builds");
-    handle.start().await;
-    until(&handle, |status| matches!(status, SyncStatus::Error { .. })).await;
-    let once = syncs(&server).await;
-
-    let restarts = handle.restart_after(Duration::from_millis(20));
-
-    let again = async {
-        while syncs(&server).await < once.saturating_mul(3) {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    };
-    let again = tokio::time::timeout(Duration::from_secs(10), again).await;
-    assert!(again.is_ok(), "it stays stopped");
-    drop(restarts);
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn debug_names_the_session_and_the_status() {
     let server = MatrixMockServer::new().await;

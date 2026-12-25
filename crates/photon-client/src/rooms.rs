@@ -463,30 +463,6 @@ impl SyncHandle {
         self.service.stop().await;
     }
 
-    /// From now on, start a sync that stopped with an error again after `wait`, for an account
-    /// that nobody watches the status of. Drop the guard to leave it to the caller again.
-    #[must_use]
-    pub fn restart_after(&self, wait: std::time::Duration) -> TaskGuard {
-        let mut status = self.status.clone();
-        let service = Arc::downgrade(&self.service);
-        spawn_guarded(async move {
-            loop {
-                let failed = matches!(*status.borrow_and_update(), SyncStatus::Error { .. });
-                if failed {
-                    matrix_sdk::sleep::sleep(wait).await;
-                    let Some(service) = service.upgrade() else {
-                        return;
-                    };
-                    tracing::info!("starting the sync of an account not in use again");
-                    service.start().await;
-                }
-                if status.changed().await.is_err() {
-                    return;
-                }
-            }
-        })
-    }
-
     /// The current status. Never blocks.
     #[must_use]
     pub fn status(&self) -> SyncStatus {
