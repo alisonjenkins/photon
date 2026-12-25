@@ -107,6 +107,28 @@ impl Run {
         joined
     }
 
+    /// Use the other account.
+    fn switch_to(self, account: AccountId) -> Self {
+        let Self {
+            core,
+            port,
+            session,
+        } = self;
+        let leaving = core.leave_account(session, AccountChoice::Saved(account));
+        let signed_out = block_on(leaving.expect("no call is on"));
+        let SessionSlot::SignedIn(session) = block_on(core.restore(signed_out)) else {
+            panic!("the account is signed in on this computer");
+        };
+        block_on(core.start_room_list(&session)).expect("the room list opens");
+        let run = Self {
+            core,
+            port,
+            session,
+        };
+        run.in_call(&[]);
+        run
+    }
+
     /// The list, the newest first.
     fn lines(&self) -> Vec<String> {
         let calls = self.core.past_calls(&self.session);
@@ -250,21 +272,15 @@ fn a_call_heard_again_after_a_restart_is_left_as_it_was() {
 #[test]
 fn each_account_on_this_computer_has_its_own_list() {
     let dir = folder();
-    let run = Run::start(dir.path());
+    let mut run = Run::start(dir.path());
     drop(run.port.client().clone().with_other_account("@work:example.org"));
     run.bob_calls();
     drop(run.core.decline_call(&run.session, &RoomId::new(ROOM)));
-    let accounts = [AccountId::new(2), AccountId::new(1)];
+    assert_eq!(run.lines(), ["Declined voice call"]);
 
-    let mut session = run.session;
-    for (account, lines) in accounts.into_iter().zip([0, 1]) {
-        let leaving = run.core.leave_account(session, AccountChoice::Saved(account));
-        let signed_out = block_on(leaving.expect("no call is on"));
-        let SessionSlot::SignedIn(next) = block_on(run.core.restore(signed_out)) else {
-            panic!("the account is signed in on this computer");
-        };
-        block_on(run.core.start_room_list(&next)).expect("the room list opens");
-        assert_eq!(run.core.past_calls(&next).len(), lines, "{account:?}");
-        session = next;
-    }
+    run = run.switch_to(AccountId::new(2));
+    assert!(run.lines().is_empty(), "the other account sees the call");
+
+    run = run.switch_to(AccountId::new(1));
+    assert_eq!(run.lines(), ["Declined voice call"]);
 }
