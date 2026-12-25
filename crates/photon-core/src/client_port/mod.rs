@@ -43,6 +43,8 @@ mod threads;
 mod typing;
 
 pub use calls::CallsPort;
+pub use calls::FileFetcher;
+pub use calls::TakeBytes;
 pub use devices::DevicesPort;
 pub use devices::LinkEnd;
 pub use drafts::DraftsPort;

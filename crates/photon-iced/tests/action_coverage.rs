@@ -626,8 +626,13 @@ impl GuiHarness for Iced {
                 self.send(Message::IdentityReset(IdentityResetMsg::Ask))?;
             }
             UserAction::AnswerCall | UserAction::DeclineCall => self.called()?,
-            UserAction::RaiseHand | UserAction::ReactInCall | UserAction::RecordCall => {
+            UserAction::RaiseHand
+            | UserAction::ReactInCall
+            | UserAction::RecordCall
+            | UserAction::ShowCaptions => {
                 self.called()?;
+                self.core
+                    .use_captioner(Arc::new(photon_platform::fake::FakeCaptioner::default()));
                 self.core
                     .use_recorder(Arc::new(photon_platform::fake::FakeRecorder::default()));
                 support::click(self.shell()?, "Join");
@@ -736,6 +741,7 @@ impl GuiHarness for Iced {
                 support::click(self.shell()?, "Record");
                 support::click(self.shell()?, "Start recording");
             }
+            UserAction::ShowCaptions => support::click(self.shell()?, "Captions"),
             UserAction::ReactInCall => {
                 support::click(self.shell()?, "React");
                 support::click(self.shell()?, "\u{1f44d}");

@@ -12,6 +12,7 @@ pub mod awake;
 pub mod call_encode;
 pub mod call_media;
 pub mod camera_effect;
+pub mod captions;
 pub mod capture;
 pub mod codec;
 pub mod decoder_stats;

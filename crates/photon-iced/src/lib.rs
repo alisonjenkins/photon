@@ -89,6 +89,7 @@ pub mod profile;
 pub mod push_to_talk;
 pub mod readers;
 pub mod rail;
+mod captions;
 mod recording;
 pub mod remind;
 pub mod removed;

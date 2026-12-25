@@ -99,7 +99,7 @@ fn error(host: &str, reason: &str) -> HttpError {
 }
 
 /// Why a send failed, in words that carry no URL (the SDK's error text includes it).
-fn reason(error: &reqwest::Error) -> &'static str {
+pub fn reason(error: &reqwest::Error) -> &'static str {
     if error.is_timeout() {
         "timed out"
     } else if could_not_connect(error) {

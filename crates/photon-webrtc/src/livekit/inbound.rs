@@ -127,6 +127,7 @@ impl InboundAudio {
         packet: &PlaintextMedia,
         player: Option<&AudioSink>,
         heard: Heard,
+        speaker: impl FnOnce() -> Option<String>,
     ) -> bool {
         if !self.tracks.contains_key(mid) {
             let name = stream().map(|stream| stream.to_string());
@@ -194,6 +195,7 @@ impl InboundAudio {
                 "Decoded inbound Opus audio frame"
             );
         }
+        photon_media::voice_tap::offer(speaker, &frame);
         if let Some(player) = player {
             track.shape(&mut frame, heard);
             // Keyed by `mid`, so the mixer plays this track's frames one after another
@@ -652,12 +654,12 @@ mod tests {
         let (decoders, seen) = watched(None);
         let mut audio = InboundAudio::new(decoders, subscriptions());
         for mid in ["3", "4"] {
-            assert!(audio.play(mid, || None, &packet(&[0]), None, AS_SENT));
+            assert!(audio.play(mid, || None, &packet(&[0]), None, AS_SENT, || None));
         }
         audio.forget("3");
-        assert!(audio.play("3", || None, &packet(&[0]), None, AS_SENT));
+        assert!(audio.play("3", || None, &packet(&[0]), None, AS_SENT, || None));
         assert!(
-            !audio.play("4", || None, &packet(&[0, 1]), None, AS_SENT),
+            !audio.play("4", || None, &packet(&[0, 1]), None, AS_SENT, || None),
             "a refused packet"
         );
         let numbers: Vec<_> = seen.try_iter().map(|(number, _)| number).collect();
@@ -785,6 +787,7 @@ mod tests {
                 &packet(&[0]),
                 None,
                 AS_SENT,
+                || None,
             );
         }
         dropped("TR_m");

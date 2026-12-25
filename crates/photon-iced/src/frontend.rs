@@ -437,7 +437,7 @@ impl IcedFrontend {
                         self.voice.shown(),
                         self.camera_effects.shown(),
                         self.call.reactions(),
-                        self.call.recording(),
+                        (self.call.recording(), self.call.captions()),
                         self.call.bar_menu(),
                         keys,
                     ),
@@ -649,7 +649,8 @@ impl IcedFrontend {
     /// The call's tiles and its line.
     fn call_view(&self) -> Element<'_, Message> {
         let outgoing = self.ringing.outgoing();
-        self.call.view_waiting(&self.call_faces(), outgoing)
+        let call = self.call.view_waiting(&self.call_faces(), outgoing);
+        crate::captions::over(call, self.call.captions())
     }
 
     /// The loaded pictures of the people in the call, for their avatar cards.
@@ -1100,6 +1101,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::SetCallTopic => control("call.topic"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
         UserAction::RecordCall => control("call_bar.record"),
+        UserAction::ShowCaptions => control("call_bar.captions"),
         UserAction::ToggleCamera => control("call_bar.camera"),
         UserAction::PickDevice => control("call_bar.devices"),
         UserAction::ToggleScreenShare => control("call_bar.screen_share"),

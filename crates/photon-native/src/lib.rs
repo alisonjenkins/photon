@@ -11,6 +11,8 @@ pub mod allocator;
 pub mod awake;
 #[cfg(target_os = "linux")]
 pub mod camera_effects;
+#[cfg(target_os = "linux")]
+pub mod captions;
 pub mod clipboard;
 #[cfg(target_os = "linux")]
 mod computer_sound;
