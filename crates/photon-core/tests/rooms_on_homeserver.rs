@@ -29,6 +29,7 @@ use photon_api::join::JoinApi;
 use photon_api::join::Requests;
 use photon_api::join_requests::Answer;
 use photon_api::join_requests::JoinRequestsApi;
+use photon_api::jump::JumpApi;
 use photon_api::leave::LeaveApi;
 use photon_api::moderation::ModerationApi;
 use photon_api::moderation::ModerationStep;
@@ -878,4 +879,47 @@ async fn an_account_that_refuses_invites_gets_none() {
         .await;
     assert!(invite().await, "{:?}", ana.core.room_info().snapshot());
     bo.accept(&room).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn an_answered_message_far_back_is_shown_and_left_again_for_its_reply() {
+    let (ana, bo) = (Person::new("ana").await, Person::new("bo").await);
+    let room = ana.make("Notes", RoomPrivacy::Public, &[&bo]).await;
+    ana.opens(&room).await;
+    ana.says("the question").await;
+    let question = ana.reads("the question").await;
+    for nth in 0..60 {
+        ana.says(&format!("message {nth}")).await;
+    }
+    let answer = OutgoingMessage {
+        in_reply_to: Some(question.clone()),
+        ..OutgoingMessage::text("the answer")
+    };
+    ana.core
+        .send(&ana.session, answer)
+        .await
+        .expect("it is sent");
+    bo.accept(&room).await;
+    bo.opens(&room).await;
+    let reply = bo.reads("the answer").await;
+    let shows = |words: &str| {
+        let timeline = bo.core.timeline().snapshot();
+        timeline.rows.iter().any(|row| *row.body == *words)
+    };
+    assert!(!shows("the question"), "too few messages are in between");
+
+    bo.core
+        .show_answered(&bo.session, room.clone(), &reply, &question)
+        .await
+        .expect("it is found");
+    assert_eq!(bo.reads("the question").await, question);
+    assert!(!shows("the answer"), "too few messages are in between");
+
+    bo.core
+        .back_to_reply(&bo.session)
+        .expect("there is a way back")
+        .await
+        .expect("it is found");
+    assert_eq!(bo.reads("the answer").await, reply);
 }
