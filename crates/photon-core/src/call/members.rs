@@ -4,6 +4,7 @@
 //! status. Only the user id is known for a person, so that is what the lines show.
 
 use photon_platform::call_media::ParticipantId;
+use photon_text::tr;
 
 /// The people in the held call. Empty while there is no call.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -21,7 +22,7 @@ impl CallMembers {
         let mut lines = Vec::new();
         let own_user = self.own.as_ref().map(|own| own.user_id.as_str());
         if let Some(user) = own_user {
-            lines.push(format!("{user} (you)"));
+            lines.push(tr!("{user} (you)", user = user));
         }
         let mut seen: Vec<&str> = Vec::new();
         for other in &self.others {

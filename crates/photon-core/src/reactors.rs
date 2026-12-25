@@ -2,6 +2,8 @@
 
 use photon_client::Reaction;
 use photon_client::Reactor;
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::emoji::TEXT_REACTION_CHARS;
 use crate::present::preview;
@@ -34,16 +36,14 @@ pub fn people(mine: bool, others: &[Reactor], count: u32) -> String {
     let all = usize::try_from(count).unwrap_or(usize::MAX);
     match all.saturating_sub(people.len()) {
         0 => {}
-        1 if people.is_empty() => people.push("1 person".to_owned()),
-        1 => people.push("1 other".to_owned()),
-        many if people.is_empty() => people.push(format!("{many} people")),
-        many => people.push(format!("{many} others")),
+        many if people.is_empty() => people.push(trn!(many, "1 person", "{n} people")),
+        many => people.push(trn!(many, "1 other", "{n} others")),
     }
     let last = people.pop().unwrap_or_default();
     if people.is_empty() {
         last
     } else {
-        format!("{} and {last}", people.join(", "))
+        tr!("{names} and {last}", names = people.join(", "), last = last)
     }
 }
 
@@ -54,7 +54,7 @@ pub fn who_reacted(reaction: &Reaction) -> String {
         .and_then(emojis::Emoji::shortcode)
         .map_or_else(|| preview(&reaction.key, TEXT_REACTION_CHARS), |code| format!(":{code}:"));
     let who = people(reaction.mine, &reaction.others, reaction.count);
-    format!("{who} reacted with {key}")
+    tr!("{who} reacted with {key}", who = who, key = key)
 }
 
 #[cfg(test)]

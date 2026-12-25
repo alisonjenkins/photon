@@ -29,6 +29,7 @@ use photon_client::RoomMember;
 use photon_client::SearchHit;
 use photon_client::SearchPage;
 use photon_client::SearchQuery;
+use photon_text::tr;
 
 use crate::client_port::ClientPortError;
 use crate::local_time::Clock;
@@ -442,7 +443,7 @@ fn searchable(rooms: &[RoomRow]) -> impl Iterator<Item = &RoomRow> {
 }
 
 fn unclear(typed: &str) -> String {
-    format!("“{typed}” is not something Photon can search by.")
+    tr!("“{typed}” is not something Photon can search by.", typed = typed)
 }
 
 /// `asked` with its names as ids, or what is not known.
@@ -513,8 +514,8 @@ fn people_called(name: &str, people: &[Person], own: &UserId) -> Result<Vec<Stri
         exact
     };
     if found.is_empty() {
-        return Err(format!(
-            "Nobody here is called “{name}”. You can use their whole user id, like @name:example.org."
+        return Err(tr!(
+            "Nobody here is called “{name}”. You can use their whole user id, like @name:example.org.", name = name
         ));
     }
     Ok(found)
@@ -540,7 +541,7 @@ fn rooms_called(name: &str, rooms: &[RoomRow], direct: bool) -> Result<Vec<Strin
         exact
     };
     if found.is_empty() {
-        return Err(format!("You are in no room called “{name}”."));
+        return Err(tr!("You are in no room called “{name}”.", name = name));
     }
     Ok(found)
 }

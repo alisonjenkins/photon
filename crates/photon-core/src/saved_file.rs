@@ -5,6 +5,7 @@
 //! run code are opened afterwards. Lines carry the file's name and the cause of a failure,
 //! never its contents.
 
+use photon_text::tr;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -85,19 +86,19 @@ fn create_as(dir: &Path, name: &str, mode: u32) -> io::Result<(File, PathBuf)> {
 /// The line shown while `name` is being fetched and written.
 #[must_use]
 pub fn saving_line(name: &str) -> String {
-    format!("Saving {name}…")
+    tr!("Saving {name}…", name = name)
 }
 
 /// The line shown when the file could not be downloaded.
 #[must_use]
 pub fn download_failed_line(name: &str, error: &dyn std::fmt::Display) -> String {
-    format!("Couldn't download {name}: {error}")
+    tr!("Couldn't download {name}: {cause}", name = name, cause = error)
 }
 
 /// The line shown when the file could not be written.
 #[must_use]
 pub fn save_failed_line(name: &str, error: &dyn std::fmt::Display) -> String {
-    format!("Couldn't save {name}: {error}")
+    tr!("Couldn't save {name}: {cause}", name = name, cause = error)
 }
 
 /// What happened once `path` was written for a file asked for as `requested`: opens it with
@@ -114,16 +115,20 @@ pub fn saved_line(
         |name| name.to_string_lossy().into_owned(),
     );
     if !open {
-        return format!("Saved {saved} to Downloads.");
+        return tr!("Saved {name} to Downloads.", name = saved);
     }
     if !may_open(&saved) {
-        return format!("Saved {saved} to Downloads. Photon doesn't open this kind of file.");
+        return tr!("Saved {saved} to Downloads. Photon doesn't open this kind of file.", saved = saved);
     }
     match opener(path) {
-        Ok(()) => format!("Opened {saved}."),
+        Ok(()) => tr!("Opened {name}.", name = saved),
         Err(error) => {
             tracing::warn!(%error, "saved file not opened");
-            format!("Saved {saved} to Downloads, but couldn't open it: {error}")
+            tr!(
+                "Saved {saved} to Downloads, but couldn't open it: {cause}",
+                saved = saved,
+                cause = error
+            )
         }
     }
 }

@@ -14,6 +14,7 @@ use photon_api::accounts::SwitchRefused;
 use photon_api::timeline::NotificationKind;
 use photon_api::timeline::NotificationVm;
 use photon_client::NewsKind;
+use photon_text::tr;
 
 use crate::notifications::CALLED;
 use crate::notifications::INVITED;
@@ -51,7 +52,7 @@ impl State {
     /// What to call `account`, the one numbered `number` from 1.
     fn name(&self, account: &SavedAccount, number: u32) -> String {
         if self.hidden {
-            format!("Account {number}")
+            tr!("Account {number}", number = number)
         } else {
             account.user_id.clone()
         }

@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use photon_api::sessions::{EndSession, SessionRow, SessionTrust, SessionsNotice, SessionsVm};
 use photon_api::{DeviceId, Observable};
 use photon_client::{AccountDevice, DeviceSignOut, DeviceTrust};
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::client_port::ClientPortError;
 use crate::links::{LinkTarget, classify};
@@ -343,8 +345,8 @@ fn rows(mut devices: Vec<AccountDevice>, now_ms: u64) -> Arc<[SessionRow]> {
 fn last_seen(device: &AccountDevice, now_ms: u64) -> Option<String> {
     let ago = ago(now_ms.saturating_sub(device.last_seen_ms?));
     Some(device.last_seen_ip.as_ref().map_or_else(
-        || format!("Last active {ago}"),
-        |ip| format!("Last active {ago}{FROM}{ip}"),
+        || tr!("Last active {ago}", ago = ago),
+        |ip| format!("{}{}{ip}", tr!("Last active {ago}", ago = ago), tr(FROM)),
     ))
 }
 
@@ -353,20 +355,18 @@ fn without_address(row: SessionRow) -> SessionRow {
     let last_seen = row
         .last_seen
         .as_deref()
-        .and_then(|seen| seen.split(FROM).next())
+        .and_then(|seen| seen.split(tr(FROM)).next())
         .map(Arc::from);
     SessionRow { last_seen, ..row }
 }
 
 fn ago(ms: u64) -> String {
-    let (count, unit) = match ms {
-        ms if ms < 5 * MINUTE_MS => return "just now".to_owned(),
-        ms if ms < HOUR_MS => (ms / MINUTE_MS, "minute"),
-        ms if ms < DAY_MS => (ms / HOUR_MS, "hour"),
-        ms => (ms / DAY_MS, "day"),
-    };
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{plural} ago")
+    match ms {
+        ms if ms < 5 * MINUTE_MS => tr!("just now").to_owned(),
+        ms if ms < HOUR_MS => trn!(ms / MINUTE_MS, "1 minute ago", "{n} minutes ago"),
+        ms if ms < DAY_MS => trn!(ms / HOUR_MS, "1 hour ago", "{n} hours ago"),
+        ms => trn!(ms / DAY_MS, "1 day ago", "{n} days ago"),
+    }
 }
 
 #[cfg(test)]

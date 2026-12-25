@@ -20,6 +20,7 @@ use photon_api::timeline::{NotificationKind, NotificationVm};
 use photon_api::{Observable, RoomId, UserId};
 use photon_client::{CallAlert, CallIntent, CallNotification};
 use photon_platform::MaybeSend;
+use photon_text::tr;
 
 use crate::call_log::{CallEnd, CallLog};
 use crate::events::Events;
@@ -257,7 +258,7 @@ impl RingingShared {
                 body: if rings {
                     kind.incoming().to_owned()
                 } else {
-                    format!("{} started a call", caller.name)
+                    tr!("{sender} started a call", sender = caller.name)
                 },
                 kind: NotificationKind::Call,
             });

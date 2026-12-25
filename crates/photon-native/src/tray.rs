@@ -12,6 +12,7 @@ use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::StandardItem;
 use ksni::{Error, Icon, MenuItem, ToolTip};
 use photon_platform::tray::{OnTrayPress, Tray, TrayPress, TrayState};
+use photon_text::tr;
 
 /// The icon's sizes; the tray picks the nearest and scales it.
 const SIZES: [u16; 3] = [22, 32, 64];
@@ -181,9 +182,9 @@ impl ksni::Tray for Item {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         vec![
-            Self::entry("Open Photon", TrayPress::Show),
+            Self::entry(tr!("Open Photon"), TrayPress::Show),
             MenuItem::Separator,
-            Self::entry("Quit", TrayPress::Quit),
+            Self::entry(tr!("Quit"), TrayPress::Quit),
         ]
     }
 

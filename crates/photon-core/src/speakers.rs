@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use photon_api::calls::CallDevice;
 use photon_api::settings::{Edit, SettingsEditError};
 use photon_platform::speakers::SpeakerOutput;
+use photon_text::tr;
 use photon_types::MediaDevice;
 
 use crate::calls::CallShared;
@@ -32,7 +33,7 @@ impl SpeakerChoice {
         let away = kept.filter(|kept| found.iter().all(|speaker| speaker.id != kept.id));
         let away = away.map(|kept| CallDevice {
             id: Arc::clone(&kept.id),
-            label: format!("{} (not connected)", kept.label).into(),
+            label: tr!("{name} (not connected)", name = kept.label).into(),
         });
         Self {
             listed: found.iter().cloned().chain(away).collect(),

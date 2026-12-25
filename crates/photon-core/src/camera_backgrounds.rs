@@ -13,6 +13,7 @@
 use std::path::Path;
 
 use photon_api::camera_effects::{BackgroundChoice, BackgroundId, CameraEffectsEditError};
+use photon_text::tr;
 use photon_types::I420Frame;
 
 use crate::picture::decode_within;
@@ -75,7 +76,7 @@ pub fn picked_choice(path: &str) -> BackgroundChoice {
     let label = Path::new(path)
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or("Your picture");
+        .unwrap_or(tr!("Your picture"));
     BackgroundChoice {
         id: BackgroundId::Picked(path.into()),
         label: label.into(),

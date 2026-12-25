@@ -9,6 +9,7 @@ use jiff::tz::TimeZone;
 use photon_api::scheduled::NotScheduled;
 use photon_api::scheduled::SendAt;
 use photon_api::scheduled::SendChoice;
+use photon_text::tr;
 
 use crate::local_time::Clock;
 
@@ -22,14 +23,14 @@ const TIME: [&str; 2] = ["%H:%M", "%I:%M %p"];
 
 /// "Friday 25 December 2026 at 09:00".
 pub fn when(at: u64, clock: &Clock) -> String {
-    format!("{} at {}", clock.day(at), clock.time(at))
+    tr!("{day} at {time}", day = clock.day(at), time = clock.time(at))
 }
 
 /// The times to offer at `now`: in an hour, tomorrow morning, and Monday morning unless that
 /// is tomorrow.
 pub fn choices(now: u64, clock: &Clock) -> Vec<SendChoice> {
     let hour = now.saturating_add(HOUR_MS);
-    let mut offered = vec![(format!("In an hour, at {}", clock.time(hour)), hour)];
+    let mut offered = vec![(tr!("In an hour, at {time}", time = clock.time(hour)), hour)];
     if let Some(here) = local(now, clock.zone()) {
         let nine = Time::constant(9, 0, 0, 0);
         let day = |days: i64| {
@@ -37,7 +38,7 @@ pub fn choices(now: u64, clock: &Clock) -> Vec<SendChoice> {
             unix_ms(day.to_datetime(nine), clock.zone())
         };
         if let Some(at) = day(1) {
-            offered.push((format!("Tomorrow at {}", clock.time(at)), at));
+            offered.push((tr!("Tomorrow at {time}", time = clock.time(at)), at));
         }
         let to_monday = i64::from(here.date().weekday().until(Weekday::Monday));
         // On a Monday, the next one.
@@ -45,7 +46,7 @@ pub fn choices(now: u64, clock: &Clock) -> Vec<SendChoice> {
         if to_monday > 1
             && let Some(at) = day(to_monday)
         {
-            offered.push((format!("Monday at {}", clock.time(at)), at));
+            offered.push((tr!("Monday at {time}", time = clock.time(at)), at));
         }
     }
     offered

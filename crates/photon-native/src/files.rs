@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use photon_core::client_port::ClientPortError;
 #[cfg(target_os = "linux")]
 use photon_core::file_uri::path_from_uri;
+use photon_text::tr;
 
 /// The largest file the chooser will attach. Matrix servers commonly refuse uploads past
 /// 50 to 100 MiB, and the whole file is held in memory while it is sent.
@@ -28,7 +29,7 @@ pub struct ChosenFile {
 #[cfg(not(target_arch = "wasm32"))]
 fn failed(error: impl std::error::Error + Send + Sync + 'static) -> ClientPortError {
     ClientPortError::Failed {
-        operation: "Attaching a file",
+        operation: tr!("Attaching a file"),
         source: Box::new(error),
     }
 }
@@ -41,7 +42,7 @@ fn failed(error: impl std::error::Error + Send + Sync + 'static) -> ClientPortEr
 /// [`MAX_ATTACH_BYTES`].
 #[cfg(target_os = "linux")]
 pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
-    let Some(path) = ask_for_file("Attach a file", "Attach", None).await? else {
+    let Some(path) = ask_for_file(tr!("Attach a file"), tr!("Attach"), None).await? else {
         return Ok(None);
     };
     read_file(path).await.map(Some)
@@ -54,7 +55,7 @@ pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
 /// [`ClientPortError`] when the portal fails or a file is not local.
 #[cfg(target_os = "linux")]
 pub async fn choose_files() -> Result<Vec<PathBuf>, ClientPortError> {
-    ask_portal("Attach files", "Attach", true, None).await
+    ask_portal(tr!("Attach files"), tr!("Attach"), true, None).await
 }
 
 /// Ask the desktop portal for one local file, of the `kinds` given if any. `Ok(None)` when the
@@ -184,7 +185,7 @@ pub async fn read_file(path: PathBuf) -> Result<ChosenFile, ClientPortError> {
 #[allow(clippy::unused_async, reason = "same shape as on a desktop")]
 pub async fn find_file(_path: PathBuf) -> Result<FoundFile, ClientPortError> {
     Err(ClientPortError::Unsupported {
-        operation: "Attaching a file",
+        operation: tr!("Attaching a file"),
     })
 }
 
@@ -196,7 +197,7 @@ pub async fn find_file(_path: PathBuf) -> Result<FoundFile, ClientPortError> {
 #[allow(clippy::unused_async, reason = "same shape as on a desktop")]
 pub async fn find_file_of_any_size(_path: PathBuf) -> Result<FoundFile, ClientPortError> {
     Err(ClientPortError::Unsupported {
-        operation: "Attaching a file",
+        operation: tr!("Attaching a file"),
     })
 }
 
@@ -208,7 +209,7 @@ pub async fn find_file_of_any_size(_path: PathBuf) -> Result<FoundFile, ClientPo
 #[allow(clippy::unused_async, reason = "same shape as on a desktop")]
 pub async fn read_file(_path: PathBuf) -> Result<ChosenFile, ClientPortError> {
     Err(ClientPortError::Unsupported {
-        operation: "Attaching a file",
+        operation: tr!("Attaching a file"),
     })
 }
 
@@ -220,7 +221,7 @@ pub async fn read_file(_path: PathBuf) -> Result<ChosenFile, ClientPortError> {
 #[allow(clippy::unused_async, reason = "same shape as the portal chooser")]
 pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
     Err(ClientPortError::Unsupported {
-        operation: "Attaching a file",
+        operation: tr!("Attaching a file"),
     })
 }
 
@@ -232,7 +233,7 @@ pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
 #[allow(clippy::unused_async, reason = "same shape as the portal chooser")]
 pub async fn choose_files() -> Result<Vec<PathBuf>, ClientPortError> {
     Err(ClientPortError::Unsupported {
-        operation: "Attaching files",
+        operation: tr!("Attaching files"),
     })
 }
 

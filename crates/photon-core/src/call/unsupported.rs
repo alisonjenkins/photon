@@ -12,6 +12,7 @@ use photon_api::calls::{UnsupportedTrack, UnsupportedVm};
 use photon_platform::call_media::{
     ParticipantId, TrackKind, UnsupportedMedia, UnsupportedReason,
 };
+use photon_text::tr;
 
 /// One participant's media the user cannot see or hear, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,22 +29,22 @@ impl UnsupportedNotice {
     #[must_use]
     pub fn message(&self) -> String {
         let what = match self.track {
-            TrackKind::Camera => "video",
-            TrackKind::Screen => "screen share",
-            TrackKind::Microphone => "audio",
-            TrackKind::ScreenAudio => "screen share audio",
+            TrackKind::Camera => tr!("video"),
+            TrackKind::Screen => tr!("screen share"),
+            TrackKind::Microphone => tr!("audio"),
+            TrackKind::ScreenAudio => tr!("screen share audio"),
         };
         let why = match &self.reason {
             UnsupportedReason::Codec { codec } => {
-                format!("it uses the {codec} codec, which Photon cannot decode")
+                tr!("it uses the {codec} codec, which Photon cannot decode", codec = codec)
             }
             UnsupportedReason::Encryption { setting } => {
-                format!(
-                    "it uses the {setting} encryption setting, which Photon does not support"
+                tr!(
+                    "it uses the {setting} encryption setting, which Photon does not support", setting = setting
                 )
             }
         };
-        format!("Cannot show {}'s {what}: {why}.", self.who)
+        tr!("Cannot show {who}'s {what}: {why}.", who = self.who, what = what, why = why)
     }
 }
 

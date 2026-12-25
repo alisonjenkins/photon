@@ -8,6 +8,7 @@
 //! [`CameraEffectPrefs::skip_virtual_cameras`] is on (D9).
 
 use photon_api::camera_effects::{CameraEffect, CameraEffectPrefs, UpstreamCamera};
+use photon_text::tr;
 
 /// The effect that runs on `camera`, given `prefs` and what processes it upstream.
 #[must_use]
@@ -34,15 +35,15 @@ pub fn camera_in_effect(
 #[must_use]
 pub fn camera_upstream_note(upstream: &UpstreamCamera) -> String {
     match upstream {
-        UpstreamCamera::Virtual { name } => format!(
+        UpstreamCamera::Virtual { name } => tr!(
             "\u{201c}{name}\u{201d} is a virtual camera, so its picture is probably composed \
-             already. Photon leaves it as it is."
+             already. Photon leaves it as it is.", name = name
         ),
         UpstreamCamera::OsPortrait => {
-            "macOS Portrait is on, so Photon leaves the background to it.".to_owned()
+            tr!("macOS Portrait is on, so Photon leaves the background to it.").to_owned()
         }
         UpstreamCamera::OsStudioEffects => {
-            "Windows Studio Effects is blurring the background, so Photon leaves it to it."
+            tr!("Windows Studio Effects is blurring the background, so Photon leaves it to it.")
                 .to_owned()
         }
     }

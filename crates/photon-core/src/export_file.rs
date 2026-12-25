@@ -12,6 +12,7 @@ use photon_client::ChatEvent;
 use photon_client::Decryption;
 use photon_client::ItemContent;
 use photon_client::Said;
+use photon_text::tr;
 use serde::Serialize;
 
 use crate::local_time::Clock;
@@ -62,7 +63,7 @@ impl Gathered {
                     .or_insert((content, event.decryption));
                 return;
             }
-            Said::Unreadable => UNREADABLE.to_owned(),
+            Said::Unreadable => tr(UNREADABLE).to_owned(),
             Said::Message(content) => {
                 let mut key = (event.event_id.clone(), sender.clone(), true);
                 let secret = self.edits.remove(&key);
@@ -166,7 +167,7 @@ fn plain(name: &str, messages: &[Exported], clock: &Clock) -> String {
         let time = clock.time(message.sent_ms);
         // A message of more than one line stays apart from the next.
         let text = message.text.replace('\n', "\n    ");
-        let edited = if message.edited { " (edited)" } else { "" };
+        let edited = if message.edited { tr!(" (edited)") } else { "" };
         let doubt = message.doubt.map(|doubt| format!(" ({doubt})")).unwrap_or_default();
         line(
             &mut page,

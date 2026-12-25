@@ -9,6 +9,7 @@
 //! until the port call that uses it ends. The gate never keeps one, and nothing here logs one.
 
 use photon_platform::BoxFuture;
+use photon_text::tr;
 
 use crate::client_port::Password;
 
@@ -239,42 +240,42 @@ pub fn view_model(gate: &Gate) -> PromptView {
     };
     match gate.stage() {
         Stage::Checking => PromptView {
-            title: "Looking for your saved sign-in",
+            title: tr!("Looking for your saved sign-in"),
             ..base
         },
         Stage::Unavailable => PromptView {
-            title: "Photon cannot reach this browser's storage",
-            body: "Allow this site to store data, then try again.",
+            title: tr!("Photon cannot reach this browser's storage"),
+            body: tr!("Allow this site to store data, then try again."),
             offers_retry: true,
             ..base
         },
         Stage::Ask(Mode::Create) => PromptView {
-            title: "Choose a passphrase",
-            body: "It protects your sign-in on this browser. Photon cannot recover it.",
+            title: tr!("Choose a passphrase"),
+            body: tr!("It protects your sign-in on this browser. Photon cannot recover it."),
             fields: PromptFields::PassphraseAndConfirm,
-            submit: Some("Save passphrase"),
+            submit: Some(tr!("Save passphrase")),
             ..base
         },
         Stage::Ask(Mode::Unlock) => PromptView {
-            title: "Enter your passphrase",
-            body: "It opens the sign-in saved in this browser.",
+            title: tr!("Enter your passphrase"),
+            body: tr!("It opens the sign-in saved in this browser."),
             fields: PromptFields::Passphrase,
-            submit: Some("Unlock"),
+            submit: Some(tr!("Unlock")),
             offers_forget: true,
             ..base
         },
         Stage::Working(Work::Opening(Mode::Create)) => PromptView {
-            title: "Saving your passphrase",
-            body: "This takes a moment.",
+            title: tr!("Saving your passphrase"),
+            body: tr!("This takes a moment."),
             ..base
         },
         Stage::Working(Work::Opening(Mode::Unlock)) => PromptView {
-            title: "Unlocking",
-            body: "This takes a moment.",
+            title: tr!("Unlocking"),
+            body: tr!("This takes a moment."),
             ..base
         },
         Stage::Working(Work::Forgetting) => PromptView {
-            title: "Forgetting the saved sign-in",
+            title: tr!("Forgetting the saved sign-in"),
             ..base
         },
         Stage::Open => base,

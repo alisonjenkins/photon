@@ -79,6 +79,7 @@ pub use real::{RealPort, RealPortConfig};
 
 pub use photon_api::encryption::VerificationCommand;
 use photon_api::phone_sign_in::PhoneSignInFailure;
+use photon_text::tr;
 pub use photon_api::session::{Password, PasswordSignIn, SsoSignIn};
 
 /// The signed-in account, as the UI shows it.
@@ -162,19 +163,19 @@ pub enum VerificationUpdate {
 /// `source` for the log; it is never put on screen.
 #[derive(Debug, thiserror::Error)]
 pub enum ClientPortError {
-    #[error("The username or password is wrong.")]
+    #[error("{}", tr!("The username or password is wrong."))]
     BadCredentials,
     /// The homeserver found would be sent the password in the clear.
     #[error("the homeserver does not encrypt its connections")]
     HomeserverNotSecure,
-    #[error("Could not reach a Matrix server at {homeserver}. Check the address.")]
+    #[error("{}", tr!("Could not reach a Matrix server at {homeserver}. Check the address.", homeserver = homeserver))]
     Homeserver {
         homeserver: String,
         #[source]
         source: BoxError,
     },
     /// Something answered, but its certificate is not one Photon trusts.
-    #[error("Photon did not connect to {homeserver}, because {problem}.")]
+    #[error("{}", tr!("Photon did not connect to {homeserver}, because {problem}.", homeserver = homeserver, problem = problem))]
     HomeserverCertificate {
         homeserver: String,
         problem: CertificateProblem,
@@ -182,15 +183,13 @@ pub enum ClientPortError {
         source: BoxError,
     },
     /// The network settings cannot be used, so nothing was sent.
-    #[error("Photon did not connect, because {reason}. Check Settings, then Network.")]
+    #[error("{}", tr!("Photon did not connect, because {reason}. Check Settings, then Network.", reason = reason))]
     Proxy {
         reason: String,
         #[source]
         source: BoxError,
     },
-    #[error(
-        "Could not reach a Matrix server at {homeserver} through {proxy}. Check that the proxy is running, and both addresses."
-    )]
+    #[error("{}", tr!("Could not reach a Matrix server at {homeserver} through {proxy}. Check that the proxy is running, and both addresses.", homeserver = homeserver, proxy = proxy))]
     HomeserverThroughProxy {
         homeserver: String,
         /// The proxy as shown, without its password.
@@ -206,67 +205,65 @@ pub enum ClientPortError {
         #[source]
         source: BoxError,
     },
-    #[error("Single sign-on is not available in this build. Sign in with your password.")]
+    #[error("{}", tr!("Single sign-on is not available in this build. Sign in with your password."))]
     SsoUnavailable,
-    #[error("Your web browser could not be opened. Open the sign-in page yourself and try again.")]
+    #[error("{}", tr!("Your web browser could not be opened. Open the sign-in page yourself and try again."))]
     BrowserNotOpened,
-    #[error("The sign-in in your browser did not finish in time. Try again.")]
+    #[error("{}", tr!("The sign-in in your browser did not finish in time. Try again."))]
     SsoTimedOut,
     /// The user closed the sign-in window (the browser build's pop-up) before it finished, or
     /// gave up a sign-in with a phone.
-    #[error("The sign-in was cancelled.")]
+    #[error("{}", tr!("The sign-in was cancelled."))]
     SsoCancelled,
     /// A phone did not sign this window in.
     #[error("{0}")]
     Phone(PhoneSignInFailure),
-    #[error("There is no saved session. Sign in with your password.")]
+    #[error("{}", tr!("There is no saved session. Sign in with your password."))]
     NoSavedSession,
-    #[error(
-        "Photon could not use the system keyring for your saved session. Check that the keyring is unlocked, then try again."
-    )]
+    #[error("{}", tr!("Photon could not use the system keyring for your saved session. Check that the keyring is unlocked, then try again."))]
     SecretStore {
         #[source]
         source: BoxError,
     },
-    #[error("The recovery key or passphrase is not valid.")]
+    #[error("{}", tr!("The recovery key or passphrase is not valid."))]
     InvalidRecoveryKey,
-    #[error("This account has no recovery key set up yet.")]
+    #[error("{}", tr!("This account has no recovery key set up yet."))]
     NoRecovery,
-    #[error("A key backup already exists on your server. Restore from its recovery key instead.")]
+    #[error("{}", tr!("A key backup already exists on your server. Restore from its recovery key instead."))]
     BackupExists,
-    #[error("Enter your recovery key or passphrase first.")]
+    #[error("{}", tr!("Enter your recovery key or passphrase first."))]
     EmptyRecoveryKey,
-    #[error("That file is not an export of room keys.")]
+    #[error("{}", tr!("That file is not an export of room keys."))]
     NotAKeyExport,
-    #[error("That passphrase does not open the file.")]
+    #[error("{}", tr!("That passphrase does not open the file."))]
     WrongExportPassphrase,
-    #[error("There is no verification to do that on.")]
+    #[error("{}", tr!("There is no verification to do that on."))]
     NoVerification,
-    #[error("The message is deleted, but not everything it said before.")]
+    #[error("{}", tr!("The message is deleted, but not everything it said before."))]
     EditsLeft,
-    #[error("Sign in first.")]
+    #[error("{}", tr!("Sign in first."))]
     NotSignedIn,
-    #[error("Your session has ended. Sign in again.")]
+    #[error("{}", tr!("Your session has ended. Sign in again."))]
     SessionEnded,
-    #[error("{user_id} is not a Matrix user id. It looks like @name:server.")]
+    #[error("{}", tr!("{user_id} is not a Matrix user id. It looks like @name:server.", user_id = user_id))]
     InvalidUserId { user_id: String },
-    #[error("A direct message needs someone other than you. Enter their user id.")]
+    #[error("{}", tr!("A direct message needs someone other than you. Enter their user id."))]
     OwnUserId,
-    #[error("You need an invite to join this room.")]
+    #[error("{}", tr!("You need an invite to join this room."))]
     NotInvited,
-    #[error("There is no room {room_id}.")]
+    #[error("{}", tr!("There is no room {room_id}.", room_id = room_id))]
     UnknownRoom { room_id: String },
     /// A newer request of the same kind replaced this one before it finished, so its result
     /// was dropped. Not shown to the user: the newer request's result follows.
-    #[error("A newer request replaced this one.")]
+    #[error("{}", tr!("A newer request replaced this one."))]
     Superseded,
-    #[error("Only a direct message with one other person can verify them.")]
+    #[error("{}", tr!("Only a direct message with one other person can verify them."))]
     NotDirect { room_id: String },
-    #[error("{filename} is larger than {limit_mib} MiB, too large to attach.")]
+    #[error("{}", tr!("{filename} is larger than {limit_mib} MiB, too large to attach.", filename = filename, limit_mib = limit_mib))]
     FileTooLarge { filename: String, limit_mib: u64 },
-    #[error("{operation} is not available in this build yet.")]
+    #[error("{}", tr!("{operation} is not available in this build yet.", operation = tr(operation)))]
     Unsupported { operation: &'static str },
-    #[error("{operation} failed. The log has details.")]
+    #[error("{}", tr!("{operation} failed. The log has details.", operation = tr(operation)))]
     Failed {
         operation: &'static str,
         #[source]

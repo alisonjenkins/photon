@@ -22,6 +22,7 @@ photon-api = { workspace = true }
 # Encodes clipboard pixels as the PNG to upload, and shrinks the preview (clipboard.rs).
 image = { version = "0.25", default-features = false, features = ["png"] }
 photon-platform = { workspace = true }
+photon-text = { workspace = true }
 photon-types = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }

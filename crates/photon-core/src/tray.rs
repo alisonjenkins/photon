@@ -9,6 +9,7 @@ use photon_api::events::Event;
 use photon_api::navigation::RailUnread;
 use photon_api::rooms::badge_text;
 use photon_platform::tray::{Tray, TrayPress, TrayState};
+use photon_text::tr;
 
 use crate::events::Events;
 
@@ -101,7 +102,7 @@ impl TrayShared {
 
 fn state_of(unread: RailUnread) -> TrayState {
     let label = match badge_text(u64::from(unread.count)) {
-        Some(count) => format!("Photon: {count} unread"),
+        Some(count) => tr!("Photon: {count} unread", count = count),
         None if unread.unread => "Photon: unread messages".to_owned(),
         None => "Photon".to_owned(),
     };

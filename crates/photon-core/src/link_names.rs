@@ -17,6 +17,7 @@ use photon_api::rooms::RoomKind;
 use photon_api::rooms::RoomRow;
 use photon_api::timeline::RowKind;
 use photon_api::timeline::TimelineRow;
+use photon_text::tr;
 
 use crate::links::LinkTarget;
 use crate::links::RoomRef;
@@ -72,7 +73,7 @@ impl LinkNames {
             RoomRef::Alias(alias) => Arc::from(alias),
         };
         Some(if is_message {
-            format!("Message in {name}").into()
+            tr!("Message in {name}", name = name).into()
         } else {
             name
         })

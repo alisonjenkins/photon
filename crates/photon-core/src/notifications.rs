@@ -13,6 +13,8 @@ use std::collections::HashMap;
 use photon_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use photon_api::RoomId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
+use photon_text::tr;
+use photon_text::trn;
 
 /// The body when someone mentions the user.
 pub const MENTIONED: &str = "Mentioned you";
@@ -125,20 +127,20 @@ fn notice(before: Option<Seen>, room: &RoomSummary) -> Option<NotificationKind> 
 /// The words for `kind`.
 fn body_of(kind: NotificationKind) -> String {
     match kind {
-        NotificationKind::Mention => MENTIONED.to_owned(),
-        NotificationKind::Invite => INVITED.to_owned(),
+        NotificationKind::Mention => tr(MENTIONED).to_owned(),
+        NotificationKind::Invite => tr(INVITED).to_owned(),
         NotificationKind::Messages(count) => unread_line(count),
         // Announced by `crate::ringing`, which knows the caller; the room list never says it.
-        NotificationKind::Call => CALLED.to_owned(),
+        NotificationKind::Call => tr(CALLED).to_owned(),
         // Announced by the wait for them; the room list never says it.
-        NotificationKind::Online => CAME_ONLINE.to_owned(),
+        NotificationKind::Online => tr(CAME_ONLINE).to_owned(),
         // Told by the offer itself; the room list never says it.
-        NotificationKind::File => crate::direct_files::OFFERED.to_owned(),
-        NotificationKind::Reaction => REACTED.to_owned(),
+        NotificationKind::File => tr(crate::direct_files::OFFERED).to_owned(),
+        NotificationKind::Reaction => tr(REACTED).to_owned(),
         // Given by `crate::reminders`; the room list never says it.
-        NotificationKind::Reminder => REMINDED.to_owned(),
+        NotificationKind::Reminder => tr(REMINDED).to_owned(),
         // Told by who removed the user; the room list never says it.
-        NotificationKind::Removed => crate::removed::REMOVED.to_owned(),
+        NotificationKind::Removed => tr(crate::removed::REMOVED).to_owned(),
     }
 }
 
@@ -146,8 +148,8 @@ fn body_of(kind: NotificationKind) -> String {
 #[must_use]
 pub fn unread_line(count: u64) -> String {
     if count == 1 {
-        ONE_MESSAGE.to_owned()
+        tr(ONE_MESSAGE).to_owned()
     } else {
-        format!("{count} unread messages")
+        trn!(count, "1 unread message", "{n} unread messages")
     }
 }

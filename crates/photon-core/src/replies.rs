@@ -7,6 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use photon_api::drafts::ReplyVm;
 use photon_api::timeline::TimelineVm;
 use photon_api::{DraftId, EventId};
+use photon_text::tr;
 
 use crate::present::preview;
 
@@ -16,7 +17,11 @@ const LABEL_CHARS: usize = 60;
 /// What the pill says for a reply to a message from `sender` whose text is `body`.
 #[must_use]
 pub fn reply_label(sender: &str, body: &str) -> String {
-    format!("Replying to {sender}: {}", preview(body, LABEL_CHARS))
+    tr!(
+        "Replying to {sender}: {text}",
+        sender = sender,
+        text = preview(body, LABEL_CHARS)
+    )
 }
 
 /// The reply draft `id` makes to `event`, when `id` is the composer of the room `shown` holds

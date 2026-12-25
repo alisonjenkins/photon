@@ -5,6 +5,7 @@
 //! without capturing anything, so the user can be told before any share audio is published.
 
 use photon_platform::{AudioScope, ShareSource};
+use photon_text::tr;
 
 /// The video half: which monitor or window is on the wire.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,17 +144,17 @@ impl ShareIndicator {
     #[must_use]
     pub fn text(&self) -> String {
         let video = match &self.video {
-            VideoIndicator::Monitor { name } => format!("Sharing monitor \"{name}\""),
-            VideoIndicator::Window { title } => format!("Sharing window \"{title}\""),
-            VideoIndicator::Camera { name } => format!("Sharing camera \"{name}\""),
-            VideoIndicator::Stream { name } => format!("Sharing the stream from {name}"),
-            VideoIndicator::SoundOnly => "Sharing sound only".to_owned(),
+            VideoIndicator::Monitor { name } => tr!("Sharing monitor \"{name}\"", name = name),
+            VideoIndicator::Window { title } => tr!("Sharing window \"{title}\"", title = title),
+            VideoIndicator::Camera { name } => tr!("Sharing camera \"{name}\"", name = name),
+            VideoIndicator::Stream { name } => tr!("Sharing the stream from {name}", name = name),
+            VideoIndicator::SoundOnly => tr!("Sharing sound only").to_owned(),
         };
         let audio = match &self.audio {
-            AudioIndicator::Application { name, .. } => format!("audio: only {name}"),
-            AudioIndicator::SystemMix => "audio: all system sound".to_owned(),
-            AudioIndicator::Stream { name } => format!("audio: {name}'s mix"),
-            AudioIndicator::None => "no audio".to_owned(),
+            AudioIndicator::Application { name, .. } => tr!("audio: only {name}", name = name),
+            AudioIndicator::SystemMix => tr!("audio: all system sound").to_owned(),
+            AudioIndicator::Stream { name } => tr!("audio: {name}'s mix", name = name),
+            AudioIndicator::None => tr!("no audio").to_owned(),
         };
         format!("{video}, {audio}")
     }

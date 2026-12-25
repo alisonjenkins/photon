@@ -5,14 +5,15 @@ use photon_api::polls::NewPoll;
 use photon_api::polls::PollAnswerRow;
 use photon_api::polls::PollRow;
 use photon_client::Poll;
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::reactors::people;
 
 fn votes(count: u32) -> String {
     match count {
-        0 => "No votes yet".to_owned(),
-        1 => "1 vote".to_owned(),
-        many => format!("{many} votes"),
+        0 => tr!("No votes yet").to_owned(),
+        many => trn!(many, "1 vote", "{n} votes"),
     }
 }
 
@@ -30,19 +31,19 @@ fn percent(part: u32, whole: u32) -> u8 {
 fn standing(poll: &Poll, shown: bool) -> String {
     let people = votes(poll.voters);
     if poll.ended {
-        return format!("Poll ended. {people}.");
+        return tr!("Poll ended. {people}.", people = people);
     }
     let mut said = vec![format!("{people}.")];
     if poll.max_choices > 1 {
         let all = u32::try_from(poll.answers.len()).unwrap_or(u32::MAX);
         said.push(if poll.max_choices >= all {
-            "Pick any number.".to_owned()
+            tr!("Pick any number.").to_owned()
         } else {
-            format!("Pick up to {}.", poll.max_choices)
+            tr!("Pick up to {most}.", most = poll.max_choices)
         });
     }
     if !shown {
-        said.push("Results show when the poll ends.".to_owned());
+        said.push(tr!("Results show when the poll ends.").to_owned());
     }
     said.join(" ")
 }
@@ -68,7 +69,7 @@ pub fn poll_row(poll: &Poll, sent: bool, own: bool) -> PollRow {
                 }),
                 who: (shown && answer.votes > 0).then(|| {
                     let who = people(answer.mine, &answer.others, answer.votes);
-                    format!("{who} voted for this").into()
+                    tr!("{who} voted for this", who = who).into()
                 }),
             })
             .collect(),
@@ -131,7 +132,7 @@ pub fn poll_to_send(poll: &NewPoll) -> photon_client::NewPoll {
 /// What a poll says where there is room for one line.
 #[must_use]
 pub fn poll_text(poll: &Poll) -> String {
-    format!("Poll: {}", poll.question)
+    tr!("Poll: {question}", question = poll.question)
 }
 
 #[cfg(test)]

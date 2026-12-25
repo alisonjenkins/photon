@@ -19,6 +19,7 @@ use photon_api::space_folders::RailRow;
 use photon_api::space_folders::SpaceFolder;
 use photon_api::space_folders::rail_rows;
 use photon_api::strings::MessageId;
+use photon_text::tr;
 
 use crate::Core;
 use crate::rail::{
@@ -104,7 +105,7 @@ pub fn nav_without_rail(
     NavVm {
         rail_hidden: true,
         favourites_everywhere: how.favourites_everywhere,
-        title: Arc::from("Rooms"),
+        title: Arc::from(tr!("Rooms")),
         filter: how.filter,
         sort: how.sort,
         visible,
