@@ -179,11 +179,11 @@ fn an_account_that_makes_way_leaves_no_open_room_behind() {
     core.show_room(Some(ROOM));
     block_on(core.open_room(&session, RoomId::new(ROOM))).expect("the room opens");
     core.pump();
-    assert!(!core.timeline_rows().snapshot().is_empty());
+    assert!(!core.timeline().snapshot().rows.is_empty());
 
     let leaving = core.leave_account(session, AccountChoice::New);
     drop(leaving.ok().map(block_on));
 
     assert_eq!(core.timeline().snapshot().room, None);
-    assert!(core.timeline_rows().snapshot().is_empty());
+    assert!(core.timeline().snapshot().rows.is_empty());
 }
