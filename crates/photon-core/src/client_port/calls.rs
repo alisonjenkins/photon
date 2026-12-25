@@ -6,6 +6,7 @@
 )]
 
 use super::*;
+use futures_channel::mpsc::UnboundedReceiver;
 use photon_api::call_trust::CallTrust;
 use photon_client::CallAlert;
 use photon_client::CallIntent;
@@ -67,6 +68,16 @@ pub trait CallsPort {
                 operation: "Declining a call",
             })
         })
+    }
+
+    /// Whether somebody of those who tell this device to leave the call in `room_id` may do so:
+    /// true once one does whom the room lets remove this account, false when `told` ends first.
+    fn taken_out(
+        &self,
+        _room_id: String,
+        _told: UnboundedReceiver<String>,
+    ) -> BoxFuture<'static, bool> {
+        Box::pin(async { false })
     }
 
     /// The next thing that happened to the hands and emoji in the call of one of this account's
@@ -266,6 +277,14 @@ impl<T: CallsPort + ?Sized> CallsPort for std::sync::Arc<T> {
         intent: CallIntent,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).announce_call(room_id, intent)
+    }
+
+    fn taken_out(
+        &self,
+        room_id: String,
+        told: UnboundedReceiver<String>,
+    ) -> BoxFuture<'static, bool> {
+        (**self).taken_out(room_id, told)
     }
 
     fn decline_call(

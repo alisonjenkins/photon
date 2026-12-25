@@ -696,7 +696,13 @@ impl IcedFrontend {
     /// The open room: its invite card while it is an unanswered invite, else its timeline.
     fn open_room(&self) -> Element<'_, Message> {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
-            .unwrap_or_else(|| self.timeline.view(&self.pictures, self.say))
+            .unwrap_or_else(|| {
+                let timeline = self.timeline.view(&self.pictures, self.say);
+                match self.timeline.aloud.bar() {
+                    Some(bar) => column![timeline, bar].spacing(6).boxed(),
+                    None => timeline,
+                }
+            })
     }
 
     /// The composer, except while the open room is an invitation, which has nothing to write.
@@ -1097,8 +1103,13 @@ const fn way_in_for(action: UserAction) -> WayIn {
             ControlId::new("call.tile_volume"),
             ControlId::new("call.tile_volume.ask_to_mute"),
         ),
+        UserAction::TakeOutOfCall => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.take_out"),
+        ),
         UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
         UserAction::SetCallTopic => control("call.topic"),
+        UserAction::CopyCallLink => control("call.copy_link"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
         UserAction::RecordCall => control("call_bar.record"),
         UserAction::ShowCaptions => control("call_bar.captions"),
@@ -1171,6 +1182,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // The Room info button above the timeline, and the panel's Close.
         UserAction::MarkUnreadFrom => control("timeline.unread_from"),
         UserAction::ToggleRoomInfo => control("timeline.room_info"),
+        // Read aloud in the message's action menu, and Stop reading under the timeline.
+        UserAction::ReadAloud => control("timeline.read_aloud"),
         UserAction::ExportChat => control("room_info.export"),
         // The mark on an edited message.
         UserAction::SeeEdits => control("timeline.edited"),

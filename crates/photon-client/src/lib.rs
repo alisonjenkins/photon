@@ -27,6 +27,7 @@ mod call_alerts;
 mod call_reactions;
 mod call_trust;
 mod call_members;
+mod sticky_members;
 mod chat_history;
 mod connection;
 mod create_room;
@@ -170,7 +171,7 @@ pub use identity_changes::{
 pub use ignore::{IgnoreError, ignored_people, set_ignored};
 pub use invite_block::{InviteBlockError, block_invites, invites_blocked};
 pub use invite_user::{InviteUserError, Invited, invite_user};
-pub use invites::{InviteError, accept_invite, decline_invite};
+pub use invites::{InviteError, Inviter, accept_invite, decline_invite, inviter};
 pub use bots::room_bots;
 pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
@@ -189,7 +190,7 @@ pub use mentions::{
 };
 pub use moderation::{
     MemberPowers, Moderation, ModerationError, Standing, banned_members, invited_members,
-    member_powers, moderate,
+    may_be_removed_by, member_powers, moderate,
 };
 pub use new_devices::NewDevice;
 pub use new_devices::NewDevicesWatch;

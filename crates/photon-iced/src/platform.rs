@@ -194,6 +194,7 @@ fn assemble(
         core.use_other_apps(apps);
     }
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
+    core.use_speech(Arc::new(photon_native::speech::SpeechDispatcher::default()));
     // Mute and deafen from a key the desktop binds, while another window has the keyboard.
     let keyed_core = Arc::clone(&core);
     executor.spawn(photon_native::outside_keys::serve(Arc::new(move |key| {
@@ -214,17 +215,7 @@ fn assemble(
     core.device_checks()
         .use_devices(photon_native::device_check::devices(core.calls()));
     core.use_dictionaries(Arc::new(photon_native::dictionaries::Hunspell::new()));
-    use_what_the_desktop_has(&core);
-    if let Some(games) = photon_native::games::SteamGames::new() {
-        let spawner = executor.spawner();
-        core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));
-    }
-    core.use_tray(Arc::new(photon_native::tray::DesktopTray::default()));
-    let spawner = executor.spawner();
-    core.use_music(
-        Arc::new(photon_native::music::DesktopMusic::new()),
-        Arc::new(move |task| spawner.spawn(task)),
-    );
+    use_desktop(&core, executor);
     // Who is in the open room's call, for its join button.
     core.calls().watch_presence(Arc::new(presence));
     let settled_core = Arc::clone(&core);
@@ -246,4 +237,19 @@ fn assemble(
         alerts,
         network,
     }
+}
+
+/// Offer what only a desktop has: what some of them lack, games, the tray and music.
+fn use_desktop(core: &RealCore, executor: &Executor) {
+    use_what_the_desktop_has(core);
+    if let Some(games) = photon_native::games::SteamGames::new() {
+        let spawner = executor.spawner();
+        core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));
+    }
+    core.use_tray(Arc::new(photon_native::tray::DesktopTray::default()));
+    let spawner = executor.spawner();
+    core.use_music(
+        Arc::new(photon_native::music::DesktopMusic::new()),
+        Arc::new(move |task| spawner.spawn(task)),
+    );
 }

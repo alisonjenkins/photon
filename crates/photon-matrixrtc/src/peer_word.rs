@@ -1,5 +1,5 @@
 //! A word from one device in a call to another about itself: that it watches the other's
-//! screen share, that its person is deafened, or that they ask the other to mute.
+//! screen share, that its person is deafened, or that they ask the other to mute or to leave.
 //!
 //! No Matrix spec has these, so these are extensions under our own namespace, such as
 //! `com.alisonjenkins.photon.call.watching`: Olm-encrypted to-device messages. Other clients
@@ -18,11 +18,18 @@ pub enum PeerWord {
     Deafened,
     /// Its person asks the one it tells to mute their microphone.
     AsksToMute,
+    /// Its person, a moderator of the room, takes the one it tells out of the call.
+    TakesOut,
 }
 
 impl PeerWord {
     /// Every word.
-    pub const ALL: [Self; 3] = [Self::Watching, Self::Deafened, Self::AsksToMute];
+    pub const ALL: [Self; 4] = [
+        Self::Watching,
+        Self::Deafened,
+        Self::AsksToMute,
+        Self::TakesOut,
+    ];
 
     /// The word that goes as `event_type`, if one does.
     #[must_use]
@@ -37,6 +44,7 @@ impl PeerWord {
             Self::Watching => "watching",
             Self::Deafened => "deafened",
             Self::AsksToMute => "asks_to_mute",
+            Self::TakesOut => "takes_out",
         }
     }
 
@@ -47,6 +55,7 @@ impl PeerWord {
             Self::Watching => "call.watching",
             Self::Deafened => "call.deafened",
             Self::AsksToMute => "call.ask_to_mute",
+            Self::TakesOut => "call.take_out",
         })
     }
 
@@ -75,7 +84,8 @@ mod tests {
             [
                 "com.alisonjenkins.photon.call.watching",
                 "com.alisonjenkins.photon.call.deafened",
-                "com.alisonjenkins.photon.call.ask_to_mute"
+                "com.alisonjenkins.photon.call.ask_to_mute",
+                "com.alisonjenkins.photon.call.take_out"
             ]
         );
         for word in PeerWord::ALL {

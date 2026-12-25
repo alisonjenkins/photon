@@ -7,12 +7,14 @@ use photon_platform::BoxFuture;
 use photon_platform::call_media::{CameraView, ParticipantId, TrackKind};
 use photon_platform::share_audio::AudioScope;
 use photon_types::MediaDevice;
-use futures_channel::mpsc::{self, UnboundedSender};
+use futures_channel::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use futures_channel::oneshot;
 use photon_api::calls::{
     CallDevice, CallFailure, CallPresenceVm, CallStatus, CallVm, DevicesVm, MicrophoneTrouble,
     MuteVm, ParticipantRow,
 };
+use photon_api::events::Event;
+use photon_api::strings::MessageId;
 use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
     ObsEndpointVm, RemoteShareVm, ShareFlow, SharePromptVm, ShareVm, SharedAudio, SharedVideo,
@@ -117,6 +119,9 @@ pub struct CallShared {
     /// What the next call starts with.
     start: Mutex<CallStart>,
     left_alone: Arc<LeftAlone>,
+    /// Takes the names of those who tell this device to leave the running call; closed once one
+    /// of them turned out to have the right to.
+    told: Mutex<Option<UnboundedSender<String>>>,
     /// The tracks the frontend's frame sink is fed from; see [`Self::show_frames`].
     pump: Mutex<FramePump>,
     /// What the running call was last told is needed of each camera.
@@ -191,6 +196,7 @@ impl CallShared {
             own_board: Mutex::default(),
             start: Mutex::default(),
             left_alone: Arc::default(),
+            told: Mutex::default(),
             pump: Mutex::default(),
             camera_views: Mutex::default(),
             connection: Arc::default(),
@@ -471,6 +477,10 @@ impl CallShared {
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
         let sound = sound_of(&slot.detail, &detail);
         let members = detail.members.clone();
+        let told_to_leave = detail
+            .told_to_leave
+            .clone()
+            .filter(|_| slot.detail.told_to_leave != detail.told_to_leave);
         slot.detail = detail;
         slot.revision = slot.revision.wrapping_add(1);
         drop(slot);
@@ -496,6 +506,9 @@ impl CallShared {
         }
         if let Some(round) = left_alone {
             self.end_if_left_alone(round);
+        }
+        if let Some(user) = told_to_leave {
+            self.told_by(user);
         }
         if let Some(outcome) = outcome
             && let Some(waiter) = lock(&self.task).connected.take()
@@ -614,6 +627,33 @@ impl CallShared {
                 let _ = requests.unbounded_send(CallControlRequest::Leave);
             }
         }));
+    }
+
+    /// Who tells this device to leave the call that starts now, for the account to judge.
+    pub(crate) fn who_tells_to_leave(&self) -> UnboundedReceiver<String> {
+        let (told, names) = mpsc::unbounded();
+        *lock(&self.told) = Some(told);
+        names
+    }
+
+    fn told_by(&self, user: String) {
+        if let Some(told) = &*lock(&self.told) {
+            let _ = told.unbounded_send(user);
+        }
+    }
+
+    /// One who may do so took this device out of its call: leave, and say why. The judge lets go
+    /// of the names as it answers, so an answer for a call that is over ends no later one.
+    pub(crate) fn taken_out(&self) {
+        let of_this_call = lock(&self.told)
+            .as_ref()
+            .is_some_and(UnboundedSender::is_closed);
+        let runs = lock(&self.task).requests.is_some();
+        if of_this_call && runs {
+            tracing::info!("leaving the call: a moderator took this device out");
+            self.send(CallControlRequest::Leave);
+            self.events.push(Event::Toast(MessageId::TakenOutOfCall));
+        }
     }
 
     /// What a call that starts now starts with.

@@ -28,6 +28,7 @@ use crate::call_bar;
 use crate::call_bar::BarMenu;
 use crate::call_topic::{CallTopicMsg, TopicField};
 use crate::call_window;
+use crate::focusable_button::focusable_button;
 use crate::share_window;
 use crate::share_zoom::ZoomMsg;
 use crate::shell::Message;
@@ -108,6 +109,16 @@ impl CallArea {
     #[must_use]
     pub const fn reactions(&self) -> &CallReactionsVm {
         self.stage.reactions()
+    }
+
+    /// See [`Stage::show_may_take_out`](crate::stage::Stage::show_may_take_out).
+    pub fn show_may_take_out(&mut self, may: bool) {
+        self.stage.show_may_take_out(may);
+    }
+
+    /// See [`Stage::press_take_out`](crate::stage::Stage::press_take_out).
+    pub fn press_take_out(&mut self) -> bool {
+        self.stage.press_take_out()
     }
 
     /// Show how recording the call stands.
@@ -464,6 +475,16 @@ impl CallArea {
             .then(|| call_window::opener(self.windows.call().is_some()).map(Message::Stage).boxed())
     }
 
+    /// The button that copies a link to the call, while the call is up.
+    fn link_button(&self) -> Option<Element<'_, Message>> {
+        call_bar::is_up(&self.call.status).then(|| {
+            focusable_button(text(COPY_LINK).size(crate::look::size::SMALL), Message::CopyCallLink)
+                .padding([2, 8])
+                .style(crate::look::ghost)
+                .boxed()
+        })
+    }
+
     /// The call, each avatar card showing its person's picture from `faces`.
     #[must_use]
     pub fn view(&self, faces: &Faces) -> Element<'_, Message> {
@@ -494,6 +515,7 @@ impl CallArea {
         ]
         .extend(self.topic.view(&self.call))
         .extend(self.window_button())
+        .extend(self.link_button())
         .spacing(4)
         .align_y(iced::Center);
         let area = column![status].spacing(6);
@@ -512,6 +534,9 @@ impl CallArea {
         area.push(stage.boxed()).boxed()
     }
 }
+
+/// Copies a link to the call, for others to join by.
+pub const COPY_LINK: &str = "Copy link";
 
 /// The line the area shows for `call`: its status, and why nobody's camera shows when low
 /// bandwidth mode is the reason.

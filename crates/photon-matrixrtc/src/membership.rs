@@ -22,6 +22,8 @@ const LEGACY_TYPE: &str = "org.matrix.msc3401.call.member";
 const LEGACY_UNPREFIXED_TYPE: &str = "m.call.member";
 const RTC_TYPE: &str = "org.matrix.msc4143.rtc.member";
 const RTC_STABLE_TYPE: &str = "m.rtc.member";
+/// The slot of the one call that every room has (MSC4143).
+const ROOM_SLOT: &str = "m.call#ROOM";
 const SLOT_TYPE: &str = "org.matrix.msc4143.rtc.slot";
 
 /// Every event type a membership can arrive as, so a reader can fetch just these from a store.
@@ -249,6 +251,14 @@ fn malformed(event_type: &str, reason: &str) -> MembershipError {
     }
 }
 
+/// Whether the content of a membership event says that its device is not in the call: it is
+/// empty, or `member.membership` is `leave` (MSC4143).
+#[must_use]
+pub fn says_left(content: &Value) -> bool {
+    let membership = content.pointer("/member/membership").and_then(Value::as_str);
+    is_empty_content(content) || membership == Some("leave")
+}
+
 fn is_empty_content(content: &Value) -> bool {
     content.as_object().is_some_and(serde_json::Map::is_empty)
 }
@@ -282,10 +292,50 @@ fn transports(list: Option<&Value>) -> Vec<Transport> {
         .collect()
 }
 
+/// Device, member id, creation, lifetime, intent and transports, as a membership event says them.
+type Fields = (
+    String,
+    Option<String>,
+    u64,
+    Option<u64>,
+    Option<String>,
+    Vec<Transport>,
+);
+
+/// The fields of an `rtc.member` event. MSC4143 as merged names the device `member.device_id` and
+/// the transports `transports.published`; its drafts, `member.claimed_device_id` and
+/// `rtc_transports`.
+fn rtc_fields(ev: &StateEvent<'_>) -> Result<Fields, MembershipError> {
+    let application = ev.content.get("application");
+    if application
+        .and_then(|a| str_field(a, "type"))
+        .is_some_and(|kind| kind != "m.call")
+    {
+        return Err(malformed(ev.event_type, "application is not m.call"));
+    }
+    let slot = ev.content.get("slot_id").and_then(Value::as_str);
+    if slot.is_some_and(|slot| slot != ROOM_SLOT) {
+        return Err(malformed(ev.event_type, "not the call of the room"));
+    }
+    let member = ev.content.get("member");
+    let device_id = member
+        .and_then(|m| str_field(m, "device_id").or_else(|| str_field(m, "claimed_device_id")))
+        .ok_or_else(|| malformed(ev.event_type, "member.device_id missing"))?;
+    let published = ev.content.pointer("/transports/published");
+    Ok((
+        device_id,
+        member.and_then(|m| str_field(m, "id")),
+        ev.origin_server_ts,
+        None,
+        application.and_then(|a| str_field(a, "intent").or_else(|| str_field(a, "m.call.intent"))),
+        transports(published.or_else(|| ev.content.get("rtc_transports"))),
+    ))
+}
+
 /// Reads one membership state event.
 ///
-/// The legacy shape follows the capture (`A[75]`). The `rtc.member` shape follows the MSC4143
-/// text and is unverified against any capture (contract section 3, "left open").
+/// The legacy shape follows the capture (`A[75]`). The `rtc.member` shape follows MSC4143 and what
+/// matrix-js-sdk sends (`membershipData/rtc.ts`), and is unverified against any capture.
 ///
 /// # Errors
 /// [`MembershipError::UnsupportedType`] for a non-membership event type,
@@ -295,7 +345,7 @@ pub fn parse_member_event(ev: &StateEvent<'_>) -> Result<Parsed, MembershipError
         Form::from_event_type(ev.event_type).ok_or_else(|| MembershipError::UnsupportedType {
             event_type: ev.event_type.to_owned(),
         })?;
-    if is_empty_content(ev.content) {
+    if says_left(ev.content) {
         return Ok(Parsed::Left);
     }
     if !ev.content.is_object() {
@@ -322,18 +372,7 @@ pub fn parse_member_event(ev: &StateEvent<'_>) -> Result<Parsed, MembershipError
             transports(ev.content.get("foci_preferred")),
         )
     } else {
-        let member = ev.content.get("member");
-        let device_id = member
-            .and_then(|m| str_field(m, "claimed_device_id"))
-            .ok_or_else(|| malformed(ev.event_type, "member.claimed_device_id missing"))?;
-        (
-            device_id,
-            member.and_then(|m| str_field(m, "id")),
-            ev.origin_server_ts,
-            None,
-            None,
-            transports(ev.content.get("rtc_transports")),
-        )
+        rtc_fields(ev)?
     };
 
     Ok(Parsed::Joined(Membership {

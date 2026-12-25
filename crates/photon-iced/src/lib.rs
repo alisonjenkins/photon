@@ -89,6 +89,7 @@ pub mod profile;
 pub mod push_to_talk;
 pub mod readers;
 pub mod rail;
+pub mod read_aloud;
 mod captions;
 mod recording;
 pub mod remind;
@@ -137,6 +138,7 @@ pub mod suggestions;
 pub mod switcher;
 #[cfg(feature = "test-account")]
 pub mod test_account;
+pub mod take_out;
 pub mod text_file;
 pub mod thread_list;
 pub mod tile;

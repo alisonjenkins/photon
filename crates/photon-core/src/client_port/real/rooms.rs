@@ -42,7 +42,9 @@ use photon_client::change_addresses;
 use photon_client::edit_room;
 use photon_client::invite_user;
 use photon_client::chat_history;
+use photon_client::Inviter;
 use photon_client::invited_members;
+use photon_client::inviter;
 use photon_client::pins;
 use photon_client::member_powers;
 use photon_client::moderate;
@@ -785,6 +787,19 @@ impl RoomsPort for RealPort {
             take_back_request(&signed_in, &room_id)
                 .await
                 .map_err(|error| map_join("Taking back the request", room_id, &error))
+        })
+    }
+
+    fn inviter(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Option<Inviter>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            inviter(&signed_in, &room_id)
+                .await
+                .map_err(|error| map_invite("Reading the invite", error))
         })
     }
 

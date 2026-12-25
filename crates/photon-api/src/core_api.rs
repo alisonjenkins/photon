@@ -62,6 +62,7 @@ use crate::phone_sign_in::PhoneSignInApi;
 use crate::pins::PinsApi;
 use crate::planned_calls::PlannedCallsApi;
 use crate::profiles::ProfilesApi;
+use crate::read_aloud::ReadAloudApi;
 use crate::removed::RemovedApi;
 use crate::ring_ask::RingAskApi;
 use crate::ring_in::RingInApi;
@@ -94,6 +95,7 @@ use crate::status_end::StatusEndApi;
 use crate::streamer::StreamerApi;
 use crate::strings::StringsApi;
 use crate::sync::SyncApi;
+use crate::take_out::TakeOutApi;
 use crate::text_file::TextFileApi;
 use crate::thread_list::ThreadListApi;
 use crate::timeline::TimelineApi;
@@ -162,6 +164,7 @@ pub trait PhotonCore:
     + PhoneSignInApi
     + PinsApi
     + PlannedCallsApi
+    + ReadAloudApi
     + ExploreApi
     + SavedApi
     + ExportApi
@@ -200,6 +203,7 @@ pub trait PhotonCore:
     + EmojiApi
     + SyncApi
     + CloseRoomApi
+    + TakeOutApi
     + TextFileApi
     + ThreadListApi
     + CommandsApi
@@ -266,6 +270,7 @@ impl<T> PhotonCore for T where
         + PhoneSignInApi
         + PinsApi
         + PlannedCallsApi
+        + ReadAloudApi
         + ExploreApi
         + SavedApi
         + ExportApi
@@ -304,6 +309,7 @@ impl<T> PhotonCore for T where
         + EmojiApi
         + SyncApi
         + CloseRoomApi
+        + TakeOutApi
         + TextFileApi
         + ThreadListApi
         + CommandsApi
