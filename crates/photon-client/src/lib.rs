@@ -246,6 +246,7 @@ pub use space_children::{
     space_children,
 };
 pub use space_rooms::{SpaceRoomsError, space_rooms};
+pub use timeline::MediaDetails;
 pub use timeline::Reactor;
 pub use timeline::Reader;
 pub use timeline::{
