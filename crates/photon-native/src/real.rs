@@ -283,7 +283,7 @@ fn assemble(
     start: CallStart,
 ) -> Option<Parts> {
     let (incoming, feed_guard) = account.key_feed(room_id).into_parts();
-    let members = account.member_watch(room_id);
+    let members = account.member_watch(room_id).with_lock();
     let CallAccount {
         homeserver,
         user_id,

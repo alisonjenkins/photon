@@ -11,6 +11,7 @@ use crate::app_lock::AppLockApi;
 use crate::call_log::CallLogApi;
 use crate::call_reactions::CallReactionsApi;
 use crate::call_trust::CallTrustApi;
+use crate::call_lock::CallLockApi;
 use crate::calls::CallApi;
 use crate::camera_effects::CameraEffectsApi;
 use crate::chat_log::ChatLogApi;
@@ -28,6 +29,7 @@ use crate::events::EventsApi;
 use crate::explore::ExploreApi;
 use crate::export::ExportApi;
 use crate::identity_reset::IdentityResetApi;
+use crate::hidden_words::HiddenWordsApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::invite_block::InviteBlockApi;
@@ -137,6 +139,7 @@ pub trait PhotonCore:
     + IdentityResetApi
     + InviteApi
     + CallApi
+    + CallLockApi
     + CameraEffectsApi
     + ChatLogApi
     + ShareApi
@@ -180,6 +183,7 @@ pub trait PhotonCore:
     + ProfilesApi
     + MembersApi
     + MuteAskApi
+    + HiddenWordsApi
     + IgnoreApi
     + InviteBlockApi
     + ShowMediaApi
@@ -246,6 +250,7 @@ impl<T> PhotonCore for T where
         + IdentityResetApi
         + InviteApi
         + CallApi
+        + CallLockApi
         + CameraEffectsApi
         + ChatLogApi
         + ShareApi
@@ -289,6 +294,7 @@ impl<T> PhotonCore for T where
         + ProfilesApi
         + MembersApi
         + MuteAskApi
+        + HiddenWordsApi
         + IgnoreApi
         + InviteBlockApi
         + ShowMediaApi

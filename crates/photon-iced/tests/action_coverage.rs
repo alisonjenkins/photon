@@ -311,6 +311,7 @@ impl GuiHarness for Iced {
             | UserAction::OpenServerPage
             | UserAction::MarkRoomUnread
             | UserAction::CopyRoomLink
+            | UserAction::ShowRoomCode
             | UserAction::TagRoom
             | UserAction::OpenFriends
             | UserAction::ArchiveRoom
@@ -733,6 +734,7 @@ impl GuiHarness for Iced {
             }
             UserAction::ArchiveRoom => self.pick_in_room_menu(photon_iced::room_menu::ARCHIVE)?,
             UserAction::CopyRoomLink => self.pick_in_room_menu(photon_iced::room_menu::COPY_LINK)?,
+            UserAction::ShowRoomCode => self.pick_in_room_menu(photon_iced::room_menu::SHOW_CODE)?,
             UserAction::SetOwnSection => {
                 self.pick_in_room_menu(photon_iced::room_menu::OWN_SECTION)?;
                 let shell = self.shell()?;
@@ -998,6 +1000,7 @@ impl GuiHarness for Iced {
             | UserAction::CopyCode
             | UserAction::ReadAloud
             | UserAction::RevealSpoiler
+            | UserAction::UncoverMessage
             | UserAction::React
             | UserAction::OpenThread
             | UserAction::AttachFile
@@ -1015,6 +1018,8 @@ impl GuiHarness for Iced {
             | UserAction::ToggleMicrophone
             | UserAction::ToggleDeafen
             | UserAction::AskToMute
+            | UserAction::LockCall
+            | UserAction::LetIntoCall
             | UserAction::TakeOutOfCall
             | UserAction::DismissMuteAsk
             | UserAction::ToggleCamera
@@ -1088,6 +1093,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "MarkRoomRead",
         "MarkRoomUnread",
         "CopyRoomLink",
+        "ShowRoomCode",
         "TagRoom",
         "ArchiveRoom",
         "SetOwnSection",
