@@ -975,6 +975,7 @@ impl GuiHarness for Iced {
             | UserAction::Delete
             | UserAction::CopyCode
             | UserAction::RevealSpoiler
+            | UserAction::UncoverMessage
             | UserAction::React
             | UserAction::OpenThread
             | UserAction::AttachFile
