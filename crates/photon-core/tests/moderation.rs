@@ -19,7 +19,7 @@ use photon_api::{RoomId, UserId};
 use photon_client::fake::{FakeClient, Operation};
 use photon_client::{ItemBody, Moderation, RoomKind, RoomMember, RoomPowers, RoomSummary};
 use photon_core::FakeCore;
-use support::{block_on, fake_client, message_from_other, room_summary, signed_in_core};
+use support::{block_on, fake_client, fresh_signed_in, message_from_other, room_summary, signed_in_core};
 
 const ROOM: &str = "!books:example.org";
 const BOB: &str = "@bob:example.org";
@@ -378,6 +378,29 @@ fn trying_again_leaves_out_the_rooms_where_the_ban_worked() {
     block_on(core.confirm_moderation(&session, "").expect("asked again"));
     assert_eq!(done_in(&client), [ROOM, CLUB, FILMS]);
     assert_eq!(vm(&core).asking, None);
+}
+
+#[test]
+fn nothing_more_is_done_once_the_account_is_no_longer_in_use() {
+    let (core, session, client) = in_club();
+    open(&core, &session, BOB);
+    core.ask_moderation(ModerationStep::BanEverywhere);
+    let banning = core.confirm_moderation(&session, "").expect("asked");
+    drop(block_on(core.sign_out(session)));
+    let _next = fresh_signed_in(&core);
+    block_on(banning);
+    assert!(done_in(&client).is_empty());
+
+    let (core, session, client) = reading_books(true);
+    open(&core, &session, BOB);
+    core.ask_moderation(ModerationStep::DeleteMessages);
+    let deleting = core.confirm_moderation(&session, "").expect("asked");
+    drop(block_on(core.sign_out(session)));
+    let _next = fresh_signed_in(&core);
+    client.fail_next(Operation::Redact, "the first to come");
+    block_on(deleting);
+    let first = block_on(client.redact(ROOM, "$1", None));
+    assert!(first.is_err(), "another deletion came before");
 }
 
 #[test]
