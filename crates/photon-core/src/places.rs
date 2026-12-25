@@ -215,7 +215,7 @@ impl Places {
     fn free_place(&self) -> Option<Place> {
         self.others.as_ref()?;
         let in_use = self.current().id;
-        (FIRST.get()..)
+        (FIRST.get()..=u32::MAX)
             .map(AccountId::new)
             .filter(|id| *id != in_use)
             .filter_map(|id| self.place(id))

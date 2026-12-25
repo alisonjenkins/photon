@@ -87,6 +87,7 @@ impl FakeClient {
 
     /// Use the account `next`, or a new one for `None`. `false` when somebody is signed in or
     /// there is no such account.
+    #[must_use]
     pub fn choose_account(&self, next: Option<u32>) -> bool {
         let saved = self.saved_accounts();
         let mut state = self.state();
@@ -97,7 +98,7 @@ impl FakeClient {
         let next = match next {
             Some(id) if there(id) => id,
             Some(_) => return false,
-            None => (1..)
+            None => (1..=u32::MAX)
                 .find(|id| !there(*id) && *id != state.accounts.current)
                 .unwrap_or(state.accounts.current),
         };
