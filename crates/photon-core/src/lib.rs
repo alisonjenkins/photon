@@ -46,6 +46,7 @@ mod leave;
 mod link_device;
 mod link_disguise;
 mod low_light;
+mod soft_focus;
 pub mod links;
 pub mod local_time;
 pub mod media;
