@@ -49,6 +49,11 @@ use photon_core::session_meta::SessionMetaFile;
 use photon_core::settings::MemoryStorage;
 use photon_platform::fake::FakeSecretStore;
 use tempfile::TempDir;
+use tokio::io::AsyncReadExt as _;
+use tokio::io::AsyncWriteExt as _;
+use tokio::net::TcpListener;
+use tokio::runtime::Runtime;
+use tokio::sync::watch;
 
 /// Where the homeserver of `test-env` listens.
 pub const HOMESERVER: &str = "localhost:8008";
@@ -62,7 +67,89 @@ pub struct Person {
     pub name: String,
     pub core: Core<RealPort>,
     pub session: Session<SignedIn>,
-    _files: TempDir,
+    device: Device,
+}
+
+/// What a device keeps while the app is closed.
+struct Device {
+    secrets: Arc<FakeSecretStore>,
+    files: TempDir,
+}
+
+impl Device {
+    fn port(&self) -> RealPort {
+        let secrets = Arc::clone(&self.secrets);
+        RealPort::new(RealPortConfig {
+            secrets,
+            store: self.files.path().join("store"),
+            proxy: ProxySettings::kept_in(Arc::new(MemoryStorage::default()), None),
+            device_name: "Photon".to_owned(),
+            session_file: Some(SessionMetaFile::new(self.files.path().join("session.json"))),
+        })
+        .expect("the port")
+    }
+}
+
+/// The app of someone who is signed in, while it is closed.
+pub struct Closed {
+    name: String,
+    device: Device,
+}
+
+impl Closed {
+    pub async fn starts(self) -> Person {
+        let (core, entry) = Core::new(self.device.port());
+        let SessionSlot::SignedIn(session) = core.restore(entry).await else {
+            panic!("{} is signed out", self.name);
+        };
+        Person::begin(self.name, core, session, self.device).await
+    }
+}
+
+/// A way to the homeserver that can be cut, as when a laptop loses its network.
+pub struct Link {
+    pub address: String,
+    open: watch::Sender<bool>,
+}
+
+impl Link {
+    /// Opens a way that runs on `runtime`.
+    pub fn new(runtime: &Runtime) -> Self {
+        // As long as the homeserver's own address, which it is put in place of.
+        let (door, address) = (9_100..10_000)
+            .find_map(|port| {
+                let door = std::net::TcpListener::bind(("127.0.0.1", port)).ok()?;
+                Some((door, format!("localhost:{port}")))
+            })
+            .expect("a free port");
+        door.set_nonblocking(true).expect("it can be");
+        let (open, is_open) = watch::channel(true);
+        let own = address.clone();
+        runtime.spawn(async move {
+            let door = TcpListener::from_std(door).expect("it is not blocking");
+            while let Ok((client, _)) = door.accept().await {
+                let mut is_open = is_open.clone();
+                let own = own.clone();
+                tokio::spawn(async move {
+                    if *is_open.borrow() {
+                        tokio::select! {
+                            _ = join(client, &own) => {}
+                            _ = is_open.wait_for(|open| !open) => {}
+                        }
+                    }
+                });
+            }
+        });
+        Self { address, open }
+    }
+
+    pub fn cut(&self) {
+        self.open.send_replace(false);
+    }
+
+    pub fn mend(&self) {
+        self.open.send_replace(true);
+    }
 }
 
 /// Makes an account on the homeserver, whose name starts with `name`.
@@ -100,21 +187,21 @@ impl Person {
     }
 
     pub async fn sign_in(name: String) -> Self {
-        let files = tempfile::tempdir().expect("a folder");
-        let port = RealPort::new(RealPortConfig {
+        Self::sign_in_through(name, HOMESERVER).await
+    }
+
+    /// Sign in where `address` leads, which is the homeserver itself or a [`Link`] to it.
+    pub async fn sign_in_through(name: String, address: &str) -> Self {
+        let device = Device {
             secrets: Arc::new(FakeSecretStore::default()),
-            store: files.path().join("store"),
-            proxy: ProxySettings::kept_in(Arc::new(MemoryStorage::default()), None),
-            device_name: "Photon".to_owned(),
-            session_file: Some(SessionMetaFile::new(files.path().join("session.json"))),
-        })
-        .expect("the port");
-        let (core, entry) = Core::new(port);
+            files: tempfile::tempdir().expect("a folder"),
+        };
+        let (core, entry) = Core::new(device.port());
         let SessionSlot::SignedOut(entry) = core.restore(entry).await else {
             panic!("a new device has a session");
         };
         let request = PasswordSignIn {
-            homeserver: format!("http://{HOMESERVER}"),
+            homeserver: format!("http://{address}"),
             username: name.clone(),
             password: Password::new(PASSWORD.to_owned()),
         };
@@ -122,13 +209,30 @@ impl Person {
             .sign_in_password(entry, request)
             .await
             .unwrap_or_else(|failed| panic!("not signed in: {}", failed.failure));
+        Self::begin(name, core, session, device).await
+    }
+
+    async fn begin(
+        name: String,
+        core: Core<RealPort>,
+        session: Session<SignedIn>,
+        device: Device,
+    ) -> Self {
         core.start_room_list(&session).await.expect("the room list");
         Self {
             user: session.user().user_id.clone(),
             name,
             core,
             session,
-            _files: files,
+            device,
+        }
+    }
+
+    /// Close the app. What it still does ends only with the runtime it runs on.
+    pub fn closes(self) -> Closed {
+        Closed {
+            name: self.name,
+            device: self.device,
         }
     }
 
@@ -354,6 +458,36 @@ impl Person {
             .cloned()
             .collect()
     }
+}
+
+/// Carry what `client` and the homeserver say. The homeserver says where it is, which must stay
+/// `own`, or the client would go around the link.
+async fn join(client: tokio::net::TcpStream, own: &str) -> std::io::Result<()> {
+    let server = tokio::net::TcpStream::connect(HOMESERVER).await?;
+    let (mut from_client, mut to_client) = client.into_split();
+    let (mut from_server, mut to_server) = server.into_split();
+    let there = async {
+        tokio::io::copy(&mut from_client, &mut to_server)
+            .await
+            .map(drop)
+    };
+    let back = async {
+        let mut part = vec![0; 64 * 1024];
+        loop {
+            let length = from_server.read(&mut part).await?;
+            let Some(said) = part.get_mut(..length).filter(|said| !said.is_empty()) else {
+                return Ok(());
+            };
+            for at in 0..said.len() {
+                let word = said.get_mut(at..at.saturating_add(own.len()));
+                if let Some(word) = word.filter(|word| **word == *HOMESERVER.as_bytes()) {
+                    word.copy_from_slice(own.as_bytes());
+                }
+            }
+            to_client.write_all(said).await?;
+        }
+    };
+    tokio::try_join!(there, back).map(drop)
 }
 
 pub fn plan(name: &str, privacy: RoomPrivacy, invite: &[&Person]) -> NewRoom {
