@@ -72,14 +72,14 @@ pub fn rows(index: Result<&IndexState, &ClientPortError>) -> Vec<Row> {
     match index {
         Ok(state) => {
             let reach = if state.history_read {
-                "Finds what was said in about the last three months, and anything older you \
-                 have scrolled back to."
+                "Finds what was said in about the last three months, and anything older that \
+                 is on this device."
             } else {
                 "Finds what you have read on this device. Older messages, back to about three \
                  months, are added while Photon runs."
             };
             vec![
-                Row::value(INDEX_ROW, "Kept on this device", size(state.bytes))
+                Row::value(INDEX_ROW, "Search index", size(state.bytes))
                     .hint(format!(
                         "{reach} It is encrypted, never leaves this device, and goes when you \
                          sign out."
