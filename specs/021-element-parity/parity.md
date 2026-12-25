@@ -64,7 +64,7 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 | R4 | Join by address or link, browse public rooms, see a space’s other rooms | Links open only rooms you’re in | M | 1 | 015 US4 | – |
 | R5 | Right-click a room: favourite, low priority, mark read or unread, leave | None | M | 2 | 015 US8, US16 | – |
 | R6 | Filter by unread, people, favourites or mentions; sections and sorting | One list per space | M | 2 | 015 US16; S11 (filters) | – |
-| R7 | Notifications per room, account defaults, keywords | One desktop on/off switch | M | 2 | 015 US8 | – |
+| R7 | Notifications per room, account defaults, keywords | One desktop on/off switch | M | 2 | 015 US8 | done (#1100, #1119, #1244, #1248, #1254, #1261) |
 | R8 | Remove, ban and unban people; change their role | Moderators can delete messages only | M | 2 | 015 US13 | – |
 | R9 | Ignore someone, block invites, hide media from strangers | None | M | 2 | S9 | – |
 | R10 | Full room settings: who can join, history, addresses, permissions | None | L | 3 | S10 | – |
@@ -76,25 +76,25 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 
 | # | Missing in Photon | Photon on 2026-12-22 | Size | Phase | Spec | Status |
 |---|---|---|---|---|---|---|
-| A1 | See, rename, verify and sign out your sessions | None | M | 2 | 015 US9 | – |
-| A2 | Change your profile picture | Name, status, pronouns, about and time zone can be changed | S | 2 | 015 US9 | – |
-| A3 | Reset your identity, change the recovery key, export keys | Set up and restore recovery only | M | 2 | S12 | – |
-| A4 | Warn when someone’s identity changes | None | S | 2 | S6 | – |
-| A5 | Find the server from a user ID; show only its sign-in methods; sign-up link | Asks for the server and shows both methods | M | 2 | 015 US15 | – |
-| A6 | Sign in or link a device by QR code | None | M | 3 | 015 US15 | – |
-| A7 | Links to the server’s page for password, email and closing the account | None | S | 3 | S12 | – |
+| A1 | See, rename, verify and sign out your sessions | None | M | 2 | 015 US9 | done (#1112, #1277, #1284) |
+| A2 | Change your profile picture | Name, status, pronouns, about and time zone can be changed | S | 2 | 015 US9 | done (#1165) |
+| A3 | Reset your identity, change the recovery key, export keys | Set up and restore recovery only | M | 2 | S12 | done (#1150, #1160, #1299, #1300, #1306) |
+| A4 | Warn when someone’s identity changes | None | S | 2 | S6 | done (#1140) |
+| A5 | Find the server from a user ID; show only its sign-in methods; sign-up link | Asks for the server and shows both methods | M | 2 | 015 US15 | done (#1166, #1326, #1348) |
+| A6 | Sign in or link a device by QR code | None | M | 3 | 015 US15 | done (#1288, #1422) |
+| A7 | Links to the server’s page for password, email and closing the account | None | S | 3 | S12 | done (#1253) |
 
 ## The app
 
 | # | Missing in Photon | Photon on 2026-12-22 | Size | Phase | Spec | Status |
 |---|---|---|---|---|---|---|
-| D1 | Text size | Fixed | S | 2 | 015 US10 | – |
-| D2 | Light, high-contrast and compact looks | Dark only | M | 3 | 015 US17; S14 (light, compact) | – |
+| D1 | Text size | Fixed | S | 2 | 015 US10 | done (#1109) |
+| D2 | Light, high-contrast and compact looks | Dark only | M | 3 | 015 US17; S14 (light, compact) | part (#1182 compact, #1274 accent colour) |
 | D3 | Screen reader support | None | L | 3 | 015 US10 | – |
-| D4 | Tray icon, start at login, unread count on the taskbar | None | M | 3 | 015 US8; S13 (tray, login) | – |
-| D5 | Open Matrix links from other apps, automatic updates, spell check | None | M | 3 | S13 | – |
+| D4 | Tray icon, start at login, unread count on the taskbar | None | M | 3 | 015 US8; S13 (tray, login) | part (#1148 login, #1180 tray) |
+| D5 | Open Matrix links from other apps, automatic updates, spell check | None | M | 3 | S13 | part (#1161 and #1386 links, #1196 spell check) |
 | D6 | Other languages | English only | L | 3 | 015 US17 | – |
-| D7 | Time format, and hiding joins and leaves | Fixed; joins are folded together | S | 3 | S14 | – |
+| D7 | Time format, and hiding joins and leaves | Fixed; joins are folded together | S | 3 | S14 | done (#1098, #1125, #1285) |
 
 ## Left out
 

@@ -33,6 +33,7 @@ const BACKGROUND: &str = "background";
 const PATH: &str = "path";
 const KEEP_OTHERS: &str = "keep_others";
 const BRIGHTEN: &str = "brighten";
+const SOFTEN: &str = "soften";
 const SKIP_VIRTUAL: &str = "skip_virtual";
 
 /// The colour a removed background becomes unless the person picks another: a dark neutral
@@ -70,6 +71,7 @@ struct SavedCamera {
     cpu_only: bool,
     keep_others: bool,
     brighten: bool,
+    soften: bool,
     skip_virtual_cameras: bool,
     effects_anyway_on: Vec<String>,
 }
@@ -98,6 +100,7 @@ impl From<&CameraEffectPrefs> for SavedCamera {
             cpu_only: prefs.path == EffectPath::Cpu,
             keep_others: prefs.keep_others,
             brighten: prefs.brighten,
+            soften: prefs.soften,
             skip_virtual_cameras: prefs.skip_virtual_cameras,
             effects_anyway_on: prefs
                 .effects_anyway_on
@@ -161,6 +164,7 @@ impl SavedCamera {
             },
             keep_others: self.keep_others,
             brighten: self.brighten,
+            soften: self.soften,
             skip_virtual_cameras: self.skip_virtual_cameras,
             effects_anyway_on,
         }
@@ -254,6 +258,11 @@ pub fn rows(vm: &CameraEffectVm) -> Vec<Row> {
         .hint("Lifts the shadows as far as the room needs. Uses a little more battery."),
     );
     rows.push(
+        Row::toggle(SOFTEN, "Soft focus", prefs.soften).hint(
+            "Smooths skin a little and keeps eyes, hair and edges sharp. Uses a little more battery.",
+        ),
+    );
+    rows.push(
         Row::choice(
             PATH,
             "Run effects on",
@@ -291,6 +300,7 @@ fn camera_edit(vm: &CameraEffectVm, row: &str, edit: &Edit) -> Option<CameraEffe
         (PATH, Edit::Choose(1)) => Some(CameraEffectEdit::Path(EffectPath::Cpu)),
         (KEEP_OTHERS, Edit::Toggle(on)) => Some(CameraEffectEdit::KeepOthers(*on)),
         (BRIGHTEN, Edit::Toggle(on)) => Some(CameraEffectEdit::Brighten(*on)),
+        (SOFTEN, Edit::Toggle(on)) => Some(CameraEffectEdit::Soften(*on)),
         (SKIP_VIRTUAL, Edit::Toggle(on)) => Some(CameraEffectEdit::SkipVirtualCameras(*on)),
         _ => None,
     }
@@ -378,6 +388,7 @@ impl CameraPage {
             InFront::Nearest
         });
         self.control.set_brighten(vm.prefs.brighten);
+        self.control.set_soften(vm.prefs.soften);
         self.control.set(self.backdrop(&vm.in_effect));
     }
 
@@ -514,6 +525,7 @@ mod tests {
                 .apply(CameraEffectEdit::Path(EffectPath::Cpu))
                 .apply(CameraEffectEdit::KeepOthers(true))
                 .apply(CameraEffectEdit::Brighten(true))
+                .apply(CameraEffectEdit::Soften(true))
                 .apply(CameraEffectEdit::SkipVirtualCameras(false))
                 .apply(CameraEffectEdit::EffectsAnyway {
                     camera: "obs".into(),
@@ -566,6 +578,17 @@ mod tests {
         assert!(page.control().brightens());
         assert_eq!(page.control().backdrop(), None, "the background is its own");
         assert!(CameraPage::new(settings).control().brightens());
+    }
+
+    #[test]
+    fn skin_is_softened_once_the_page_says_so_and_in_the_next_run() {
+        let settings = Arc::new(SettingsService::in_memory(|| {}));
+        let page = CameraPage::new(Arc::clone(&settings));
+        assert!(!page.control().softens());
+        assert_eq!(page.edit(SOFTEN, &Edit::Toggle(true)), Ok(()));
+        assert!(page.control().softens());
+        assert!(!page.control().brightens(), "each has its own switch");
+        assert!(CameraPage::new(settings).control().softens());
     }
 
     #[test]

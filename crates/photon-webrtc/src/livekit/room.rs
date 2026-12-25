@@ -29,10 +29,11 @@ use photon_types::{
 
 use crate::e2ee_io::EncryptionPolicy;
 use crate::engine::IoCommand;
-use crate::livekit::inbound::{InboundAudio, InboundVideo};
+use crate::livekit::inbound::{Heard, InboundAudio, InboundVideo};
 use crate::livekit::roster::{Change, Roster};
 use crate::livekit::signaling::{SignalClient, SignalSender};
 use crate::livekit::transport::{Transport, TransportCommand, TransportEvent};
+use crate::livekit::trust::SfuTrust;
 use crate::livekit::video_router::{RemoteVideoRouter, Stream};
 use crate::peer_connection::PcEvent;
 
@@ -604,10 +605,27 @@ impl LiveKitRoom {
     ///
     /// Returns `Err` if the signaling connection fails, the `JoinResponse` is
     /// never received (or times out), or the transport cannot be created.
+    pub async fn connect(
+        sfu_url: &str,
+        token: &str,
+        correlation_id: CorrelationId,
+        e2ee: EncryptionPolicy,
+        decoders: Arc<dyn RemoteDecoders>,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<RoomEvent>), crate::error::WebRtcError> {
+        let trust = SfuTrust::default();
+        Self::connect_trusting(&trust, sfu_url, token, correlation_id, e2ee, decoders).await
+    }
+
+    /// [`Self::connect`] to an SFU whose certificate comes from one of `trust`'s authorities.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::connect`].
     // Structured connect-attempt/failure logging at each fallible step, plus session
     // span setup, adds lines without adding branching complexity worth splitting out.
     #[allow(clippy::too_many_lines)]
-    pub async fn connect(
+    pub async fn connect_trusting(
+        trust: &SfuTrust,
         sfu_url: &str,
         token: &str,
         correlation_id: CorrelationId,
@@ -623,7 +641,8 @@ impl LiveKitRoom {
         // freshly-constructed `SignalClient` that nothing else could have touched. That
         // was an invariant, not a possible failure, and is now expressed by the type
         // signature instead of a branch that could never be taken.
-        let (signal_client, mut signal_rx) = match SignalClient::connect(sfu_url, token).await {
+        let (signal_client, mut signal_rx) = match SignalClient::connect(sfu_url, token, trust).await
+        {
             Ok(v) => v,
             Err(e) => {
                 tracing::error!(reason = %e, "signaling connect failed");
@@ -1110,6 +1129,12 @@ impl LiveKitRoom {
     #[must_use]
     pub fn publisher_connection(&self) -> crate::peer_connection::PeerConnectionHandle {
         Arc::clone(&self.transport.publisher)
+    }
+
+    /// The connection the others' tracks arrive on, for asking how they arrive.
+    #[must_use]
+    pub fn subscriber_connection(&self) -> crate::peer_connection::PeerConnectionHandle {
+        Arc::clone(&self.transport.subscriber)
     }
 
     /// Where the SFU's keyframe asks (PLI/FIR) for our published video land.
@@ -1829,8 +1854,7 @@ fn process_transport_events(
                     || video_router.stream_of(&mid),
                     &opus_data,
                     player.sink(),
-                    video_router.evens_loudness(&mid),
-                    video_router.audio_gain(&mid),
+                    Heard::of(&mid, video_router),
                 );
                 video_router.count_inbound(&mid, false, decoded);
                 count_decoded_audio(diagnostics, &mid, decoded);

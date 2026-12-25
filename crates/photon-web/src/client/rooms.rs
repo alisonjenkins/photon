@@ -5,9 +5,12 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::{SpaceChildEdit, SpaceChildren};
 use super::*;
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
+use photon_client::AddressChange;
+use photon_client::AddressEdit;
 use photon_client::FoundRoom;
 use photon_client::Invited;
 use photon_client::ChatPart;
@@ -15,6 +18,7 @@ use photon_client::Pins;
 use photon_client::MemberPowers;
 use photon_client::Moderation;
 use photon_client::NewRoom;
+use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomFilesPart;
@@ -37,6 +41,25 @@ impl RoomsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
         self.forward("Reading the room's members", move |port| {
             port.room_members(room_id)
+        })
+    }
+
+    fn room_addresses(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomAddresses, ClientPortError>> {
+        self.forward("Reading the room's addresses", move |port| {
+            port.room_addresses(room_id)
+        })
+    }
+
+    fn change_addresses(
+        &self,
+        room_id: String,
+        edit: AddressEdit,
+    ) -> BoxFuture<'static, Result<AddressChange, ClientPortError>> {
+        self.forward("Changing the room's addresses", move |port| {
+            port.change_addresses(room_id, edit)
         })
     }
 
@@ -64,6 +87,15 @@ impl RoomsPort for WebClientPort {
     ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
         self.forward("Reading who is banned", move |port| {
             port.banned_members(room_id)
+        })
+    }
+
+    fn room_bots(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.forward("Reading which members are bots", move |port| {
+            port.room_bots(room_id)
         })
     }
 
@@ -268,6 +300,25 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn space_children(
+        &self,
+        space_id: String,
+    ) -> BoxFuture<'static, Result<SpaceChildren, ClientPortError>> {
+        self.forward("Reading the rooms of the space", move |port| {
+            port.space_children(space_id)
+        })
+    }
+
+    fn edit_space_child(
+        &self,
+        space_id: String,
+        edit: SpaceChildEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Changing the rooms of the space", move |port| {
+            port.edit_space_child(space_id, edit)
+        })
+    }
+
     fn space_rooms(
         &self,
         space_id: String,
@@ -341,6 +392,16 @@ impl RoomsPort for WebClientPort {
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Marking the room unread", move |port| {
             port.mark_room_unread(room_id)
+        })
+    }
+
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Marking the room unread", move |port| {
+            port.mark_unread_from(room_id, event_id)
         })
     }
 

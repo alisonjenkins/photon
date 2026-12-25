@@ -33,6 +33,8 @@ pub enum RoomMenuMsg {
     CopyLink(RoomId),
     /// Close its room, which is the open one.
     CloseRoom,
+    /// Mark the open room read, whichever room the menu is for.
+    MarkOpenRead,
     /// Mark its room read.
     MarkRead,
     /// Mark its room unread.

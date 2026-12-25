@@ -13,6 +13,7 @@ use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm, Sso
 use crate::focusable_button::FocusableButton;
 use crate::focusable_button::focusable_button;
 use crate::look;
+use crate::phone_sign_in::{PhoneSignInArea, PhoneSignInMsg};
 use crate::shell::Message;
 
 /// The field for the user ID or server, which takes focus when another server is wanted.
@@ -54,6 +55,8 @@ pub struct SignInArea {
     password: Password,
     /// A single sign-on is waiting on the user's browser.
     sso_waiting: bool,
+    /// The sign-in with a phone, which stands in for the form while it runs.
+    pub(crate) phone: PhoneSignInArea,
 }
 
 impl Default for SignInArea {
@@ -65,6 +68,7 @@ impl Default for SignInArea {
             username: String::new(),
             password: Password::new(String::new()),
             sso_waiting: false,
+            phone: PhoneSignInArea::default(),
         }
     }
 }
@@ -111,7 +115,8 @@ impl SignInArea {
     }
 
     /// The address to sign in at: the found homeserver's, else as typed.
-    fn address(&self) -> String {
+    #[must_use]
+    pub fn address(&self) -> String {
         self.server.found().map_or_else(
             || self.homeserver.trim().to_owned(),
             |found| found.homeserver.to_string(),
@@ -155,8 +160,13 @@ impl SignInArea {
 
     /// The sign-in form, or what it is waiting on; nothing once signed in, so the window
     /// gives no line to it then. Who is signed in shows on Settings › Account.
+    ///
+    /// `instead` is shown below the form: what one can do instead of signing in.
     #[must_use]
-    pub fn view(&self) -> Option<Element<'_, Message>> {
+    pub fn view<'a>(&'a self, instead: Option<Element<'a, Message>>) -> Option<Element<'a, Message>> {
+        if let Some(card) = self.phone.card() {
+            return Some(card);
+        }
         if self.sso_waiting {
             return Some(
                 column![
@@ -171,13 +181,17 @@ impl SignInArea {
             SessionState::SignedIn => return None,
             SessionState::SigningIn => text("Signing in…").boxed(),
             SessionState::SigningOut => text("Signing out…").boxed(),
-            SessionState::SignedOut => self.form(None),
-            SessionState::Failed(failure) => self.form(Some(failure.to_string())),
+            SessionState::SignedOut => self.form(None, instead),
+            SessionState::Failed(failure) => self.form(Some(failure.to_string()), instead),
         })
     }
 
     /// The form: which server first, then the ways it offers to sign in.
-    fn form(&self, failure: Option<String>) -> Element<'_, Message> {
+    fn form<'a>(
+        &'a self,
+        failure: Option<String>,
+        instead: Option<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
         let lines = self
             .server
             .found()
@@ -187,6 +201,9 @@ impl SignInArea {
             .width(Fit.max(360));
         if let Some(failure) = failure {
             form = form.push(text(failure).color(look::DANGER).boxed());
+        }
+        if let Some(instead) = instead {
+            form = form.push(instead);
         }
         container(container(form).padding(24).style(look::raised))
             .center_x(iced::Fill)
@@ -254,6 +271,16 @@ impl SignInArea {
             } else {
                 button.style(look::primary).boxed()
             });
+        }
+        if found.phone {
+            lines.push(
+                wide(
+                    "Sign in with a phone",
+                    Message::PhoneSignIn(PhoneSignInMsg::Start),
+                )
+                .style(look::secondary)
+                .boxed(),
+            );
         }
         if found.sign_up {
             lines.push(

@@ -5,10 +5,13 @@
     reason = "a feature trait shares the plain types and imports of the port module"
 )]
 
+use photon_client::{SpaceChildEdit, SpaceChildren};
 use photon_platform::BoxFuture;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
+use photon_client::AddressChange;
+use photon_client::AddressEdit;
 use photon_client::FoundRoom;
 use photon_client::Invited;
 use photon_client::ChatPart;
@@ -17,6 +20,7 @@ use photon_client::MemberPowers;
 use photon_client::Moderation;
 use photon_client::Reacted;
 use photon_client::Removed;
+use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
 use photon_client::RoomFilesPart;
@@ -188,6 +192,33 @@ pub trait RoomsPort {
         })
     }
 
+    /// What the space `space_id` holds, in its order.
+    fn space_children(
+        &self,
+        space_id: String,
+    ) -> BoxFuture<'static, Result<SpaceChildren, ClientPortError>> {
+        drop(space_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the rooms of a space",
+            })
+        })
+    }
+
+    /// Make `edit` to what the space `space_id` holds.
+    fn edit_space_child(
+        &self,
+        space_id: String,
+        edit: SpaceChildEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((space_id, edit));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing the rooms of a space",
+            })
+        })
+    }
+
     /// The rooms directly in the space `space_id`: the page `since` names, or the first.
     fn space_rooms(
         &self,
@@ -314,6 +345,19 @@ pub trait RoomsPort {
         })
     }
 
+    /// The user ids of the bots that keep the room `room_id` going.
+    fn room_bots(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading which members are bots",
+            })
+        })
+    }
+
     /// Do `moderation` to `user_id` in the room `room_id`.
     fn moderate(
         &self,
@@ -325,6 +369,33 @@ pub trait RoomsPort {
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Changing their place in the room",
+            })
+        })
+    }
+
+    /// The addresses of the room `room_id`.
+    fn room_addresses(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomAddresses, ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading the room's addresses",
+            })
+        })
+    }
+
+    /// Change the addresses of the room `room_id`.
+    fn change_addresses(
+        &self,
+        room_id: String,
+        edit: AddressEdit,
+    ) -> BoxFuture<'static, Result<AddressChange, ClientPortError>> {
+        drop((room_id, edit));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Changing the room's addresses",
             })
         })
     }
@@ -522,6 +593,21 @@ pub trait RoomsPort {
         })
     }
 
+    /// Mark `room_id` unread from its event `event_id` on. While the mark stands, opening the
+    /// room yields it as [`TimelineUpdate::unread_from`].
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, event_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Marking a room unread",
+            })
+        })
+    }
+
     /// Give `room_id` the tag `tag`, in place of the one it has.
     fn set_room_tag(
         &self,
@@ -656,6 +742,21 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).public_rooms(query, since)
     }
 
+    fn space_children(
+        &self,
+        space_id: String,
+    ) -> BoxFuture<'static, Result<SpaceChildren, ClientPortError>> {
+        (**self).space_children(space_id)
+    }
+
+    fn edit_space_child(
+        &self,
+        space_id: String,
+        edit: SpaceChildEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).edit_space_child(space_id, edit)
+    }
+
     fn space_rooms(
         &self,
         space_id: String,
@@ -714,6 +815,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn mark_room_unread(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).mark_room_unread(room_id)
+    }
+
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_unread_from(room_id, event_id)
     }
 
     fn set_room_tag(
@@ -811,6 +920,21 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).change_account_notify(change)
     }
 
+    fn room_addresses(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomAddresses, ClientPortError>> {
+        (**self).room_addresses(room_id)
+    }
+
+    fn change_addresses(
+        &self,
+        room_id: String,
+        edit: AddressEdit,
+    ) -> BoxFuture<'static, Result<AddressChange, ClientPortError>> {
+        (**self).change_addresses(room_id, edit)
+    }
+
     fn edit_room(
         &self,
         room_id: String,
@@ -832,6 +956,13 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         room_id: String,
     ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
         (**self).banned_members(room_id)
+    }
+
+    fn room_bots(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        (**self).room_bots(room_id)
     }
 
     fn invited_members(

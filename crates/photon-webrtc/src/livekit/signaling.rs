@@ -11,13 +11,15 @@ use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_with_config};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use tracing::Instrument;
 use url::Url;
 
 use livekit_protocol::signal_request;
 use livekit_protocol::signal_response;
 use livekit_protocol::{SignalRequest, SignalResponse};
+
+use super::trust::SfuTrust;
 
 #[derive(Error, Debug)]
 pub enum SignalError {
@@ -147,11 +149,18 @@ impl SignalClient {
     pub async fn connect(
         sfu_url: &str,
         token: &str,
+        trust: &SfuTrust,
     ) -> Result<(Self, SignalReceiver), SignalError> {
         let ws_url = build_ws_url(sfu_url, token)?;
         tracing::info!(url = %redact_token(&ws_url), "connect attempt started");
 
-        let (ws_stream, _resp) = match connect_async_with_config(&ws_url, Some(limits()), false).await {
+        let connecting = tokio_tungstenite::connect_async_tls_with_config(
+            &ws_url,
+            Some(limits()),
+            false,
+            trust.connector(),
+        );
+        let (ws_stream, _resp) = match connecting.await {
             Ok(v) => v,
             Err(e) => {
                 tracing::error!(reason = %e, "signaling connect failed");
@@ -428,6 +437,7 @@ async fn ws_reader_loop(
 // otherwise exists to keep them out of the paths users actually run.
 #[allow(clippy::expect_used, clippy::panic, clippy::arithmetic_side_effects)]
 mod tests {
+    use crate::livekit::trust::SfuTrust;
     use super::{SignalClient, SignalError, SignalRequest, build_ws_url, redact_token};
     use livekit_protocol::{SignalResponse, signal_request, signal_response};
     use prost::Message as _;
@@ -566,7 +576,7 @@ mod tests {
             }
             std::future::pending::<()>().await;
         });
-        SignalClient::connect(&format!("ws://{at}"), "tok")
+        SignalClient::connect(&format!("ws://{at}"), "tok", &SfuTrust::default())
             .await
             .expect("connected")
     }
@@ -649,7 +659,7 @@ mod tests {
         // `SignalClient` deliberately has no `Debug` impl (it owns live channels and a
         // task handle, not inspectable state), so `expect_err`/`unwrap_err` cannot be
         // used here; match out the `Err` directly instead.
-        let Err(err) = SignalClient::connect("http://127.0.0.1:0", "tok").await else {
+        let Err(err) = SignalClient::connect("http://127.0.0.1:0", "tok", &SfuTrust::default()).await else {
             panic!("nothing is listening on port 0");
         };
         match err {
@@ -688,7 +698,8 @@ mod tests {
             }
         });
 
-        let Err(err) = SignalClient::connect(&format!("https://{addr}"), "tok").await else {
+        let url = format!("https://{addr}");
+        let Err(err) = SignalClient::connect(&url, "tok", &SfuTrust::default()).await else {
             panic!("a garbage TLS peer must not complete a handshake");
         };
         let SignalError::Handshake(source) = err else {

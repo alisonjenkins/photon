@@ -12,9 +12,13 @@ use photon_api::calls::{
 };
 use photon_api::contract::calls::{CallSubject, calls_contract};
 use photon_api::contract::share::{ShareSubject, share_contract};
+use photon_api::frames::FrameTarget;
 use photon_api::ringing::CallKind;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::share::{RemoteShareVm, ShareApi};
+use photon_api::share::ShareSoundVm;
+use photon_api::share_cut::SharePart;
+use photon_api::share_zoom::Point;
 use photon_api::{Observable, RoomId, UserId, Volume};
 use photon_core::call::state::CallError;
 use photon_core::{
@@ -65,6 +69,10 @@ impl CallApi for Fake {
         self.core.set_microphone_muted(call, muted);
     }
 
+    fn set_call_topic(&self, call: &Call<Joined>, topic: &str) {
+        self.core.set_call_topic(call, topic);
+    }
+
     fn set_camera_on(&self, call: &Call<Joined>, on: bool) {
         self.core.set_camera_on(call, on);
     }
@@ -98,6 +106,15 @@ impl CallApi for Fake {
         self.core.show_frames(sink);
     }
 
+    fn retry_paused(
+        &self,
+        call: &Call<Joined>,
+        user: &UserId,
+        track: photon_api::calls::UnsupportedTrack,
+    ) {
+        self.core.retry_paused(call, user, track);
+    }
+
     fn show_tile_sights(
         &self,
         sights: &[(
@@ -107,6 +124,10 @@ impl CallApi for Fake {
     ) {
         self.core.show_tile_sights(sights);
     }
+
+    fn place_voices(&self, places: &[(photon_api::UserId, f32)]) {
+        self.core.place_voices(places);
+    }
 }
 
 impl ShareApi for Fake {
@@ -114,8 +135,32 @@ impl ShareApi for Fake {
         self.core.start_screen_share(call);
     }
 
+    fn start_part_share(&self, call: &Call<Joined>) {
+        self.core.start_part_share(call);
+    }
+
+    fn choose_share_part(&self, call: &Call<Joined>, choosing: bool) {
+        self.core.choose_share_part(call, choosing);
+    }
+
+    fn send_share_part(&self, call: &Call<Joined>, part: Option<SharePart>) {
+        self.core.send_share_part(call, part);
+    }
+
     fn start_stream_share(&self, call: &Call<Joined>) {
         self.core.start_stream_share(call);
+    }
+
+    fn list_share_sounds(&self, call: &Call<Joined>) {
+        self.core.list_share_sounds(call);
+    }
+
+    fn share_sound(&self, call: &Call<Joined>, sound: &ShareSoundVm) {
+        self.core.share_sound(call, sound);
+    }
+
+    fn mark_share(&self, call: &Call<Joined>, on: &FrameTarget, line: &[Point]) {
+        self.core.mark_share(call, on, line);
     }
 
     fn stop_share(&self, call: &Call<Joined>) {
@@ -308,7 +353,8 @@ fn another_persons_share_is_offered_and_watched_only_when_chosen() {
         *core.call().snapshot().remote_shares,
         [RemoteShareVm {
             user: bob.clone(),
-            watching: false
+            watching: false,
+            sound_only: false,
         }]
     );
 
@@ -318,7 +364,8 @@ fn another_persons_share_is_offered_and_watched_only_when_chosen() {
         *core.call().snapshot().remote_shares,
         [RemoteShareVm {
             user: bob,
-            watching: true
+            watching: true,
+            sound_only: false,
         }]
     );
 

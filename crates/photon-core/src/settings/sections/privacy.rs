@@ -1,8 +1,10 @@
-//! The privacy page: what other people learn about this account, and who may reach it.
+//! The privacy page: what other people learn about this account, who may reach it, and who at
+//! this computer may read along.
 //!
 //! Who is ignored is kept by the homeserver, so its button asks the frontend to open a card
-//! that talks to it.
+//! that talks to it. The rows of the lock are [`crate::app_lock`]'s, shown below it.
 
+use photon_api::app_lock::PinChange;
 use photon_api::events::Surface;
 use photon_api::settings::Edit;
 use photon_api::settings::PageInfo;
@@ -26,10 +28,26 @@ pub const PAGE: PageInfo = PageInfo {
 /// The button that opens the card of ignored people.
 pub const OPEN_IGNORED: &str = "open-ignored";
 
+/// The row about the PIN, and its buttons.
+pub const PIN: &str = "pin";
+pub const SET_PIN: &str = "set-pin";
+pub const CHANGE_PIN: &str = "change-pin";
+pub const REMOVE_PIN: &str = "remove-pin";
+/// The row that says when Photon locks by itself.
+pub const LOCK_AFTER: &str = "lock-after";
+/// The row, and its button, that locks at once.
+pub const LOCK_NOW: &str = "lock-now";
+
 /// The surface a button of this page opens; `None` for an id that is not one of its buttons.
 #[must_use]
 pub fn surface_of(action: &str) -> Option<Surface> {
-    (action == OPEN_IGNORED).then_some(Surface::IgnoredPeople)
+    match action {
+        OPEN_IGNORED => Some(Surface::IgnoredPeople),
+        SET_PIN => Some(Surface::Pin(PinChange::Set)),
+        CHANGE_PIN => Some(Surface::Pin(PinChange::Replace)),
+        REMOVE_PIN => Some(Surface::Pin(PinChange::TurnOff)),
+        _ => None,
+    }
 }
 
 /// The switch that refuses every invite.
@@ -59,6 +77,10 @@ pub fn more_rows(invites: &InviteBlock) -> Vec<Row> {
 pub struct PrivacyPrefs {
     /// Other people see how far this account has read.
     pub read_receipts: bool,
+    /// Links in messages show what they lead to.
+    pub link_previews: bool,
+    /// So do links in encrypted rooms, which tells the homeserver of them.
+    pub link_previews_encrypted: bool,
     /// Photos and videos go without the place, time and device they were made with.
     pub strip_photo_details: bool,
 }
@@ -67,6 +89,8 @@ impl Default for PrivacyPrefs {
     fn default() -> Self {
         Self {
             read_receipts: true,
+            link_previews: true,
+            link_previews_encrypted: false,
             strip_photo_details: true,
         }
     }
@@ -90,6 +114,19 @@ impl SettingsPage for PrivacyPrefs {
                 "When off, only your homeserver knows, so your own devices still agree on what \
                  is unread. You still see what others have read.",
             ),
+            Row::toggle("link_previews", "Show previews of links", self.link_previews).hint(
+                "Your homeserver reads the page and sends its title and picture, so the site \
+                 does not learn about you.",
+            ),
+            Row::toggle(
+                "link_previews_encrypted",
+                "Show them in encrypted rooms too",
+                self.link_previews_encrypted,
+            )
+            .hint(
+                "Your homeserver cannot read encrypted messages. With this on, it learns which \
+                 links are in them.",
+            ),
             Row::toggle(
                 "strip_photo_details",
                 "Remove location from photos and videos",
@@ -108,6 +145,10 @@ impl SettingsPage for PrivacyPrefs {
     fn apply(&mut self, row: &str, edit: &Edit) -> Applied {
         match (row, edit) {
             ("read_receipts", Edit::Toggle(on)) => Applied::of(&mut self.read_receipts, *on),
+            ("link_previews", Edit::Toggle(on)) => Applied::of(&mut self.link_previews, *on),
+            ("link_previews_encrypted", Edit::Toggle(on)) => {
+                Applied::of(&mut self.link_previews_encrypted, *on)
+            }
             ("strip_photo_details", Edit::Toggle(on)) => {
                 Applied::of(&mut self.strip_photo_details, *on)
             }

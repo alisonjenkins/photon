@@ -16,6 +16,7 @@ use iced::widget::text;
 use photon_api::mark_all_read::MarkAllReadVm;
 use photon_api::navigation::NavVm;
 use photon_api::navigation::RoomFilter;
+use photon_api::navigation::RoomSection;
 use photon_api::navigation::RoomSort;
 
 use crate::focusable_button::focusable_button;
@@ -25,7 +26,7 @@ use crate::look;
 use crate::shell::Message;
 
 /// What the filter reacts to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FilterMsg {
     Open,
     Close,
@@ -33,11 +34,18 @@ pub enum FilterMsg {
     /// Hide the spaces rail, or show it again.
     HideSpaces(bool),
     Sort(RoomSort),
+    /// Show every favourite on Home and in each space, or only its own.
+    FavouritesEverywhere(bool),
+    /// Fold a section of the list away under its heading, or show it again.
+    Fold(RoomSection, bool),
     /// Mark every room listed read.
     MarkAllRead,
     /// The run that marks them ended.
     Marked,
 }
+
+/// The line that shows every favourite in every list, lit while it does.
+pub const FAVOURITES_EVERYWHERE: &str = "Favourites in every list";
 
 /// The line that marks every room listed read.
 pub const MARK_ALL_READ: &str = "Mark all as read";
@@ -118,6 +126,11 @@ fn menu<'a>(nav: &NavVm, marking: &MarkAllReadVm) -> Element<'a, Message> {
         .push(rule::horizontal(1).boxed())
         // Side by side, as the menu is no taller than the list it opens over.
         .push(row(orders).spacing(2).boxed())
+        .push(choice(
+            FAVOURITES_EVERYWHERE,
+            nav.favourites_everywhere,
+            FilterMsg::FavouritesEverywhere(!nav.favourites_everywhere),
+        ))
         .spacing(2);
     if marking.busy {
         lines = lines.push(note(MARKING.to_owned(), look::TEXT_3));

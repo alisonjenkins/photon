@@ -2,16 +2,55 @@
 
 use crate::Core;
 use crate::call::controls::CallControlRequest;
+use crate::call::controls::CutShare;
+use crate::call::share_marks;
 use crate::calls;
 use photon_api::UserId;
 use photon_api::calls::Call;
 use photon_api::calls::Joined;
+use photon_api::frames::FrameTarget;
 use photon_api::share::ShareApi;
+use photon_api::share::ShareSoundVm;
+use photon_api::share_cut::SharePart;
+use photon_api::share_zoom::Point;
 
 impl<P> ShareApi for Core<P> {
     #[tracing::instrument(name = "share.start_screen", skip_all)]
     fn start_screen_share(&self, _call: &Call<Joined>) {
         self.calls.send(CallControlRequest::StartScreenShare);
+    }
+
+    #[tracing::instrument(name = "share.list_sounds", skip_all)]
+    fn list_share_sounds(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::ListShareSounds);
+    }
+
+    #[tracing::instrument(name = "share.start_sound", skip_all)]
+    fn share_sound(&self, _call: &Call<Joined>, sound: &ShareSoundVm) {
+        let (_, detail) = self.calls.detail();
+        let Some(scope) = calls::share_sounds::scope_of(&detail.controls, sound) else {
+            tracing::warn!("the sound to share is not among those found");
+            return;
+        };
+        self.calls.send(CallControlRequest::StartSoundShare(scope));
+    }
+
+    #[tracing::instrument(name = "share.start_part", skip_all)]
+    fn start_part_share(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::CutShare(CutShare::Hold));
+        self.calls.send(CallControlRequest::StartScreenShare);
+    }
+
+    #[tracing::instrument(name = "share.choose_part", skip_all, fields(choosing = choosing))]
+    fn choose_share_part(&self, _call: &Call<Joined>, choosing: bool) {
+        self.calls
+            .send(CallControlRequest::CutShare(CutShare::Choose(choosing)));
+    }
+
+    #[tracing::instrument(name = "share.send_part", skip_all, fields(whole = part.is_none()))]
+    fn send_share_part(&self, _call: &Call<Joined>, part: Option<SharePart>) {
+        self.calls
+            .send(CallControlRequest::CutShare(CutShare::Send(part)));
     }
 
     #[tracing::instrument(name = "share.start_stream", skip_all)]
@@ -35,6 +74,14 @@ impl<P> ShareApi for Core<P> {
     #[tracing::instrument(name = "share.follow_active_tab", skip_all, fields(on = on))]
     fn set_follow_active_tab(&self, _call: &Call<Joined>, on: bool) {
         self.calls.send(CallControlRequest::SetFollowActiveTab(on));
+    }
+
+    #[tracing::instrument(name = "share.mark", skip_all, fields(points = line.len()))]
+    fn mark_share(&self, _call: &Call<Joined>, on: &FrameTarget, line: &[Point]) {
+        let (_, detail) = self.calls.detail();
+        if let Some(mark) = share_marks::drawn(&detail, on, line) {
+            self.calls.send(CallControlRequest::MarkShare(mark));
+        }
     }
 
     #[tracing::instrument(name = "share.pause", skip_all, fields(paused = paused))]

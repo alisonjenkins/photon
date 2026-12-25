@@ -16,7 +16,8 @@ use crate::asked::Asks;
 #[derive(Debug, Default)]
 pub(super) struct Outside {
     asks: Asks,
-    /// Opened once the user is signed in and their rooms are known. A later one replaces it.
+    /// Opened once the user is signed in and their rooms are known, and Photon is
+    /// not locked. A later one replaces it.
     link: Option<String>,
 }
 
@@ -42,6 +43,8 @@ impl<C: PhotonCore> Shell<C> {
         }
         let ready =
             matches!(self.session, Held::SignedIn(_)) && self.core.rooms().snapshot().loaded;
+        // Nothing opens behind the lock.
+        let ready = ready && !self.is_covered();
         match self.outside.link.take_if(|_| ready) {
             Some(link) => raised.chain(self.open_link_from_outside(&link)),
             None => raised,
@@ -53,18 +56,19 @@ impl<C: PhotonCore> Shell<C> {
     fn open_link_from_outside(&mut self, link: &str) -> Task<Message> {
         match self.core.classify_link(link) {
             Some(LinkGo::Room { .. } | LinkGo::Join(_) | LinkGo::Person(_)) => self.open_link(link),
-            Some(LinkGo::Outside(_)) | None => {
+            Some(LinkGo::Outside(_) | LinkGo::Write(_)) | None => {
                 self.notice = Some(LINK_REFUSED);
                 Task::none()
             }
         }
     }
 
-    /// Bring the window to the front. A Wayland window may not take the focus by itself, so the
-    /// desktop is asked to point it out too.
-    fn raise(&self) -> Task<Message> {
-        let Some(id) = self.gui.call.windows().main() else {
-            return Task::none();
+    /// Bring the window to the front, or open it again after it was closed to the tray. A
+    /// Wayland window may not take the focus by itself, so the desktop is asked to point it out
+    /// too.
+    fn raise(&mut self) -> Task<Message> {
+        let Some(id) = self.main_window() else {
+            return self.bring_back();
         };
         window::minimize(id, false)
             .chain(window::gain_focus(id))

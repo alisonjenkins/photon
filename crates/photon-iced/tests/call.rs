@@ -53,6 +53,19 @@ fn planes(picture: &Picture) -> Vec<(Vec<u8>, usize)> {
 }
 
 #[test]
+fn low_bandwidth_says_why_nobodys_camera_shows() {
+    let mut area = CallArea::default();
+    area.show_call(&CallVm {
+        cameras_held: true,
+        ..call(CallStatus::Connected)
+    });
+    assert!(shows(
+        &area,
+        "In the call. Low bandwidth is on, so other people's cameras are off."
+    ));
+}
+
+#[test]
 fn every_call_status_has_its_own_line() {
     let lines = [
         (CallStatus::Idle, "Not in a call."),
@@ -95,9 +108,11 @@ fn the_call_lists_who_is_in_it() {
     let mut area = CallArea::default();
     area.show_call(&CallVm {
         participants: Arc::from([ParticipantRow {
+            me: false,
             user: UserId::new("@bob:example.org"),
             speaking: true,
             microphone_muted: false,
+            deafened: false,
             music: false,
             connection: photon_api::calls::LinkQuality::Fine,
         }]),

@@ -13,13 +13,15 @@
 //! pipeline when a share ended.
 
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
+use photon_matrixrtc::share_mark::ShareMark;
 use photon_platform::call_media::{
     CallMediaBackend, CameraView, MediaWriter, ParticipantId, TrackKind, TransportStats,
 };
 use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
 use photon_platform::devices::{AudioDeviceError, AudioDevices, CameraBackend, CameraError};
-use photon_platform::{AudioScope, MaybeSend};
+use photon_platform::{AudioScope, MaybeSend, StreamActivity};
 use photon_types::MediaDevice;
+use photon_api::share_cut::{ShareCut, SharePart, ShareSends};
 use photon_api::strings::MessageId;
 use std::future::Future;
 use std::sync::Arc;
@@ -41,6 +43,8 @@ pub enum CallControlRequest {
     /// Hear nobody and mute the microphone, or hear everybody again and put the microphone
     /// back as it was.
     SetDeafened(bool),
+    /// Say what the call is about; empty takes it away.
+    SetTopic(String),
     SetCameraOn(bool),
     /// `None` is the system default input.
     ChangeMicrophone(Option<String>),
@@ -55,6 +59,14 @@ pub enum CallControlRequest {
     /// sends a picture. [`CallControlRequest::StopScreenShare`] stops the wait or the share.
     StartStreamShare,
     StopScreenShare,
+    /// Look up the sounds that can be shared with no picture, into
+    /// [`ControlsStatus::share_sounds`].
+    ListShareSounds,
+    /// Share this sound by itself, with no picture. [`CallControlRequest::StopScreenShare`]
+    /// ends it.
+    StartSoundShare(AudioScope),
+    /// Say how much of the share goes out.
+    CutShare(CutShare),
     /// Switch what the live share's audio carries to one of
     /// [`ControlsStatus::screen_audio_choices`].
     SetShareAudio(AudioScope),
@@ -73,18 +85,68 @@ pub enum CallControlRequest {
         user_id: String,
         percent: u16,
     },
+    /// Show everybody in the call what the user drew on a shared screen.
+    MarkShare(ShareMark),
     /// Show and hear `user_id`'s screen share, or stop. A share is hidden until watched.
     WatchShare {
         user_id: String,
         watched: bool,
     },
+    /// Receive the paused `track` of `user_id` again, on each of their devices.
+    RetryPaused {
+        user_id: String,
+        track: TrackKind,
+    },
     /// How much of each remote camera is needed, from how the GUI's tiles stand on screen. A
     /// camera not named is needed in full.
     SetCameraViews(Vec<(ParticipantId, CameraView)>),
+    /// Ask `user_id` to mute their microphone. The call owner sends it.
+    AskToMute {
+        user_id: String,
+    },
+    /// Let go of the asks to mute without muting. The call owner keeps them.
+    DismissMuteAsks,
     /// The host's network changed. Not the user's ask: the network watch sends it so a call
     /// that lost the SFU tries again on the new network at once. The call owner handles it.
     NetworkChanged,
     Leave,
+}
+
+/// A change to how much of the screen share goes out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CutShare {
+    /// The share started next sends nothing until it is told what. A share that is live
+    /// already goes on, and a part of it is marked.
+    Hold,
+    /// Begin marking a part of the share, or stop without a change.
+    Choose(bool),
+    /// Send this part, or all of it.
+    Send(Option<SharePart>),
+}
+
+impl CutShare {
+    /// `cut` after this, `live` being whether the share is up.
+    #[must_use]
+    pub const fn apply(self, cut: ShareCut, live: bool) -> ShareCut {
+        match self {
+            Self::Hold if live => ShareCut {
+                choosing: true,
+                ..cut
+            },
+            Self::Hold => ShareCut {
+                sends: ShareSends::Nothing,
+                choosing: true,
+            },
+            Self::Choose(choosing) => ShareCut { choosing, ..cut },
+            Self::Send(part) => ShareCut {
+                sends: match part {
+                    Some(part) => ShareSends::Part(part),
+                    None => ShareSends::Whole,
+                },
+                choosing: false,
+            },
+        }
+    }
 }
 
 /// What the controls show right now.
@@ -108,11 +170,16 @@ pub struct ControlsStatus {
     pub screen_paused: bool,
     /// What the live share carries, as the user is told; `None` while nothing is shared.
     pub screen_indicator: Option<ShareIndicator>,
+    /// How much of the live share goes out.
+    pub screen_cut: ShareCut,
     /// Why the last start of a share did not happen, until the next start or stop.
     pub screen_error: Option<String>,
     /// What the live share's audio may be switched to, [`AudioScope::NoAudio`] first; empty
     /// while nothing is shared.
     pub screen_audio_choices: Vec<AudioScope>,
+    /// The sounds found by the last [`CallControlRequest::ListShareSounds`] that can be shared
+    /// with no picture; `None` where sound cannot be shared by itself.
+    pub share_sounds: Option<Vec<StreamActivity>>,
     /// "Follow active tab" is on. Kept across shares.
     pub follow_active_tab: bool,
     /// A stream share was asked for and the stream has not sent a picture yet.
@@ -196,6 +263,9 @@ pub trait ShareState: MaybeSend {
     /// Turns "Follow active tab" on or off.
     fn set_follow_active_tab(&mut self, on: bool);
 
+    /// Looks up the sounds that can be shared by themselves, for [`Self::fill_status`].
+    fn list_sounds(&mut self) -> impl Future<Output = ()> + MaybeSend;
+
     /// One poll of "Follow active tab", run on the call's 1 s tick. Whether the share moved.
     fn follow_audio(&mut self, now: Duration) -> impl Future<Output = bool> + MaybeSend;
 }
@@ -230,6 +300,13 @@ where
     fn start_screen(
         &mut self,
         session: &mut CallSession<M, G, S>,
+    ) -> impl Future<Output = Result<(), <Self as ShareState>::Error>> + MaybeSend;
+
+    /// Shares the sound `scope` names, with no picture. Nothing happens while a share is live.
+    fn start_sound(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        scope: AudioScope,
     ) -> impl Future<Output = Result<(), <Self as ShareState>::Error>> + MaybeSend;
 
     /// Opens the stream provider and shows what will go out; the share goes live on a later
@@ -308,6 +385,10 @@ pub trait MediaTap: photon_platform::MaybeSend + photon_platform::MaybeSync {
 
     /// The screen share stopped: forget its last picture so it is not sent again.
     fn share_ended(&self) {}
+
+    /// Send this much of the screen share from now on, until it ends. Not optional: a pipeline
+    /// that ignored it would send what the user kept back.
+    fn cut_share(&self, cut: ShareCut);
 }
 
 /// The microphone while it is muted, for [`CallControls::overhear`].
@@ -362,6 +443,7 @@ pub struct CallControls<A, C, X> {
     microphones: Vec<MediaDevice>,
     cameras: Vec<MediaDevice>,
     share: X,
+    share_cut: ShareCut,
     share_paused: bool,
 }
 
@@ -405,6 +487,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             microphones: Vec::new(),
             cameras: Vec::new(),
             share,
+            share_cut: ShareCut::default(),
             share_paused: false,
         }
     }
@@ -472,6 +555,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             camera_device: self.camera_source.device.clone(),
             microphones: self.microphones.clone(),
             cameras: self.cameras.clone(),
+            screen_cut: self.share_cut,
             ..ControlsStatus::default()
         };
         self.share.fill_status(&mut status);
@@ -604,13 +688,28 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         self.share_ended(session);
     }
 
-    /// The media pipeline forgets the share's last picture, and a pause ends with the share.
+    /// Send as much of the share as `change` says.
+    fn cut_share(&mut self, change: CutShare)
+    where
+        X: ShareState,
+    {
+        let live = self.status().screen_live;
+        self.share_cut = change.apply(self.share_cut, live);
+        tracing::info!(live, cut = ?self.share_cut, "how much of the screen share goes out");
+        if let Some(tap) = &self.media {
+            tap.cut_share(self.share_cut);
+        }
+    }
+
+    /// The media pipeline forgets the share's last picture. A pause ends with the share, and the
+    /// next one is whole again.
     fn share_ended<M, G, S>(&mut self, session: &CallSession<M, G, S>)
     where
         M: CallMediaBackend,
         G: SfuGrantProvider,
         S: MembershipPort,
     {
+        self.share_cut = ShareCut::default();
         // The next share starts running.
         self.share_paused = false;
         session.pause_share(false);
@@ -934,18 +1033,27 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 let started = self.share.start_screen(session).await;
                 self.share
                     .set_error(started.as_ref().err().map(|error| error_chain(error)));
-                started.map_err(ControlsError::Share)
-            }
-            CallControlRequest::StartStreamShare => {
-                let started = self.share.start_stream().await;
-                self.share
-                    .set_error(started.as_ref().err().map(|error| error_chain(error)));
-                if started.is_ok() {
-                    // A stream already connected on standby goes live now, not a tick later.
-                    self.share.start_stream_if_ready(session).await;
+                if started.is_err() {
+                    // No share came of it, so what it was to send is not the next one's.
+                    self.share_ended(session);
                 }
                 started.map_err(ControlsError::Share)
             }
+            CallControlRequest::ListShareSounds => {
+                self.share.list_sounds().await;
+                Ok(())
+            }
+            CallControlRequest::StartSoundShare(scope) => {
+                let started = self.share.start_sound(session, scope).await;
+                self.share
+                    .set_error(started.as_ref().err().map(|error| error_chain(error)));
+                started.map_err(ControlsError::Share)
+            }
+            CallControlRequest::CutShare(change) => {
+                self.cut_share(change);
+                Ok(())
+            }
+            CallControlRequest::StartStreamShare => self.start_stream_share(session).await,
             CallControlRequest::SetShareAudio(scope) => {
                 let switched = self.share.set_audio(session, scope).await;
                 self.share
@@ -981,16 +1089,46 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 session.watch_share(&user_id, watched).await;
                 Ok(())
             }
+            CallControlRequest::RetryPaused { user_id, track } => {
+                session.retry_paused(&user_id, track);
+                Ok(())
+            }
             CallControlRequest::SetCameraViews(views) => {
                 session.set_camera_views(views);
                 Ok(())
             }
-            // The call owner runs it against the session (`CallSession::network_changed`);
+            // The call owner runs these (`CallSession::network_changed`, `TopicControl::set`);
             // there is nothing for the controls themselves to do.
-            CallControlRequest::NetworkChanged => Ok(()),
+            CallControlRequest::NetworkChanged
+            | CallControlRequest::MarkShare(_)
+            | CallControlRequest::SetTopic(_)
+            // The owner's as well: they are between people, not about this device's media.
+            | CallControlRequest::AskToMute { .. }
+            | CallControlRequest::DismissMuteAsks => Ok(()),
             CallControlRequest::Leave => return self.leave(session, now).await.map(Some),
         }
         .map(|()| None)
+    }
+
+    /// Takes in a stream another app sends as this device's share.
+    async fn start_stream_share<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+    ) -> Result<(), ControlsError<X::Error>>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+        X: ShareControl<M, G, S>,
+    {
+        let started = self.share.start_stream().await;
+        self.share
+            .set_error(started.as_ref().err().map(|error| error_chain(error)));
+        if started.is_ok() {
+            // A stream already connected on standby goes live now, not a tick later.
+            self.share.start_stream_if_ready(session).await;
+        }
+        started.map_err(ControlsError::Share)
     }
 
     async fn start_microphone<M, G, S>(

@@ -64,6 +64,7 @@ fn membership(port: Scripted) -> HttpMembership<Scripted> {
         sent: SentJoin::default(),
         held: HeldLeave::default(),
         voice: std::sync::Arc::default(),
+        topic: std::sync::Arc::default(),
     }
 }
 

@@ -1,8 +1,14 @@
 //! Commands typed in the composer: a message that starts with `/` (spec 021 M15).
 //!
-//! `/me`, `/plain` and `/shrug` change how the message goes, which
+//! `/me`, `/plain`, `/shrug` and `/silent` change how the message goes, which
 //! [`DraftsApi::outgoing`](crate::drafts::DraftsApi::outgoing) sees to. The rest act on the room,
 //! which the GUI does as [`CommandsApi::read_command`] says, instead of sending.
+//!
+//! A message that starts with `!` is for a bot. It is sent like any other; the commands bots have
+//! named in the room are only offered.
+
+use std::fmt;
+use std::sync::Arc;
 
 use crate::RoomId;
 use crate::UserId;
@@ -20,15 +26,18 @@ pub enum Command {
     Plain,
     Remove,
     Shrug,
+    /// Send without notifying anyone.
+    Silent,
     Unban,
 }
 
 impl Command {
     /// Every command, in the order they are offered.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Me,
         Self::Shrug,
         Self::Plain,
+        Self::Silent,
         Self::Invite,
         Self::Join,
         Self::Leave,
@@ -49,6 +58,7 @@ impl Command {
             Self::Plain => &["plain"],
             Self::Remove => &["remove", "kick"],
             Self::Shrug => &["shrug"],
+            Self::Silent => &["silent", "notice"],
             Self::Unban => &["unban"],
         }
     }
@@ -65,6 +75,7 @@ impl Command {
             Self::Plain => "/plain message",
             Self::Remove => "/remove @person",
             Self::Shrug => "/shrug message",
+            Self::Silent => "/silent message",
             Self::Unban => "/unban @person",
         }
     }
@@ -81,6 +92,7 @@ impl Command {
             Self::Plain => "Send without formatting",
             Self::Remove => "Remove someone from this room",
             Self::Shrug => "Add \u{af}\\_(\u{30c4})_/\u{af} to your message",
+            Self::Silent => "Send without notifying anyone",
             Self::Unban => "Lift someone's ban from this room",
         }
     }
@@ -88,7 +100,7 @@ impl Command {
     /// Whether it only changes how the message goes.
     #[must_use]
     pub const fn writes(self) -> bool {
-        matches!(self, Self::Me | Self::Plain | Self::Shrug)
+        matches!(self, Self::Me | Self::Plain | Self::Shrug | Self::Silent)
     }
 }
 
@@ -132,21 +144,67 @@ impl CommandRead {
     }
 }
 
+/// A command a bot has named in the room.
+#[derive(Clone, PartialEq, Eq)]
+pub struct BotCommand {
+    /// What to write, such as `!help`.
+    pub text: Arc<str>,
+    /// Who named it.
+    pub about: Arc<str>,
+}
+
+// It is part of a message, which stays out of logs.
+impl fmt::Debug for BotCommand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("BotCommand")
+    }
+}
+
+/// A command to offer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Offer {
+    /// One of Photon's own.
+    Photon(Command),
+    Bot(BotCommand),
+}
+
+impl Offer {
+    /// How it is written, with what goes after it.
+    #[must_use]
+    pub fn usage(&self) -> &str {
+        match self {
+            Self::Photon(command) => command.usage(),
+            Self::Bot(command) => &command.text,
+        }
+    }
+
+    /// What it does, or who named it.
+    #[must_use]
+    pub fn about(&self) -> &str {
+        match self {
+            Self::Photon(command) => command.about(),
+            Self::Bot(command) => &command.about,
+        }
+    }
+}
+
 /// The commands to offer for the word being typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandSuggestions {
     /// A pick goes over the text from its start to this byte.
     pub end: usize,
     /// Never empty.
-    pub results: Vec<Command>,
+    pub results: Vec<Offer>,
 }
 
 impl CommandSuggestions {
     /// What to put over the text up to [`Self::end`] for the result at `index`.
     #[must_use]
     pub fn pick(&self, index: usize) -> Option<String> {
-        let name = self.results.get(index)?.names().first()?;
-        Some(format!("/{name} "))
+        Some(match self.results.get(index)? {
+            Offer::Photon(command) => format!("/{} ", command.names().first()?),
+            Offer::Bot(command) => format!("{} ", command.text),
+        })
     }
 }
 
@@ -157,7 +215,8 @@ pub trait CommandsApi: Sized {
     fn read_command(&self, id: &DraftId) -> Option<CommandRead>;
 
     /// The commands usable in the room of draft `id` that start with the word being typed, with
-    /// the caret at byte `caret`.
+    /// the caret at byte `caret`: Photon's after a `/`, and those bots have named in the open
+    /// room's messages after a `!`.
     fn suggest_commands(&self, id: &DraftId, caret: usize) -> Option<CommandSuggestions>;
 }
 

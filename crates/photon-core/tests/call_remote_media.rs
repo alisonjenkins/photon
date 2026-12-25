@@ -84,6 +84,47 @@ fn a_share_is_offered_and_only_watched_once_chosen() {
     );
 }
 
+/// Sound with no picture is a share of its own: offered, heard once chosen, and there is no
+/// picture to subscribe to.
+#[test]
+fn a_share_of_sound_only_is_offered_and_heard_once_chosen() {
+    let harness = FakeCallHarness::new(vec![peer()]);
+    let call = Call::connected(&harness);
+
+    harness.set_sound_sharers(vec![peer()]);
+    assert!(
+        call.run_until(|d| d.remote.sound_only == [PEER]),
+        "the peer's sound was never offered"
+    );
+    assert!(call.detail().remote.is_sharing(PEER));
+
+    call.send(CallControlRequest::WatchShare {
+        user_id: PEER.to_owned(),
+        watched: true,
+    });
+    assert!(call.run_until(|d| d.remote.is_watching(PEER)));
+    assert_eq!(screen_subscribes(&harness), 0);
+    assert!(
+        harness
+            .playback_changes()
+            .contains(&PlaybackChange::ShareAudioHeard {
+                user_id: PEER.to_owned(),
+                heard: true,
+            })
+    );
+
+    harness.set_sharers(vec![peer()]);
+    assert!(
+        call.run_until(|d| d.remote.sound_only.is_empty()),
+        "a picture joined the sound"
+    );
+    assert!(call.detail().remote.is_watching(PEER), "the share went on");
+
+    harness.set_sharers(Vec::new());
+    harness.set_sound_sharers(Vec::new());
+    assert!(call.run_until(|d| !d.remote.is_sharing(PEER) && !d.remote.is_watching(PEER)));
+}
+
 #[test]
 fn a_volume_reaches_the_media_as_a_gain() {
     let harness = FakeCallHarness::new(vec![peer()]);
@@ -154,6 +195,37 @@ fn camera_tile(user: &str, device: &str) -> FrameTarget {
         device: photon_api::DeviceId::new(device),
         track: VideoTrack::Camera,
     }
+}
+
+#[test]
+fn low_bandwidth_holds_every_camera_back_until_it_is_turned_off() {
+    let late = ParticipantId {
+        user_id: "@late:example.test".to_owned(),
+        device_id: "LATEDEVICE".to_owned(),
+    };
+    let hidden = |who: &ParticipantId| (who.clone(), CameraView::Hidden);
+    let harness = FakeCallHarness::new(vec![peer()]);
+    let call = Call::connected(&harness);
+    assert!(call.run_until(|d| !d.tiles.is_empty()));
+
+    call.shared.video_quality().set_low_bandwidth(true);
+    assert!(call.run_until(|d| d.cameras_held && d.tiles.iter().all(|t| t.participant.is_none())));
+    assert_eq!(camera_views(&harness), [vec![hidden(&peer())]]);
+
+    harness.set_participants(vec![peer(), late.clone()]);
+    assert!(
+        call.run_until(|_| camera_views(&harness).last()
+            == Some(&vec![hidden(&peer()), hidden(&late)])),
+        "a joiner's camera was let through: {:?}",
+        camera_views(&harness)
+    );
+
+    harness.restart_sfu_without(Vec::new());
+    assert!(call.run_until(|_| camera_views(&harness).len() == 3), "forgotten on a reconnect");
+
+    call.shared.video_quality().set_low_bandwidth(false);
+    assert!(call.run_until(|d| !d.cameras_held && d.tiles.iter().any(|t| t.participant.is_some())));
+    assert_eq!(camera_views(&harness).last(), Some(&Vec::new()));
 }
 
 #[test]

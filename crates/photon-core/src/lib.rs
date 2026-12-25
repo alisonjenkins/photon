@@ -6,9 +6,14 @@
 //! `PhotonCore`, which each migration step fills in.
 
 mod account_notify;
+mod accounts;
+mod addresses;
 mod api;
+pub mod app_lock;
+pub mod authorities;
 pub mod avatars;
 pub mod call;
+mod call_log;
 mod call_story;
 mod calls;
 pub mod camera_backgrounds;
@@ -35,6 +40,7 @@ mod find_server;
 pub mod formatted;
 mod forward;
 mod ignore;
+mod space_rooms;
 mod invite_block;
 mod join;
 mod keep_awake;
@@ -46,7 +52,10 @@ mod keys;
 mod leave;
 mod link_device;
 mod link_disguise;
+mod link_names;
+mod link_previews;
 mod low_light;
+mod soft_focus;
 pub mod links;
 pub mod local_time;
 pub mod media;
@@ -66,13 +75,17 @@ pub mod obs;
 mod ogg_opus;
 pub mod outside_keys;
 mod online_waits;
+mod own_reactions;
 pub mod passphrase;
 pub mod paths;
 mod people;
+mod phone_sign_in;
 pub mod photo_details;
 mod pins;
 mod playing;
 pub mod picture;
+pub mod places;
+mod picture_edit;
 pub mod polls;
 mod presence;
 pub mod present;
@@ -83,12 +96,15 @@ mod readers;
 pub mod profile;
 pub mod profile_book;
 mod profiles;
+pub mod own_certificate;
+pub mod proxy;
 mod qr;
 pub mod quiet_hours;
 pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
 mod report;
+mod room_alerts;
 mod room_filter;
 mod room_files;
 mod room_info;
@@ -100,15 +116,21 @@ mod room_search;
 pub mod room_step;
 pub mod room_switcher;
 pub mod background;
+mod bot_commands;
 mod call_reactions;
+mod call_trust;
+mod recording;
 mod removed;
 mod ring_in;
 pub mod ringing;
 mod rooms;
 pub mod runtime;
 pub mod saved_file;
+mod reminders;
+mod scheduled;
 mod saved;
 mod search;
+mod sections;
 mod session;
 mod sessions;
 pub mod session_meta;
@@ -116,8 +138,10 @@ pub mod settings;
 pub mod shortcodes;
 pub mod sign_out;
 mod snooze;
+mod smaller;
 pub mod sounds;
 mod source;
+mod space_folders;
 pub mod speakers;
 mod spelling;
 pub mod store_lock;
@@ -125,17 +149,20 @@ mod status_end;
 mod streamer;
 pub mod strings;
 pub mod sync;
+mod text_file;
 pub mod thread;
 mod thread_list;
 pub mod timeline;
 mod tray;
 mod typing;
 mod unread;
+pub mod unreadable;
 mod vault;
 pub mod verify_user;
 mod videos;
 mod visits;
 pub mod voice;
+mod voice_recording;
 pub mod watch_calm;
 
 use std::sync::Arc;
@@ -159,6 +186,7 @@ use settings::sections::account::AccountPage;
 use settings::sections::appearance as appearance_page;
 use settings::sections::calls::CallsPage;
 use settings::sections::telemetry as telemetry_page;
+use sounds::own::OwnSounds;
 use vault::VaultShared;
 
 /// The pages whose values the core itself reads: whether notices and sounds go out.
@@ -206,8 +234,10 @@ pub struct Core<P> {
     call_reactions: Arc<call_reactions::CallReactionsShared>,
     reacted: reacted::ReactedShared,
     outgoing: Arc<call::outgoing::OutgoingCall>,
+    call_trust: Arc<call_trust::CallTrustShared>,
     removed: removed::RemovedShared,
     ring_in: Arc<ring_in::RingInShared>,
+    call_log: Arc<call_log::CallLog>,
     ringing: Arc<ringing::RingingShared>,
     cut_off: Arc<call::cut_off::CutOffCall>,
     rooms: Arc<RoomsShared>,
@@ -218,6 +248,7 @@ pub struct Core<P> {
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
     people: Arc<people::PeopleShared>,
+    phone_sign_in: Arc<phone_sign_in::PhoneShared>,
     pins: Arc<pins::PinsShared>,
     saved: Arc<saved::SavedShared>,
     playing: Arc<playing::Playing>,
@@ -228,21 +259,27 @@ pub struct Core<P> {
     mark_all_read: Arc<mark_all_read::MarkAllReadShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
     presence: Arc<presence::PresenceShared>,
+    reminders: Arc<reminders::RemindersShared>,
+    scheduled: Arc<scheduled::ScheduledShared>,
     search: Arc<search::SearchShared>,
     events: Arc<Events>,
     account: Arc<AccountPage>,
     account_notify: Arc<account_notify::AccountNotifyShared>,
+    accounts: Arc<accounts::AccountsShared>,
     calls_page: Arc<CallsPage>,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     edits: Arc<edits::EditsShared>,
     source: Arc<source::SourceShared>,
+    text_file: Arc<text_file::TextFileShared>,
+    space_folders: space_folders::SpaceFoldersShared,
     explore: Arc<explore::ExploreShared>,
     export: Arc<export::ExportShared>,
     find_server: Arc<find_server::FindServerShared>,
     forward: Arc<forward::ForwardShared>,
     identity_reset: Arc<identity_reset::IdentityResetShared>,
     ignore: Arc<ignore::IgnoreShared>,
+    space_rooms: Arc<space_rooms::SpaceRoomsShared>,
     invite_block: Arc<invite_block::InviteBlockShared>,
     join: Arc<join::JoinShared>,
     kept_drafts: Arc<kept_drafts::KeptDraftsShared>,
@@ -250,11 +287,14 @@ pub struct Core<P> {
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
+    link_previews: Arc<link_previews::LinkPreviewsShared>,
     report: Arc<report::ReportShared>,
-    own_sounds: Arc<sounds::own::OwnSounds>,
+    own_sounds: Arc<OwnSounds>,
     status_end: Arc<status_end::StatusEndShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
+    #[cfg(not(target_arch = "wasm32"))]
+    network_page: Arc<settings::sections::network::NetworkPage>,
     #[cfg(target_os = "linux")]
     obs_page: Arc<settings::sections::obs::ObsPage>,
 }
@@ -299,7 +339,6 @@ impl<P> Core<P> {
         let background = Arc::new(background::BackgroundShared::new(Arc::clone(&settings)));
         let calls_page = Arc::new(CallsPage::new(Arc::clone(&settings)));
         let camera_page = Arc::new(settings::sections::camera::CameraPage::new(Arc::clone(&settings)));
-        let own_sounds = Arc::new(sounds::own::OwnSounds::new(Arc::clone(&settings)));
         let status_end = Arc::new(status_end::StatusEndShared::new(Arc::clone(&settings)));
         let voice_page = Arc::new(settings::sections::voice::VoicePage::new(Arc::clone(&settings)));
         voice_page.follow_upstream();
@@ -309,9 +348,17 @@ impl<P> Core<P> {
             keymap::platform_style(),
             Arc::clone(&settings),
         ));
+        #[cfg(not(target_arch = "wasm32"))]
+        let network_page =
+            Arc::new(settings::sections::network::NetworkPage::new(Arc::clone(&settings)));
         #[cfg(target_os = "linux")]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
+        let call_log = Arc::new(call_log::CallLog::new(
+            Arc::clone(&calls_page),
+            runtime::unix_now_ms,
+        ));
         let calls = call_service(&events, &calls_page, &voice_page, &camera_page);
+        let own_sounds = Arc::new(OwnSounds::new(Arc::clone(&settings), Arc::clone(&calls)));
         #[cfg(target_os = "linux")]
         obs_page.use_calls(Arc::clone(&calls));
         let tray = Arc::new(tray::TrayShared::new(Arc::clone(&events)));
@@ -348,6 +395,8 @@ impl<P> Core<P> {
             sign_out,
             edits: Arc::new(edits::EditsShared::new()),
             source: Arc::new(source::SourceShared::new()),
+            text_file: Arc::new(text_file::TextFileShared::new()),
+            space_folders: space_folders::SpaceFoldersShared::new(),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
@@ -356,12 +405,15 @@ impl<P> Core<P> {
             call_reactions: Arc::default(),
             reacted: reacted::ReactedShared::default(),
             outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
+            call_trust: Arc::default(),
             removed: removed::RemovedShared::new(),
             ring_in: Arc::default(),
             ringing: Arc::new(ringing::RingingShared::new(
                 Arc::clone(&events),
                 Arc::clone(&rooms),
+                Arc::clone(&call_log),
             )),
+            call_log,
             rooms,
             sync: Arc::new(sync::SyncShared::new()),
             drafts: Arc::default(),
@@ -370,6 +422,7 @@ impl<P> Core<P> {
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
             people: Arc::new(people::PeopleShared::new()),
+            phone_sign_in: Arc::new(phone_sign_in::PhoneShared::new()),
             playing,
             pins: Arc::new(pins::PinsShared::new()),
             saved: Arc::new(saved::SavedShared::new()),
@@ -379,11 +432,14 @@ impl<P> Core<P> {
             room_info: Arc::new(room_info::RoomInfoShared::new()),
             mark_all_read: Arc::new(mark_all_read::MarkAllReadShared::new()),
             room_menu: Arc::new(room_menu::RoomMenuShared::new()),
+            reminders: Arc::new(reminders::RemindersShared::new()),
+            scheduled: Arc::new(scheduled::ScheduledShared::new()),
             search: Arc::new(search::SearchShared::new()),
             presence: Arc::new(presence::PresenceShared::new()),
             events,
             account,
             account_notify,
+            accounts: Arc::new(accounts::AccountsShared::new()),
             calls_page,
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
@@ -392,6 +448,7 @@ impl<P> Core<P> {
             forward: Arc::new(forward::ForwardShared::new()),
             identity_reset: Arc::new(identity_reset::IdentityResetShared::new()),
             ignore: Arc::new(ignore::IgnoreShared::new()),
+            space_rooms: Arc::new(space_rooms::SpaceRoomsShared::new()),
             invite_block: Arc::default(),
             join: Arc::new(join::JoinShared::new()),
             kept_drafts: Arc::new(kept_drafts::KeptDraftsShared::new()),
@@ -399,11 +456,14 @@ impl<P> Core<P> {
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),
+            link_previews: Arc::new(link_previews::LinkPreviewsShared::new()),
             report: Arc::new(report::ReportShared::new()),
             own_sounds,
             status_end,
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
+            #[cfg(not(target_arch = "wasm32"))]
+            network_page,
             #[cfg(target_os = "linux")]
             obs_page,
         };
@@ -414,8 +474,10 @@ impl<P> Core<P> {
     /// Streamer mode hides the user's own details on the pages that show them.
     fn hide_details_while_streaming(&self) {
         let (account, sessions) = (Arc::clone(&self.account), Arc::clone(&self.sessions));
+        let accounts = Arc::clone(&self.accounts);
         self.events.streamer().tell(Box::new(move |hidden| {
             account.hide(hidden);
+            accounts.hide(hidden);
             sessions.hide(hidden);
         }));
     }
@@ -436,10 +498,8 @@ impl<P> Core<P> {
     pub fn with_settings(self, settings: SettingsService) -> Self {
         register_core_pages(&settings);
         let settings = Arc::new(settings);
-        let (filter, sort) = room_filter::kept_in(&settings);
-        self.rooms.filter(filter);
-        self.rooms.sort(sort);
-        self.rooms.hide_rail(room_filter::rail_hidden_in(&settings));
+        self.rooms.arrange(room_filter::kept_in(&settings));
+        self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
@@ -454,6 +514,8 @@ impl<P> Core<P> {
         self.own_sounds.use_settings(Arc::clone(&settings));
         self.status_end.use_settings(Arc::clone(&settings));
         self.voice_page.use_settings(Arc::clone(&settings));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.network_page.use_settings(Arc::clone(&settings));
         #[cfg(target_os = "linux")]
         self.obs_page.use_settings(Arc::clone(&settings));
         let core = Self { settings, ..self };
@@ -469,6 +531,8 @@ impl<P> Core<P> {
             .unwrap_or_default();
         self.timeline.use_time(&prefs);
         self.thread.use_time(&prefs);
+        self.reminders.use_time(&prefs);
+        self.scheduled.use_time(&prefs);
         self.thread_list.use_time(&prefs);
         self.search.use_time(&prefs);
         self.profiles.use_time(&prefs);
@@ -560,9 +624,33 @@ impl<P> Core<P> {
         &self.speakers
     }
 
+    /// Record calls with `recorder`, and offer to.
+    pub fn use_recorder(&self, recorder: Arc<dyn photon_platform::recording::CallRecorder>) {
+        self.calls.recording().use_recorder(recorder);
+    }
+
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
     pub fn use_stay_awake(&self, desktop: Arc<dyn photon_platform::awake::StayAwake>) {
         self.calls_page.use_stay_awake(desktop);
+    }
+
+    /// Offer to lock Photon with a PIN kept in `secrets`, and lock now if one is set. Only for a
+    /// frontend that covers every window while [`photon_api::app_lock::AppLockVm::locked`].
+    pub fn use_lock_store(&self, secrets: app_lock::LockStore) {
+        self.events.lock().use_store(secrets);
+    }
+
+    /// Lock Photon when `desktop` says that nobody is at the computer.
+    pub fn use_idle_watch(&self, desktop: Arc<dyn photon_platform::IdleWatch>) {
+        self.events.lock().use_idle_watch(desktop);
+    }
+
+    /// Offer the switch that opens `matrix:` links in Photon, which `desktop` keeps.
+    pub fn use_matrix_links(
+        &self,
+        desktop: Arc<dyn photon_platform::matrix_links::MatrixLinks>,
+    ) {
+        self.startup.use_matrix_links(desktop, &self.settings);
     }
 
     /// Offer an icon in `tray`, and show it if the user switched it on before.
@@ -577,12 +665,26 @@ impl<P> Core<P> {
         self.calls_page.use_even_loudness(audio);
     }
 
+    /// Have the calls page turn `audio`, the places the platform's call audio plays people
+    /// from, on and off, and offer it to the user.
+    pub fn use_voice_places(&self, audio: photon_platform::voice_places::VoicePlaces) {
+        self.calls_page.use_voice_places(audio);
+    }
+
     /// Ask `desktop` whether Do Not Disturb is on before a mention or a call makes a sound.
     pub fn use_do_not_disturb(
         &self,
         desktop: Arc<dyn photon_platform::do_not_disturb::DoNotDisturb>,
     ) {
         self.events.use_desktop(desktop);
+    }
+
+    /// The network page. A frontend that offers the choice shows it with
+    /// [`settings::sections::network::NetworkPage::start`].
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub const fn network_page(&self) -> &Arc<settings::sections::network::NetworkPage> {
+        &self.network_page
     }
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the

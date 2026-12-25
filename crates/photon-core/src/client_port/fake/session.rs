@@ -5,10 +5,17 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::UnboundedSender;
+use photon_api::accounts::AccountChoice;
+use photon_api::accounts::AccountId;
 use photon_client::FoundServer;
+use photon_client::PhoneStep;
 
 use super::*;
 use crate::client_port::SessionPort;
+use crate::client_port::session::phone_failed;
+use crate::places::SavedAccount;
 
 impl SessionPort for FakePort {
     fn find_server(
@@ -59,6 +66,24 @@ impl SessionPort for FakePort {
         })
     }
 
+    fn sign_in_with_phone(
+        &self,
+        _homeserver: String,
+        steps: UnboundedSender<PhoneStep>,
+        digits: UnboundedReceiver<u8>,
+    ) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
+        self.log_request("sign_in_with_phone");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .sign_in_with_phone(steps, digits)
+                .await
+                .map_err(|error| map_error("Signing in with a phone", error))?
+                .map(account)
+                .map_err(|error| phone_failed(&error))
+        })
+    }
+
     fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         let client = self.client.clone();
         Box::pin(async move {
@@ -100,5 +125,37 @@ impl SessionPort for FakePort {
         } else {
             None
         }
+    }
+
+    fn keeps_several_accounts(&self) -> bool {
+        true
+    }
+
+    fn saved_accounts(&self) -> Vec<SavedAccount> {
+        let saved = self.client.saved_accounts().into_iter();
+        saved
+            .map(|(id, user_id, in_use)| SavedAccount {
+                id: AccountId::new(id),
+                user_id,
+                in_use,
+            })
+            .collect()
+    }
+
+    fn choose_account(&self, next: AccountChoice) -> bool {
+        self.client.choose_account(match next {
+            AccountChoice::Saved(id) => Some(id.get()),
+            AccountChoice::New => None,
+        })
+    }
+
+    fn set_account_aside(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("set_account_aside");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_account_aside()
+                .map_err(|error| map_error("Switching accounts", error))
+        })
     }
 }

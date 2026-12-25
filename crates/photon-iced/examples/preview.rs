@@ -6,7 +6,9 @@
 //! pictures and files).
 //! `PREVIEW_FORMATTED=1` ends General with a message that has formatting of every kind.
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
+//! `PREVIEW_LOCK=1` sets the PIN 2468 and locks the window; `PREVIEW_PIN=1` opens its card.
 //! `PREVIEW_RESET=1` opens the card that resets the account's identity.
+//! `PREVIEW_ACCOUNTS=1` signs a second account in on this device and opens the list of both.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
 //! `PREVIEW_IDENTITY=1` says that Ada, who had been verified, has a new identity.
@@ -15,6 +17,7 @@
 //! `PREVIEW_SIGN_IN=1` stays on the sign-in form instead of signing in.
 //! `PREVIEW_TRUST=1` ends General with messages whose sender is in doubt.
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
+//! `PREVIEW_LINK=1` ends General with a link and what it leads to.
 //! `PREVIEW_POLL=1` ends General with a poll of Ada's, this account.
 //! `PREVIEW_GIF=1` ends General with an animated picture.
 //! `PREVIEW_VIDEO=clip.mp4` ends General with that video, or that song.
@@ -30,6 +33,10 @@ use std::time::Duration;
 
 use iced::Task;
 use photon_api::RoomId;
+use photon_api::app_lock::AppLockApi;
+use photon_api::app_lock::PinChange;
+use photon_api::app_lock::PinEntry;
+use photon_api::session::Password;
 use photon_client::Poll;
 use photon_client::PollAnswer;
 use photon_api::UserId;
@@ -42,13 +49,16 @@ use photon_client::{
     TimelineItem, Trust, TrustDoubt, UnreadCounts,
 };
 use photon_core::call::owner::fake::FakeCallHarness;
-use photon_core::{CallShared, Core, FakePort};
+use photon_core::{CallShared, Core, FakeCore, FakePort};
+use photon_iced::app_lock::AppLockMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
+use photon_iced::accounts::AccountsMsg;
 use photon_iced::link_device::LinkMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::Field;
 use photon_platform::call_media::TrackKind;
+use photon_platform::fake::FakeSecretStore;
 use photon_types::I420Frame;
 
 const USER: &str = "@preview:example.org";
@@ -375,6 +385,8 @@ fn conversation() -> Vec<TimelineItem> {
             mark(34, "Grace", "This one was not encrypted.", Decryption::SentInClear),
         ]
     });
+    let linked = std::env::var_os("PREVIEW_LINK")
+        .map(|_| message(35, "Linus", &format!("This is the one I meant: {LINK}")));
     let unsent = std::env::var_os("PREVIEW_UNSENT").map(|_| {
         let mut item = message(30, "Ada", "Here is the recording.");
         if let ItemBody::Event(event) = &mut item.body {
@@ -450,10 +462,14 @@ fn conversation() -> Vec<TimelineItem> {
         .chain(video)
         .chain(formatted)
         .chain(doubted.into_iter().flatten())
+        .chain(linked)
         .chain(unsent)
         .chain(long)
         .collect()
 }
+
+/// The page `PREVIEW_LINK` links to.
+const LINK: &str = "https://films.example.org/the-long-way-round";
 
 fn lunch_poll() -> Poll {
     let answers = [("Noodles", 3, true), ("Soup", 1, false), ("Out somewhere", 0, false)];
@@ -518,6 +534,21 @@ fn many_room_id(name: &str) -> String {
     format!("!{}:example.org", name.to_lowercase().replace(' ', "-"))
 }
 
+/// Set the PIN 2468, for `PREVIEW_LOCK`.
+fn set_pin(core: &FakeCore) {
+    let pin = |text: &str| Password::new(text.to_owned());
+    core.ask_pin(PinChange::Set);
+    let saving = core.save_pin(PinEntry {
+        current: pin(""),
+        new: pin("2468"),
+        repeat: pin("2468"),
+    });
+    match (tokio::runtime::Runtime::new(), saving) {
+        (Ok(runtime), Some(saving)) => runtime.block_on(saving),
+        _ => eprintln!("the preview set no PIN"),
+    }
+}
+
 /// The sessions `PREVIEW_SESSIONS` lists.
 fn devices() -> Vec<AccountDevice> {
     let now = std::time::SystemTime::now()
@@ -558,12 +589,17 @@ fn client() -> FakeClient {
     } else {
         &[]
     };
+    let general = RoomSummary {
+        // An encrypted room's links get no previews.
+        encrypted: std::env::var_os("PREVIEW_LINK").is_none(),
+        ..room("!general:example.org", "General", 0)
+    };
     client
         .with_pinned("!general:example.org", pinned)
         .with_account(USER, PASSWORD)
         .with_devices(devices())
         .with_directory(directory())
-        .with_room(room("!general:example.org", "General", 0), conversation())
+        .with_room(general, conversation())
         .with_members("!general:example.org", general_members())
         .with_profile("@ada:example.org", ada_profile())
         .with_profile(USER, own_profile())
@@ -746,6 +782,19 @@ fn run() -> iced::Result {
             Err(error) => eprintln!("the video was not read: {error}"),
         }
     }
+    client.set_page(
+        LINK,
+        photon_client::LinkedPage {
+            title: "The Long Way Round (1987)".to_owned(),
+            site: Some("Example Films".to_owned()),
+            description: Some(
+                "Two people, a small boat, and a year of weather. Restored from the first print, \
+                 with the ending the director wanted."
+                    .to_owned(),
+            ),
+            picture: Some(AVATARS[1].0.to_owned()),
+        },
+    );
     if std::env::var_os("PREVIEW_IDENTITY").is_some() {
         let ada = photon_client::ChangedIdentity {
             user_id: "@ada:example.org".to_owned(),
@@ -756,6 +805,9 @@ fn run() -> iced::Result {
     }
     if std::env::var_os("PREVIEW_NEW_SESSION").is_some() {
         client.sign_in_elsewhere("BROWSER", Some("Element Web: Firefox"));
+    }
+    if std::env::var_os("PREVIEW_ACCOUNTS").is_some() {
+        drop(client.clone().with_other_account("@ada:work.example.com"));
     }
     if std::env::var_os("PREVIEW_KEYS").is_some() {
         client.set_encryption_status(photon_client::EncryptionStatus {
@@ -778,6 +830,10 @@ fn run() -> iced::Result {
         core.use_video_player(Arc::new(
             photon_native::video_player::SandboxedVideoPlayer::beside(&voice),
         ));
+    }
+    core.use_lock_store(Arc::new(FakeSecretStore::default()));
+    if std::env::var_os("PREVIEW_LOCK").is_some() {
+        set_pin(&core);
     }
     let core = Arc::new(core);
     let signed_out = photon_iced::shell::Handoff::new(signed_out);
@@ -805,6 +861,20 @@ fn run() -> iced::Result {
                 std::env::var_os("PREVIEW_OWN_CARD").map_or_else(Task::none, |_| {
                     Task::done(Message::OpenProfile(UserId::new(USER)))
                 }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_ACCOUNTS").map_or_else(Task::none, |_| {
+                    Task::done(Message::Accounts(AccountsMsg::Open))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_PIN").map_or_else(Task::none, |_| {
+                    Task::done(Message::AppLock(AppLockMsg::Ask(PinChange::Set)))
+                }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_LOCK")
+                    .map_or_else(Task::none, |_| Task::done(Message::AppLock(AppLockMsg::Lock))),
             )
             .chain(
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {

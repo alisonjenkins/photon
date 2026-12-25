@@ -5,8 +5,12 @@
     reason = "a slice is a child of its port and shares the private helpers and imports of the port, which differ by target"
 )]
 
+use photon_client::{SpaceChildEdit, SpaceChildren, SpaceChildrenError};
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_notify::NotifyMode;
+use photon_client::AddressChange;
+use photon_client::AddressEdit;
+use photon_client::AddressError;
 use photon_client::FoundRoom;
 use photon_client::JoinError;
 use photon_client::MemberPowers;
@@ -26,6 +30,7 @@ use photon_client::ChatHistoryError;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::PinsError;
+use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
 use photon_client::RoomDetailsError;
 use photon_client::RoomEdit;
@@ -33,6 +38,7 @@ use photon_client::RoomFilesError;
 use photon_client::RoomFilesPart;
 use photon_client::RoomMarkError;
 use photon_client::SetRoomNotifyError;
+use photon_client::change_addresses;
 use photon_client::edit_room;
 use photon_client::invite_user;
 use photon_client::chat_history;
@@ -40,6 +46,8 @@ use photon_client::invited_members;
 use photon_client::pins;
 use photon_client::member_powers;
 use photon_client::moderate;
+use photon_client::room_addresses;
+use photon_client::room_bots;
 use photon_client::room_details;
 use photon_client::room_files;
 use photon_client::account_notify;
@@ -286,6 +294,33 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn room_addresses(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<RoomAddresses, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            room_addresses(&signed_in, &room_id)
+                .await
+                .map_err(|error| address_error(&error, "Reading the room's addresses", room_id))
+        })
+    }
+
+    fn change_addresses(
+        &self,
+        room_id: String,
+        edit: AddressEdit,
+    ) -> BoxFuture<'static, Result<AddressChange, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            change_addresses(&signed_in, &room_id, edit)
+                .await
+                .map_err(|error| address_error(&error, "Changing the room's addresses", room_id))
+        })
+    }
+
     fn edit_room(
         &self,
         room_id: String,
@@ -332,6 +367,17 @@ impl RoomsPort for RealPort {
             banned_members(&signed_in, &room_id)
                 .await
                 .map_err(|error| moderation_error(&error, "Reading who is banned", room_id))
+        })
+    }
+
+    fn room_bots(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            Ok(room_bots(&signed_in, &room_id).await)
         })
     }
 
@@ -637,6 +683,33 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn space_children(
+        &self,
+        space_id: String,
+    ) -> BoxFuture<'static, Result<SpaceChildren, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::space_children(&signed_in, &space_id)
+                .await
+                .map_err(|error| space_failure(error, "Reading the rooms of the space"))
+        })
+    }
+
+    fn edit_space_child(
+        &self,
+        space_id: String,
+        edit: SpaceChildEdit,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::edit_space_child(&signed_in, &space_id, &edit)
+                .await
+                .map_err(|error| space_failure(error, "Changing the rooms of the space"))
+        })
+    }
+
     fn space_rooms(
         &self,
         space_id: String,
@@ -759,6 +832,20 @@ impl RoomsPort for RealPort {
         })
     }
 
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::mark_unread_from(&signed_in, &room_id, &event_id)
+                .await
+                .map_err(|error| map_mark("Marking the room unread", error))
+        })
+    }
+
     fn set_room_tag(&self, room_id: String, tag: photon_client::RoomTag) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
@@ -819,6 +906,16 @@ fn pins_failed(operation: &'static str, room_id: String, error: &PinsError) -> C
     }
 }
 
+fn address_error(error: &AddressError, operation: &'static str, room_id: String) -> ClientPortError {
+    match error {
+        AddressError::UnknownRoom { .. } => ClientPortError::UnknownRoom { room_id },
+        AddressError::BadAddress | AddressError::Request(_) => ClientPortError::Failed {
+            operation,
+            source: cause(error),
+        },
+    }
+}
+
 fn moderation_error(
     error: &ModerationError,
     operation: &'static str,
@@ -839,6 +936,18 @@ fn map_mark(operation: &'static str, error: RoomMarkError) -> ClientPortError {
     match error {
         RoomMarkError::UnknownRoom { room_id } => ClientPortError::UnknownRoom { room_id },
         RoomMarkError::Request(_) | RoomMarkError::Open(_) => ClientPortError::Failed {
+            operation,
+            source: cause(&error),
+        },
+    }
+}
+
+fn space_failure(error: SpaceChildrenError, operation: &'static str) -> ClientPortError {
+    match error {
+        SpaceChildrenError::UnknownRoom { room_id } => ClientPortError::UnknownRoom { room_id },
+        SpaceChildrenError::NotInSpace { .. }
+        | SpaceChildrenError::InvalidOrder { .. }
+        | SpaceChildrenError::Request(_) => ClientPortError::Failed {
             operation,
             source: cause(&error),
         },

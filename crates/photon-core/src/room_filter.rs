@@ -1,9 +1,14 @@
-//! The room list's filter and order, and whether the spaces rail is hidden, kept between launches.
+//! The room list's filter, order and folded sections, and whether the spaces rail is hidden, kept
+//! between launches.
 
-use photon_api::navigation::{RoomFilter, RoomSort};
+use std::collections::BTreeSet;
+
+use photon_api::RoomId;
+use photon_api::navigation::{RoomFilter, RoomSection, RoomSort};
 use serde::{Deserialize, Serialize};
 
 use crate::Core;
+use crate::rooms::Arrangement;
 use crate::settings::transfer::Moved;
 use crate::settings::{Setting, SettingsService};
 
@@ -29,26 +34,40 @@ enum SavedSort {
     Name,
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// [`RoomSection`] as its file names it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SavedSection {
+    Invites,
+    Favourites,
+    Rooms,
+    /// The rooms of the space with this id.
+    Space(String),
+    LowPriority,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 struct RoomListChoice {
     filter: SavedFilter,
     sort: SavedSort,
+    folded: BTreeSet<SavedSection>,
     spaces_hidden: bool,
+    favourites_everywhere: bool,
 }
 
 impl Setting for RoomListChoice {
     const KEY: &'static str = "room_list";
 }
 
-/// The filter and the order travel to another computer.
+/// How the list shows travels to another computer.
 #[must_use]
 pub const fn moved() -> Moved {
     Moved::whole::<RoomListChoice>()
 }
 
-/// Keep the filter and the order in `settings`, and the ones kept there.
-pub fn kept_in(settings: &SettingsService) -> (RoomFilter, RoomSort) {
+/// Keep how the list shows in `settings`, and how it was kept there.
+pub fn kept_in(settings: &SettingsService) -> Arrangement {
     settings.keep::<RoomListChoice>();
     let kept = settings.value::<RoomListChoice>().unwrap_or_default();
     let filter = match kept.filter {
@@ -63,14 +82,20 @@ pub fn kept_in(settings: &SettingsService) -> (RoomFilter, RoomSort) {
         SavedSort::Newest => RoomSort::Newest,
         SavedSort::Name => RoomSort::Name,
     };
-    (filter, sort)
-}
-
-/// Whether the rail was left hidden; [`kept_in`] has `settings` keep it.
-pub fn rail_hidden_in(settings: &SettingsService) -> bool {
-    settings
-        .value::<RoomListChoice>()
-        .is_some_and(|choice| choice.spaces_hidden)
+    let section = |saved| match saved {
+        SavedSection::Invites => RoomSection::Invites,
+        SavedSection::Favourites => RoomSection::Favourites,
+        SavedSection::Rooms => RoomSection::Rooms,
+        SavedSection::Space(id) => RoomSection::Space(RoomId::new(id)),
+        SavedSection::LowPriority => RoomSection::LowPriority,
+    };
+    Arrangement {
+        filter,
+        sort,
+        favourites_everywhere: kept.favourites_everywhere,
+        folded: kept.folded.into_iter().map(section).collect(),
+        rail_hidden: kept.spaces_hidden,
+    }
 }
 
 impl<P> Core<P> {
@@ -94,6 +119,23 @@ impl<P> Core<P> {
             RoomSort::Name => SavedSort::Name,
         };
         self.keep_choice(|kept| kept.sort = sort);
+    }
+
+    /// Keep whether favourites show in every list for the next launch.
+    pub(crate) fn keep_favourites_everywhere(&self, everywhere: bool) {
+        self.keep_choice(|kept| kept.favourites_everywhere = everywhere);
+    }
+
+    /// Keep which sections are `folded` for the next launch.
+    pub(crate) fn keep_folded(&self, folded: &BTreeSet<RoomSection>) {
+        let section = |section: &RoomSection| match section {
+            RoomSection::Invites => SavedSection::Invites,
+            RoomSection::Favourites => SavedSection::Favourites,
+            RoomSection::Rooms => SavedSection::Rooms,
+            RoomSection::Space(id) => SavedSection::Space(id.to_string()),
+            RoomSection::LowPriority => SavedSection::LowPriority,
+        };
+        self.keep_choice(|kept| kept.folded = folded.iter().map(section).collect());
     }
 
     /// Keep whether the rail is `hidden` for the next launch.

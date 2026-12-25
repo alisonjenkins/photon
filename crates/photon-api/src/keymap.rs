@@ -252,6 +252,10 @@ pub enum Action {
     NextRoom,
     PreviousUnreadRoom,
     NextUnreadRoom,
+    /// The next room with a mention or an unread direct message, in any space.
+    NextMention,
+    /// Mark the open room read, wherever it is scrolled to.
+    MarkRoomRead,
     /// To the room that was open before.
     RoomBack,
     /// To the room that going back left.
@@ -278,18 +282,23 @@ pub enum Action {
     ToggleWatchChat,
     VerifyDevice,
     Recovery,
+    LockApp,
     SignOut,
     SaveDiagnostics,
     SearchMessages,
+    /// Picks the newest message, or the one before it, to act on with single keys.
+    PickMessage,
 }
 
 impl Action {
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 32] = [
         Self::QuickSwitcher,
         Self::PreviousRoom,
         Self::NextRoom,
         Self::PreviousUnreadRoom,
         Self::NextUnreadRoom,
+        Self::NextMention,
+        Self::MarkRoomRead,
         Self::RoomBack,
         Self::RoomForward,
         Self::ShortcutsHelp,
@@ -310,9 +319,11 @@ impl Action {
         Self::ToggleWatchChat,
         Self::VerifyDevice,
         Self::Recovery,
+        Self::LockApp,
         Self::SignOut,
         Self::SaveDiagnostics,
         Self::SearchMessages,
+        Self::PickMessage,
     ];
 }
 

@@ -42,9 +42,11 @@ fn area(names: &[&str]) -> (CallArea, window::Id) {
         participants: names
             .iter()
             .map(|name| ParticipantRow {
+                me: false,
                 user: user(name),
                 speaking: false,
                 microphone_muted: false,
+                deafened: false,
                 music: false,
                 connection: photon_api::calls::LinkQuality::Fine,
             })

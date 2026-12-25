@@ -158,6 +158,10 @@ pub const fn default_chord(action: Action) -> KeyChord {
         Action::NextRoom => KeyChord::alt(ArrowDown),
         Action::PreviousUnreadRoom => KeyChord::alt(ArrowUp).with_shift(),
         Action::NextUnreadRoom => KeyChord::alt(ArrowDown).with_shift(),
+        // Discord's "next unread channel with mentions".
+        Action::NextMention => KeyChord::ctrl_shift(ArrowDown).with_alt(),
+        // Free in the other chat clients.
+        Action::MarkRoomRead => KeyChord::ctrl_shift(Key::Y),
         // Every browser's back and forward.
         Action::RoomBack => KeyChord::alt(ArrowLeft),
         Action::RoomForward => KeyChord::alt(ArrowRight),
@@ -191,10 +195,12 @@ pub const fn default_chord(action: Action) -> KeyChord {
         // Rare and account-wide: Ctrl+Alt+Shift keeps them clear of everything else.
         Action::VerifyDevice => KeyChord::ctrl_shift(Key::V).with_alt(),
         Action::Recovery => KeyChord::ctrl_shift(Key::R).with_alt(),
+        Action::LockApp => KeyChord::ctrl_shift(Key::L),
         Action::SignOut => KeyChord::ctrl_shift(Key::O).with_alt(),
         Action::SaveDiagnostics => KeyChord::ctrl_shift(Key::D).with_alt(),
         // Slack, Discord and Element.
         Action::SearchMessages => KeyChord::ctrl(Key::F),
+        Action::PickMessage => KeyChord::ctrl(ArrowUp),
     }
 }
 
@@ -207,6 +213,8 @@ pub const fn description(action: Action) -> &'static str {
         Action::NextRoom => "Next room",
         Action::PreviousUnreadRoom => "Previous unread room",
         Action::NextUnreadRoom => "Next unread room",
+        Action::NextMention => "Next mention or direct message",
+        Action::MarkRoomRead => "Mark this room read",
         Action::RoomBack => "Go back to the last room",
         Action::RoomForward => "Go forward again",
         Action::ShortcutsHelp => "Keyboard shortcuts",
@@ -227,9 +235,11 @@ pub const fn description(action: Action) -> &'static str {
         Action::ToggleWatchChat => "Show or fold the chat in a call",
         Action::VerifyDevice => "Verify this device",
         Action::Recovery => "Recovery key",
+        Action::LockApp => "Lock Photon",
         Action::SignOut => "Sign out",
         Action::SaveDiagnostics => "Save diagnostics",
         Action::SearchMessages => "Search messages",
+        Action::PickMessage => "Pick a message to act on",
     }
 }
 
@@ -242,13 +252,15 @@ pub const fn group(action: Action) -> ActionGroup {
         | Action::NextRoom
         | Action::PreviousUnreadRoom
         | Action::NextUnreadRoom
+        | Action::NextMention
+        | Action::MarkRoomRead
         | Action::RoomBack
         | Action::RoomForward
         | Action::ShortcutsHelp
         | Action::OpenSettings
         | Action::StartChat
         | Action::CreateRoom => ActionGroup::Navigation,
-        Action::SearchMessages | Action::Upload => ActionGroup::Messages,
+        Action::PickMessage | Action::SearchMessages | Action::Upload => ActionGroup::Messages,
         Action::ToggleMicrophone
         | Action::ToggleDeafen
         | Action::ToggleCamera
@@ -259,14 +271,16 @@ pub const fn group(action: Action) -> ActionGroup {
         | Action::JoinOrLeaveCall
         | Action::DevicePicker => ActionGroup::Calls,
         Action::ToggleRoomList | Action::ToggleWatchChat => ActionGroup::Window,
-        Action::VerifyDevice | Action::Recovery | Action::SignOut | Action::SaveDiagnostics => {
-            ActionGroup::Account
-        }
+        Action::VerifyDevice
+        | Action::Recovery
+        | Action::LockApp
+        | Action::SignOut
+        | Action::SaveDiagnostics => ActionGroup::Account,
     }
 }
 
 /// Keys that only act in one place, listed on the help card beside the chords.
-pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 12] = [
+pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 14] = [
     (
         ActionGroup::Messages,
         "Enter",
@@ -286,6 +300,16 @@ pub const CONTEXT_KEYS: [(ActionGroup, &str, &str); 12] = [
         "Paste a picture (Esc removes it)",
     ),
     (ActionGroup::Messages, "@", "Mention someone"),
+    (
+        ActionGroup::Messages,
+        "\u{2191} / \u{2193}",
+        "Go to another message (one picked)",
+    ),
+    (
+        ActionGroup::Messages,
+        "R / E / T / A / S / D",
+        "Reply, edit, thread, react, select, delete (one picked)",
+    ),
     (
         ActionGroup::Navigation,
         "Tab / Shift+Tab",
@@ -578,6 +602,7 @@ mod tests {
         assert_eq!(label(Action::NextRoom), "Alt+\u{2193}");
         assert_eq!(label(Action::PreviousUnreadRoom), "Alt+Shift+\u{2191}");
         assert_eq!(label(Action::NextUnreadRoom), "Alt+Shift+\u{2193}");
+        assert_eq!(label(Action::NextMention), "Ctrl+Alt+Shift+\u{2193}");
         assert_eq!(label(Action::RoomBack), "Alt+\u{2190}");
         assert_eq!(label(Action::RoomForward), "Alt+\u{2192}");
         assert_eq!(label(Action::ShortcutsHelp), "Ctrl+/");
