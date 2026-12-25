@@ -10,6 +10,7 @@ use photon_api::calls::Call;
 use photon_api::calls::Joined;
 use photon_api::frames::FrameTarget;
 use photon_api::share::ShareApi;
+use photon_api::share::ShareSoundVm;
 use photon_api::share_cut::SharePart;
 use photon_api::share_zoom::Point;
 
@@ -17,6 +18,21 @@ impl<P> ShareApi for Core<P> {
     #[tracing::instrument(name = "share.start_screen", skip_all)]
     fn start_screen_share(&self, _call: &Call<Joined>) {
         self.calls.send(CallControlRequest::StartScreenShare);
+    }
+
+    #[tracing::instrument(name = "share.list_sounds", skip_all)]
+    fn list_share_sounds(&self, _call: &Call<Joined>) {
+        self.calls.send(CallControlRequest::ListShareSounds);
+    }
+
+    #[tracing::instrument(name = "share.start_sound", skip_all)]
+    fn share_sound(&self, _call: &Call<Joined>, sound: &ShareSoundVm) {
+        let (_, detail) = self.calls.detail();
+        let Some(scope) = calls::share_sounds::scope_of(&detail.controls, sound) else {
+            tracing::warn!("the sound to share is not among those found");
+            return;
+        };
+        self.calls.send(CallControlRequest::StartSoundShare(scope));
     }
 
     #[tracing::instrument(name = "share.start_part", skip_all)]

@@ -1791,6 +1791,10 @@ impl platform::MediaSession for LiveKitMediaSession {
         self.participants_named(&self.video.screen_sharers())
     }
 
+    fn sound_sharers(&self) -> Vec<platform::ParticipantId> {
+        self.participants_named(&self.video.sound_sharers())
+    }
+
     fn camera_senders(&self) -> Option<Vec<platform::ParticipantId>> {
         Some(self.participants_named(&self.video.camera_senders()))
     }

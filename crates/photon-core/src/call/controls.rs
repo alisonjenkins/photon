@@ -19,7 +19,7 @@ use photon_platform::call_media::{
 };
 use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
 use photon_platform::devices::{AudioDeviceError, AudioDevices, CameraBackend, CameraError};
-use photon_platform::{AudioScope, MaybeSend};
+use photon_platform::{AudioScope, MaybeSend, StreamActivity};
 use photon_types::MediaDevice;
 use photon_api::share_cut::{ShareCut, SharePart, ShareSends};
 use photon_api::strings::MessageId;
@@ -59,6 +59,12 @@ pub enum CallControlRequest {
     /// sends a picture. [`CallControlRequest::StopScreenShare`] stops the wait or the share.
     StartStreamShare,
     StopScreenShare,
+    /// Look up the sounds that can be shared with no picture, into
+    /// [`ControlsStatus::share_sounds`].
+    ListShareSounds,
+    /// Share this sound by itself, with no picture. [`CallControlRequest::StopScreenShare`]
+    /// ends it.
+    StartSoundShare(AudioScope),
     /// Say how much of the share goes out.
     CutShare(CutShare),
     /// Switch what the live share's audio carries to one of
@@ -165,6 +171,9 @@ pub struct ControlsStatus {
     /// What the live share's audio may be switched to, [`AudioScope::NoAudio`] first; empty
     /// while nothing is shared.
     pub screen_audio_choices: Vec<AudioScope>,
+    /// The sounds found by the last [`CallControlRequest::ListShareSounds`] that can be shared
+    /// with no picture; `None` where sound cannot be shared by itself.
+    pub share_sounds: Option<Vec<StreamActivity>>,
     /// "Follow active tab" is on. Kept across shares.
     pub follow_active_tab: bool,
     /// A stream share was asked for and the stream has not sent a picture yet.
@@ -248,6 +257,9 @@ pub trait ShareState: MaybeSend {
     /// Turns "Follow active tab" on or off.
     fn set_follow_active_tab(&mut self, on: bool);
 
+    /// Looks up the sounds that can be shared by themselves, for [`Self::fill_status`].
+    fn list_sounds(&mut self) -> impl Future<Output = ()> + MaybeSend;
+
     /// One poll of "Follow active tab", run on the call's 1 s tick. Whether the share moved.
     fn follow_audio(&mut self, now: Duration) -> impl Future<Output = bool> + MaybeSend;
 }
@@ -282,6 +294,13 @@ where
     fn start_screen(
         &mut self,
         session: &mut CallSession<M, G, S>,
+    ) -> impl Future<Output = Result<(), <Self as ShareState>::Error>> + MaybeSend;
+
+    /// Shares the sound `scope` names, with no picture. Nothing happens while a share is live.
+    fn start_sound(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        scope: AudioScope,
     ) -> impl Future<Output = Result<(), <Self as ShareState>::Error>> + MaybeSend;
 
     /// Opens the stream provider and shows what will go out; the share goes live on a later
@@ -1012,6 +1031,16 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                     // No share came of it, so what it was to send is not the next one's.
                     self.share_ended(session);
                 }
+                started.map_err(ControlsError::Share)
+            }
+            CallControlRequest::ListShareSounds => {
+                self.share.list_sounds().await;
+                Ok(())
+            }
+            CallControlRequest::StartSoundShare(scope) => {
+                let started = self.share.start_sound(session, scope).await;
+                self.share
+                    .set_error(started.as_ref().err().map(|error| error_chain(error)));
                 started.map_err(ControlsError::Share)
             }
             CallControlRequest::CutShare(change) => {

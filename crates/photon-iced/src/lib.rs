@@ -4,6 +4,7 @@
 
 pub mod addresses;
 pub mod alerts;
+pub mod app_lock;
 pub mod asked;
 pub mod attach;
 pub mod backdrop;
@@ -106,6 +107,7 @@ pub mod sessions;
 pub mod settings;
 pub mod share;
 pub mod share_marks;
+pub mod share_sound;
 pub mod share_part;
 pub mod share_window;
 pub mod share_zoom;
