@@ -44,9 +44,9 @@ pub const ADD: &str = "Add an account";
 const TITLE: &str = "Your accounts";
 /// What the card says of an account that something came in for.
 pub const HAS_NEWS: &str = "New messages";
-const QUIET: &str = "The others tell you about new messages, unless you turn that off in \
-                     Settings › Notifications. Calls come in only for the account in use, and \
-                     only its messages to send later are sent.";
+const QUIET: &str = "The others tell you about new messages and calls, unless you turn that \
+                     off in Settings › Notifications. Only the account in use keeps ringing, \
+                     and only its messages to send later are sent.";
 
 /// The accounts as the core last published them.
 #[derive(Debug, Default)]

@@ -14,6 +14,7 @@ use photon_api::session::SessionState;
 use photon_api::session::SignedIn;
 use photon_api::session::SignedOut;
 use photon_api::sounds::SoundId;
+use photon_client::NewsKind;
 use tracing::Instrument;
 
 use crate::Core;
@@ -43,17 +44,21 @@ impl<P: SessionPort + Clone + Send + Sync + 'static> AccountsApi for Core<P> {
     }
 
     fn poll_other_accounts(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
-        let mut heard = false;
+        let (mut heard, mut rung) = (false, false);
         while let Some(news) = self.port.poll_other_account() {
             let account = news.account;
+            let rings = matches!(news.news.kind, NewsKind::Call { ring: true });
             if let Some(notice) = self.accounts.heard(news, unix_now_ms()) {
                 tracing::debug!(account = account.get(), kind = ?notice.kind, "news for an account not in use");
                 heard |= self.events.is_heard(&notice);
+                rung |= rings && self.events.is_heard(&notice);
                 self.events.notify_other(account, notice);
             }
         }
         // However many came in at once, one sound.
-        if heard {
+        if rung {
+            self.events.play(SoundId::Ring);
+        } else if heard {
             self.events.play(SoundId::Mention);
         }
         let prefs = self.settings.value::<NotificationPrefs>();
