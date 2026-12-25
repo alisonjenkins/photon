@@ -7,7 +7,7 @@ use photon_core::Core;
 
 /// Save files to the desktop's Downloads folder, open them with its default app, and play
 /// videos and voice messages.
-pub fn use_them<P>(core: &Core<P>) {
+pub fn use_files_and_clips<P>(core: &Core<P>) {
     core.use_downloads(
         photon_native::files::downloads_dir(),
         Arc::new(photon_native::files::open_with_desktop),

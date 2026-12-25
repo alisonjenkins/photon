@@ -175,7 +175,7 @@ fn assemble(
         Some(file) => core.with_recent_emoji_file(file),
         None => core,
     };
-    crate::files_and_clips::use_them(&core);
+    crate::assembly::use_files_and_clips(&core);
     let background_files: Arc<dyn BackgroundFiles> = Arc::new(NativeBackgroundFiles);
     core.use_background_files(&background_files);
     core.use_sound_files(Arc::new(sound_files));

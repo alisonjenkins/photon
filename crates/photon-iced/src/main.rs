@@ -70,7 +70,7 @@ fn in_memory(launch: &Launch) -> ExitCode {
     use photon_core::{Core, FakePort};
 
     let (core, signed_out) = Core::new(FakePort::new(FakeClient::new()));
-    photon_iced::files_and_clips::use_them(&core);
+    photon_iced::assembly::use_files_and_clips(&core);
     run(
         launch,
         Arc::new(core),
@@ -159,7 +159,7 @@ fn in_memory(_: &Launch) -> ExitCode {
 fn test_account(launch: &Launch) -> ExitCode {
     match photon_iced::test_account::core() {
         Ok((core, signed_out)) => {
-            photon_iced::files_and_clips::use_them(&core);
+            photon_iced::assembly::use_files_and_clips(&core);
             run(
                 launch,
                 Arc::new(core),

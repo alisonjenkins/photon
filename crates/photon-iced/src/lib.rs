@@ -7,6 +7,8 @@ pub mod addresses;
 pub mod alerts;
 pub mod app_lock;
 pub mod asked;
+#[cfg(feature = "bin")]
+pub mod assembly;
 pub mod attach;
 pub mod backdrop;
 pub mod banner;
@@ -37,8 +39,6 @@ pub mod encryption;
 pub mod events;
 pub mod explore;
 pub mod export;
-#[cfg(feature = "bin")]
-pub mod files_and_clips;
 pub mod focusable_button;
 pub mod focusable_controls;
 pub mod formatted;
