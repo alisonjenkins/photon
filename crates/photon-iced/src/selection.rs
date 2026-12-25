@@ -134,12 +134,12 @@ impl SelectionArea {
                 answer(tr(KEEP_THEM), SelectionMsg::Keep).style(look::secondary),
             ]
         } else {
-            let title = trn!(asking.may, tr!("Delete 1 message?"), "Delete {n} messages?");
+            let title = trn!(asking.may, "Delete 1 message?", "Delete {n} messages?");
             let others = (asking.may < picked)
                 .then(|| {
                     trn!(
                         picked,
-                        tr!("You picked 1. You can't delete the others."),
+                        "You picked 1. You can't delete the others.",
                         "You picked {n}. You can't delete the others."
                     )
                 })
@@ -194,7 +194,7 @@ impl SelectionArea {
     pub fn bar(&self) -> Option<Element<'_, Message>> {
         let count = match self.picked.as_ref()?.len() {
             0 => tr!("Tick the messages to copy or delete").to_owned(),
-            many => trn!(many, tr!("1 message picked"), "{n} messages picked"),
+            many => trn!(many, "1 message picked", "{n} messages picked"),
         };
         let button = |label, message| {
             focusable_button(

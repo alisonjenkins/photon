@@ -312,7 +312,7 @@ impl SessionsArea {
             let count = ending.devices.len();
             let question = trn!(
                 count,
-                tr!("Sign out one session? It has to sign in again to use this account."),
+                "Sign out one session? It has to sign in again to use this account.",
                 "Sign out {n} sessions? They have to sign in again to use this account."
             );
             return self.question(question, ending, list.busy);
@@ -330,7 +330,7 @@ impl SessionsArea {
             .align_y(Center);
         if !self.chosen.is_empty() && !list.busy {
             let ask = SessionsMsg::AskEnd(self.chosen.iter().cloned().collect());
-            let label = trn!(self.chosen.len(), tr!("Sign out the chosen one…"), "Sign out {n} chosen…");
+            let label = trn!(self.chosen.len(), "Sign out the chosen one…", "Sign out {n} chosen…");
             line = line.push(
                 focusable_button(text(label).size(look::size::SMALL), send(ask))
                     .padding([4, 10])

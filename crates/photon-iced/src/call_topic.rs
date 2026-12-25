@@ -68,7 +68,7 @@ impl TopicField {
         }
         let content = self.0.as_ref().map_or_else(
             || {
-                let label = call.topic.as_deref().unwrap_or(tr(SET_TOPIC)).to_owned();
+                let label = call.topic.as_deref().unwrap_or_else(|| tr(SET_TOPIC)).to_owned();
                 press(label, CallTopicMsg::Edit)
             },
             |typed| {

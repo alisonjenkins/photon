@@ -173,7 +173,7 @@ impl TranslationsArea {
             Side::Into => &self.vm.into,
         };
         let known = all.iter().find(|language| Some(&*language.code) == code);
-        let label = known.map_or(tr(PICK_LANGUAGE), |language| &*language.name);
+        let label = known.map_or_else(|| tr(PICK_LANGUAGE), |language| &*language.name);
         let button = focusable_button(
             text(format!("{label} ▾")).size(12),
             send(TranslationMsg::Languages(event.clone(), side)),

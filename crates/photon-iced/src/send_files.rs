@@ -301,7 +301,7 @@ impl SendFilesArea {
         let title = match self.files.len() {
             0 if !self.large.is_empty() => tr!("Too large for the chat").to_owned(),
             0 => tr!("These files can't be sent").to_owned(),
-            files => trn!(files, tr!("Send this file?"), "Send these {n} files?"),
+            files => trn!(files, "Send this file?", "Send these {n} files?"),
         };
         let mut lines = Column::<Element<'_, Message>>::new()
             .push(text(title).size(look::size::TITLE).boxed())

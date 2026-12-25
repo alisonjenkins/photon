@@ -113,7 +113,7 @@ impl ScheduledVm {
             0 => None,
             many => Some(trn!(
                 many,
-                tr!("1 message waits to be sent later."),
+                "1 message waits to be sent later.",
                 "{n} messages wait to be sent later."
             )),
         };
@@ -121,7 +121,7 @@ impl ScheduledVm {
             0 => None,
             many => Some(trn!(
                 many,
-                tr!("1 message was not sent at its time."),
+                "1 message was not sent at its time.",
                 "{n} messages were not sent at their time."
             )),
         };

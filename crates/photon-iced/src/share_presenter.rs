@@ -22,7 +22,7 @@ const MARGIN: f32 = 12.0;
 
 /// The words on the button: what a press does.
 #[must_use]
-pub const fn label(shown: bool) -> &'static str {
+pub fn label(shown: bool) -> &'static str {
     if shown {
         tr!("Hide their camera")
     } else {

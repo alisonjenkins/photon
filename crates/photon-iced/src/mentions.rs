@@ -202,7 +202,7 @@ fn row_content(candidate: &MentionCandidate) -> Element<'_, MentionMsg> {
             .spacing(8)
             .boxed(),
         MentionTarget::Group(members) => {
-            let hint = trn!(members.len(), tr!("Notify 1 person"), "Notify {n} people");
+            let hint = trn!(members.len(), "Notify 1 person", "Notify {n} people");
             row![text(candidate.name.as_ref()), text(hint).size(12)]
                 .spacing(8)
                 .boxed()

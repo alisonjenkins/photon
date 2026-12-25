@@ -34,9 +34,9 @@ pub const CLOSE: &str = "Close";
 const ONLY_IF: &str =
     "Do this only if you have no recovery key and no other session to verify this one with.";
 const LOSSES: [&str; 3] = [
-    tr!("Older messages that this session cannot read now stay unreadable for good."),
-    tr!("Everyone who verified you has to verify you again."),
-    tr!("Your other sessions have to be verified again."),
+    "Older messages that this session cannot read now stay unreadable for good.",
+    "Everyone who verified you has to verify you again.",
+    "Your other sessions have to be verified again.",
 ];
 const PASSWORD: &str = "Your server wants your password to allow this.";
 const APPROVE: &str =
@@ -117,7 +117,7 @@ impl IdentityResetArea {
             ResetAsk::Sure => {
                 lines = lines.push(text(tr(ONLY_IF)).boxed());
                 for loss in LOSSES {
-                    lines = lines.push(text(format!("• {loss}")).boxed());
+                    lines = lines.push(text(format!("• {}", tr(loss))).boxed());
                 }
             }
             ResetAsk::Password => {

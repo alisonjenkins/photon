@@ -243,8 +243,8 @@ fn in_words(wait: Option<Duration>) -> String {
     });
     match seconds {
         0 => tr!("a while").to_owned(),
-        1..=59 => trn!(seconds, tr!("1 second"), "{n} seconds"),
-        _ => trn!(seconds.div_ceil(60), tr!("1 minute"), "{n} minutes"),
+        1..=59 => trn!(seconds, "1 second", "{n} seconds"),
+        _ => trn!(seconds.div_ceil(60), "1 minute", "{n} minutes"),
     }
 }
 

@@ -1,6 +1,7 @@
 //! Messages that will not decrypt: what may open one, and asking again for its key.
 
 use photon_text::tr;
+
 use crate::ids::EventId;
 use crate::session::BoxFuture;
 use crate::session::Session;

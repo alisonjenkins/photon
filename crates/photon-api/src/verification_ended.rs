@@ -1,6 +1,7 @@
 //! Why a verification ended without success, and what to do next, in words for the user.
 
 use photon_text::tr;
+
 use crate::encryption::VerificationSession;
 
 /// Why a verification was cancelled.

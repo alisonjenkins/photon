@@ -228,13 +228,13 @@ impl JoinArea {
 
 fn people(room: &RoomPreview) -> String {
     if room.space {
-        trn!(room.people, tr!("Space, 1 person"), "Space, {n} people")
+        trn!(room.people, "Space, 1 person", "Space, {n} people")
     } else {
-        trn!(room.people, tr!("Room, 1 person"), "Room, {n} people")
+        trn!(room.people, "Room, 1 person", "Room, {n} people")
     }
 }
 
-const fn entry_line(room: &RoomPreview) -> Option<&'static str> {
+fn entry_line(room: &RoomPreview) -> Option<&'static str> {
     if room.joined {
         return Some(tr!("You are already in it."));
     }
@@ -254,7 +254,7 @@ const fn entry_line(room: &RoomPreview) -> Option<&'static str> {
     }
 }
 
-const fn confirm_label(card: &JoinVm) -> &'static str {
+fn confirm_label(card: &JoinVm) -> &'static str {
     match (&card.room, card.failure) {
         (Some(room), _) if room.joined => tr!("Open"),
         (None, Some(JoinFailure::NotFound | JoinFailure::LookupFailed)) => tr!("Join anyway"),

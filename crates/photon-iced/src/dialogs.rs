@@ -97,20 +97,20 @@ const ROOM: Words = Words {
     title: "Create a room",
     name: "Room name",
     topic: "What the room is about",
-    private: tr!("Private: invite only, end-to-end encrypted"),
-    public: tr!("Public: anyone can join; not encrypted"),
-    submit: tr!("Create room"),
-    busy: tr!("Creating the room..."),
+    private: "Private: invite only, end-to-end encrypted",
+    public: "Public: anyone can join; not encrypted",
+    submit: "Create room",
+    busy: "Creating the room...",
 };
 
 const SPACE: Words = Words {
     title: "Create a space",
     name: "Space name",
-    topic: tr!("What the space is for"),
-    private: tr!("Private: invite only"),
-    public: tr!("Public: anyone can find and join it"),
+    topic: "What the space is for",
+    private: "Private: invite only",
+    public: "Public: anyone can find and join it",
     submit: "Create space",
-    busy: tr!("Creating the space..."),
+    busy: "Creating the space...",
 };
 
 /// The dialog that is open, with what was typed into it.

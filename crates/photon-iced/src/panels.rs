@@ -334,7 +334,7 @@ pub fn dragged(
 
 /// The button that hides or shows the room list, or opens and closes the drawer.
 #[must_use]
-pub const fn toggle_label(rooms: Rooms) -> &'static str {
+pub fn toggle_label(rooms: Rooms) -> &'static str {
     match rooms {
         Rooms::Column(_) | Rooms::Above => tr!("Hide rooms"),
         Rooms::Hidden => tr!("Show rooms"),

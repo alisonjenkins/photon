@@ -174,7 +174,7 @@ fn choice<'a>(split: Split) -> Element<'a, Message> {
     );
     row![
         press("\u{2212}".to_owned(), BreakoutMsg::Fewer),
-        text(trn!(split.groups, tr!("One room"), "{n} rooms")).size(look::size::SMALL),
+        text(trn!(split.groups, "One room", "{n} rooms")).size(look::size::SMALL),
         press("+".to_owned(), BreakoutMsg::More),
         press(time, BreakoutMsg::NextTime),
         press(tr(SPLIT).to_owned(), BreakoutMsg::Split),

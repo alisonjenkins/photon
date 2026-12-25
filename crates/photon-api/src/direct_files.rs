@@ -117,7 +117,7 @@ impl DirectFileVm {
         let file = &self.file;
         match (&self.state, &self.from) {
             (DirectFileState::Offered, from) => {
-                let who = from.as_deref().unwrap_or(tr!("Somebody"));
+                let who = from.as_deref().unwrap_or_else(|| tr!("Somebody"));
                 tr!("{who} wants to send you {file} ({size})", who = who, file = file, size = size)
             }
             (DirectFileState::Waiting, _) => {

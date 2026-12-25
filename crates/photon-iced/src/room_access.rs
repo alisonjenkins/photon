@@ -100,7 +100,7 @@ impl AccessArea {
         if space {
             return lines;
         }
-        let reads = access.reads.map_or(tr!("Not known"), |reads| reads.label());
+        let reads = access.reads.map_or_else(|| tr!("Not known"), |reads| reads.label());
         lines.extend(self.list(
             AccessList::Reads,
             tr!("Who can read messages: {reads}", reads = reads),
@@ -222,7 +222,7 @@ fn spaces(panel: &RoomInfoVm) -> Vec<Element<'_, Message>> {
         return Vec::new();
     }
     let rows = panel.spaces.iter().map(|space| {
-        let name = space.name.as_deref().unwrap_or(tr!("A space you are not in"));
+        let name = space.name.as_deref().unwrap_or_else(|| tr!("A space you are not in"));
         let edit = RoomEdit::JoinsFrom(toggled(&panel.spaces, &space.space));
         focusable_button(
             text(name).size(look::size::BODY),

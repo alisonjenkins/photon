@@ -857,7 +857,7 @@ pub enum Folded<'a, R> {
 pub fn new_messages_pill(count: usize) -> Option<String> {
     match count {
         0 => None,
-        count => Some(trn!(count, tr!("↑  1 new message"), "↑  {n} new messages")),
+        count => Some(trn!(count, "↑  1 new message", "↑  {n} new messages")),
     }
 }
 

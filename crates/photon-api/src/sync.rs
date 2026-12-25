@@ -6,6 +6,7 @@
 //! and shows [`SyncVm::banner`]; it keeps no timer of its own.
 
 use photon_text::tr;
+
 use crate::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
 

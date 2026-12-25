@@ -249,8 +249,8 @@ fn times(card: &Card) -> Element<'_, Message> {
 /// "30 minutes", "1 hour".
 fn length_label(minutes: u32) -> String {
     match minutes {
-        hours if hours.is_multiple_of(60) => trn!(hours / 60, tr!("1 hour"), "{n} hours"),
-        _ => trn!(minutes, tr!("1 minute"), "{n} minutes"),
+        hours if hours.is_multiple_of(60) => trn!(hours / 60, "1 hour", "{n} hours"),
+        _ => trn!(minutes, "1 minute", "{n} minutes"),
     }
 }
 

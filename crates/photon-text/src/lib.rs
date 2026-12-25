@@ -52,9 +52,10 @@ pub fn tr(text: &'static str) -> &'static str {
     find(text).unwrap_or(text)
 }
 
-/// The English `text` in the user's language where `context` shows it: for a text that is one
-/// word in English and two in others, such as "Invite" on a button and as the name of a thing.
-/// The same words name the context in the `.po` file (`msgctxt`).
+/// The English `text` in the user's language, where `context` shows it.
+///
+/// For a text that is one word in English and two in others, such as "Invite" on a button and
+/// as the name of a thing.
 #[must_use]
 pub fn tr_in(context: &str, text: &'static str) -> &'static str {
     SPOKEN

@@ -432,7 +432,7 @@ pub fn opacity(age: Duration) -> f32 {
 
 /// The pill's words: what pressing it does.
 #[must_use]
-pub const fn pill_label(folded: bool) -> &'static str {
+pub fn pill_label(folded: bool) -> &'static str {
     if folded { tr!("Show chat") } else { tr!("Hide chat") }
 }
 

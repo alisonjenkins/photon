@@ -81,7 +81,7 @@ fn words(person: &ChangedIdentity, people: usize) -> String {
         more => {
             let others = trn!(
                 more,
-                tr!("One other person's has changed too."),
+                "One other person's has changed too.",
                 "{n} other people's have changed too."
             );
             format!("{} {others}", person.words())

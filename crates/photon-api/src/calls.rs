@@ -123,7 +123,7 @@ impl fmt::Display for CallFailure {
             }
             Self::ReconnectGaveUp { attempts } => f.write_str(&trn!(
                 *attempts,
-                tr!("The call lost its connection and did not come back after one try."),
+                "The call lost its connection and did not come back after one try.",
                 "The call lost its connection and did not come back after {n} tries."
             )),
             Self::Busy => f.write_str(tr!("You are already in a call. Leave it first.")),

@@ -41,9 +41,9 @@ fn spoken(length: Duration) -> String {
     match length.as_secs() {
         60 => tr!("minute").to_owned(),
         seconds if seconds > 60 && seconds.is_multiple_of(60) => {
-            trn!(seconds.div_euclid(60), tr!("1 minute"), "{n} minutes")
+            trn!(seconds.div_euclid(60), "1 minute", "{n} minutes")
         }
-        seconds => trn!(seconds, tr!("1 second"), "{n} seconds"),
+        seconds => trn!(seconds, "1 second", "{n} seconds"),
     }
 }
 

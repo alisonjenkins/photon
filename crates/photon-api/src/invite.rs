@@ -1,7 +1,6 @@
 //! Inviting someone to a room, from its open panel (spec 021 T043).
 
 use std::collections::HashMap;
-use std::fmt;
 
 use photon_text::tr;
 
@@ -60,8 +59,6 @@ impl InviteFailure {
         }
     }
 }
-
-impl std::error::Error for InviteFailure {}
 
 /// How somebody already stands with a room, so that an invite would do nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -57,7 +57,7 @@ impl PinField {
         }
     }
 
-    const fn label(self) -> &'static str {
+    fn label(self) -> &'static str {
         match self {
             Self::Unlock => "PIN",
             Self::Current => tr!("Current PIN"),

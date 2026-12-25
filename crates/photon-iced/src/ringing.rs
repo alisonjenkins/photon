@@ -141,7 +141,7 @@ fn card<'a>(call: &IncomingCallVm, pictures: &Pictures) -> Element<'a, Message> 
 fn cut_off_card<'a>(call: &CutOffCallVm) -> Element<'a, Message> {
     let still_in = trn!(
         call.others,
-        tr!("1 person is still in the call you were in."),
+        "1 person is still in the call you were in.",
         "{n} people are still in the call you were in."
     );
     let what = column![

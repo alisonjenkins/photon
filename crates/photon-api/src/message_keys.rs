@@ -3,6 +3,7 @@
 //! [`Action::PickMessage`]: crate::keymap::Action::PickMessage
 
 use photon_text::tr;
+
 use crate::keymap::Key;
 use crate::timeline::TimelineRow;
 

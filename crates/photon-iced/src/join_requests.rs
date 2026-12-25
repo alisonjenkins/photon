@@ -44,7 +44,7 @@ pub fn lines<'a>(panel: &'a RoomInfoVm, pictures: &Pictures) -> Vec<Element<'a, 
 }
 
 fn heading(people: usize) -> String {
-    trn!(people, tr!("1 person asks to join"), "{n} people ask to join")
+    trn!(people, "1 person asks to join", "{n} people ask to join")
 }
 
 fn person_lines<'a>(

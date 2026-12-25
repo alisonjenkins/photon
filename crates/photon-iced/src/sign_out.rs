@@ -44,7 +44,7 @@ pub fn title(user_id: Option<&str>) -> String {
 
 /// What the card says it is doing, or the hint while it is still asking.
 #[must_use]
-pub const fn status_line(stage: SignOutStage) -> &'static str {
+pub fn status_line(stage: SignOutStage) -> &'static str {
     match stage {
         SignOutStage::Asking => tr!("Enter signs out, Escape cancels."),
         SignOutStage::LeavingCall => tr!("Leaving the call…"),

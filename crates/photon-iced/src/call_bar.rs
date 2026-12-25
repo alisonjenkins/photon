@@ -615,7 +615,7 @@ fn share_controls<'a>(share: &ShareVm, clip: &ClipVm) -> Vec<Element<'a, Message
 fn watchers<'a>(users: &[UserId]) -> Element<'a, Message> {
     let face = column![
         icons::tinted(Icon::Eye, ICON_SIZE, look::quiet),
-        text(trn!(users.len(), tr!("One watching"), "{n} watching"))
+        text(trn!(users.len(), "One watching", "{n} watching"))
             .size(look::size::CAPTION)
             .style(look::quiet_text)
     ]

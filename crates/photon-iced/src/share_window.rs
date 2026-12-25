@@ -24,7 +24,7 @@ pub const BRING_BACK: &str = "Bring back";
 
 /// The words on the full screen button: the other state from the one the window is in.
 #[must_use]
-pub const fn fullscreen_label(fullscreen: bool) -> &'static str {
+pub fn fullscreen_label(fullscreen: bool) -> &'static str {
     if fullscreen {
         tr!("Exit full screen")
     } else {

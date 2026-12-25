@@ -35,7 +35,7 @@ impl fmt::Display for PinProblem {
             Self::Wrong => f.write_str(tr!("That PIN is wrong.")),
             Self::TooMany(minutes) => f.write_str(&trn!(
                 *minutes,
-                tr!("Too many wrong PINs. Wait a minute, then try again."),
+                "Too many wrong PINs. Wait a minute, then try again.",
                 "Too many wrong PINs. Try again in {n} minutes."
             )),
             Self::TooShort => {

@@ -34,7 +34,7 @@ impl ListedRoom {
     /// How many people are in the room, in words.
     #[must_use]
     pub fn people_line(&self) -> String {
-        trn!(self.people, tr!("1 person"), "{n} people")
+        trn!(self.people, "1 person", "{n} people")
     }
 }
 
@@ -97,7 +97,7 @@ impl ExploreVm {
         (self.refused > 0).then(|| {
             trn!(
                 self.refused,
-                tr!("One room could not be joined. It may need an invite."),
+                "One room could not be joined. It may need an invite.",
                 "{n} rooms could not be joined. They may need an invite."
             )
         })

@@ -124,7 +124,7 @@ impl RoomInfoVm {
     /// How many people, and bots, are in the room, in words; `None` until that is known.
     #[must_use]
     pub fn people_line(&self) -> Option<String> {
-        let people = trn!(self.people?, tr!("1 person"), "{n} people");
+        let people = trn!(self.people?, "1 person", "{n} people");
         Some(if self.bots == 0 {
             people
         } else {

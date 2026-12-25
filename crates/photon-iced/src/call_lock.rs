@@ -68,7 +68,7 @@ pub fn lines(lock: &CallLockVm, may: bool) -> Vec<Element<'static, Message>> {
     }
     let more = lock.waiting.len().saturating_sub(LISTED);
     if more > 0 {
-        let words = trn!(more, tr!("One more is waiting."), "{n} more are waiting.");
+        let words = trn!(more, "One more is waiting.", "{n} more are waiting.");
         lines.push(text(words).size(look::size::SMALL).style(look::quiet_text).boxed());
     }
     lines
