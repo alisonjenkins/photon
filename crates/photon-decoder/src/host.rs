@@ -10,6 +10,9 @@
 //! 3. After as many there, the track is paused. It is tried again after a wait that grows
 //!    ([`RETRY_WAITS`]), and one more crash pauses it again.
 //!
+//! A track that takes far more than its share of the time goes the same way: to a child of its
+//! own, where nobody waits for it, and then to a pause.
+//!
 //! A child that sends something it cannot have meant is taken for one an attacker controls.
 //! Which track did it is not known while several share it, so each gets a child of its own;
 //! a track that does it alone is refused for good.
@@ -26,6 +29,7 @@ use thiserror::Error;
 use crate::link::{
     ChildEnd, DecoderLink, DecoderSandbox, LentError, LinkError, SpawnError, Started,
 };
+use crate::spent::Spent;
 use crate::tally::Tally;
 use crate::wire::{
     MAX_SAMPLES, MediaKind, Refusal, Reply, Request, TrackCodec, WireError, picture_bytes,
@@ -221,6 +225,7 @@ struct Track {
     /// Where pictures lent by [`Self::decoder_in`] come back.
     returns: LeaseReturns,
     crashes: VecDeque<Instant>,
+    spent: Spent,
     /// Times it has been paused, for the next wait.
     pauses: usize,
     /// When its latest retry began, until it has lasted [`WINDOW`]. One crash before that
@@ -239,6 +244,7 @@ impl Track {
             fresh: false,
             returns: LeaseReturns::default(),
             crashes: VecDeque::new(),
+            spent: Spent::default(),
             pauses: 0,
             on_trial: None,
         }
@@ -256,6 +262,7 @@ impl Track {
                 ..Slot::default()
             },
             crashes: std::mem::take(&mut self.crashes),
+            spent: self.spent,
             pauses: self.pauses,
             on_trial: self.on_trial,
             ..Self::new(self.codec)
@@ -263,8 +270,8 @@ impl Track {
     }
 
     /// Whether anything is held against it.
-    fn has_crashed(&self) -> bool {
-        self.state != TrackState::Shared || !self.crashes.is_empty()
+    fn has_a_past(&self) -> bool {
+        self.state != TrackState::Shared || !self.crashes.is_empty() || self.spent.is_much()
     }
 
     fn move_alone(&mut self) {
@@ -272,6 +279,7 @@ impl Track {
         self.own = Slot::default();
         self.decoder_in = None;
         self.crashes.clear();
+        self.spent = Spent::default();
     }
 
     /// Count a crash that happened while this track's packet was being decoded.
@@ -289,16 +297,29 @@ impl Track {
             TrackState::Shared if malformed || too_many => self.move_alone(),
             TrackState::Alone if malformed => self.pause(None),
             TrackState::Alone if too_many || self.on_trial.is_some() => {
-                let wait = RETRY_WAITS
-                    .get(self.pauses)
-                    .or(RETRY_WAITS.last())
-                    .copied()
-                    .unwrap_or(LONGEST_RESTART_WAIT);
-                self.pauses = self.pauses.saturating_add(1);
-                self.pause(now.checked_add(wait));
+                self.pause_for_a_while(now);
             }
             _ => {}
         }
+    }
+
+    /// It has had far more than its share of the time.
+    fn overspent(&mut self, now: Instant) {
+        match self.state {
+            TrackState::Shared => self.move_alone(),
+            TrackState::Alone => self.pause_for_a_while(now),
+            TrackState::Paused { .. } => {}
+        }
+    }
+
+    fn pause_for_a_while(&mut self, now: Instant) {
+        let wait = RETRY_WAITS
+            .get(self.pauses)
+            .or(RETRY_WAITS.last())
+            .copied()
+            .unwrap_or(LONGEST_RESTART_WAIT);
+        self.pauses = self.pauses.saturating_add(1);
+        self.pause(now.checked_add(wait));
     }
 
     fn pause(&mut self, retry_at: Option<Instant>) {
@@ -343,18 +364,27 @@ fn with_causes(error: &dyn std::error::Error) -> String {
     line
 }
 
-type Clock = Box<dyn Fn() -> Instant + Send>;
+type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
-struct Host {
+/// What decoding a track takes besides the track and a child.
+#[derive(Clone)]
+struct Kit {
     kind: MediaKind,
     sandbox: Arc<dyn DecoderSandbox>,
     clock: Clock,
+    tally: Arc<Tally>,
+    /// Whether a track may take only its share of the time: see [`Spent`].
+    timed: bool,
+}
+
+struct Host {
+    kit: Kit,
     shared: Slot,
+    /// All but one that is being decoded in a child of its own just now.
     tracks: HashMap<u32, Track>,
     next_track: u32,
-    /// Tracks that are gone and had crashed, by stream: publishing again does not start over.
+    /// Tracks that are gone and had something held against them, by stream: publishing again does not start over.
     past: HashMap<String, Track>,
-    tally: Arc<Tally>,
 }
 
 impl Host {
@@ -378,7 +408,7 @@ impl Host {
     }
 
     fn retry(&mut self, stream: &str) {
-        let now = (self.clock)();
+        let now = (self.kit.clock)();
         let live = self
             .tracks
             .values_mut()
@@ -390,36 +420,135 @@ impl Host {
         }
     }
 
-    fn decode(&mut self, id: u32, packet: &[u8], lend: bool) -> Result<Output, SandboxError> {
-        let now = (self.clock)();
+    /// Decode in the shared child, unless the track has one of its own: then it is handed
+    /// out, to be decoded without holding up the others, and comes back by
+    /// [`Self::check_in`].
+    fn decode_or_hand_out(&mut self, id: u32, packet: &Packet<'_>) -> Decoding {
         let Some(mut track) = self.tracks.remove(&id) else {
-            return Err(SandboxError::Paused);
+            return Decoding::Done(Err(SandboxError::Paused));
         };
-        let result = self.decode_track(id, &mut track, (packet, lend), now);
-        self.tally.packet(result.is_ok());
+        if let Err(error) = track.retry_if_due((self.kit.clock)()) {
+            self.tracks.insert(id, track);
+            return Decoding::Done(Err(error));
+        }
+        if track.state != TrackState::Shared {
+            return Decoding::Alone(Box::new(track));
+        }
+        let result = self.kit.decode(id, &mut track, &mut self.shared, packet);
+        let lied = matches!(result, Err(SandboxError::Crashed(CrashCause::Malformed(_))));
+        if lied {
+            for other in self.tracks.values_mut() {
+                if other.state == TrackState::Shared {
+                    other.move_alone();
+                }
+            }
+        }
+        if track.state != TrackState::Shared {
+            // It moved away from a child that may still be running.
+            self.forget_in_shared(id);
+        }
         self.tracks.insert(id, track);
+        Decoding::Done(result)
+    }
+
+    /// Take back a track that was handed out.
+    fn check_in(&mut self, id: u32, mut track: Track) {
+        // Its stream may have been published again meanwhile. What it did counts there.
+        let next = self.tracks.iter_mut().find(|(_, other)| {
+            track.has_a_past()
+                && other.stream.is_some()
+                && other.stream == track.stream
+                && !other.has_a_past()
+        });
+        if let Some((&next_id, next)) = next {
+            let codec = next.codec;
+            let stream = next.stream.take();
+            *next = track.hand_over();
+            next.codec = codec;
+            next.stream = stream;
+            // It may have begun there.
+            self.forget_in_shared(next_id);
+        }
+        self.tracks.insert(id, track);
+    }
+
+    fn forget_in_shared(&mut self, id: u32) {
+        // A child that has died is noticed at the next packet. Its decoder is gone either way.
+        if let Some(link) = self.shared.link.as_mut()
+            && let Err(error) = link.send(Request::Forget { track: id }, &[])
+        {
+            tracing::debug!(%error, track = id, "a decoder child was not told to forget a track");
+        }
+    }
+
+    fn forget(&mut self, id: u32) {
+        let Some(mut track) = self.tracks.remove(&id) else {
+            return;
+        };
+        let lives_in_shared =
+            track.state == TrackState::Shared && track.decoder_in == Some(self.shared.generation);
+        if lives_in_shared {
+            self.forget_in_shared(id);
+        }
+        if track.has_a_past()
+            && let Some(stream) = track.stream.clone()
+        {
+            self.past.insert(stream, track.hand_over());
+        }
+        if self.tracks.is_empty() {
+            // Nobody to decode for: give the memory back.
+            self.shared = Slot::default();
+        }
+    }
+}
+
+/// A packet, and whether its picture may be lent.
+struct Packet<'a> {
+    bytes: &'a [u8],
+    lend: bool,
+}
+
+/// What [`Host::decode_or_hand_out`] did.
+enum Decoding {
+    Done(Result<Output, SandboxError>),
+    Alone(Box<Track>),
+}
+
+impl Kit {
+    /// Decode in the track's own child.
+    fn decode_alone(
+        &self,
+        id: u32,
+        track: &mut Track,
+        packet: &Packet<'_>,
+    ) -> Result<Output, SandboxError> {
+        let mut own = std::mem::take(&mut track.own);
+        let result = self.decode(id, track, &mut own, packet);
+        // A track that was paused gives its child up.
+        if track.state == TrackState::Alone {
+            track.own = own;
+        }
         result
     }
 
-    fn decode_track(
-        &mut self,
+    /// Decode in the child of `slot`, started if need be, and decide what becomes of the
+    /// track.
+    fn decode(
+        &self,
         id: u32,
         track: &mut Track,
-        (packet, lend): (&[u8], bool),
-        now: Instant,
+        slot: &mut Slot,
+        packet: &Packet<'_>,
     ) -> Result<Output, SandboxError> {
-        let len = u32::try_from(packet.len())
+        let now = (self.clock)();
+        let too_large = SandboxError::PacketTooLarge {
+            len: packet.bytes.len(),
+        };
+        let len = u32::try_from(packet.bytes.len())
             .ok()
             .filter(|&len| len <= self.kind.packet_room())
-            .ok_or(SandboxError::PacketTooLarge { len: packet.len() })?;
-        track.retry_if_due(now)?;
+            .ok_or(too_large)?;
         track.end_trial_if_quiet(now);
-
-        let slot = if track.state == TrackState::Shared {
-            &mut self.shared
-        } else {
-            &mut track.own
-        };
         slot.running(&*self.sandbox, self.kind, now, &self.tally)?;
         if track.decoder_in != Some(slot.generation) {
             // The first decoder of a track is new too, but waiting for its first keyframe is
@@ -435,27 +564,23 @@ impl Host {
             track: id,
             codec: track.codec,
             len,
-            lend,
+            lend: packet.lend,
         };
         let Some(link) = slot.link.as_mut() else {
             return Err(SandboxError::Restarting);
         };
         let asked_at = (self.clock)();
-        let answer = hand_back(link.as_mut(), id, &track.returns)
-            .and_then(|()| exchange(link.as_mut(), self.kind, request, &track.returns, packet));
-        if answer.is_ok() {
-            let took = (self.clock)().saturating_duration_since(asked_at);
-            self.tally.round_trip(took);
-        }
-        match answer {
-            Ok(Answer::Refused(refusal)) => Err(SandboxError::Refused(refusal)),
-            Ok(Answer::Decoded(Output::Nothing)) if track.fresh && self.kind.is_video() => {
-                Err(SandboxError::AwaitingKeyframe)
-            }
-            Ok(Answer::Decoded(output)) => {
-                track.fresh = false;
-                Ok(output)
-            }
+        let answer = hand_back(link.as_mut(), id, &track.returns).and_then(|()| {
+            exchange(
+                link.as_mut(),
+                self.kind,
+                request,
+                &track.returns,
+                packet.bytes,
+            )
+        });
+        let answer = match answer {
+            Ok(answer) => answer,
             Err(failure) => {
                 let end = slot
                     .link
@@ -463,19 +588,48 @@ impl Host {
                     .map_or(ChildEnd::Unknown, |mut link| link.end());
                 slot.note_failure((self.clock)());
                 self.tally.crashed();
-                Err(self.crashed(id, track, failure, end).into())
+                return Err(self.crashed(id, track, failure, end).into());
+            }
+        };
+        self.charge(id, track, asked_at, &answer);
+        match answer {
+            Answer::Refused(refusal) => Err(SandboxError::Refused(refusal)),
+            Answer::Decoded(Output::Nothing) if track.fresh && self.kind.is_video() => {
+                Err(SandboxError::AwaitingKeyframe)
+            }
+            Answer::Decoded(output) => {
+                track.fresh = false;
+                Ok(output)
             }
         }
     }
 
+    /// Count the time the packet handed over at `asked_at` took.
+    fn charge(&self, id: u32, track: &mut Track, asked_at: Instant, answer: &Answer) {
+        let now = (self.clock)();
+        let took = now.saturating_duration_since(asked_at);
+        self.tally.round_trip(took);
+        let picture_alone = track.state == TrackState::Alone
+            && matches!(
+                answer,
+                Answer::Decoded(Output::Picture(_) | Output::Lent(_))
+            );
+        if self.timed && track.spent.add(self.kind, took, picture_alone, now) {
+            let was = track.state;
+            track.overspent(now);
+            tracing::warn!(
+                kind = ?self.kind,
+                codec = ?track.codec,
+                track = id,
+                ?was,
+                now = ?track.state,
+                "a stream takes too long to decode"
+            );
+        }
+    }
+
     /// The child decoding for `track` is gone. Decide what becomes of the track.
-    fn crashed(
-        &mut self,
-        id: u32,
-        track: &mut Track,
-        failure: Failure,
-        end: ChildEnd,
-    ) -> CrashCause {
+    fn crashed(&self, id: u32, track: &mut Track, failure: Failure, end: ChildEnd) -> CrashCause {
         let cause = match failure {
             Failure::Closed => CrashCause::Ended(end),
             Failure::Forbidden { call, second } => {
@@ -485,16 +639,8 @@ impl Host {
             Failure::Malformed(why) => CrashCause::Malformed(why),
             Failure::Line(error) => CrashCause::Line(error),
         };
-        let malformed = matches!(cause, CrashCause::Malformed(_));
-        if malformed && track.state == TrackState::Shared {
-            for other in self.tracks.values_mut() {
-                if other.state == TrackState::Shared {
-                    other.move_alone();
-                }
-            }
-        }
         let was = track.state;
-        track.blame((self.clock)(), malformed);
+        track.blame((self.clock)(), matches!(cause, CrashCause::Malformed(_)));
         tracing::error!(
             kind = ?self.kind,
             codec = ?track.codec,
@@ -506,30 +652,6 @@ impl Host {
             "a decoder child crashed"
         );
         cause
-    }
-
-    fn forget(&mut self, id: u32) {
-        let Some(mut track) = self.tracks.remove(&id) else {
-            return;
-        };
-        let lives_in_shared =
-            track.state == TrackState::Shared && track.decoder_in == Some(self.shared.generation);
-        if lives_in_shared && let Some(link) = self.shared.link.as_mut() {
-            // A child that has died is noticed at the next packet. Its decoder is gone either
-            // way.
-            if let Err(error) = link.send(Request::Forget { track: id }, &[]) {
-                tracing::debug!(%error, track = id, "a decoder child was not told to forget a track");
-            }
-        }
-        if track.has_crashed()
-            && let Some(stream) = track.stream.clone()
-        {
-            self.past.insert(stream, track.hand_over());
-        }
-        if self.tracks.is_empty() {
-            // Nobody to decode for: give the memory back.
-            self.shared = Slot::default();
-        }
     }
 }
 
@@ -662,8 +784,7 @@ fn exchange(
 #[derive(Clone)]
 pub struct DecoderHost {
     host: Arc<Mutex<Host>>,
-    kind: MediaKind,
-    tally: Arc<Tally>,
+    kit: Kit,
 }
 
 impl DecoderHost {
@@ -672,28 +793,40 @@ impl DecoderHost {
         Self::with_clock(sandbox, kind, Instant::now)
     }
 
+    /// This host for files the user plays. They are decoded as fast as it goes, to get to
+    /// where playing starts, and nobody else waits for them: no track is held to a share of
+    /// the time.
+    #[must_use]
+    pub fn for_files(mut self) -> Self {
+        self.lock().kit.timed = false;
+        self.kit.timed = false;
+        self
+    }
+
     /// A host that takes the time from `clock`.
     #[must_use]
     pub fn with_clock(
         sandbox: Arc<dyn DecoderSandbox>,
         kind: MediaKind,
-        clock: impl Fn() -> Instant + Send + 'static,
+        clock: impl Fn() -> Instant + Send + Sync + 'static,
     ) -> Self {
-        let tally = Arc::<Tally>::default();
-        let host = Host {
+        let kit = Kit {
             kind,
             sandbox,
-            clock: Box::new(clock),
+            clock: Arc::new(clock),
+            tally: Arc::default(),
+            timed: true,
+        };
+        let host = Host {
+            kit: kit.clone(),
             shared: Slot::default(),
             tracks: HashMap::new(),
             next_track: 0,
             past: HashMap::new(),
-            tally: Arc::clone(&tally),
         };
         Self {
             host: Arc::new(Mutex::new(host)),
-            kind,
-            tally,
+            kit,
         }
     }
 
@@ -722,7 +855,7 @@ impl DecoderHost {
     /// What the children did so far. Never waits for one.
     #[must_use]
     pub fn stats(&self) -> DecoderStats {
-        self.tally.stats(self.kind)
+        self.kit.tally.stats(self.kit.kind)
     }
 
     /// Let `stream` try again at its next packet if it is paused. One that sent what only a
@@ -746,7 +879,10 @@ impl TrackDecoder {
     /// [`SandboxError`]. None of them ends the track: go on handing it packets, and it
     /// recovers by itself. After a crash, video needs a keyframe.
     pub fn decode(&mut self, packet: &[u8]) -> Result<Output, SandboxError> {
-        self.host.lock().decode(self.id, packet, false)
+        self.decode_packet(&Packet {
+            bytes: packet,
+            lend: false,
+        })
     }
 
     /// As [`Self::decode`], and the picture may come as [`Output::Lent`].
@@ -755,7 +891,25 @@ impl TrackDecoder {
     ///
     /// As [`Self::decode`].
     pub fn decode_for_gpu(&mut self, packet: &[u8]) -> Result<Output, SandboxError> {
-        self.host.lock().decode(self.id, packet, true)
+        self.decode_packet(&Packet {
+            bytes: packet,
+            lend: true,
+        })
+    }
+
+    fn decode_packet(&self, packet: &Packet<'_>) -> Result<Output, SandboxError> {
+        // The lock ends with this statement: nobody waits for a track that is alone.
+        let decoding = self.host.lock().decode_or_hand_out(self.id, packet);
+        let result = match decoding {
+            Decoding::Done(result) => result,
+            Decoding::Alone(mut track) => {
+                let result = self.host.kit.decode_alone(self.id, &mut track, packet);
+                self.host.lock().check_in(self.id, *track);
+                result
+            }
+        };
+        self.host.kit.tally.packet(result.is_ok());
+        result
     }
 
     /// Where this track is on the way down.
