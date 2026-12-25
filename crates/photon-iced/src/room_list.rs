@@ -458,13 +458,16 @@ struct RowPieces {
     call: Vec<CallPerson>,
     missed_call: bool,
     tag: RoomTag,
+    /// The user is asked in and has not answered.
+    invited: bool,
     /// Something is written there and not sent.
     drafted: bool,
 }
 
 impl RoomRowParts for RowPieces {
-    fn room(&mut self, id: &RoomId, _kind: &RoomKind, _membership: Membership) {
+    fn room(&mut self, id: &RoomId, _kind: &RoomKind, membership: Membership) {
         self.id = Some(id.clone());
+        self.invited = membership == Membership::Invited;
     }
 
     fn name(&mut self, name: &str) {
@@ -501,6 +504,9 @@ const LIVE_DOT: f32 = 7.0;
 /// The word on a room with something written and not sent.
 pub const DRAFT: &str = "Draft";
 
+/// The word on a room the user is asked into and has not answered.
+pub const INVITE: &str = "Invite";
+
 /// The size of the star that marks a favourite.
 const STAR: f32 = 12.0;
 /// How tall a section's heading is.
@@ -533,7 +539,7 @@ impl RowPieces {
             } else {
                 look::quiet_text
             });
-        if self.unread.is_some() {
+        if self.unread.is_some() || self.invited {
             name = name.style(look::main_text).font(Font {
                 weight: font::Weight::Bold,
                 ..Font::DEFAULT
@@ -552,6 +558,9 @@ impl RowPieces {
                     .style(live_dot)
                     .boxed(),
             );
+        }
+        if self.invited {
+            line = line.push(word(INVITE, look::accent));
         }
         if self.missed_call {
             line = line.push(word("Missed call", look::alarm));

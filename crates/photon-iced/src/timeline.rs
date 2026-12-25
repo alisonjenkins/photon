@@ -1103,7 +1103,7 @@ impl TimelineArea {
             .extend(self.thread.failure.map(|failure| text(failure.to_string()).boxed()));
         let look = main.look(pictures, say);
         let lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, Place::Window, look);
-        scrollable(lines)
+        scrollable(beside_bar(lines))
             .id("thread_window.rows")
             .height(iced::Length::Fill)
             .anchor_bottom()
@@ -1146,7 +1146,7 @@ impl TimelineArea {
         // leaves the rows in view where they were.
         let has_line = self.has_line();
         let was_away = self.away;
-        let rows = scrollable(lines)
+        let rows = scrollable(beside_bar(lines))
             .id(self.scroll_id())
             // The timeline takes the card's height, so the composer stays at its foot.
             .height(iced::Length::Fill)
@@ -1226,7 +1226,7 @@ impl TimelineArea {
             lines = lines.push(text(LOADING_THREAD).boxed());
         }
         lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, Place::Thread, look);
-        scrollable(lines).id(jump::thread_scroll_id()).boxed()
+        scrollable(beside_bar(lines)).id(jump::thread_scroll_id()).boxed()
     }
 
     /// Add `of_rows`, the lines of `rows`, drawn at `place`.
@@ -1540,6 +1540,14 @@ fn fold_line(fold: &NoticeFold, open: bool) -> Element<'_, Message> {
         .padding([0, 16])
         .boxed()
 }
+
+/// `lines` with room at their right for the scroll bar, which is drawn over what it scrolls.
+fn beside_bar(lines: Column<'_, Message>) -> Column<'_, Message> {
+    lines.padding(iced::Padding::ZERO.right(SCROLL_BAR))
+}
+
+/// How much room the scroll bar takes, with a gap beside it.
+const SCROLL_BAR: f32 = 14.0;
 
 /// The line above the first message not yet read: [`NEW_MESSAGES`] after a rule.
 fn new_messages_line<'a>() -> Element<'a, Message> {
@@ -3011,6 +3019,16 @@ pub(crate) mod tests {
         vm.new_messages_line = None;
         area.show_timeline(&vm);
         assert!(!shows(&area, NEW_MESSAGES), "a line with nothing new");
+    }
+
+    #[test]
+    fn the_scroll_bar_covers_nothing_of_the_new_messages_line() {
+        let area = with_line(60, 58, 2);
+        let pictures = Pictures::default();
+        let mut ui = simulator(area.view(&pictures, say));
+        let line = ui.find(NEW_MESSAGES).expect("the line is there").bounds();
+        let right = line.x + line.width;
+        assert!(right <= 1024.0 - 10.0, "the bar is over it: {right}");
     }
 
     #[test]

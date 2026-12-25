@@ -8,6 +8,7 @@ use photon_client::fake::FakeClient;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_iced::ignore::IgnoreMsg;
+use photon_iced::room_list::INVITE;
 use photon_iced::shell::Message;
 use support::keyboard::{Key, Keyboard};
 use support::{click, client, message_from_bob, room, send, shell, shows};
@@ -36,6 +37,19 @@ fn opening_an_invited_room_shows_the_invite_card() {
     assert!(shows(&shell, NOTICE), "the invite notice is not shown");
     assert!(shows(&shell, "Accept"), "there is no Accept button");
     assert!(shows(&shell, "Decline"), "there is no Decline button");
+}
+
+#[test]
+fn the_list_marks_an_invite_until_it_is_accepted() {
+    let mut shell = shell(invited_to_party());
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, INVITE), "the invite looks like any other room");
+
+    click(&mut shell, "Party");
+    click(&mut shell, "Accept");
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, INVITE), "a joined room is marked as an invite");
 }
 
 #[test]
