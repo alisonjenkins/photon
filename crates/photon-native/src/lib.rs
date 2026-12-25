@@ -50,9 +50,12 @@ pub mod obs;
 pub mod outside_keys;
 #[cfg(target_os = "linux")]
 pub mod real;
+#[cfg(target_os = "linux")]
+pub mod recorder;
 pub mod running;
 #[cfg(target_os = "linux")]
 pub mod screen;
+pub mod screenshot;
 #[cfg(target_os = "linux")]
 pub mod secrets;
 #[cfg(not(target_arch = "wasm32"))]

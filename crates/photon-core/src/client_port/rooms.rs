@@ -314,6 +314,19 @@ pub trait RoomsPort {
         })
     }
 
+    /// The user ids of the bots that keep the room `room_id` going.
+    fn room_bots(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        drop(room_id);
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading which members are bots",
+            })
+        })
+    }
+
     /// Do `moderation` to `user_id` in the room `room_id`.
     fn moderate(
         &self,
@@ -522,6 +535,21 @@ pub trait RoomsPort {
         })
     }
 
+    /// Mark `room_id` unread from its event `event_id` on. While the mark stands, opening the
+    /// room yields it as [`TimelineUpdate::unread_from`].
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, event_id));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Marking a room unread",
+            })
+        })
+    }
+
     /// Give `room_id` the tag `tag`, in place of the one it has.
     fn set_room_tag(
         &self,
@@ -716,6 +744,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).mark_room_unread(room_id)
     }
 
+    fn mark_unread_from(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_unread_from(room_id, event_id)
+    }
+
     fn set_room_tag(
         &self,
         room_id: String,
@@ -832,6 +868,13 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         room_id: String,
     ) -> BoxFuture<'static, Result<Vec<RoomMember>, ClientPortError>> {
         (**self).banned_members(room_id)
+    }
+
+    fn room_bots(
+        &self,
+        room_id: String,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        (**self).room_bots(room_id)
     }
 
     fn invited_members(

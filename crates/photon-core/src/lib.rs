@@ -46,6 +46,7 @@ mod keys;
 mod leave;
 mod link_device;
 mod link_disguise;
+mod link_previews;
 mod low_light;
 pub mod links;
 pub mod local_time;
@@ -71,6 +72,7 @@ pub mod photo_details;
 mod pins;
 mod playing;
 pub mod picture;
+mod picture_edit;
 pub mod polls;
 mod presence;
 pub mod present;
@@ -102,6 +104,7 @@ pub mod room_switcher;
 pub mod background;
 mod call_reactions;
 mod call_trust;
+mod recording;
 mod removed;
 mod ring_in;
 pub mod ringing;
@@ -120,6 +123,7 @@ mod snooze;
 mod smaller;
 pub mod sounds;
 mod source;
+mod space_folders;
 pub mod speakers;
 mod spelling;
 pub mod store_lock;
@@ -127,6 +131,7 @@ mod status_end;
 mod streamer;
 pub mod strings;
 pub mod sync;
+mod text_file;
 pub mod thread;
 mod thread_list;
 pub mod timeline;
@@ -242,6 +247,8 @@ pub struct Core<P> {
     sign_out: Arc<sign_out::SignOutShared>,
     edits: Arc<edits::EditsShared>,
     source: Arc<source::SourceShared>,
+    text_file: Arc<text_file::TextFileShared>,
+    space_folders: space_folders::SpaceFoldersShared,
     explore: Arc<explore::ExploreShared>,
     export: Arc<export::ExportShared>,
     find_server: Arc<find_server::FindServerShared>,
@@ -255,6 +262,7 @@ pub struct Core<P> {
     keymap: Arc<keymap::KeymapShared>,
     keys: Arc<keys::KeysShared>,
     leave: Arc<leave::LeaveShared>,
+    link_previews: Arc<link_previews::LinkPreviewsShared>,
     report: Arc<report::ReportShared>,
     own_sounds: Arc<sounds::own::OwnSounds>,
     status_end: Arc<status_end::StatusEndShared>,
@@ -362,6 +370,8 @@ impl<P> Core<P> {
             sign_out,
             edits: Arc::new(edits::EditsShared::new()),
             source: Arc::new(source::SourceShared::new()),
+            text_file: Arc::new(text_file::TextFileShared::new()),
+            space_folders: space_folders::SpaceFoldersShared::new(),
             vault: Arc::new(VaultShared::new()),
             timeline: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),
@@ -417,6 +427,7 @@ impl<P> Core<P> {
             keymap,
             keys: Arc::new(keys::KeysShared::new()),
             leave: Arc::new(leave::LeaveShared::new()),
+            link_previews: Arc::new(link_previews::LinkPreviewsShared::new()),
             report: Arc::new(report::ReportShared::new()),
             own_sounds,
             status_end,
@@ -460,6 +471,7 @@ impl<P> Core<P> {
         self.rooms.filter(filter);
         self.rooms.sort(sort);
         self.rooms.hide_rail(room_filter::rail_hidden_in(&settings));
+        self.space_folders.use_settings(&settings);
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.events.use_settings(Arc::clone(&settings));
@@ -580,6 +592,11 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn speakers(&self) -> &Arc<speakers::Speakers> {
         &self.speakers
+    }
+
+    /// Record calls with `recorder`, and offer to.
+    pub fn use_recorder(&self, recorder: Arc<dyn photon_platform::recording::CallRecorder>) {
+        self.calls.recording().use_recorder(recorder);
     }
 
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.

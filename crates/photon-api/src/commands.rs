@@ -1,6 +1,6 @@
 //! Commands typed in the composer: a message that starts with `/` (spec 021 M15).
 //!
-//! `/me`, `/plain` and `/shrug` change how the message goes, which
+//! `/me`, `/plain`, `/shrug` and `/silent` change how the message goes, which
 //! [`DraftsApi::outgoing`](crate::drafts::DraftsApi::outgoing) sees to. The rest act on the room,
 //! which the GUI does as [`CommandsApi::read_command`] says, instead of sending.
 
@@ -20,15 +20,18 @@ pub enum Command {
     Plain,
     Remove,
     Shrug,
+    /// Send without notifying anyone.
+    Silent,
     Unban,
 }
 
 impl Command {
     /// Every command, in the order they are offered.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Me,
         Self::Shrug,
         Self::Plain,
+        Self::Silent,
         Self::Invite,
         Self::Join,
         Self::Leave,
@@ -49,6 +52,7 @@ impl Command {
             Self::Plain => &["plain"],
             Self::Remove => &["remove", "kick"],
             Self::Shrug => &["shrug"],
+            Self::Silent => &["silent", "notice"],
             Self::Unban => &["unban"],
         }
     }
@@ -65,6 +69,7 @@ impl Command {
             Self::Plain => "/plain message",
             Self::Remove => "/remove @person",
             Self::Shrug => "/shrug message",
+            Self::Silent => "/silent message",
             Self::Unban => "/unban @person",
         }
     }
@@ -81,6 +86,7 @@ impl Command {
             Self::Plain => "Send without formatting",
             Self::Remove => "Remove someone from this room",
             Self::Shrug => "Add \u{af}\\_(\u{30c4})_/\u{af} to your message",
+            Self::Silent => "Send without notifying anyone",
             Self::Unban => "Lift someone's ban from this room",
         }
     }
@@ -88,7 +94,7 @@ impl Command {
     /// Whether it only changes how the message goes.
     #[must_use]
     pub const fn writes(self) -> bool {
-        matches!(self, Self::Me | Self::Plain | Self::Shrug)
+        matches!(self, Self::Me | Self::Plain | Self::Shrug | Self::Silent)
     }
 }
 

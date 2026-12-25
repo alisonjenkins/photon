@@ -20,6 +20,7 @@ mod ask_for_key;
 mod attachment;
 pub mod auth;
 mod authorities;
+mod bots;
 mod call_alerts;
 mod call_reactions;
 mod call_trust;
@@ -50,6 +51,7 @@ mod invites;
 mod key_backfill;
 mod leave;
 mod legacy_keys;
+mod link_preview;
 mod link_device;
 mod markdown;
 mod media;
@@ -124,7 +126,7 @@ pub use call_reactions::{
 };
 pub use call_alerts::{
     AnnounceCallError, CallAlert, CallAlerts, CallNotification, DeclineCallError, announce_call,
-    decline_call, ring_person, RINGS_FOR,
+    decline_call, ring_person, tell_call, RINGS_FOR,
 };
 pub use call_members::{CallMemberReadError, CallMemberWatch};
 pub use chat_history::{ChatEvent, ChatHistoryError, ChatPart, Said, chat_history};
@@ -153,8 +155,10 @@ pub use ignore::{IgnoreError, ignored_people, set_ignored};
 pub use invite_block::{InviteBlockError, block_invites, invites_blocked};
 pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, accept_invite, decline_invite};
+pub use bots::room_bots;
 pub use event_near::{EventNearError, event_near};
 pub use leave::{LeaveError, leave_room};
+pub use link_preview::{LinkPreviewError, LinkedPage, link_preview};
 pub use link_device::{LinkCommand, LinkDeviceError, LinkStep, link_device};
 pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
 pub use forward::forwarded_content;
@@ -199,7 +203,7 @@ pub use recovery::{
 };
 pub use room_files::{RoomFilesError, RoomFilesPart, SentFile, room_files};
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
-pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, set_room_archived, set_room_tag};
+pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, set_room_archived, set_room_tag};
 pub use room_rules::RoomLevels;
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{

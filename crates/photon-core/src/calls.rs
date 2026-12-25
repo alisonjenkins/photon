@@ -37,6 +37,7 @@ use crate::call::video_quality::VideoQualityControl;
 use crate::camera_effect::CameraEffectControl;
 use crate::device_check::CallStart;
 use crate::events::Events;
+use crate::recording::RecordingShared;
 use crate::request_ui_wake;
 use crate::runtime::KeyClock;
 use crate::settings::sections::calls::CallsPage;
@@ -90,6 +91,8 @@ pub struct CallShared {
     events: Arc<Events>,
     /// The settings page that offers the device picker while a call is held.
     page: Option<Arc<CallsPage>>,
+    /// The running call's recording, which ends with it.
+    recording: Arc<RecordingShared>,
     /// Who is in the call of the open room.
     presence: Mutex<Presence>,
     /// Held from reading the state to publishing the view model, so publishes keep order.
@@ -108,6 +111,8 @@ pub struct CallShared {
     camera_views: Mutex<Vec<(ParticipantId, CameraView)>>,
     /// Whose connection the GUI shows, and how it is.
     connection: Arc<ConnectionWatch>,
+    /// How the running call sends its pictures, as the Calls page says.
+    video_quality: Arc<VideoQualityControl>,
     /// The voice choices every call's microphone follows.
     voice: Arc<VoiceControl>,
     /// The backdrop every call's camera follows.
@@ -166,7 +171,7 @@ impl CallShared {
             task: Mutex::new(TaskSlot::default()),
             detail: Mutex::new(DetailSlot::default()),
             events,
-            page,
+            recording: Arc::new(RecordingShared::new(Arc::clone(&voice))),
             presence: Mutex::default(),
             publishing: Mutex::new(()),
             obs: Mutex::new(None),
@@ -176,8 +181,13 @@ impl CallShared {
             pump: Mutex::default(),
             camera_views: Mutex::default(),
             connection: Arc::default(),
+            video_quality: page
+                .as_ref()
+                .map(|page| Arc::clone(page.quality()))
+                .unwrap_or_default(),
             voice,
             camera_effects,
+            page,
         }
     }
 
@@ -192,6 +202,11 @@ impl CallShared {
     #[must_use]
     pub const fn voice(&self) -> &Arc<VoiceControl> {
         &self.voice
+    }
+
+    /// The running call's recording.
+    pub(crate) const fn recording(&self) -> &Arc<RecordingShared> {
+        &self.recording
     }
 
     /// Whether the user asked to be told when they talk while muted.
@@ -210,10 +225,7 @@ impl CallShared {
     /// it, and the Calls page sets it.
     #[must_use]
     pub fn video_quality(&self) -> Arc<VideoQualityControl> {
-        self.page
-            .as_ref()
-            .map(|page| Arc::clone(page.quality()))
-            .unwrap_or_default()
+        Arc::clone(&self.video_quality)
     }
 
     /// Watch who is in the call of the open room through `feed`. The first feed stays.
@@ -402,6 +414,7 @@ impl CallShared {
             // What is left of a sound would go out once the microphone is on again.
             self.voice.sounds().stop();
         }
+        self.recording.call(&vm);
         self.events.set_call(own_call(&vm));
         let left_alone = self
             .left_alone
@@ -703,6 +716,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         presence: None,
         missing_servers: missing_servers::vms(&detail.missing_sfus),
         unsupported: detail.unsupported.vms().into(),
+        second_device: detail.second_device,
         obs_endpoint: None,
         remote_shares: remote_shares_of(&detail.remote),
         share_watchers: detail
@@ -710,6 +724,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             .iter()
             .map(|user| UserId::new(user.as_str()))
             .collect(),
+        cameras_held: detail.cameras_held,
         own_camera: own_camera_of(&detail.tiles),
         volumes: volumes_of(&detail.remote),
         minutes: detail.minutes,
