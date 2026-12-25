@@ -262,6 +262,15 @@ pub struct DevicesVm {
     pub speaker: Option<Arc<str>>,
 }
 
+/// Why the others may not hear the user well.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MicrophoneTrouble {
+    /// It has given only silence since it opened.
+    Silent,
+    /// The others hear steady noise from it.
+    Noisy,
+}
+
 /// What the core publishes about the call.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CallVm {
@@ -270,8 +279,8 @@ pub struct CallVm {
     pub room: Option<RoomId>,
     pub participants: Arc<[ParticipantRow]>,
     pub mute: MuteVm,
-    /// The microphone is on and has given only silence since it opened.
-    pub microphone_silent: bool,
+    /// What is wrong with the sound of the microphone, while it is on.
+    pub microphone_trouble: Option<MicrophoneTrouble>,
     pub devices: DevicesVm,
     /// The screen share this device sends; `None` while nothing is shared.
     pub local_share: Option<ShareVm>,
@@ -323,6 +332,8 @@ pub struct CallVm {
     /// The user's own sounds for the soundboard, in order. Set apart from the call: they hold
     /// outside one.
     pub own_sounds: Arc<[OwnSoundVm]>,
+    /// The people the user hears over the others, sorted. Holds outside a call too.
+    pub heard_first: Arc<[UserId]>,
     /// Whole minutes since the first person joined the call; `None` until it is up here.
     pub minutes: Option<u64>,
     /// What the call is about, as someone in it wrote.
@@ -495,6 +506,10 @@ pub trait CallApi: Sized {
     /// Switch `kind` to the device with id `device`, or the system default for `None`. The
     /// choice shows in [`CallVm::devices`] once it took.
     fn choose_device(&self, call: &Call<Joined>, kind: DeviceKind, device: Option<Arc<str>>);
+
+    /// Play `user` over the others in every call: while they speak, everyone else is quieter
+    /// for this user alone. [`CallVm::heard_first`] has whom.
+    fn hear_first(&self, user: &UserId, first: bool);
 
     /// Play `user`'s devices at `volume`.
     fn set_participant_volume(&self, call: &Call<Joined>, user: &UserId, volume: Volume);

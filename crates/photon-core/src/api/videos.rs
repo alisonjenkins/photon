@@ -15,10 +15,10 @@ use tracing::Instrument as _;
 
 use crate::Core;
 use crate::client_port::MessagesPort;
+use crate::clip_file;
 use crate::clip_in_hand::Asked;
 use crate::clip_in_hand::ClipInHand;
 use crate::media::off_thread;
-use crate::mp4;
 use crate::videos::SlottedVideo;
 
 impl<P> Core<P> {
@@ -47,7 +47,7 @@ impl<P: MessagesPort> VideosApi for Core<P> {
         Box::pin(
             async move {
                 let clip = match fetch.await {
-                    Ok(bytes) => match off_thread(move || mp4::read(bytes)).await {
+                    Ok(bytes) => match off_thread(move || clip_file::read(bytes)).await {
                         Some(Ok(clip)) => Some(SlottedVideo::new(clip)),
                         Some(Err(error)) => {
                             tracing::warn!(%error, "video not readable");

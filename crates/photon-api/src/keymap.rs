@@ -260,6 +260,10 @@ pub enum Action {
     RoomBack,
     /// To the room that going back left.
     RoomForward,
+    /// The space above on the rail.
+    PreviousSpace,
+    /// The space below on the rail.
+    NextSpace,
     ShortcutsHelp,
     OpenSettings,
     StartChat,
@@ -291,7 +295,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 34] = [
         Self::QuickSwitcher,
         Self::PreviousRoom,
         Self::NextRoom,
@@ -301,6 +305,8 @@ impl Action {
         Self::MarkRoomRead,
         Self::RoomBack,
         Self::RoomForward,
+        Self::PreviousSpace,
+        Self::NextSpace,
         Self::ShortcutsHelp,
         Self::OpenSettings,
         Self::StartChat,

@@ -448,6 +448,7 @@ mod tests {
             let name = match attachment {
                 Attachment::Image { name, .. }
                 | Attachment::Sticker { name, .. }
+                | Attachment::Audio { name, .. }
                 | Attachment::Video { name, .. }
                 | Attachment::Voice { name, .. }
                 | Attachment::File { name, .. } => name,

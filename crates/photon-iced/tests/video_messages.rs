@@ -70,22 +70,33 @@ fn opened(player: Option<Arc<Recorder>>) -> Shell<FakeCore> {
 
 /// The same for an account that chose `choice`.
 fn opened_showing(player: Option<Arc<Recorder>>, choice: ShowMedia) -> Shell<FakeCore> {
+    let video = ItemContent::Video {
+        name: NAME.to_owned(),
+        caption: Some(CAPTION.to_owned()),
+        size: Some(9),
+        media: Media::plain_with_thumbnail(CLIP, POSTER),
+        width: Some(64),
+        height: Some(48),
+        length: Some(Duration::from_secs(65)),
+    };
+    let file = include_bytes!("../../photon-core/tests/data/small.mp4");
+    opened_on(video, file, player, choice)
+}
+
+/// General, open on a message of `content`, whose file is `file`.
+fn opened_on(
+    content: ItemContent,
+    file: &[u8],
+    player: Option<Arc<Recorder>>,
+    choice: ShowMedia,
+) -> Shell<FakeCore> {
     let mut item = message_from_bob("v1", "");
     if let ItemBody::Event(event) = &mut item.body {
-        event.content = ItemContent::Video {
-            name: NAME.to_owned(),
-            caption: Some(CAPTION.to_owned()),
-            size: Some(9),
-            media: Media::plain_with_thumbnail(CLIP, POSTER),
-            width: Some(64),
-            height: Some(48),
-            length: Some(Duration::from_secs(65)),
-        };
+        event.content = content;
     }
     let client = client()
         .with_room(room("!general:example.org", "General"), vec![item])
         .with_show_media(choice);
-    let file = include_bytes!("../../photon-core/tests/data/small.mp4");
     client.set_media(CLIP, file.to_vec());
     let (mut shell, _port) = support::shell_with_port(client);
     if let Some(player) = player {
@@ -141,6 +152,24 @@ fn one_that_will_not_play_says_so() {
     player.tell(VoiceProgress::Failed);
     send(&mut shell, Message::CoreChanged);
     assert!(shows(&shell, FAILED));
+}
+
+#[test]
+fn a_song_has_its_own_play_button_and_time() {
+    let player = Arc::new(Recorder::default());
+    let song = ItemContent::Audio {
+        name: "song.mp3".to_owned(),
+        caption: None,
+        size: Some(9),
+        media: Media::plain(CLIP),
+        length: Some(Duration::from_secs(65)),
+    };
+    let file = include_bytes!("../../photon-core/tests/data/song.mp3");
+    let mut shell = opened_on(song, file, Some(Arc::clone(&player)), ShowMedia::Always);
+    assert!(shows(&shell, "Audio: song.mp3") && shows(&shell, "1:05"));
+    play(&mut shell);
+    assert!(shows(&shell, "0:00 / 0:01"));
+    assert_eq!(player.starts(), [Duration::ZERO]);
 }
 
 #[test]

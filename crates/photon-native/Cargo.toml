@@ -69,6 +69,10 @@ js-sys = "0.3.107"
 # and already in the lock through winit.
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+# The surface over other windows that lists who is in the call (overlay.rs), and the memory it
+# lends the compositor. Pure Rust, in the lock through winit.
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+rustix = { version = "1", features = ["fs"] }
 photon-client = { path = "../photon-client" }
 # glibc's malloc controls (allocator.rs).
 libc = "0.2"

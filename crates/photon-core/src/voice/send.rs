@@ -19,6 +19,7 @@ use photon_platform::voice::{
 use photon_api::voice::{Encoding, VoicePrefs, VoiceStages};
 
 use super::CallSounds;
+use super::NoiseMeter;
 use super::{CallTape, PlayedReference, TalkGate, UpstreamFinding, VoiceChain};
 
 /// What the microphone sends, from the voice choices.
@@ -89,6 +90,8 @@ pub struct VoiceControl {
     held: AtomicBool,
     /// What is played into the call beside the voice.
     sounds: CallSounds,
+    /// How quiet the microphone gets, after every stage.
+    noise: NoiseMeter,
     /// What the speakers played, kept while echo cancellation runs.
     played: PlayedReference,
     /// The call's sound, for a recording.
@@ -124,6 +127,7 @@ impl Default for VoiceControl {
             version: AtomicU64::new(0),
             held: AtomicBool::new(false),
             sounds: CallSounds::default(),
+            noise: NoiseMeter::default(),
             played,
             tape: Arc::default(),
             upstream: Mutex::new(None),
@@ -180,6 +184,12 @@ impl VoiceControl {
     #[must_use]
     pub const fn sounds(&self) -> &CallSounds {
         &self.sounds
+    }
+
+    /// How quiet what the microphone sends gets.
+    #[must_use]
+    pub const fn noise(&self) -> &NoiseMeter {
+        &self.noise
     }
 
     /// Where the playback thread offers what it plays, for the echo canceller.
@@ -321,6 +331,8 @@ impl VoiceProcessor {
     pub fn process(&mut self, interleaved: &mut [f32], channels: u16) {
         let channels = usize::from(channels.max(1));
         self.run_chains(interleaved, channels);
+        // Before push to talk, whose silence would hide the noise under the next word.
+        self.control.noise.hear(interleaved);
         let samples = interleaved.len().checked_div(channels).unwrap_or_default();
         let samples = u32::try_from(samples).unwrap_or(u32::MAX);
         self.talk.apply(
@@ -530,6 +542,21 @@ mod tests {
         assert!(last(false).abs() < 0.01, "the key is up");
         assert!((last(true) - 0.5).abs() < 0.01, "the key is down");
         assert!(last(false).abs() < 0.01, "let go");
+    }
+
+    #[test]
+    fn noise_is_measured_after_the_stages_and_under_a_talk_key_that_is_up() {
+        let control = Arc::new(VoiceControl::default());
+        control.set_backends(lift(0.25));
+        control.set(MicVoice {
+            talk_release: Some(Duration::ZERO),
+            ..only_high_pass()
+        });
+        let mut processor = VoiceProcessor::new(Arc::clone(&control));
+        processor.refresh();
+        processor.process(&mut [0.25_f32; 960], 1);
+        let heard = control.noise().take().unwrap_or_default();
+        assert!((heard - 0.25).abs() < 1e-3, "the square of a half: {heard}");
     }
 
     #[test]
