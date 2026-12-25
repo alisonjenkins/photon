@@ -44,7 +44,7 @@ async fn each_is_there_once_by_the_name_they_have_in_the_chat() {
     let direct = chats
         .iter()
         .fold(EventFactory::new().direct(), |direct, chat| {
-            direct.add_user(bob, chat)
+            direct.add_user(bob, *chat)
         });
     server
         .mock_sync()
