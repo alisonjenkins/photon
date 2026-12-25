@@ -216,6 +216,7 @@ pub fn room(id: &str, name: &str) -> RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
         versions: photon_client::RoomVersions::default(),
+        public: false,
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -256,6 +257,20 @@ pub fn own_poll(id: &str, question: &str, answers: &[&str]) -> TimelineItem {
             disclosed: true,
             voters: 1,
             ended: false,
+        });
+    }
+    item
+}
+
+/// A call that Bob planned for the year 2100, with the event id `$<id>`.
+#[must_use]
+pub fn planned_call(id: &str, title: &str) -> TimelineItem {
+    let mut item = message_from_bob(id, "");
+    if let ItemBody::Event(event) = &mut item.body {
+        event.content = ItemContent::PlannedCall(photon_client::PlannedCall {
+            title: title.to_owned(),
+            starts_ms: 4_102_477_200_000,
+            minutes: 30,
         });
     }
     item

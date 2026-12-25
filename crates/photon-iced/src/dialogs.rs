@@ -285,7 +285,7 @@ fn opener(label: &'static str, message: Message) -> Element<'static, Message> {
 /// A quiet row of the room list that is not a room: an icon and its `label`.
 pub fn line(icon: Icon, label: &'static str, message: Message) -> Element<'static, Message> {
     let line = iced::widget::row![
-        crate::icons::icon(icon, 14.0, crate::look::TEXT_3),
+        crate::icons::tinted(icon, 14.0, crate::look::faint),
         text(label).size(crate::look::size::BODY),
     ]
     .spacing(10)

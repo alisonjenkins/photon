@@ -4,9 +4,11 @@
 //! call's encode workers follow: a change in the middle of a call starts a new encoder at the
 //! next picture, so nobody has to rejoin or share again.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
+use photon_platform::call_media::PublishSpec;
 use photon_platform::call_media::TrackKind;
+use photon_platform::codec::VideoCodec;
 use serde::{Deserialize, Serialize};
 
 /// How a picture is weighed against the upload it takes.
@@ -21,6 +23,8 @@ pub enum VideoQuality {
     Sharper,
     /// For a shared screen: a larger picture, less often, so small text stays readable.
     Text,
+    /// For a shared screen: twice the pictures a second at a smaller size, for games.
+    Smooth,
 }
 
 /// The largest size, the bitrate and the rate one track is sent at.
@@ -32,7 +36,8 @@ pub struct SendLimits {
     pub framerate: u32,
 }
 
-/// The rate of the captures: what is sent when nothing is left out.
+/// The rate of the captures, but for a share that began as [`VideoQuality::Smooth`]: what is
+/// sent when nothing is left out.
 pub const FRAMERATE: u32 = 30;
 
 /// The largest size a shared screen is sent at, unless the user picked [`VideoQuality::Text`].
@@ -50,14 +55,20 @@ impl VideoQuality {
     pub const CAMERA: [Self; 3] = [Self::SaveData, Self::Standard, Self::Sharper];
 
     /// A shared screen's choices, in the order the settings list them.
-    pub const SCREEN: [Self; 4] = [Self::SaveData, Self::Standard, Self::Sharper, Self::Text];
+    pub const SCREEN: [Self; 5] = [
+        Self::SaveData,
+        Self::Standard,
+        Self::Sharper,
+        Self::Text,
+        Self::Smooth,
+    ];
 
     /// How the camera is sent. The camera itself is asked for 720p, so no choice is larger.
     #[must_use]
     pub const fn camera(self) -> SendLimits {
         let (max_size, bitrate_kbps) = match self {
             Self::SaveData => ((640, 360), 500),
-            Self::Standard | Self::Text => ((1280, 720), 1_500),
+            Self::Standard | Self::Text | Self::Smooth => ((1280, 720), 1_500),
             Self::Sharper => ((1280, 720), 3_000),
         };
         SendLimits {
@@ -76,6 +87,8 @@ impl VideoQuality {
             Self::Sharper => (SCREEN_MAX_SIZE, 5_000, FRAMERATE),
             // Fewer pixels a second than the standard, for the same data.
             Self::Text => ((2560, 1440), 2_500, 10),
+            // Fewer pixels a second than the standard too, so it is no more to encode.
+            Self::Smooth => ((1280, 720), 4_000, 60),
         };
         SendLimits {
             max_size,
@@ -90,6 +103,7 @@ impl VideoQuality {
             Self::SaveData => 1,
             Self::Sharper => 2,
             Self::Text => 3,
+            Self::Smooth => 4,
         }
     }
 
@@ -98,6 +112,7 @@ impl VideoQuality {
             1 => Self::SaveData,
             2 => Self::Sharper,
             3 => Self::Text,
+            4 => Self::Smooth,
             _ => Self::Standard,
         }
     }
@@ -107,12 +122,39 @@ impl VideoQuality {
 /// little data as it can (parity C8). Read for each picture, so it is numbers and no lock.
 #[derive(Debug, Default)]
 pub struct VideoQualityControl {
+    /// The codec picked, as [`Self::set_codec`] numbers it.
+    codec: AtomicU8,
     camera: AtomicU8,
     screen: AtomicU8,
     low_bandwidth: AtomicBool,
+    /// Pictures a second the running share is captured at; 0 before the first.
+    share_rate: AtomicU32,
 }
 
 impl VideoQualityControl {
+    /// Send the pictures in `codec` from the next publish on; `None` leaves it to the call.
+    pub fn set_codec(&self, codec: Option<VideoCodec>) {
+        let number = match codec {
+            Some(VideoCodec::Vp8) => 1,
+            Some(VideoCodec::H264) => 2,
+            // Nothing here encodes the others.
+            Some(VideoCodec::Vp9 | VideoCodec::Av1) | None => 0,
+        };
+        self.codec.store(number, Ordering::Relaxed);
+    }
+
+    /// How `track` is to be published, given what was picked.
+    #[must_use]
+    pub fn publish_spec(&self, track: TrackKind) -> PublishSpec {
+        let video = matches!(track, TrackKind::Camera | TrackKind::Screen);
+        let codec = match self.codec.load(Ordering::Relaxed) {
+            1 if video => Some(VideoCodec::Vp8),
+            2 if video => Some(VideoCodec::H264),
+            _ => None,
+        };
+        PublishSpec { codec, size: None }
+    }
+
     /// Send the camera at `camera` and a shared screen at `screen` from the next picture.
     pub fn set(&self, camera: VideoQuality, screen: VideoQuality) {
         self.camera.store(camera.code(), Ordering::Relaxed);
@@ -128,6 +170,24 @@ impl VideoQualityControl {
     #[must_use]
     pub fn low_bandwidth(&self) -> bool {
         self.low_bandwidth.load(Ordering::Relaxed)
+    }
+
+    /// A share starts to be captured now. Returns how many pictures a second it is to give, at
+    /// most: a capture keeps the rate it began with, whatever is picked later.
+    pub fn share_starts(&self) -> u32 {
+        let rate = self.limits(TrackKind::Screen).framerate.max(FRAMERATE);
+        self.share_rate.store(rate, Ordering::Relaxed);
+        rate
+    }
+
+    /// Pictures a second that come from the capture of `track`, at most.
+    #[must_use]
+    pub fn captured_rate(&self, track: TrackKind) -> u32 {
+        if matches!(track, TrackKind::Screen) {
+            self.share_rate.load(Ordering::Relaxed).max(FRAMERATE)
+        } else {
+            FRAMERATE
+        }
     }
 
     /// How `track` is sent now; a track with no picture answers as the camera does.
@@ -174,6 +234,21 @@ mod tests {
     }
 
     #[test]
+    fn a_picked_codec_is_for_pictures_only() {
+        let control = VideoQualityControl::default();
+        let codec = |track| control.publish_spec(track).codec;
+        assert_eq!(codec(TrackKind::Camera), None);
+        for picked in [VideoCodec::Vp8, VideoCodec::H264] {
+            control.set_codec(Some(picked));
+            assert_eq!(codec(TrackKind::Camera), Some(picked));
+            assert_eq!(codec(TrackKind::Screen), Some(picked));
+            assert_eq!(codec(TrackKind::Microphone), None);
+        }
+        control.set_codec(None);
+        assert_eq!(codec(TrackKind::Screen), None);
+    }
+
+    #[test]
     fn low_bandwidth_is_below_every_choice_and_gives_the_choice_back() {
         let control = VideoQualityControl::default();
         control.set(VideoQuality::Sharper, VideoQuality::Sharper);
@@ -201,5 +276,26 @@ mod tests {
         assert!(pixels(text) > pixels(standard));
         assert!(pixels(text) * text.framerate < pixels(standard) * standard.framerate);
         assert_eq!(text.bitrate_kbps, standard.bitrate_kbps);
+    }
+
+    #[test]
+    fn smooth_is_twice_the_pictures_for_less_work_than_the_standard() {
+        let (smooth, standard) = (VideoQuality::Smooth.screen(), VideoQuality::Standard.screen());
+        assert_eq!(smooth.framerate, 2 * standard.framerate);
+        let work = |limits: SendLimits| limits.max_size.0 * limits.max_size.1 * limits.framerate;
+        assert!(work(smooth) < work(standard));
+    }
+
+    #[test]
+    fn a_share_is_captured_at_the_rate_it_began_with() {
+        let control = VideoQualityControl::default();
+        assert_eq!(control.captured_rate(TrackKind::Screen), FRAMERATE);
+        control.set(VideoQuality::Standard, VideoQuality::Smooth);
+        assert_eq!(control.captured_rate(TrackKind::Screen), FRAMERATE, "not yet");
+        assert_eq!(control.share_starts(), 60);
+        control.set(VideoQuality::Standard, VideoQuality::Text);
+        assert_eq!(control.captured_rate(TrackKind::Screen), 60, "it goes on");
+        assert_eq!(control.captured_rate(TrackKind::Camera), FRAMERATE);
+        assert_eq!(control.share_starts(), FRAMERATE, "text is thinned out later");
     }
 }

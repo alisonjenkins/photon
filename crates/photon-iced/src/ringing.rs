@@ -118,10 +118,10 @@ fn card<'a>(call: &IncomingCallVm, pictures: &Pictures) -> Element<'a, Message> 
         column![
             text(call.caller_name.to_string())
                 .size(look::size::TITLE)
-                .color(look::TEXT),
+                .style(look::main_text),
             text(call.kind.incoming())
                 .size(look::size::SMALL)
-                .color(look::TEXT_2),
+                .style(look::quiet_text),
         ]
         .spacing(2),
     ]
@@ -144,8 +144,8 @@ fn cut_off_card<'a>(call: &CutOffCallVm) -> Element<'a, Message> {
     let what = column![
         text(call.room_name.to_string())
             .size(look::size::TITLE)
-            .color(look::TEXT),
-        text(still_in).size(look::size::SMALL).color(look::TEXT_2),
+            .style(look::main_text),
+        text(still_in).size(look::size::SMALL).style(look::quiet_text),
     ]
     .spacing(2);
     let answers = row![

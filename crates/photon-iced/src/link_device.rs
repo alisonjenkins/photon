@@ -123,7 +123,7 @@ impl LinkDeviceArea {
         let header = row![
             text("Link another device")
                 .size(look::size::TITLE)
-                .color(look::TEXT),
+                .style(look::main_text),
             Space::new().width(Fill),
             button(close, LinkMsg::Close),
         ]
@@ -250,19 +250,19 @@ fn primary(label: &'static str, message: Message) -> Element<'static, Message> {
 }
 
 pub(crate) fn say(line: &'static str) -> Element<'static, Message> {
-    text(line).size(look::size::BODY).color(look::TEXT).boxed()
+    text(line).size(look::size::BODY).style(look::main_text).boxed()
 }
 
 pub(crate) fn quiet(line: &'static str) -> Element<'static, Message> {
     text(line)
         .size(look::size::SMALL)
-        .color(look::TEXT_3)
+        .style(look::faint_text)
         .boxed()
 }
 
 fn failed(line: String) -> Element<'static, Message> {
     text(line)
         .size(look::size::BODY)
-        .color(look::DANGER)
+        .style(look::alarm_text)
         .boxed()
 }

@@ -26,6 +26,8 @@ use crate::runtime::unix_now_ms;
 use crate::settings::sections::time::TimePrefs;
 
 pub mod times;
+pub use times::resolve;
+pub use times::when;
 
 /// How long past its time a message still goes. A computer that slept through it, or an app
 /// started late, sends it up to then; after that the user is asked.

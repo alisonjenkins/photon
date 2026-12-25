@@ -309,24 +309,24 @@ const fn first_field(change: PinChange) -> PinField {
 }
 
 fn title(line: &'static str) -> Element<'static, Message> {
-    text(line).size(look::size::TITLE).color(look::TEXT).boxed()
+    text(line).size(look::size::TITLE).style(look::main_text).boxed()
 }
 
 fn say(line: &'static str) -> Element<'static, Message> {
-    text(line).size(look::size::BODY).color(look::TEXT).boxed()
+    text(line).size(look::size::BODY).style(look::main_text).boxed()
 }
 
 fn quiet(line: &'static str) -> Element<'static, Message> {
     text(line)
         .size(look::size::SMALL)
-        .color(look::TEXT_3)
+        .style(look::faint_text)
         .boxed()
 }
 
 fn warning(line: String) -> Element<'static, Message> {
     text(line)
         .size(look::size::BODY)
-        .color(look::DANGER)
+        .style(look::alarm_text)
         .boxed()
 }
 

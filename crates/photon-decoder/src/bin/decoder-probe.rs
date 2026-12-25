@@ -37,13 +37,16 @@ mod probe {
     use std::fs::File;
     use std::io;
     use std::net::{TcpStream, UdpSocket};
+    use std::os::fd::AsFd as _;
     use std::os::unix::net::UnixStream;
     use std::process::{Command, ExitCode};
     use std::time::Duration;
 
     use photon_decoder::linux::child::Channel;
     use photon_decoder::linux::confine::{confine, drop_inherited};
-    use photon_decoder::wire::{Layers, MediaKind, REPLY_BYTES, Reply, Request};
+    use photon_decoder::wire::{
+        Layers, LentPicture, LentPlane, MediaKind, REPLY_BYTES, Reply, Request,
+    };
 
     use super::outcome;
 
@@ -93,6 +96,11 @@ mod probe {
                 let parent = rustix::process::getppid().ok_or(io::ErrorKind::NotFound)?;
                 Ok(rustix::process::test_kill_process(parent)?)
             }
+            "slow-a-thread" => unsafe_calls::slow_a_thread(),
+            "move-a-thread" => {
+                let anywhere = rustix::thread::sched_getaffinity(None)?;
+                Ok(rustix::thread::sched_setaffinity(None, &anywhere)?)
+            }
             "more-privileges" => Ok(rustix::thread::set_no_new_privs(true)?),
             "executable-memory" => unsafe_calls::executable_memory(),
             "make-memory-executable" => unsafe_calls::make_executable(),
@@ -135,6 +143,17 @@ mod probe {
             Ok(())
         }
 
+        /// Its own, by the call that could name anyone's.
+        pub fn slow_a_thread() -> io::Result<()> {
+            // SAFETY: takes three numbers.
+            let result = unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 1) };
+            if result == 0 {
+                Ok(())
+            } else {
+                Err(io::Error::last_os_error())
+            }
+        }
+
         /// Asks to be traced rather than tracing Photon, which would stop the test.
         pub fn trace() -> io::Result<()> {
             // SAFETY: PTRACE_TRACEME ignores its other arguments.
@@ -147,15 +166,42 @@ mod probe {
         }
     }
 
+    const fn lent(modifier: u64) -> LentPicture {
+        LentPicture {
+            width: 64,
+            height: 64,
+            modifier,
+            planes: [plane_at(0), plane_at(4096)],
+            generation: 1,
+            surface: 1,
+        }
+    }
+
+    const fn plane_at(offset: u32) -> LentPlane {
+        LentPlane {
+            object: 0,
+            offset,
+            pitch: 64,
+        }
+    }
+
     /// A child that greets like a real one and then does something else. Not confined: the
     /// parent has to stand up to it either way.
     fn hostile(how: &str, kind: MediaKind) -> io::Result<()> {
         let channel = Channel::from_standard_streams()?;
         let layers = Layers::SYSCALLS.with(Layers::LIMITS);
+        if how == "forbidden-ioctl" {
+            channel.report_forbidden_calls()?;
+            confine(kind).map_err(io::Error::other)?;
+        }
         match how {
             "silent-start" => std::thread::sleep(Duration::from_mins(1)),
             "no-greeting" => return channel.reply(Reply::Nothing { seq: 0 }),
-            "unconfined" => return channel.reply(Reply::Ready { layers: Layers::LIMITS }),
+            "unconfined" => {
+                return channel.reply(Reply::Ready {
+                    layers: Layers::LIMITS,
+                });
+            }
             "gone" => return Ok(()),
             _ => channel.reply(Reply::Ready { layers })?,
         }
@@ -172,6 +218,10 @@ mod probe {
             };
             match how {
                 "exit" => return Ok(()),
+                // Any request that is not one to a card.
+                "forbidden-ioctl" => {
+                    rustix::termios::tcgetwinsize(io::stdin())?;
+                }
                 "abort" => std::process::abort(),
                 "stuck" => std::thread::sleep(Duration::from_mins(1)),
                 "short-message" => channel.send(&[5])?,
@@ -194,6 +244,20 @@ mod probe {
                 "flood" => loop {
                     channel.reply(Reply::Nothing { seq })?;
                 },
+                // A lent picture that is no graphics buffer, that is not there, and that is
+                // in an order the GPU would read more than the picture for.
+                "lends-a-file" => {
+                    let file = File::open("/proc/self/exe")?;
+                    channel.lend(seq, lent(0), &[file.as_fd()])?;
+                }
+                "lends-nothing" => channel.reply(Reply::Lent {
+                    seq,
+                    picture: lent(0),
+                })?,
+                "lends-compressed" => {
+                    let file = File::open("/dev/null")?;
+                    channel.lend(seq, lent(0x0200_0000_0000_2901), &[file.as_fd()])?;
+                }
                 "ready-again" => channel.reply(Reply::Ready { layers })?,
                 _ => return Err(io::ErrorKind::InvalidInput.into()),
             }

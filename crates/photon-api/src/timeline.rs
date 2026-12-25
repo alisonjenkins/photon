@@ -14,6 +14,7 @@ use crate::jump::Past;
 use crate::links::LinkSpan;
 use crate::observable::Observable;
 use crate::readers::ReadersRow;
+use crate::planned_calls::PlannedCallRow;
 use crate::polls::PollRow;
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -702,6 +703,8 @@ pub struct TimelineRow {
     pub attachment: Option<Attachment>,
     /// The poll, drawn in place of [`Self::body`], which only names it.
     pub poll: Option<PollRow>,
+    /// The planned call, drawn in place of [`Self::body`], which only names it.
+    pub planned_call: Option<PlannedCallRow>,
     pub kind: RowKind,
     /// Someone else's message that mentions the user.
     pub mentions_me: bool,
@@ -1032,6 +1035,7 @@ mod tests {
             acts: MessageActs::default(),
             attachment: None,
             poll: None,
+            planned_call: None,
             kind: RowKind::Message,
             mentions_me: false,
             mentions: Arc::from([]),

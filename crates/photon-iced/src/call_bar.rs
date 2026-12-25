@@ -4,9 +4,12 @@ use iced::Element;
 use iced::Widget as _;
 use iced::widget::{Column, column, container, popover, row, text, tooltip};
 use iced::{Center, Fill};
+use photon_api::calls::MicrophoneTrouble;
 use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
 use photon_api::calls::{CallStatus, CallVm};
-use photon_api::camera_effects::{BlurStrength, CameraEffect, CameraEffectEdit, CameraEffectVm};
+use photon_api::camera_effects::{
+    BlurStrength, CameraEffect, CameraEffectEdit, CameraEffectVm, CameraFilter,
+};
 use photon_api::ids::UserId;
 use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
@@ -16,13 +19,15 @@ use photon_api::rooms::RoomRow;
 use photon_api::share::ShareFlow;
 use photon_api::share::{ObsEndpointVm, ObsKeyState, SharePromptVm, ShareVm, SharedVideo};
 use photon_api::sounds::BoardSound;
-use photon_api::voice::{InputProfile, VoiceVm};
+use photon_api::voice::{InputProfile, NoiseSuppression, VoiceVm};
 
 use crate::device_picker::DevicePickerMsg;
 use crate::focusable_button::focusable_button;
 use crate::icons;
 use crate::icons::Icon;
 use crate::look;
+use crate::planned_calls::PLAN;
+use crate::planned_calls::PlannedCallMsg;
 use crate::shell::Message;
 use crate::tile_chrome::fallback_name;
 
@@ -124,6 +129,8 @@ pub enum BackgroundPick {
     Brighten(bool),
     /// Soften skin, or stop.
     Soften(bool),
+    /// Send the picture in these colours.
+    Colours(CameraFilter),
 }
 
 impl BackgroundPick {
@@ -133,12 +140,13 @@ impl BackgroundPick {
         match self {
             Self::Brighten(on) => Some(CameraEffectEdit::Brighten(on)),
             Self::Soften(on) => Some(CameraEffectEdit::Soften(on)),
+            Self::Colours(filter) => Some(CameraEffectEdit::Filter(filter)),
             _ => self.effect(effects).map(CameraEffectEdit::Effect),
         }
     }
 
     /// The effect this pick stands for in `effects`; `None` for a picture no longer offered,
-    /// and for the brightening and softening, which are beside the effect.
+    /// and for the colours, brightening and softening, which are beside the effect.
     #[must_use]
     pub fn effect(self, effects: &CameraEffectVm) -> Option<CameraEffect> {
         match self {
@@ -149,7 +157,7 @@ impl BackgroundPick {
                 .backgrounds
                 .get(index)
                 .map(|choice| CameraEffect::Replace(choice.id.clone())),
-            Self::Brighten(_) | Self::Soften(_) => None,
+            Self::Brighten(_) | Self::Soften(_) | Self::Colours(_) => None,
         }
     }
 }
@@ -273,7 +281,7 @@ fn menu_card<'a>(title: &'a str, items: Vec<(String, CallBarMsg, bool)>) -> Elem
     let rows = items.into_iter().fold(
         Column::<Element<'a, Message>>::new()
             .spacing(2)
-            .push(text(title).size(look::size::CAPTION).color(look::TEXT_3).boxed()),
+            .push(text(title).size(look::size::CAPTION).style(look::faint_text).boxed()),
         |rows, (label, message, chosen)| {
             rows.push(
                 focusable_button(
@@ -299,7 +307,8 @@ fn menu_card<'a>(title: &'a str, items: Vec<(String, CallBarMsg, bool)>) -> Elem
 }
 
 /// The background menu's buttons for `effects`, as label and pick, the chosen one ticked; then
-/// softening and brightening, each ticked while it is on.
+/// the colours, where a press goes on to the next, and softening and brightening, each ticked
+/// while it is on.
 #[must_use]
 pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPick)> {
     let fixed = [
@@ -313,6 +322,7 @@ pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPi
         .enumerate()
         .map(|(index, choice)| (&*choice.label, BackgroundPick::Picture(index)));
     let (soften, brighten) = (effects.prefs.soften, effects.prefs.brighten);
+    let filter = effects.prefs.filter;
     let ticked = |label: &str, on: bool| {
         let tick = if on { "\u{2713} " } else { "" };
         format!("{tick}{label}")
@@ -328,6 +338,13 @@ pub fn background_buttons(effects: &CameraEffectVm) -> Vec<(String, BackgroundPi
             }
         })
         .chain([
+            (
+                ticked(
+                    &format!("Colours: {}", filter.label()),
+                    filter != CameraFilter::None,
+                ),
+                BackgroundPick::Colours(filter.next()),
+            ),
             (ticked(SOFTEN, soften), BackgroundPick::Soften(!soften)),
             (
                 ticked(BRIGHTEN, brighten),
@@ -367,6 +384,12 @@ fn ways_in<'a>(room: &RoomRow) -> Element<'a, Message> {
     row![
         way("Video call", CallBarMsg::Start(CallKind::Video)).style(look::primary),
         way("Voice call", CallBarMsg::Start(CallKind::Voice)),
+        focusable_button(
+            text(PLAN).size(look::size::BODY),
+            Message::PlannedCall(PlannedCallMsg::Open),
+        )
+        .padding([8, 16])
+        .style(look::ghost),
     ]
     .spacing(8)
     .boxed()
@@ -488,7 +511,7 @@ pub fn view<'a>(
 fn why_not<'a>(failure: &impl ToString) -> Element<'a, Message> {
     text(failure.to_string())
         .size(look::size::SMALL)
-        .color(look::DANGER)
+        .style(look::alarm_text)
         .boxed()
 }
 
@@ -576,10 +599,10 @@ fn share_controls<'a>(share: &ShareVm) -> Vec<Element<'a, Message>> {
 /// share, so that no control moves when somebody begins to watch.
 fn watchers<'a>(users: &[UserId]) -> Element<'a, Message> {
     let face = column![
-        icons::icon(Icon::Eye, ICON_SIZE, look::TEXT_2),
+        icons::tinted(Icon::Eye, ICON_SIZE, look::quiet),
         text(format!("{} watching", users.len()))
             .size(look::size::CAPTION)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
     ]
     .spacing(4)
     .align_x(Center)
@@ -617,7 +640,7 @@ fn open_card<'a>(
 fn quiet<'a>(line: String) -> Element<'a, Message> {
     text(line)
         .size(look::size::SMALL)
-        .color(look::TEXT_3)
+        .style(look::faint_text)
         .boxed()
 }
 
@@ -635,7 +658,7 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
         )
     } else if call.mute.microphone_muted {
         tip(control(Icon::MicOff, "Muted", toggle, Style::Off), says("Unmute"))
-    } else if call.microphone_silent {
+    } else if call.microphone_trouble == Some(MicrophoneTrouble::Silent) {
         tip(
             control(Icon::Mic, "No sound", toggle, Style::End),
             "Your microphone gives only silence. It may be switched off, or the wrong one: \
@@ -654,8 +677,29 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
             },
             words,
         )
+    } else if call.microphone_trouble == Some(MicrophoneTrouble::Noisy) {
+        tip(control(Icon::Mic, "Noisy", toggle, Style::Quiet), noisy(voice))
     } else {
         tip(control(Icon::Mic, "Mic", toggle, Style::Quiet), says("Mute"))
+    }
+}
+
+/// What to do about steady noise from the microphone, given how much of it is removed now.
+fn noisy(voice: Option<&VoiceVm>) -> &'static str {
+    match voice.map(|voice| (&voice.upstream, voice.in_effect.noise)) {
+        Some((None, NoiseSuppression::Off)) => {
+            "The others hear steady noise from your microphone. Pick Voice in the menu beside \
+             this button to take it out. Press to mute."
+        }
+        Some((None, NoiseSuppression::Standard)) => {
+            "The others hear steady noise from your microphone. Pick Voice isolation in the menu \
+             beside this button. Press to mute."
+        }
+        // As much as can be done is done, or another app does it.
+        Some(_) | None => {
+            "The others hear steady noise from your microphone. Move it closer to you, or away \
+             from what makes the noise. Press to mute."
+        }
     }
 }
 
@@ -727,7 +771,7 @@ fn with_menu<'a>(
     };
     let open = card.is_some();
     let caret = focusable_button(
-        icons::icon(Icon::ChevronUp, 14.0, look::TEXT_2),
+        icons::tinted(Icon::ChevronUp, 14.0, look::quiet),
         // The click that lands on the ▾ of an open menu also counts as outside it, so both
         // close: a toggle here would open it again.
         Message::CallBar(if open {
@@ -793,7 +837,7 @@ fn icon_button(
     style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
 ) -> Element<'_, Message> {
     let face = column![
-        icons::icon(icon, ICON_SIZE, look::TEXT),
+        icons::tinted(icon, ICON_SIZE, look::main),
         text(label).size(look::size::CAPTION)
     ]
     .spacing(4)
@@ -812,13 +856,13 @@ fn off(theme: &iced::Theme, status: iced::widget::button::Status) -> iced::widge
     iced::widget::button::Style {
         background: Some(iced::Background::Color(iced::Color {
             a: 0.22,
-            ..look::DANGER
+            ..look::alarm(theme)
         })),
-        text_color: look::TEXT,
+        text_color: look::main(theme),
         border: iced::Border {
             color: iced::Color {
                 a: 0.5,
-                ..look::DANGER
+                ..look::alarm(theme)
             },
             ..quiet.border
         },
@@ -905,6 +949,7 @@ mod tests {
                 "Strong blur",
                 "Dusk",
                 "\u{2713} Ocean",
+                "Colours: None",
                 SOFTEN,
                 BRIGHTEN
             ]
@@ -967,6 +1012,27 @@ mod tests {
                 Some(CameraEffectEdit::Soften(!on))
             );
         }
+    }
+
+    #[test]
+    fn a_press_on_the_colours_goes_on_to_the_next() {
+        let mut vm = camera_vm(CameraEffect::Off);
+        let shown = |vm: &CameraEffectVm| {
+            let mut buttons = background_buttons(vm).into_iter();
+            buttons.find(|(label, _)| label.contains("Colours"))
+        };
+        let warm = BackgroundPick::Colours(CameraFilter::Warm);
+        assert_eq!(shown(&vm), Some(("Colours: None".to_owned(), warm)));
+        assert_eq!(
+            warm.edit(&vm),
+            Some(CameraEffectEdit::Filter(CameraFilter::Warm))
+        );
+        vm.prefs.filter = CameraFilter::Warm;
+        let cool = BackgroundPick::Colours(CameraFilter::Cool);
+        assert_eq!(
+            shown(&vm),
+            Some(("\u{2713} Colours: Warm".to_owned(), cool))
+        );
     }
 
     #[test]

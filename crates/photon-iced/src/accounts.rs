@@ -91,7 +91,7 @@ impl AccountsArea {
         }
         let accounts = self.vm.accounts.iter().map(|account| {
             let end = if account.in_use {
-                text("In use").size(12).color(look::TEXT_2).boxed()
+                text("In use").size(12).style(look::quiet_text).boxed()
             } else {
                 let use_it = Message::Accounts(AccountsMsg::Use(account.id));
                 focusable_button(text(format!("Use {}", account.name)).size(12), use_it).boxed()
@@ -108,12 +108,12 @@ impl AccountsArea {
         let mut lines = column![
             text(TITLE).size(18),
             scrollable(column(accounts).spacing(6)),
-            text(QUIET).size(12).color(look::TEXT_2),
+            text(QUIET).size(12).style(look::quiet_text),
         ]
         .spacing(12)
         .width(460);
         if let Some(why) = self.vm.refused {
-            lines = lines.push(text(why.to_string()).color(look::DANGER).boxed());
+            lines = lines.push(text(why.to_string()).style(look::alarm_text).boxed());
         }
         let close = focusable_button("Close", Message::Accounts(AccountsMsg::Close));
         let mut buttons = row![close.style(look::secondary)].spacing(8);
@@ -138,7 +138,7 @@ impl AccountsArea {
         let title = text("Or go on with an account you are signed in to");
         Some(
             column![
-                title.size(12).color(look::TEXT_2),
+                title.size(12).style(look::quiet_text),
                 column(buttons).spacing(6)
             ]
             .spacing(6)

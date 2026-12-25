@@ -22,6 +22,7 @@
 //! `PREVIEW_UNSENT=1` ends General with a message that could not be sent.
 //! `PREVIEW_LINK=1` ends General with a link and what it leads to.
 //! `PREVIEW_POLL=1` ends General with a poll of Ada's, this account.
+//! `PREVIEW_PLAN=1` ends General with a planned call, and `=card` opens the card that plans one.
 //! `PREVIEW_GIF=1` ends General with an animated picture.
 //! `PREVIEW_VIDEO=clip.mp4` ends General with that video.
 //! `PREVIEW_LONG=1` ends General with a very long message.
@@ -55,6 +56,7 @@ use photon_client::{
 };
 use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::{CallShared, Core, FakeCore, FakePort};
+use photon_iced::planned_calls::PlannedCallMsg;
 use photon_iced::app_lock::AppLockMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::accounts::AccountsMsg;
@@ -79,6 +81,7 @@ fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
         versions: photon_client::RoomVersions::default(),
+        public: false,
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -413,6 +416,17 @@ fn conversation() -> Vec<TimelineItem> {
         }
         item
     });
+    let plan = std::env::var_os("PREVIEW_PLAN").map(|_| {
+        let mut item = message(37, "Linus", "");
+        if let ItemBody::Event(event) = &mut item.body {
+            event.content = ItemContent::PlannedCall(photon_client::PlannedCall {
+                title: "Release planning".to_owned(),
+                starts_ms: 4_102_477_200_000,
+                minutes: 30,
+            });
+        }
+        item
+    });
     let video = std::env::var_os("PREVIEW_VIDEO").map(|_| {
         let mut item = message(34, "Linus", "");
         if let ItemBody::Event(event) = &mut item.body {
@@ -449,6 +463,7 @@ fn conversation() -> Vec<TimelineItem> {
         .chain(messages)
         .chain(replies)
         .chain(poll)
+        .chain(plan)
         .chain(gif)
         .chain(video)
         .chain(formatted)
@@ -909,6 +924,13 @@ fn run() -> iced::Result {
                 std::env::var_os("PREVIEW_LINK").map_or_else(Task::none, |_| {
                     Task::done(Message::LinkDevice(LinkMsg::Start))
                 }),
+            )
+            .chain(
+                std::env::var_os("PREVIEW_PLAN")
+                    .filter(|what| what == "card")
+                    .map_or_else(Task::none, |_| {
+                        Task::done(Message::PlannedCall(PlannedCallMsg::Open))
+                    }),
             );
             if std::env::var_os("PREVIEW_SIGN_IN").is_some() {
                 return (shell, open);
