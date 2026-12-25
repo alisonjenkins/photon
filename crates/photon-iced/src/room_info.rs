@@ -16,6 +16,7 @@ use iced::widget::text_input;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::edit_room::RoomEdit;
+use photon_api::invite::INVITE_MESSAGE_CHARS;
 use photon_api::join_requests::Answer;
 use photon_api::navigation::RailEntry;
 use photon_api::navigation::RailItem;
@@ -51,6 +52,11 @@ pub const NAME_FIELD: &str = "room-info-name";
 
 /// The invite search's field, which takes focus when it opens.
 pub const INVITE_FIELD: &str = "room-info-invite";
+/// The field over it for a message with the invite.
+pub const INVITE_MESSAGE_FIELD: &str = "room-info-invite-message";
+
+/// What stands in that field. The invite is not part of the encrypted chat.
+const INVITE_MESSAGE_HINT: &str = "Message (optional, not encrypted)";
 
 /// Shows how this device tells about the room.
 pub const ON_THIS_COMPUTER: &str = "On this computer…";
@@ -105,6 +111,8 @@ pub enum RoomInfoMsg {
     Addresses(AddressesMsg),
     /// Open the search for someone to invite, or close it.
     Invite,
+    /// Text typed into the message that goes with an invite.
+    InviteMessage(String),
     /// Text typed into that search.
     Person(String),
     /// Enter in that search.
@@ -143,6 +151,8 @@ pub struct RoomInfoArea {
     form: Option<Form>,
     /// The search for someone to invite, while it is open.
     invite: Option<PeoplePicker>,
+    /// The message that goes with the invites.
+    invite_message: String,
     /// The choices for this device are shown.
     alerts: bool,
     /// Why no picture was chosen.
@@ -163,7 +173,7 @@ impl RoomInfoArea {
         let room = |panel: Option<&RoomInfoVm>| panel.map(|panel| panel.room.clone());
         if room(panel) != room(self.panel.as_ref()) {
             self.form = None;
-            self.invite = None;
+            self.stop_inviting();
             self.alerts = false;
             self.choose_failure = None;
             self.access = AccessArea::default();
@@ -231,13 +241,24 @@ impl RoomInfoArea {
         self.invite.is_some()
     }
 
-    /// Open that search, empty.
+    /// Open that search, empty. The message stays, for the next person.
     pub fn start_inviting(&mut self) {
         self.invite = Some(PeoplePicker::default());
     }
 
     pub fn stop_inviting(&mut self) {
         self.invite = None;
+        self.invite_message.clear();
+    }
+
+    /// Take the message for the invites, as far as it is not too long.
+    pub fn type_invite_message(&mut self, typed: &str) {
+        self.invite_message = typed.chars().take(INVITE_MESSAGE_CHARS).collect();
+    }
+
+    #[must_use]
+    pub fn invite_message(&self) -> &str {
+        &self.invite_message
     }
 
     /// Take the core's people search.
@@ -340,14 +361,22 @@ impl RoomInfoArea {
             .boxed();
         let mut lines = vec![button];
         if let Some(picker) = &self.invite {
+            let with_message = !self.invite_message.trim().is_empty();
             let sends = Sends {
                 typed: |typed| send(RoomInfoMsg::Person(typed)),
                 submit: || send(RoomInfoMsg::SubmitPerson),
                 picked: |user| send(RoomInfoMsg::PickPerson(user)),
                 add: None,
             };
+            lines.push(
+                text_input(INVITE_MESSAGE_HINT, &self.invite_message)
+                    .id(INVITE_MESSAGE_FIELD)
+                    .on_input(|typed| send(RoomInfoMsg::InviteMessage(typed)))
+                    .style(look::field)
+                    .boxed(),
+            );
             lines.push(picker.view_among(INVITE_FIELD, sends, pictures, &panel.there));
-            lines.extend(panel.invite_note().map(|note| {
+            lines.extend(panel.invite_note(with_message).map(|note| {
                 text(note)
                     .size(look::size::SMALL)
                     .style(look::quiet_text)

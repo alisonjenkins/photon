@@ -6,6 +6,9 @@ use std::fmt;
 use crate::UserId;
 use crate::session::{BoxFuture, Session, SignedIn};
 
+/// The longest message with an invite; Photon shows no more of one.
+pub const INVITE_MESSAGE_CHARS: usize = 300;
+
 /// How the panel's last invite stands.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum InviteState {
@@ -81,12 +84,17 @@ pub type WhoIsThere = HashMap<UserId, AlreadyThere>;
 
 /// Inviting people to the room whose panel is open ([`crate::room_info::RoomInfoApi`]).
 pub trait InviteApi: Sized {
-    /// Invite `user` to the panel's room. Resolves whether the invite was sent; the panel says
+    /// Invite `user` to the panel's room, with `message` unless it is blank. Resolves whether the invite was sent; the panel says
     /// so, or what went wrong.
     ///
     /// `None` when no panel is open, its room has not been read, an invite is still being sent,
     /// or this account may not invite, which the panel says.
-    fn invite(&self, session: &Session<SignedIn>, user: UserId) -> Option<BoxFuture<bool>>;
+    fn invite(
+        &self,
+        session: &Session<SignedIn>,
+        user: UserId,
+        message: &str,
+    ) -> Option<BoxFuture<bool>>;
 
     /// Read who has joined the panel's room or is invited to it, for the search for people to
     /// invite. The panel's [`there`](crate::room_info::RoomInfoVm::there) has them after.
