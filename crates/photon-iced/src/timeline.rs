@@ -89,6 +89,8 @@ use crate::room_files::FILES;
 use crate::room_files::RoomFilesMsg;
 use crate::polls;
 use crate::room_info::RoomInfoMsg;
+use crate::remind::REMIND_ME;
+use crate::remind::RemindMsg;
 use crate::saved::SavedArea;
 use crate::search::SearchMsg;
 use crate::selection::SELECT;
@@ -2387,6 +2389,11 @@ impl<'a> RowLines<'a> {
         }
         let (label, press) = self.look.saved.offer(event);
         menu = menu.push(menu_line(label, press));
+        let remind = RemindMsg::Open {
+            room: None,
+            event: event.clone(),
+        };
+        menu = menu.push(menu_line(REMIND_ME, Message::Remind(remind)));
         if actions.acts.forward {
             let forward = Message::Forward(ForwardMsg::Open(event.clone()));
             menu = menu.push(menu_line(FORWARD, forward));

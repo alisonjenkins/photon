@@ -80,6 +80,7 @@ pub(super) struct Shown {
     pins: Seen,
     profile: Seen,
     recording: Seen,
+    reminders: Seen,
     removed: Seen,
     report: Seen,
     ringing: Seen,
@@ -183,6 +184,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_phone_sign_in();
         self.show_pins();
         self.show_profile();
+        self.show_reminders();
         self.show_removed();
         self.show_call_reactions();
         self.show_call_trust();
@@ -568,6 +570,14 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.composer_area().show_waiting(scheduled.summary());
             self.gui.send_later.show(scheduled);
             self.look_for_due();
+        }
+    }
+
+    fn show_reminders(&mut self) {
+        let reminders = self.core.reminders();
+        if self.shown.reminders.moved(reminders.version()) {
+            self.gui.timeline_area().saved.show_reminders(reminders.snapshot());
+            self.look_for_reminders();
         }
     }
 

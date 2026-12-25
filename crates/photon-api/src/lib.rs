@@ -74,6 +74,7 @@ pub mod pins;
 pub mod profiles;
 pub mod quote;
 pub mod recording;
+pub mod reminders;
 pub mod removed;
 pub mod report;
 pub mod ring_ask;
