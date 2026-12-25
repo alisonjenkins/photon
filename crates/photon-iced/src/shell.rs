@@ -1974,6 +1974,14 @@ impl<C: PhotonCore> Shell<C> {
                 }
                 return Task::none();
             }
+            StageMsg::RetryPaused(user, track) => {
+                if let Some(call) = &self.joined {
+                    self.core.retry_paused(call, &user, track);
+                } else {
+                    tracing::debug!(%user, "retry ignored: not in a call");
+                }
+                return Task::none();
+            }
             StageMsg::HideReactions(user, hidden) => {
                 self.core.hide_call_reactions(&user, hidden);
                 return Task::none();

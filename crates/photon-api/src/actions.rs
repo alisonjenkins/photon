@@ -219,6 +219,8 @@ user_actions! {
     AnswerCall,
     /// Decline the call that rings.
     DeclineCall,
+    /// Receive a person's stream again that was paused for crashing the decoder.
+    RetryPausedMedia,
     /// Ring one more person into the call.
     RingPerson,
     /// Raise a hand in the call, or lower it.
