@@ -15,8 +15,8 @@ use super::Shell;
 use super::emoji_suggestions::types_colon;
 use super::receipts;
 use crate::composer::ComposerMsg;
+use crate::send_files::At;
 use crate::thread_window::FIELD_ID;
-use crate::thread_window::FILE_WAITS;
 use crate::thread_window::NO_COMMANDS;
 use crate::thread_window::ThreadWindowMsg;
 use crate::thread_window::settings;
@@ -30,6 +30,7 @@ impl<C: PhotonCore> Shell<C> {
             ThreadWindowMsg::Composer(message) => self.write_in_window(message),
             ThreadWindowMsg::Emoji(message) => self.pick_emoji_in_window(message),
             ThreadWindowMsg::Mention(message) => self.pick_mention_in_window(message),
+            ThreadWindowMsg::SendFiles(message) => self.send_files(At::Thread, message),
             ThreadWindowMsg::Suggestion(key) => self.suggestion_in_window(key),
             ThreadWindowMsg::Timeline(message) => self.act_in_window(message),
         }
@@ -68,6 +69,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         tracing::info!("the thread's window closes");
         self.gui.thread_window.closed();
+        self.gui.thread_window.files.close();
         self.core.let_go_of_thread();
         self.refresh();
         Some(window::close(id))
@@ -86,6 +88,10 @@ impl<C: PhotonCore> Shell<C> {
     fn write_in_window(&mut self, message: ComposerMsg) -> Task<Message> {
         match message {
             ComposerMsg::Edit(action) => {
+                let draft = self.gui.thread_window.composer.draft().cloned();
+                if draft.is_some_and(|draft| self.long_paste(At::Thread, &draft, &action)) {
+                    return Task::none();
+                }
                 let typed_colon = types_colon(&action);
                 let edits = self.gui.thread_window.composer.perform(action);
                 self.edit_thread_draft(edits);
@@ -98,15 +104,20 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Sent {
                 draft,
                 text,
+                attached,
                 result,
                 ..
             } => {
                 match &result {
-                    // Cleared only when nothing was written since it went.
-                    Ok(()) if *self.core.draft(&draft).text == *text => {
-                        self.core.clear_draft(&draft);
+                    Ok(()) => {
+                        // Cleared only when nothing was written since it went.
+                        if *self.core.draft(&draft).text == *text {
+                            self.core.clear_draft(&draft);
+                        }
+                        if attached {
+                            self.core.discard_attachment(&draft);
+                        }
                     }
-                    Ok(()) => {}
                     Err(error) => tracing::warn!(%error, "message not sent"),
                 }
                 let composer = &mut self.gui.thread_window.composer;
@@ -116,7 +127,15 @@ impl<C: PhotonCore> Shell<C> {
                 self.drafts_changed = true;
                 self.suggest_in_window()
             }
-            // The window has the field alone.
+            ComposerMsg::Attach => self.choose_file(At::Thread),
+            ComposerMsg::Paste => self.paste(At::Thread),
+            ComposerMsg::Pasted(pasted) => self.pasted(At::Thread, pasted),
+            ComposerMsg::PasteAsText => self.paste_as_text(At::Thread),
+            ComposerMsg::RemoveAttachment => {
+                self.remove_attachment(At::Thread);
+                Task::none()
+            }
+            // The rest is done in the main window.
             _ => Task::none(),
         }
     }
@@ -154,24 +173,32 @@ impl<C: PhotonCore> Shell<C> {
         let Some(outgoing) = self.core.outgoing(&draft) else {
             return Task::none();
         };
-        if outgoing.file.is_some() {
-            composer.fail(FILE_WAITS.to_owned());
-            return Task::none();
-        }
-        let Some(message) = outgoing.message else {
-            return Task::none();
-        };
-        tracing::info!("answering in the thread's window");
+        let attached = outgoing.file.is_some();
+        tracing::info!(attached, "answering in the thread's window");
         composer.sending();
         let text = self.core.draft(&draft).text;
-        let sending = self.core.send_to_kept_thread(session, message);
+        let file = outgoing
+            .file
+            .map(|file| self.core.send_file_to_kept_thread(session, file));
+        let message = outgoing
+            .message
+            .map(|message| self.core.send_to_kept_thread(session, message));
+        let sending = async move {
+            if let Some(file) = file {
+                file.await.map_err(|failed| failed.to_string())?;
+            }
+            if let Some(message) = message {
+                message.await.map_err(|error| error.to_string())?;
+            }
+            Ok(())
+        };
         Task::perform(sending, move |result| {
             Message::ThreadWindow(ThreadWindowMsg::Composer(ComposerMsg::Sent {
                 draft: draft.clone(),
                 text: Arc::clone(&text),
                 reply: None,
-                attached: false,
-                result: result.map_err(|error| error.to_string()),
+                attached,
+                result,
             }))
         })
     }

@@ -5,7 +5,9 @@ use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use photon_api::thread_window::ThreadWindowApi;
+use photon_api::timeline::FileToSend;
 use photon_api::timeline::OutgoingMessage;
+use photon_api::timeline::SendFileFailed;
 use photon_api::timeline::ThreadVm;
 use photon_api::timeline::TimelineError;
 use tracing::Instrument;
@@ -14,7 +16,7 @@ use crate::Core;
 use crate::client_port::ThreadsPort;
 use crate::timeline::outgoing_text;
 
-impl<P: ThreadsPort> ThreadWindowApi for Core<P> {
+impl<P: ThreadsPort + Clone + Send + 'static> ThreadWindowApi for Core<P> {
     fn kept_thread(&self) -> &Observable<ThreadVm> {
         self.kept_thread.vm()
     }
@@ -30,6 +32,22 @@ impl<P: ThreadsPort> ThreadWindowApi for Core<P> {
     fn let_go_of_thread(&self) {
         self.port.let_go_of_thread();
         self.kept_thread.close();
+    }
+
+    fn send_file_to_kept_thread(
+        &self,
+        _: &Session<SignedIn>,
+        file: FileToSend,
+    ) -> BoxFuture<Result<(), SendFileFailed>> {
+        let kept = self.kept_thread.vm().snapshot();
+        let (Some(room), Some(event)) = (kept.room.clone(), kept.root.clone()) else {
+            return Box::pin(std::future::ready(Err(SendFileFailed::NoRoomOpen)));
+        };
+        let file = FileToSend {
+            thread_root: Some(event),
+            ..file
+        };
+        self.send_file_to(room.to_string(), file)
     }
 
     fn send_to_kept_thread(

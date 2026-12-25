@@ -2,9 +2,10 @@
 //!
 //! A post with answers is a thread, and the homeserver lists those with the last answered
 //! first. One nobody answered yet is only a message of the room, so those come from the
-//! timeline. Following another room bumps a generation, so an answer for the room before is
+//! timeline. A post's tags are part of its title, so every Matrix client shows them. Following another room bumps a generation, so an answer for the room before is
 //! dropped, and aborts its wait for news.
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -18,6 +19,7 @@ use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::forum::ForumPost;
 use photon_api::forum::ForumVm;
+use photon_api::pins::PinnedVm;
 use photon_api::rooms::RoomsFailure;
 use photon_api::timeline::TrustIssue;
 use photon_client::Decryption;
@@ -43,6 +45,10 @@ use crate::settings::sections::time::TimePrefs;
 
 /// The longest title, in characters.
 const TITLE_CHARS: usize = 120;
+/// The longest tag, in characters; longer words in brackets are part of the title.
+const TAG_CHARS: usize = 24;
+/// The most tags a post has.
+const MOST_TAGS: usize = 5;
 /// How much of the rest of a post, or of its newest answer, the list is given.
 const TEXT_CHARS: usize = 160;
 
@@ -79,6 +85,8 @@ struct State {
     failed: bool,
     changing: bool,
     failure: Option<RoomsFailure>,
+    /// What is pinned, in whichever room that was last read for.
+    pins: Option<PinnedVm>,
     time: TimePrefs,
 }
 
@@ -123,6 +131,15 @@ impl ForumShared {
     pub fn use_time(&self, prefs: &TimePrefs) {
         let mut state = self.state();
         state.time = prefs.clone();
+        let vm = state.vm();
+        drop(state);
+        self.publish(vm);
+    }
+
+    /// `pins` were read, of this room or of one about to be followed.
+    pub fn use_pins(&self, pins: Option<PinnedVm>) {
+        let mut state = self.state();
+        state.pins = pins;
         let vm = state.vm();
         drop(state);
         self.publish(vm);
@@ -288,6 +305,7 @@ impl ForumShared {
     pub fn close(&self) {
         let mut state = self.state();
         state.leave();
+        state.pins = None;
         let vm = state.vm();
         drop(state);
         self.publish(vm);
@@ -306,6 +324,7 @@ impl State {
         }
         *self = Self {
             generation: self.generation.wrapping_add(1),
+            pins: self.pins.take(),
             time: self.time.clone(),
             ..Self::default()
         };
@@ -340,11 +359,17 @@ impl State {
 
     fn vm(&self) -> Option<ForumVm> {
         let read = self.read.as_ref()?;
+        let (posts, tags) = if read.on {
+            self.posts()
+        } else {
+            (Arc::from([]), Arc::from([]))
+        };
         Some(ForumVm {
             room: self.room.clone()?,
             on: read.on,
             may_change: read.may_change,
-            posts: if read.on { self.posts() } else { Arc::from([]) },
+            posts,
+            tags,
             loading: self.loading,
             failed: self.failed,
             more: self.next.is_some(),
@@ -353,7 +378,16 @@ impl State {
         })
     }
 
-    fn posts(&self) -> Arc<[ForumPost]> {
+    /// The place of the post at `root` among the pinned messages; `None` when it is not one.
+    fn pin_of(&self, root: &str) -> Option<usize> {
+        let pins = self.pins.as_ref();
+        let pins = pins.filter(|pins| Some(&pins.room) == self.room.as_ref())?;
+        let mut messages = pins.messages.iter();
+        messages.position(|pinned| pinned.event.as_str() == root)
+    }
+
+    /// The posts, and the tags they have.
+    fn posts(&self) -> (Arc<[ForumPost]>, Arc<[Arc<str>]>) {
         let clock = self.time.clock();
         let mut posts: Vec<Post> = self
             .threads
@@ -382,8 +416,29 @@ impl State {
             }
         }
         posts.retain(|post| post.thread.replies > 0 || !is_deleted(&post.thread.root.content));
-        posts.sort_by_key(|post| std::cmp::Reverse(newest(&post.thread).sent_ms));
-        posts.iter().map(|post| shown(post, &clock)).collect()
+        posts.sort_by_key(|post| {
+            // Those that are not pinned come after any that is.
+            let pin = self.pin_of(&post.thread.root_id).unwrap_or(usize::MAX);
+            (pin, std::cmp::Reverse(newest(&post.thread).sent_ms))
+        });
+        let mut tags = Tags::default();
+        let posts = posts.iter().map(|post| ForumPost {
+            pinned: self.pin_of(&post.thread.root_id).is_some(),
+            ..shown(post, &clock, &mut tags)
+        });
+        let posts = posts.collect();
+        (posts, tags.0.into_values().collect())
+    }
+}
+
+/// Every tag, as first spelled, by its name in small letters: `[raid]` is `[Raid]`.
+#[derive(Default)]
+struct Tags(BTreeMap<String, Arc<str>>);
+
+impl Tags {
+    fn spelled(&mut self, tag: &str) -> Arc<str> {
+        let known = self.0.entry(tag.to_lowercase());
+        Arc::clone(known.or_insert_with(|| Arc::from(tag)))
     }
 }
 
@@ -431,15 +486,25 @@ fn starts_a_post(event: &EventItem) -> bool {
     }
 }
 
-fn shown(post: &Post, clock: &Clock) -> ForumPost {
+fn shown(post: &Post, clock: &Clock, known: &mut Tags) -> ForumPost {
     let thread = &post.thread;
     let (sender, words) = said(&thread.root);
     let (title, text) = title_and_text(&words);
+    let (tags, title) = tags_and_title(&title);
+    let title = preview(title, TITLE_CHARS);
+    let mut spelled: Vec<Arc<str>> = Vec::with_capacity(tags.len());
+    for tag in tags {
+        let tag = known.spelled(tag);
+        if !spelled.contains(&tag) {
+            spelled.push(tag);
+        }
+    }
     let at = newest(thread).sent_ms;
     ForumPost {
         root: post.sent.then(|| EventId::new(thread.root_id.as_str())),
         sender: Arc::from(sender),
         title: Arc::from(title),
+        tags: Arc::from(spelled),
         text: text.map(Arc::from),
         replies: if thread.replies == 0 {
             Arc::from("No replies yet")
@@ -452,6 +517,7 @@ fn shown(post: &Post, clock: &Clock) -> ForumPost {
         }),
         when: Arc::from(format!("{}, {}", clock.day(at), clock.time(at))),
         unread: thread.unread,
+        pinned: false,
         trust: doubt(&thread.root),
         latest_trust: thread.latest.as_ref().and_then(doubt),
     }
@@ -470,7 +536,31 @@ fn title_and_text(words: &str) -> (String, Option<String>) {
     };
     let rest = lines.collect::<Vec<_>>().join(" ");
     let text = (!rest.is_empty()).then(|| preview(&rest, TEXT_CHARS));
-    (preview(title, TITLE_CHARS), text)
+    (title.to_owned(), text)
+}
+
+/// The tags `title` starts with, as `[Raid]`, and what is left of it. A title that is nothing
+/// but them stays as it is.
+fn tags_and_title(title: &str) -> (Vec<&str>, &str) {
+    let mut tags = Vec::new();
+    let mut rest = title;
+    while tags.len() < MOST_TAGS
+        && let Some((tag, after)) = rest.strip_prefix('[').and_then(|rest| rest.split_once(']'))
+    {
+        let tag = tag.trim();
+        // `[words](address)` is a link.
+        let link = after.starts_with('(');
+        if tag.is_empty() || link || tag.contains('[') || tag.chars().count() > TAG_CHARS {
+            break;
+        }
+        tags.push(tag);
+        rest = after.trim_start();
+    }
+    if rest.is_empty() {
+        (Vec::new(), title)
+    } else {
+        (tags, rest)
+    }
 }
 
 /// What to say of where `message` came from. A deleted one has nothing left to doubt.
@@ -485,6 +575,23 @@ fn doubt(message: &ThreadMessage) -> Option<TrustIssue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_starts_with_its_tags() {
+        let cases: [(&str, &[&str], &str); 8] = [
+            ("[Raid] Friday", &["Raid"], "Friday"),
+            ("[Raid][ Help ]  Friday [8 pm]", &["Raid", "Help"], "Friday [8 pm]"),
+            ("Friday", &[], "Friday"),
+            ("[Raid]", &[], "[Raid]"),
+            ("[] Friday", &[], "[] Friday"),
+            ("[the rules](https://example.org) changed", &[], "[the rules](https://example.org) changed"),
+            ("[Raid Friday", &[], "[Raid Friday"),
+            ("[words that go on for far too long] Friday", &[], "[words that go on for far too long] Friday"),
+        ];
+        for (title, tags, rest) in cases {
+            assert_eq!(tags_and_title(title), (tags.to_vec(), rest), "{title:?}");
+        }
+    }
 
     #[test]
     fn the_first_line_is_the_title() {

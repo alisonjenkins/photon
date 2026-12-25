@@ -1,6 +1,7 @@
 //! Commands typed in the composer: offering them, and doing them in place of sending.
 
 use iced::Task;
+use photon_api::DraftId;
 use photon_api::PhotonCore;
 use photon_api::commands::CommandAct;
 use photon_api::commands::CommandRead;
@@ -75,6 +76,38 @@ impl<C: PhotonCore> Shell<C> {
         iced::widget::operation::focus(composer::FIELD_ID)
     }
 
+    /// Look for the game that runs, to ask people to it from `draft`.
+    fn ask_for_game(&self, draft: DraftId, words: &str) -> Task<Message> {
+        Task::perform(self.core.play_invite(words), move |invitation| {
+            Message::PlayInvite(draft, invitation)
+        })
+    }
+
+    /// Put `invitation` over the command in `draft`, for the user to look at and send. The
+    /// command stays when no game was found, or when something else was written meanwhile.
+    pub(super) fn write_play_invite(
+        &mut self,
+        draft: DraftId,
+        invitation: Option<&str>,
+    ) -> Task<Message> {
+        let composer = self.gui.composer_area();
+        let waits = self.core.read_command(&draft);
+        if composer.draft() != Some(&draft)
+            || !matches!(waits, Some(CommandRead::Act(CommandAct::Play(_))))
+        {
+            tracing::info!("an invitation to a game dropped: the draft has changed");
+            return Task::none();
+        }
+        let Some(invitation) = invitation else {
+            self.gui.commands.refuse(draft, CommandRead::NoGame);
+            return Task::none();
+        };
+        let edits = composer.replace(0, composer.text().len(), invitation);
+        self.apply_draft_edits(edits);
+        self.gui.commands.close();
+        iced::widget::operation::focus(composer::FIELD_ID)
+    }
+
     /// Do the command the composer holds, or say why not. `None` when it holds a message.
     pub(super) fn do_command(&mut self) -> Option<Task<Message>> {
         let draft = self.gui.composer_area().draft().cloned()?;
@@ -86,6 +119,9 @@ impl<C: PhotonCore> Shell<C> {
                 return Some(Task::none());
             }
         };
+        if let CommandAct::Play(words) = act {
+            return Some(self.ask_for_game(draft, &words));
+        }
         let len = self.gui.composer_area().text().len();
         let edits = self.gui.composer_area().replace(0, len, "");
         self.apply_draft_edits(edits);
@@ -99,6 +135,8 @@ impl<C: PhotonCore> Shell<C> {
             }
             CommandAct::Join(address) => self.join_link(&address),
             CommandAct::Leave(room) => self.leave(LeaveMsg::Ask(room)),
+            // Done above, where the draft is still there.
+            CommandAct::Play(_) => Task::none(),
             CommandAct::Moderate(step, user) => {
                 tracing::info!(?step, "moderating by command");
                 // The card asks first, and only what is possible for this person.

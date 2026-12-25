@@ -36,6 +36,7 @@ use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::NavVm;
 use photon_api::strings::StringsApi;
+use photon_api::watch_together::TogetherVm;
 
 use crate::alerts::NoticesArea;
 use crate::app_lock::AppLockArea;
@@ -48,6 +49,7 @@ use crate::composer_hint;
 use crate::device_check::DeviceCheckArea;
 use crate::device_picker::DevicePickerArea;
 use crate::dialogs::DialogsArea;
+use crate::drag::Dragged;
 use crate::emoji_picker::EmojiPickerArea;
 use crate::commands::CommandArea;
 use crate::emoji_suggestions::EmojiSuggester;
@@ -204,6 +206,8 @@ pub struct IcedFrontend {
     /// The thread that has a window of its own.
     pub(crate) thread_window: ThreadWindowArea,
     pub(crate) timeline: TimelineArea,
+    /// The video shown to everybody in the call.
+    pub(crate) together: Option<TogetherVm>,
     /// The picture viewer card; part of the timeline, so no area of its own.
     pub(crate) viewer: ViewerArea,
     pub(crate) voice: VoiceArea,
@@ -213,6 +217,16 @@ pub struct IcedFrontend {
 }
 
 impl IcedFrontend {
+    /// Drag this over the room list and the rail, or nothing any more.
+    pub(crate) fn set_dragged(&mut self, dragged: Option<Dragged>) {
+        self.room_list.set_dragged(dragged.clone());
+        self.rail.set_dragged(dragged);
+    }
+
+    pub(crate) const fn is_dragging(&self) -> bool {
+        self.rail.is_dragging()
+    }
+
     /// A GUI that shows the on-screen text of the core `S`.
     #[must_use]
     pub fn new<S: StringsApi>() -> Self {
@@ -283,6 +297,7 @@ impl IcedFrontend {
             thread_list: ThreadListArea::default(),
             thread_window: ThreadWindowArea::default(),
             timeline: TimelineArea::default(),
+            together: None,
             viewer: ViewerArea::new(S::text),
             voice: VoiceArea::default(),
             voice_recording: RecordingArea::default(),
@@ -440,13 +455,13 @@ impl IcedFrontend {
                 covers: !self.panels.side_fits(&placed),
             }),
             stage: self.watch.over_stage(if self.watch.calm() {
-                self.call_view()
+                self.call_or_video()
             } else {
                 let stage = column![
                     self.screen_share.view(self.call.vm(), self.call.video()),
                     // While a call is held the tiles take the stage's height, so the bar
                     // sits at its foot; out of a call it is a line under the composer.
-                    iced::widget::container(self.call_view())
+                    iced::widget::container(self.call_or_video())
                         .height(if self.call.held() {
                             iced::Length::Fill
                         } else {
@@ -697,6 +712,18 @@ impl IcedFrontend {
             .collect()
     }
 
+    /// Show the video everybody in the call may watch, or none.
+    pub fn show_together(&mut self, shown: Option<&TogetherVm>) {
+        self.together = shown.cloned();
+    }
+
+    /// The call, with the video its people watch together over it.
+    fn call_or_video(&self) -> Element<'_, Message> {
+        let videos = &self.timeline.videos;
+        let shown = self.together.as_ref();
+        crate::watch_together::over(self.call_view(), shown, videos, &self.pictures)
+    }
+
     /// Whether a card is open in front of the window.
     #[must_use]
     pub fn has_card(&self) -> bool {
@@ -753,8 +780,13 @@ impl IcedFrontend {
             return None;
         }
         let messages = timeline.messages();
+        // The pinned posts come first; the banner has what is pinned besides them, such as an
+        // answer or a post from long ago.
+        let more_pins = timeline.pins.any_but(|event| self.forum.lists(event));
+        let banner = more_pins.then(|| timeline.pins.banner()).flatten();
+        let head = column![timeline.openers()].extend(banner).spacing(4).boxed();
         Some(self.forum.view(
-            timeline.openers(),
+            head,
             !messages.at_start,
             messages.loading_older,
         ))
@@ -1170,7 +1202,14 @@ const fn way_in_for(action: UserAction) -> WayIn {
             ControlId::new("call.tile_volume"),
             ControlId::new("call.tile_volume.take_out"),
         ),
+        UserAction::ShowVideoToCall => control("timeline.video_to_call"),
+        UserAction::WatchTogether => control("call.watch_together"),
         UserAction::DismissMuteAsk => control("call_bar.mute_ask.dismiss"),
+        UserAction::SetStage => control("call.stage"),
+        UserAction::LetSpeak => WayIn::Menu(
+            ControlId::new("call.tile_volume"),
+            ControlId::new("call.tile_volume.let_speak"),
+        ),
         UserAction::SetCallTopic => control("call.topic"),
         UserAction::CopyCallLink => control("call.copy_link"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
@@ -1280,6 +1319,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::AnswerJoinRequest => control("room_info.answer"),
         // A step on the profile card of someone in the room, then the question's yes.
         UserAction::ModeratePerson => control("moderation.confirm"),
+        UserAction::ChangeGroup => control("groups.change"),
         // On someone's profile card, and on the card the privacy settings open.
         UserAction::IgnorePerson => control("profile.ignore"),
         UserAction::SetFriend => control("profile.friend"),

@@ -101,6 +101,7 @@ impl Iced {
             RoomSummary {
                 powers: photon_client::RoomPowers {
                     edit_room: true,
+                    moderate: true,
                     ..photon_client::RoomPowers::default()
                 },
                 marks: photon_client::RoomMarks::default(),
@@ -602,6 +603,18 @@ impl GuiHarness for Iced {
                 support::send(shell, Message::OpenProfile(bob));
                 support::click(shell, "Remove from room");
             }
+            UserAction::ChangeGroup => {
+                let raiders = photon_client::Group {
+                    name: "Raiders".to_owned(),
+                    members: vec!["@bob:example.org".to_owned()],
+                };
+                drop(self.port.client().clone().with_groups(ROOM, vec![raiders]));
+                self.signed_in_shell()?;
+                let shell = self.shell()?;
+                support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
+                let bob = photon_api::UserId::new("@bob:example.org");
+                support::send(shell, Message::OpenProfile(bob));
+            }
             UserAction::AcceptSession => {
                 self.port.client().sign_in_elsewhere("NEW", Some("Phone"));
                 self.signed_in_shell()?;
@@ -876,6 +889,7 @@ impl GuiHarness for Iced {
                 self.send(Message::RoomInfo(pick))?;
             }
             UserAction::ModeratePerson => self.click("Remove")?,
+            UserAction::ChangeGroup => self.click("@Raiders ×")?,
             UserAction::IgnorePerson => self.click("Ignore")?,
             UserAction::SetFriend => self.click("Add friend")?,
             UserAction::OpenFriends => self.click("Friends")?,
@@ -1014,12 +1028,17 @@ impl GuiHarness for Iced {
             | UserAction::LoadOlder
             | UserAction::JoinOrLeaveCall
             | UserAction::PlayCallSound
+            | UserAction::SetStage
+            | UserAction::LetSpeak
             | UserAction::ToggleMicrophone
             | UserAction::ToggleDeafen
             | UserAction::AskToMute
             | UserAction::LockCall
             | UserAction::LetIntoCall
             | UserAction::TakeOutOfCall
+            // tests/watch_together.rs drives these: they are said between the call's devices.
+            | UserAction::ShowVideoToCall
+            | UserAction::WatchTogether
             | UserAction::DismissMuteAsk
             | UserAction::ToggleCamera
             | UserAction::CheckDevices
@@ -1149,6 +1168,7 @@ fn iced_drives_every_action_it_maps_and_declines_the_rest_with_a_reason() {
         "InvitePerson",
         "AnswerJoinRequest",
         "ModeratePerson",
+        "ChangeGroup",
         "IgnorePerson",
         "SetFriend",
         "OpenFriends",

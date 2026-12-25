@@ -26,6 +26,7 @@ mod bots;
 mod call_alerts;
 mod call_lock;
 mod call_reactions;
+mod call_stage;
 mod call_trust;
 mod call_members;
 mod sticky_members;
@@ -48,6 +49,7 @@ pub mod fake;
 mod forum;
 mod forward;
 mod friends;
+mod groups;
 mod find_server;
 mod http;
 mod identity_changes;
@@ -137,6 +139,7 @@ pub use auth::{
     sign_in_with_oauth_through, sign_in_with_password, sign_in_with_password_through,
     sign_in_with_phone, sign_in_with_phone_through, sign_out,
 };
+pub use call_stage::{CallStage, CallStageError, follow_call_stage, set_call_stage};
 pub use call_trust::{CallTrustError, TrustWatch, call_device_trust};
 pub use call_reactions::{
     CallReaction, CallReactionError, CallReactionWatch, RaisedHand, lower_hand, raise_hand, raised_hands,
@@ -169,6 +172,9 @@ pub use error::{
     SessionSignOutError, SignOutError, SyncError, TimelineError, VerificationError,
 };
 pub use friends::{FriendsError, friends, set_friend};
+pub use groups::{
+    Group, GroupsError, MOST_IN_GROUP, RoomGroups, groups_event_type, room_groups, set_in_group,
+};
 pub use http::{CallAccount, CallAccountError, ClientHttp};
 pub use identity_changes::{
     AcceptIdentityError, ChangedIdentity, IdentityWatch, accept_identity,
@@ -229,7 +235,7 @@ pub use public_rooms::{ListedRoom, PublicRoomsError, RoomPage, public_rooms};
 pub use recovery::{
     BackupStatus, EncryptionStatus, OlderHistory, RecoveryKey, RecoveryStatus, StatusWatch,
 };
-pub use room_files::{RoomFilesError, RoomFilesPart, SentFile, room_files};
+pub use room_files::{RoomFilesError, RoomFilesPart, SentFile, file_of, room_files};
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
 pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, order_space, place_room, set_own_section, set_room_archived, set_room_tag};
 pub use room_rules::RoomLevels;
@@ -252,8 +258,9 @@ pub use saved::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use search::{
     ClearIndexError, IndexState, SearchMessagesError, clear_index, index_history, index_state,
-    search_messages,
+    read_older, search_messages,
 };
+pub use search::KeepBack;
 pub use search::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope, SearchWords};
 pub use send_queue::SendQueueWatch;
 pub use sign_in_refusal::SignInRefusal;

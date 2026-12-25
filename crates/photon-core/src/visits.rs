@@ -46,6 +46,12 @@ impl Visits {
         self.at = at;
         Some(room)
     }
+
+    /// The room looked at last, other than `open`.
+    pub fn before(&self, open: Option<&RoomId>) -> Option<&RoomId> {
+        let until_now = self.rooms.iter().take(self.at.saturating_add(1));
+        until_now.rev().find(|room| Some(*room) != open)
+    }
 }
 
 #[cfg(test)]
@@ -107,6 +113,18 @@ mod tests {
         let mut visits = visited(&["a", "left"]);
         let found = visits.step(Visit::Back, None, |room| room.as_str() != "left");
         assert_eq!(found, Some(RoomId::new("a")));
+    }
+
+    #[test]
+    fn the_room_before_is_the_last_one_that_is_not_open() {
+        let visits = visited(&["a", "b", "c"]);
+        let before = |open: Option<&str>| {
+            let open = open.map(RoomId::new);
+            visits.before(open.as_ref()).map(ToString::to_string)
+        };
+        assert_eq!(before(Some("c")).as_deref(), Some("b"));
+        assert_eq!(before(None).as_deref(), Some("c"));
+        assert_eq!(Visits::default().before(None), None);
     }
 
     #[test]

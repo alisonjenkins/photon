@@ -9,9 +9,11 @@ use photon_api::commands::CommandSuggestions;
 use photon_api::commands::Offer;
 use photon_api::drafts::MentionSpan;
 use photon_api::drafts::MentionTarget;
+use photon_api::games::store_link;
 use photon_api::moderation::ModerationStep;
 use photon_api::timeline::MessageStyle;
 use photon_api::timeline::OutgoingMessage;
+use photon_platform::games::Game;
 
 use crate::timeline::parse_user_id;
 
@@ -63,11 +65,22 @@ pub fn read(message: &OutgoingMessage, room: &RoomId, moderates: bool) -> Option
         Command::Leave => Some(CommandAct::Leave(room.clone())),
         Command::Join => (!rest.is_empty()).then(|| CommandAct::Join(rest.to_owned())),
         Command::Invite => someone().map(CommandAct::Invite),
+        Command::Play => Some(CommandAct::Play(rest.to_owned())),
         Command::Ban => someone().map(|user| CommandAct::Moderate(ModerationStep::Ban, user)),
         Command::Remove => someone().map(|user| CommandAct::Moderate(ModerationStep::Remove, user)),
         Command::Unban => someone().map(|user| CommandAct::Moderate(ModerationStep::Unban, user)),
     };
     Some(act.map_or(CommandRead::Incomplete(command), CommandRead::Act))
+}
+
+/// The message that asks people to join `game`, with `words` of the user's own.
+pub fn invitation(game: &Game, words: &str) -> String {
+    let ask = format!("Come and play {} with me!", game.name);
+    [ask.as_str(), words.trim(), &store_link(game.app)]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The one person `rest`, which starts at byte `at`, names: by a mention or by their whole id.
@@ -79,7 +92,7 @@ fn person(rest: &str, at: usize, mentions: &[MentionSpan]) -> Option<UserId> {
         .find(|span| span.start == at && span.end == end)
         .and_then(|span| match &span.target {
             MentionTarget::User(user) => Some(user.clone()),
-            MentionTarget::Room | MentionTarget::OtherRoom(_) => None,
+            MentionTarget::Room | MentionTarget::Group(_) | MentionTarget::OtherRoom(_) => None,
         });
     mentioned.or_else(|| {
         (!rest.contains(char::is_whitespace))
@@ -164,6 +177,22 @@ mod tests {
         read(&OutgoingMessage::text(text), &room(), true)
     }
 
+    #[test]
+    fn an_invitation_names_the_game_and_links_to_it() {
+        let game = Game {
+            name: "Celeste".to_owned(),
+            app: 504_230,
+        };
+        assert_eq!(
+            invitation(&game, ""),
+            "Come and play Celeste with me! https://store.steampowered.com/app/504230"
+        );
+        assert_eq!(
+            invitation(&game, "At nine."),
+            "Come and play Celeste with me! At nine. https://store.steampowered.com/app/504230"
+        );
+    }
+
     fn bob() -> UserId {
         UserId::new("@bob:example.org")
     }
@@ -183,6 +212,11 @@ mod tests {
     fn commands_say_what_to_do_or_what_is_missing() {
         let act = |act| Some(CommandRead::Act(act));
         assert_eq!(read_text("/leave"), act(CommandAct::Leave(room())));
+        assert_eq!(read_text("/play"), act(CommandAct::Play(String::new())));
+        assert_eq!(
+            read_text("/play at *nine*"),
+            act(CommandAct::Play("at *nine*".to_owned()))
+        );
         assert_eq!(read_text("/PART"), act(CommandAct::Leave(room())));
         assert_eq!(
             read_text("/join  #a:b.c"),

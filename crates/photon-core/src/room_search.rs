@@ -29,23 +29,27 @@ enum Rank {
     WithSpace,
 }
 
-/// The rooms and direct chats of `rows` that `query` finds, best first; ties stay in list
-/// order. A blank query finds them all. A space is never found itself, but its name helps to
+/// The rooms and direct chats of `rows` that `query` finds, best first; ties go by
+/// `place`, least first, then in list order. A blank query finds them all. A space is never found itself, but its name helps to
 /// find its rooms, so "work general" is the General of Work. Nor is a room that was replaced.
-pub fn found_rooms<'a>(rows: &'a [RoomRow], query: &str) -> Vec<FoundRoom<'a>> {
+pub fn found_rooms<'a, K: Ord>(
+    rows: &'a [RoomRow],
+    query: &str,
+    place: impl Fn(&RoomRow) -> K,
+) -> Vec<FoundRoom<'a>> {
     let spaces = space_names(rows);
     let query = query.trim().to_lowercase();
-    let mut found: Vec<(Rank, FoundRoom<'a>)> = rows
+    let mut found: Vec<((Rank, K), FoundRoom<'a>)> = rows
         .iter()
         .filter(|row| !row.replaced && !matches!(row.kind, RoomKind::Space { .. }))
         .filter_map(|row| {
             let space = spaces.get(&row.id).copied();
             let rank = rank(&row.name, space.map(AsRef::as_ref), &query)?;
-            Some((rank, FoundRoom { row, space }))
+            Some(((rank, place(row)), FoundRoom { row, space }))
         })
         .collect();
     // Stable, so equal matches keep the list's order.
-    found.sort_by_key(|(rank, _)| *rank);
+    found.sort_by(|(a, _), (b, _)| a.cmp(b));
     found.into_iter().map(|(_, room)| room).collect()
 }
 
@@ -109,7 +113,15 @@ mod tests {
     }
 
     fn found(rows: &[RoomRow], query: &str) -> Vec<String> {
-        found_rooms(rows, query)
+        found_by(rows, query, |_| ())
+    }
+
+    fn found_by<K: Ord>(
+        rows: &[RoomRow],
+        query: &str,
+        place: impl Fn(&RoomRow) -> K,
+    ) -> Vec<String> {
+        found_rooms(rows, query, place)
             .iter()
             .map(|found| found.row.name.to_string())
             .collect()
@@ -121,6 +133,15 @@ mod tests {
         assert_eq!(found(&rows, ""), ["Music", "Ana"]);
         assert_eq!(found(&rows, "  "), ["Music", "Ana"]);
         assert!(found(&rows, "work").is_empty(), "a space is no room");
+    }
+
+    #[test]
+    fn a_better_match_beats_a_better_place_and_an_equal_one_does_not() {
+        let rows = [room("General chat"), room("Old general"), room("General news")];
+        assert_eq!(
+            found_by(&rows, "gen", |row| &*row.name == "General chat"),
+            ["General news", "General chat", "Old general"]
+        );
     }
 
     #[test]
@@ -171,7 +192,7 @@ mod tests {
         ];
         assert_eq!(found(&rows, "work"), ["Workshop", "General"]);
         assert_eq!(found(&rows, "work gen"), ["General"]);
-        let general = found_rooms(&rows, "general");
+        let general = found_rooms(&rows, "general", |_| ());
         assert_eq!(
             general
                 .first()

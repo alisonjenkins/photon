@@ -15,8 +15,11 @@ use photon_platform::voice_player::TellVoice;
 use photon_platform::voice_player::VoiceRun;
 
 use crate::call::frames::show_frame;
+use crate::client_port::ClientPortError;
+use crate::clip_file;
 use crate::clip_in_hand::Clip;
 use crate::clip_in_hand::ClipInHand;
+use crate::media::off_thread;
 
 /// A video, and where its pictures are put. Each has a slot of its own, so that nothing of the
 /// one before is shown as it.
@@ -46,6 +49,25 @@ impl Clip for SlottedVideo {
 
     fn play(self, player: &Self::Player, from: Duration, tell: TellVoice) -> VoiceRun {
         player.play(self.clip, from, self.slot, tell)
+    }
+}
+
+/// The video in the file that `fetch` brings, if it can be played.
+pub async fn read_video(
+    fetch: impl Future<Output = Result<Vec<u8>, ClientPortError>>,
+) -> Option<SlottedVideo> {
+    match fetch.await {
+        Ok(bytes) => match off_thread(move || clip_file::read(bytes)).await? {
+            Ok(clip) => Some(SlottedVideo::new(clip)),
+            Err(error) => {
+                tracing::warn!(%error, "video not readable");
+                None
+            }
+        },
+        Err(error) => {
+            tracing::warn!(%error, "video not fetched");
+            None
+        }
     }
 }
 

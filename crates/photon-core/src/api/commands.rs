@@ -10,8 +10,24 @@ use photon_api::DraftId;
 use photon_api::commands::CommandRead;
 use photon_api::commands::CommandSuggestions;
 use photon_api::commands::CommandsApi;
+use photon_api::session::BoxFuture;
+use tracing::Instrument;
 
 impl<P: RoomsPort> CommandsApi for Core<P> {
+    #[tracing::instrument(name = "commands.play_invite", skip_all)]
+    fn play_invite(&self, words: &str) -> BoxFuture<Option<String>> {
+        let game = self.playing.game_now();
+        let words = words.to_owned();
+        Box::pin(
+            async move {
+                let game = game.await;
+                tracing::info!(found = game.is_some(), "looked for a game to ask people to");
+                Some(commands::invitation(&game?, &words))
+            }
+            .in_current_span(),
+        )
+    }
+
     fn read_command(&self, id: &DraftId) -> Option<CommandRead> {
         let room = mentions::room_of(id)?;
         let text = self.drafts.get(id).text;

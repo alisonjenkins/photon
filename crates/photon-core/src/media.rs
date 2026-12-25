@@ -226,6 +226,7 @@ impl<P> Core<P> {
         self.timeline
             .media_for(key.as_str())
             .or_else(|| self.room_files.media_for(key.as_str()))
+            .or_else(|| self.calls.together().media_for(key.as_str()))
             .unwrap_or_else(|| Media::plain(key.as_str()))
     }
 }

@@ -74,12 +74,14 @@ impl ScreenInput for WaylandInput {
     fn take(&self) -> Box<dyn HeldInput> {
         let (acts, waiting) = mpsc::channel();
         let works = Arc::new(AtomicBool::new(true));
+        let over = Arc::new(AtomicBool::new(false));
         let place = self.place;
         let on = Arc::clone(&works);
+        let ended = Arc::clone(&over);
         let started = std::thread::Builder::new()
             .name("screen-input".to_owned())
             .spawn(move || {
-                match Desk::connect(place).and_then(|desk| desk.run(&waiting)) {
+                match Desk::connect(place).and_then(|desk| desk.run(&waiting, &ended)) {
                     Ok(()) => tracing::info!("let go of the mouse and keyboard"),
                     Err(error) => tracing::warn!(%error, "the desktop does not do as told"),
                 }
@@ -89,15 +91,30 @@ impl ScreenInput for WaylandInput {
             tracing::warn!(%error, "no thread for the mouse and keyboard");
             works.store(false, Ordering::Release);
         }
-        Box::new(Held { acts, works })
+        Box::new(Held { acts, works, over })
     }
 }
 
-/// The thread's end that the call holds. Dropping it ends the thread once it did all it was
-/// told.
+/// The thread's end that the call holds. Dropping it ends the thread, which of what still waits
+/// only lets go.
 struct Held {
     acts: mpsc::Sender<Vec<ScreenAct>>,
     works: Arc<AtomicBool>,
+    over: Arc<AtomicBool>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.over.store(true, Ordering::Release);
+    }
+}
+
+/// Whether `act` lets go of a key or button.
+const fn lets_go(act: ScreenAct) -> bool {
+    matches!(
+        act,
+        ScreenAct::Key { down: false, .. } | ScreenAct::Button { down: false, .. }
+    )
 }
 
 impl HeldInput for Held {
@@ -169,8 +186,13 @@ impl Desk {
         })
     }
 
-    /// Makes the devices and does what arrives, until nobody is left to send more.
-    fn run(mut self, waiting: &mpsc::Receiver<Vec<ScreenAct>>) -> Result<(), InputError> {
+    /// Makes the devices and does what arrives, until nobody is left to send more. Once it is
+    /// `over`, what still waits on a slow desktop is not done, but for what lets go.
+    fn run(
+        mut self,
+        waiting: &mpsc::Receiver<Vec<ScreenAct>>,
+        over: &AtomicBool,
+    ) -> Result<(), InputError> {
         let handle = self.queue.handle();
         let (keymap, size) = self.told.keymap.take().ok_or(InputError::NoKeymap)?;
         let keyboard = self
@@ -194,7 +216,9 @@ impl Desk {
         tracing::info!("somebody else has the mouse and keyboard");
         while let Ok(acts) = waiting.recv() {
             for act in acts {
-                devices.act(act);
+                if lets_go(act) || !over.load(Ordering::Acquire) {
+                    devices.act(act);
+                }
             }
             // Its answer says that the desktop took them.
             self.queue.roundtrip(&mut self.told)?;

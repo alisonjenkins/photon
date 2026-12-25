@@ -29,6 +29,7 @@ use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_matrixrtc::peer_word::PeerWord;
 use photon_matrixrtc::screen_control::ControlWord;
 use photon_matrixrtc::share_mark::ShareMark;
+use photon_matrixrtc::watch_word::WatchWord;
 use photon_matrixrtc::to_device::{ReceivedToDevice, ToDeviceMessage, ToDevicePort};
 use photon_platform::call_media::PausedMedia;
 use photon_platform::call_media::{
@@ -51,8 +52,10 @@ use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
 use super::locked_media::LockedMedia;
 use super::mute_asks::{self, MuteAsks};
+use super::stage::{self, Speakers};
 use super::door::DoorState;
 use super::taken_out;
+use super::watch_together::WatchTogether;
 use super::unsupported::UnsupportedNotices;
 pub use super::participants::{JoinEpoch, Joined, ParticipantsPort};
 use super::remote::{RemoteMedia, visible_tiles};
@@ -199,6 +202,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let mut look_for_own_until = None;
     let mute_asks = Mutex::new(MuteAsks::default());
     let told_to_leave = Mutex::new(None);
+    let together = Mutex::new(WatchTogether::new(room_id.clone(), own.clone()));
     let door = Mutex::new(DoorState::default());
     let length = Mutex::new(CallLength::default());
     let marks = Mutex::new(ShareMarks::default());
@@ -268,6 +272,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),
+            together: together.lock().unwrap_or_else(PoisonError::into_inner).status(),
             missing_sfus: session.missing_sfus(),
             minutes: length
                 .lock()
@@ -288,6 +293,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let mut waiting = Waiting::default();
     // `known` with each device's join, so a device that left and came back is told apart.
     let mut joined = Vec::<Joined>::new();
+    let mut speakers = Speakers::default();
     let mut speaking = Speaking::default();
     let mut weak_links = WeakLinks::default();
     let mut microphones = None;
@@ -308,6 +314,17 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             report(&session, &controls);
         }
         if connected {
+            let (words, changed) = together
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .look(&known, keys.now());
+            for message in words {
+                // The receiver lives as long as this call.
+                let _ = tell.unbounded_send(message);
+            }
+            if changed {
+                report(&session, &controls);
+            }
             let hidden_from: &[_] = if session.deafened() { &known } else { &[] };
             let sharers = watched_sharers(&session, &own);
             let words = told_sharers.update(&room_id, &sharers, &known);
@@ -421,10 +438,12 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 }
                 Heard::Key(Some(event)) => {
                     if event.event_type == ControlWord::event_type() {
+                        // Nobody sees the screen while the call is cut off.
+                        let input = connected.then(|| controls.screen_input()).flatten();
                         let changed = control
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
-                            .heard(&event, &known, controls.screen_input().as_ref(), keys.now());
+                            .heard(&event, &known, input.as_ref(), keys.now());
                         if changed {
                             report(&session, &controls);
                         }
@@ -461,6 +480,16 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                             }
                             continue;
                         }
+                        None if event.event_type == WatchWord::event_type() => {
+                            let changed = together
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .heard(&event, &known, keys.now());
+                            if changed {
+                                report(&session, &controls);
+                            }
+                            continue;
+                        }
                         None => {
                             keys.received(&session, &event);
                             continue;
@@ -486,7 +515,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     keys.retry_unsent().await;
                     status.topic().tick(unix_now_ms());
                     session.renew_membership(keys.now()).await;
-                    session.hear_first(&status.heard_first(), &known, keys.now());
+                    session.hear_first(&status.heard_first(), &speakers, &known, keys.now());
                     let mut changed = speakers_changed(&session, &mut speaking);
                     changed |= weak_links.follow(&session);
                     changed |= microphones_changed(&session, &mut microphones);
@@ -598,10 +627,30 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             }
             continue;
         }
+        if let CallControlRequest::SetSpeakers(now) = request {
+            speakers = now;
+            session.hear_first(&status.heard_first(), &speakers, &known, keys.now());
+            if !speakers.hears(&own.user_id) {
+                send_nothing(&mut session, &mut controls, keys.now()).await;
+            }
+            report(&session, &controls);
+            continue;
+        }
         if let CallControlRequest::TakeOut { user_id } = &request {
             for message in taken_out::words(&room_id, user_id, &known) {
                 let _ = tell.unbounded_send(message);
             }
+            continue;
+        }
+        if let CallControlRequest::WatchTogether(wants) = request {
+            let words = together
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .apply(wants, &known, keys.now());
+            for message in words {
+                let _ = tell.unbounded_send(message);
+            }
+            report(&session, &controls);
             continue;
         }
         if request == CallControlRequest::DismissMuteAsks {
@@ -623,9 +672,33 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             Ok(None) => {}
             Err(error) => tracing::warn!(error = %error_chain(&error), "call control failed"),
         }
+        if !leaving && !speakers.hears(&own.user_id) {
+            // Hearing the others again puts the microphone back as it was, for one.
+            send_nothing(&mut session, &mut controls, keys.now()).await;
+        }
         report(&session, &controls);
         if leaving {
             return;
+        }
+    }
+}
+
+/// Stop all this device sends, as the stage leaves its user to listen.
+async fn send_nothing<M, G, S, A, C, X>(
+    session: &mut CallSession<M, G, S>,
+    controls: &mut CallControls<A, C, X>,
+    now: Duration,
+) where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+    A: AudioDevices,
+    C: CameraBackend,
+    X: ShareControl<M, G, S>,
+{
+    for stop in stage::stops(&controls.status()) {
+        if let Err(error) = controls.apply(session, stop, now).await {
+            tracing::warn!(error = %error_chain(&error), "something is still sent");
         }
     }
 }
@@ -1018,6 +1091,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         mute_asks: Vec::new(),
         door: DoorState::default(),
         told_to_leave: None,
+        together: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
         missing_sfus: Vec::new(),
@@ -1373,6 +1447,7 @@ pub async fn fail_until_left(
         mute_asks: Vec::new(),
         door: DoorState::default(),
         told_to_leave: None,
+        together: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
         missing_sfus: Vec::new(),
@@ -1406,6 +1481,7 @@ pub async fn fail_until_left(
         mute_asks: Vec::new(),
         door: DoorState::default(),
         told_to_leave: None,
+        together: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
         missing_sfus: Vec::new(),
