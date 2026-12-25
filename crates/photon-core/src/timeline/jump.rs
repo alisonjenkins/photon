@@ -72,6 +72,9 @@ pub fn has_event(items: &[TimelineItem], event: &EventId) -> bool {
     })
 }
 
+/// How many replies back a user can go.
+const MOST_REPLIES: usize = 50;
+
 fn jump_to(state: &mut State, event: EventId, thread: Option<EventId>) {
     state.asked = state.asked.saturating_add(1);
     state.jump = Some(Jump {
@@ -110,6 +113,45 @@ impl TimelineShared {
             return Jumping::Loaded;
         }
         Jumping::Find(self.ask(&mut state, room.to_string(), Some(event.to_string())))
+    }
+
+    /// The user goes from `reply` of `room` to what it answers.
+    pub fn leave_reply(&self, room: &RoomId, reply: &EventId) {
+        let mut state = self.lock();
+        if state.room.as_deref() != Some(room.as_str()) || state.replies.last() == Some(reply) {
+            return;
+        }
+        if state.replies.len() >= MOST_REPLIES {
+            state.replies.remove(0);
+        }
+        state.replies.push(reply.clone());
+        self.publish(&mut state);
+    }
+
+    /// The reply the user left last, and its room. It is no longer one to go back to.
+    pub fn take_reply(&self) -> Option<(RoomId, EventId)> {
+        let mut state = self.lock();
+        let room = RoomId::new(state.room.as_deref()?);
+        let reply = state.replies.pop()?;
+        self.publish(&mut state);
+        Some((room, reply))
+    }
+
+    /// What `reply` answers was not found, so the user is still there.
+    pub fn stayed_at(&self, reply: &EventId) {
+        let mut state = self.lock();
+        if state.replies.pop_if(|last| last == reply).is_some() {
+            self.publish(&mut state);
+        }
+    }
+
+    /// The user went somewhere else.
+    pub fn forget_replies(&self) {
+        let mut state = self.lock();
+        if !state.replies.is_empty() {
+            state.replies.clear();
+            self.publish(&mut state);
+        }
     }
 
     /// Start going to `event` of the room shown last, whose timeline is not on screen.

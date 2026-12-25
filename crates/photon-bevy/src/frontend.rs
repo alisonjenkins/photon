@@ -521,6 +521,7 @@ impl Frontend for BevyFrontend {
             UserAction::OpenLink => control("timeline.link"),
             UserAction::LoadOlder => control("timeline.load_older"),
             UserAction::ShowMessage
+            | UserAction::BackToReply
             | UserAction::LoadNewer
             | UserAction::ShowLatest
             | UserAction::JumpToDate => {
