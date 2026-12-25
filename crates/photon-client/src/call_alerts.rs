@@ -81,6 +81,15 @@ pub struct CallNotification {
     pub rings_for: Duration,
 }
 
+impl CallNotification {
+    /// Whether the call rings here, and is not only told of: one between two people does, and
+    /// one that asks for this account by name.
+    #[must_use]
+    pub const fn rings(&self) -> bool {
+        self.ring && (self.direct || self.by_name)
+    }
+}
+
 /// The [`CallAlert`]s of one session. Drop it to stop listening.
 pub struct CallAlerts {
     alerts: UnboundedReceiver<CallAlert>,

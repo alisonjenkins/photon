@@ -161,7 +161,7 @@ impl SendLaterArea {
         if let Some(why) = card.refused {
             lines = lines.push(text(why.to_string()).style(text::danger).boxed());
         }
-        lines = lines.push(text(HOW).size(look::size::SMALL).color(look::TEXT_2).boxed());
+        lines = lines.push(text(HOW).size(look::size::SMALL).style(look::quiet_text).boxed());
         if !self.vm.rows.is_empty() {
             let mut waiting = Column::<Element<'_, Message>>::new().spacing(12).width(Fill);
             for one in self.vm.rows.iter() {
@@ -235,7 +235,7 @@ pub(crate) fn times(picker: TimePicker<'_>) -> Element<'_, Message> {
 }
 
 fn message_row(one: &ScheduledRow, room: Option<String>) -> Element<'_, Message> {
-    let quiet = |line: String| text(line).size(look::size::SMALL).color(look::TEXT_2);
+    let quiet = |line: String| text(line).size(look::size::SMALL).style(look::quiet_text);
     let place = room.unwrap_or_else(|| "A room you are not in".to_owned());
     let mut about = Column::<Element<'_, Message>>::new()
         .spacing(2)

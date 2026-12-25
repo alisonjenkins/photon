@@ -125,7 +125,7 @@ impl ExploreArea {
             rooms = rooms.push(room_row(room, pictures));
         }
         if let Some(line) = list.status() {
-            rooms = rooms.push(text(line).color(look::TEXT_2).boxed());
+            rooms = rooms.push(text(line).style(look::quiet_text).boxed());
         }
         if !list.loading && (list.more || list.failed) {
             let label = if list.failed {
@@ -142,7 +142,7 @@ impl ExploreArea {
         let card = column![text(heading).size(20)]
             .extend(list.space.is_none().then(|| self.search_row()))
             .push(scrollable(rooms).height(Fit.max(LIST_HEIGHT)).boxed())
-            .extend(list.join_line().map(|line| text(line).color(look::TEXT_2).boxed()))
+            .extend(list.join_line().map(|line| text(line).style(look::quiet_text).boxed()))
             .push(foot(list))
             .spacing(10);
         Some(
@@ -178,7 +178,7 @@ fn room_row<'a>(room: &'a ListedRoom, pictures: &Pictures) -> Element<'a, Messag
     let quiet = |line: String| {
         text(line)
             .size(look::size::SMALL)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
             .boxed()
     };
     let mut about = column![

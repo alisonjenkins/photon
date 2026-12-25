@@ -119,6 +119,32 @@ impl ProfilesPort for FakePort {
         })
     }
 
+    fn friends(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.log_request("friends");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .friends()
+                .await
+                .map_err(|error| map_error("Reading your friends", error))
+        })
+    }
+
+    fn set_friend(
+        &self,
+        user_id: String,
+        friend: bool,
+    ) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
+        self.log_request("set_friend");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_friend(&user_id, friend)
+                .await
+                .map_err(|error| map_error("Changing your friends", error))
+        })
+    }
+
     fn ignored_people(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
         let client = self.client.clone();
         Box::pin(async move {
@@ -162,6 +188,33 @@ impl ProfilesPort for FakePort {
                 .block_invites(block)
                 .await
                 .map_err(|error| map_error("Changing who may invite you", error))
+        })
+    }
+
+    fn show_media(
+        &self,
+        _ask: bool,
+    ) -> BoxFuture<'static, Result<photon_client::ShowMedia, ClientPortError>> {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .show_media()
+                .await
+                .map_err(|error| map_error("Reading which pictures show", error))
+        })
+    }
+
+    fn set_show_media(
+        &self,
+        choice: photon_client::ShowMedia,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("set_show_media");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_show_media(choice)
+                .await
+                .map_err(|error| map_error("Changing which pictures show", error))
         })
     }
 }

@@ -19,6 +19,7 @@ use photon_core::call::video_quality::VideoQuality;
 use photon_core::settings::{FsStorage, SettingsService};
 use photon_core::{Core, FakeCore, FakePort};
 use photon_platform::call_media::TrackKind;
+use photon_platform::codec::VideoCodec;
 use support::{fake_client, fake_core};
 
 fn rows(core: &FakeCore) -> Vec<Row> {
@@ -171,8 +172,28 @@ fn the_camera_and_share_quality_are_picked_apart_followed_by_calls_and_kept() {
     core.edit_setting("calls", "share-quality", Edit::Choose(3))
         .expect("the quality is the core's");
     assert_eq!(picked(&core).1, VideoQuality::Text.screen());
+    core.edit_setting("calls", "share-quality", Edit::Choose(4))
+        .expect("the quality is the core's");
+    assert_eq!(picked(&core).1, VideoQuality::Smooth.screen());
     let unlisted = core.edit_setting("calls", "camera-quality", Edit::Choose(3));
     assert!(unlisted.is_err(), "a camera has no choice for text");
+}
+
+#[test]
+fn the_video_format_picked_is_asked_for_and_kept() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let core = core_in(dir.path());
+    let codec = |core: &FakeCore| {
+        let quality = core.calls().video_quality();
+        quality.publish_spec(TrackKind::Camera).codec
+    };
+    assert_eq!(codec(&core), None, "the call chooses");
+    core.edit_setting("calls", "video-format", Edit::Choose(1))
+        .expect("the format is the core's");
+    assert_eq!(codec(&core), Some(VideoCodec::Vp8));
+    assert!(core.edit_setting("calls", "video-format", Edit::Choose(3)).is_err());
+    drop(core);
+    assert_eq!(codec(&core_in(dir.path())), Some(VideoCodec::Vp8));
 }
 
 #[test]

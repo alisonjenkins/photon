@@ -32,6 +32,7 @@ use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
 use crate::invite_block::InviteBlockApi;
 use crate::forward::ForwardApi;
+use crate::friends::FriendsApi;
 use crate::find_server::FindServerApi;
 use crate::join::JoinApi;
 use crate::join_requests::JoinRequestsApi;
@@ -53,11 +54,13 @@ use crate::members::MembersApi;
 use crate::moderation::ModerationApi;
 use crate::mute_ask::MuteAskApi;
 use crate::navigation::NavigationApi;
+use crate::notice_reply::NoticeReplyApi;
 use crate::people::PeopleApi;
 use crate::picture_edit::PictureEditApi;
 use crate::polls::PollsApi;
 use crate::phone_sign_in::PhoneSignInApi;
 use crate::pins::PinsApi;
+use crate::planned_calls::PlannedCallsApi;
 use crate::profiles::ProfilesApi;
 use crate::removed::RemovedApi;
 use crate::ring_ask::RingAskApi;
@@ -77,6 +80,7 @@ use crate::session::SessionApi;
 use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
+use crate::show_media::ShowMediaApi;
 use crate::smaller::SmallerApi;
 use crate::sounds::SoundsApi;
 use crate::edits::EditsApi;
@@ -117,6 +121,7 @@ pub trait PhotonCore:
     + SessionApi
     + RoomsApi
     + NavigationApi
+    + NoticeReplyApi
     + TimelineApi
     + UnreadFromApi
     + DraftsApi
@@ -142,6 +147,7 @@ pub trait PhotonCore:
     + StreamerApi
     + StringsApi
     + ForwardApi
+    + FriendsApi
     + JoinApi
     + JoinRequestsApi
     + KeyCheckApi
@@ -154,6 +160,7 @@ pub trait PhotonCore:
     + PollsApi
     + PhoneSignInApi
     + PinsApi
+    + PlannedCallsApi
     + ExploreApi
     + SavedApi
     + ExportApi
@@ -167,6 +174,7 @@ pub trait PhotonCore:
     + MuteAskApi
     + IgnoreApi
     + InviteBlockApi
+    + ShowMediaApi
     + ModerationApi
     + RoomFilesApi
     + RoomInfoApi
@@ -216,6 +224,7 @@ impl<T> PhotonCore for T where
         + SessionApi
         + RoomsApi
         + NavigationApi
+        + NoticeReplyApi
         + TimelineApi
         + UnreadFromApi
         + DraftsApi
@@ -241,6 +250,7 @@ impl<T> PhotonCore for T where
         + StreamerApi
         + StringsApi
         + ForwardApi
+        + FriendsApi
         + JoinApi
         + JoinRequestsApi
         + KeyCheckApi
@@ -253,6 +263,7 @@ impl<T> PhotonCore for T where
         + PollsApi
         + PhoneSignInApi
         + PinsApi
+        + PlannedCallsApi
         + ExploreApi
         + SavedApi
         + ExportApi
@@ -266,6 +277,7 @@ impl<T> PhotonCore for T where
         + MuteAskApi
         + IgnoreApi
         + InviteBlockApi
+        + ShowMediaApi
         + ModerationApi
         + RoomFilesApi
         + RoomInfoApi

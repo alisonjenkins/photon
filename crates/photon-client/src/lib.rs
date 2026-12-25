@@ -15,6 +15,7 @@ use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::{Client, ThreadingSupport};
 use matrix_sdk_base::crypto::CollectStrategy;
 
+mod account_news;
 mod account_notify;
 mod addresses;
 mod ask_for_key;
@@ -41,6 +42,7 @@ mod event_near;
 #[cfg(feature = "fake")]
 pub mod fake;
 mod forward;
+mod friends;
 mod find_server;
 mod http;
 mod identity_changes;
@@ -56,6 +58,7 @@ mod link_preview;
 mod link_device;
 mod markdown;
 mod media;
+mod media_previews;
 mod mention_names;
 mod join;
 mod join_requests;
@@ -70,6 +73,7 @@ mod permalink;
 mod polls;
 mod origin;
 mod pins;
+mod planned_calls;
 mod presence;
 mod profile;
 mod proxy;
@@ -110,6 +114,7 @@ pub mod verification;
 pub use authorities::{Authorities, AuthoritiesError, Authority};
 pub use connection::{CertificateProblem, Connection};
 pub use own_certificate::{OwnCertificate, OwnCertificateError};
+pub use account_news::{AccountNews, AccountNewsWatch, NewsKind};
 pub use account_notify::{
     AccountNotifyError, PushRules, account_notify, change_account_notify,
 };
@@ -153,6 +158,7 @@ pub use error::{
     RecoveryRestoreError, RecoverySetupError, SessionRestoreError, SessionSaveError,
     SessionSignOutError, SignOutError, SyncError, TimelineError, VerificationError,
 };
+pub use friends::{FriendsError, friends, set_friend};
 pub use http::{CallAccount, CallAccountError, ClientHttp};
 pub use identity_changes::{
     AcceptIdentityError, ChangedIdentity, IdentityWatch, accept_identity,
@@ -167,6 +173,7 @@ pub use leave::{LeaveError, leave_room};
 pub use link_preview::{LinkPreviewError, LinkedPage, link_preview};
 pub use link_device::{LinkCommand, LinkDeviceError, LinkStep, link_device};
 pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
+pub use media_previews::{ShowMedia, ShowMediaError, set_show_media, show_media};
 pub use forward::forwarded_content;
 pub use kept_drafts::{KeptDraftsError, keep_drafts, kept_drafts};
 pub use join_requests::JoinRequest;
@@ -188,6 +195,10 @@ pub use permalink::{PermalinkError, event_permalink, room_permalink};
 pub use reacted::{Reacted, ReactedWatch};
 pub use removed::Removed;
 pub use removed::RemovedWatch;
+pub use planned_calls::PLANNED_CALL_FIELD;
+pub use planned_calls::PlannedCall;
+pub use planned_calls::planned_call_content;
+pub use planned_calls::planned_call_in;
 pub use polls::NewPoll;
 pub use polls::Poll;
 pub use polls::PollAnswer;
@@ -209,7 +220,7 @@ pub use recovery::{
 };
 pub use room_files::{RoomFilesError, RoomFilesPart, SentFile, room_files};
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
-pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, set_room_archived, set_room_tag};
+pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, set_own_section, set_room_archived, set_room_tag};
 pub use room_rules::RoomLevels;
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{

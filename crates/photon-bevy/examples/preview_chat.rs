@@ -82,6 +82,7 @@ fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
         versions: photon_client::RoomVersions::default(),
+        public: false,
         call: Vec::new(),
         avatar: None,
         room_id: id.to_owned(),
@@ -573,6 +574,7 @@ fn people_in_the_call(
             presence: Some(photon_api::calls::CallPresenceVm {
                 room: photon_api::RoomId::new(open.room_id.as_str()),
                 people: 2,
+                topic: None,
             }),
             ..gui.shown_call().clone()
         };

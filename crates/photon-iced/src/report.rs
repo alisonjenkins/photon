@@ -112,7 +112,7 @@ impl ReportArea {
     #[must_use]
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let card = self.card.as_ref()?;
-        let quiet = |line: String| text(line).size(look::size::BODY).color(look::TEXT_2);
+        let quiet = |line: String| text(line).size(look::size::BODY).style(look::quiet_text);
         let mut lines = column![
             text(TITLE).size(20),
             quiet(format!("{}: {}", card.sender, card.preview)),

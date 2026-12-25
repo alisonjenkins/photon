@@ -78,6 +78,8 @@ pub enum StageMsg {
     AlsoLarge(Slot),
     /// Verify this person: their menu closes, and the encryption area does the rest.
     Verify(UserId),
+    /// Keep the sharer's camera over their screen where it fills a window, or not.
+    Presenter(bool),
     /// Swap this tile with the one before or after it.
     Move(Slot, Step),
     /// Open this person's menu, or close it when it is open.
@@ -94,6 +96,8 @@ pub enum StageMsg {
     AskToMute(UserId),
     /// Zoom into, pan or fit this screen's picture.
     Zoom(FrameTarget, ZoomMsg),
+    /// Hear a person over the others, or like them again.
+    HearFirst(UserId, bool),
     /// Move this screen into a window of its own.
     PopOut(FrameTarget),
     /// Bring this screen back from its window to the stage.
@@ -163,11 +167,15 @@ pub struct Stage {
     /// Whose share shows on its offer card for a look, and so not among the tiles.
     previewed: Option<UserId>,
     levels: HashMap<UserId, Level>,
+    /// The people heard over the others.
+    heard_first: Arc<[UserId]>,
     look: SpeakingLook,
     /// How far each zoomed screen is zoomed; a screen not here shows all of its picture.
     zooms: HashMap<FrameTarget, ShareZoom>,
     /// Behind a cell because drawing remembers who spoke last.
     last_speaker: RefCell<Option<Slot>>,
+    /// The sharer's camera shows over their screen where that fills a window.
+    presenter: bool,
     /// This device's own camera preview, drawn mirrored.
     own_camera: Option<FrameTarget>,
     /// The hands that are up and the emoji that show, for the tiles.
@@ -191,6 +199,10 @@ impl Stage {
                     self.pinned = Some(slot);
                     self.also_large.clear();
                 }
+                None
+            }
+            StageMsg::Presenter(shown) => {
+                self.presenter = shown;
                 None
             }
             StageMsg::AlsoLarge(slot) => {
@@ -258,6 +270,7 @@ impl Stage {
             | StageMsg::PutBack(_)
             | StageMsg::Fullscreen(_)
             | StageMsg::CallWindow
+            | StageMsg::HearFirst(..)
             | StageMsg::Focused(_) => None,
         }
     }
@@ -345,6 +358,12 @@ impl Stage {
         Some(button.padding([4, 8]).style(look::ghost).boxed())
     }
 
+    /// Whether the sharer's camera shows over their screen where that fills a window.
+    #[must_use]
+    pub const fn shows_presenter(&self) -> bool {
+        self.presenter
+    }
+
     /// How far `target`'s picture is zoomed.
     #[must_use]
     pub fn zoom_of(&self, target: &FrameTarget) -> ShareZoom {
@@ -378,6 +397,7 @@ impl Stage {
         *self = Self {
             hidden: self.hidden,
             look: self.look,
+            presenter: self.presenter,
             ..Self::default()
         };
     }
@@ -464,6 +484,11 @@ impl Stage {
                 muted,
             });
         }
+    }
+
+    /// Whom the user hears over the others.
+    pub fn show_heard_first(&mut self, people: &Arc<[UserId]>) {
+        self.heard_first = Arc::clone(people);
     }
 
     /// The tile of this device's own camera preview, which is drawn flipped like a mirror.
@@ -575,6 +600,8 @@ pub struct TileSizes {
     pub strip: f32,
 }
 
+/// The button of a person's volume card that turns everyone else down while they speak.
+pub const HEAR_FIRST: &str = "Hear them over the others";
 /// The buttons of a person's volume card about the emoji they send.
 pub const HIDE_REACTIONS: &str = "Hide their reactions";
 /// See [`HIDE_REACTIONS`].
@@ -629,7 +656,7 @@ fn popped_out<'a>(height: f32) -> Element<'a, StageMsg> {
     container(
         text("Popped out into its own window")
             .size(crate::look::size::SMALL)
-            .color(crate::look::TEXT_2),
+            .style(crate::look::quiet_text),
     )
     .center(Length::Fill)
     .height(height)
@@ -676,7 +703,7 @@ fn ask_to_mute<'a>(person: &ParticipantRow, asked: bool) -> Option<Element<'a, S
         return Some(
             text("Asked. They see it if they use Photon.")
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .boxed(),
         );
     }
@@ -993,6 +1020,18 @@ impl Stage {
         .boxed()
     }
 
+    /// The card's button that turns everyone else down while `user` speaks.
+    fn first_button<'a>(&self, user: &UserId) -> Element<'a, StageMsg> {
+        let first = self.heard_first.contains(user);
+        focusable_button(
+            text(HEAR_FIRST).size(look::size::SMALL),
+            StageMsg::HearFirst(user.clone(), !first),
+        )
+        .padding([4, 8])
+        .style(if first { look::selected_row } else { look::ghost })
+        .boxed()
+    }
+
     /// The layers over a person's tile: a small speaker in its top right corner, and while
     /// it is open the card under it, with their volume, the way to ask them to mute and, for a
     /// camera, its own window. Nothing is stacked under the tile, so opening it moves no tile.
@@ -1007,10 +1046,10 @@ impl Stage {
         let (volume, muted) = self.level(user);
         let open = self.menu.as_ref() == Some(user);
         let speaker = focusable_button(
-            icons::icon(
+            icons::tinted(
                 if muted { Icon::VolumeX } else { Icon::Volume },
                 16.0,
-                if muted { look::DANGER } else { look::TEXT },
+                if muted { look::alarm } else { look::main },
             ),
             StageMsg::ToggleMenu(user.clone()),
         )
@@ -1033,7 +1072,7 @@ impl Stage {
             .width(140),
             text(format!("{percent}%"))
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .width(40),
             focusable_button(
                 text(if muted {
@@ -1074,14 +1113,14 @@ impl Stage {
         let lines = self.connection_lines(user).into_iter().chain(size).map(|line| {
             text(line)
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .boxed()
         });
         let card = card.extend(lines);
         let card = card.extend(self.beside_button(slot));
         let card = card.extend(self.order.buttons(slot));
         let card = opaque(
-            container(card.push(self.reactions_button(user)))
+            container(card.push(self.first_button(user)).push(self.reactions_button(user)))
                 .padding([6, 10])
                 .style(look::raised),
         );
@@ -1106,7 +1145,7 @@ impl Stage {
         let trust = self.trust.of(user)?;
         let words = text(trust.label())
             .size(look::size::SMALL)
-            .color(if trust.badge().is_some() { look::DANGER } else { look::TEXT_2 });
+            .style(if trust.badge().is_some() { look::alarm_text } else { look::quiet_text });
         let mut line = row![words].spacing(10).align_y(iced::Center);
         if trust.can_verify() {
             line = line.push(

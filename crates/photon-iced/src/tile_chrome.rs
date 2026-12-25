@@ -28,7 +28,6 @@ pub type Faces = HashMap<UserId, Shown>;
 
 /// The tile's height; the picture, the card and the chrome share it.
 pub const TILE_HEIGHT: f32 = 180.0;
-const LIVE: Color = crate::look::LIVE;
 const PILL_BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 const CARD_BACKDROP: Color = Color::from_rgb(0.075, 0.09, 0.14);
 const EDGE: f32 = 2.0;
@@ -267,16 +266,15 @@ fn card_style(_: &iced::Theme) -> container::Style {
 }
 
 fn dot<'a, M: 'a>(speaking: bool) -> Element<'a, M> {
-    let color = if speaking {
-        LIVE
-    } else {
-        Color::from_rgb(0.5, 0.5, 0.5)
-    };
     container(Space::new())
         .width(7)
         .height(7)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(color)),
+        .style(move |theme: &iced::Theme| container::Style {
+            background: Some(Background::Color(if speaking {
+                crate::look::live(theme)
+            } else {
+                Color::from_rgb(0.5, 0.5, 0.5)
+            })),
             border: Border::default().rounded(4),
             ..container::Style::default()
         })
@@ -300,7 +298,7 @@ fn edge_style(theme: &iced::Theme, lit: bool, glow: bool) -> container::Style {
     // A quiet tile keeps a hairline edge, as a card does; a speaker's is the accent.
     let mut style = container::Style {
         border: Border {
-            color: crate::look::color(photon_api::style::LINE_2),
+            color: crate::look::edge(theme),
             width: 1.0,
             radius: TILE_RADIUS.into(),
         },

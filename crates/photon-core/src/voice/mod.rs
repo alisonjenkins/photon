@@ -8,6 +8,7 @@
 mod board;
 mod chain;
 mod gate;
+mod noisy;
 mod reference;
 mod send;
 mod overhear;
@@ -16,10 +17,11 @@ mod talk;
 mod tape;
 mod upstream;
 
+pub use noisy::{NoiseMeter, NoisyMic};
 pub use board::CallSounds;
 pub use chain::{ChainReport, VoiceChain};
 pub use gate::Gate;
-pub use reference::PlayedReference;
+pub use reference::{AllSoundListener, PlayedReference};
 pub use send::{MicVoice, VoiceControl, VoiceProcessor};
 pub use overhear::{OverhearChoice, Overheard};
 pub use silent::SilentMic;

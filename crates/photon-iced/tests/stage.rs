@@ -14,11 +14,18 @@ use photon_iced::call::CallArea;
 use photon_iced::shell::Message;
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::frontend::CallReactionsView as _;
-use photon_iced::stage::{HIDE_REACTIONS, SHOW_REACTIONS, Slot, StageMsg, VOLUME_BUTTON, VolumeChange};
+use photon_iced::stage::{
+    HEAR_FIRST, HIDE_REACTIONS, SHOW_REACTIONS, Slot, StageMsg, VOLUME_BUTTON, VolumeChange,
+};
 
 fn area(names: &[&str]) -> CallArea {
     let mut area = CallArea::default();
-    area.show_call(&CallVm {
+    area.show_call(&call(names));
+    area
+}
+
+fn call(names: &[&str]) -> CallVm {
+    CallVm {
         status: CallStatus::Connected,
         participants: names
             .iter()
@@ -33,8 +40,7 @@ fn area(names: &[&str]) -> CallArea {
             })
             .collect::<Arc<[_]>>(),
         ..CallVm::default()
-    });
-    area
+    }
 }
 
 fn click(area: &CallArea, label: &str) -> Vec<Message> {
@@ -104,6 +110,25 @@ fn the_volume_card_hides_a_persons_reactions_and_offers_them_back() {
     assert_eq!(
         click(&area, SHOW_REACTIONS),
         [Message::Stage(StageMsg::HideReactions(alice(), false))]
+    );
+}
+
+#[test]
+fn the_volume_card_puts_a_person_over_the_others_and_back() {
+    let mut area = area(&["alice"]);
+    area.stage_update(StageMsg::ToggleMenu(alice()));
+    assert_eq!(
+        click(&area, HEAR_FIRST),
+        [Message::Stage(StageMsg::HearFirst(alice(), true))]
+    );
+    let first = CallVm {
+        heard_first: [alice()].into(),
+        ..call(&["alice"])
+    };
+    area.show_call(&first);
+    assert_eq!(
+        click(&area, HEAR_FIRST),
+        [Message::Stage(StageMsg::HearFirst(alice(), false))]
     );
 }
 

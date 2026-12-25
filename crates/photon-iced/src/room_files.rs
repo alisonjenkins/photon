@@ -32,12 +32,15 @@ use crate::media::Shown;
 use crate::media::Wanted;
 use crate::shell::Message;
 use crate::side;
+use crate::timeline::Covers;
 use crate::trust;
 
 /// The button over the timeline that opens the page, and its title.
 pub const FILES: &str = "Files";
 /// Saves a file.
 pub const SAVE: &str = "Save";
+/// Uncovers a picture, in its square.
+pub const UNCOVER: &str = "Show";
 /// Goes to the message a file came in.
 pub const SHOW: &str = "Show in chat";
 /// Reads the next part of the list.
@@ -60,6 +63,8 @@ pub enum RoomFilesMsg {
     Read,
     /// Go to the message a file came in.
     Show(EventId),
+    /// Uncover the picture this key names.
+    Uncover(Arc<str>),
 }
 
 const fn send(message: RoomFilesMsg) -> Message {
@@ -70,12 +75,27 @@ const fn send(message: RoomFilesMsg) -> Message {
 #[derive(Debug, Default)]
 pub struct RoomFilesArea {
     page: Option<RoomFilesVm>,
+    /// Which pictures are covered. Until this is known, every one is.
+    covers: Option<Covers>,
 }
 
 impl RoomFilesArea {
     /// Keep the open page, or nothing once it closes.
     pub fn show(&mut self, page: Option<&RoomFilesVm>) {
         self.page = page.cloned();
+    }
+
+    /// Take which pictures are covered.
+    pub fn show_covers(&mut self, covers: Covers) {
+        self.covers = Some(covers);
+    }
+
+    /// Whether `file` is a covered picture, which must not be fetched.
+    #[must_use]
+    pub fn covered(&self, file: &RoomFile) -> bool {
+        self.covers
+            .as_ref()
+            .is_none_or(|covers| covers.covers_file(file))
     }
 
     /// The page is open.
@@ -87,7 +107,8 @@ impl RoomFilesArea {
     /// The square of each picture listed.
     pub fn wanted_pictures(&self) -> impl Iterator<Item = Wanted> + '_ {
         let files = self.page.iter().flat_map(|page| page.files.iter());
-        files.filter_map(|file| match &file.attachment {
+        let shown = files.filter(|file| !self.covered(file));
+        shown.filter_map(|file| match &file.attachment {
             Attachment::Image { key, .. } => {
                 Some((MediaKey::new(Arc::clone(key)), PictureSize::Avatar))
             }
@@ -105,7 +126,7 @@ impl RoomFilesArea {
         let page = self.page.as_ref()?;
         let mut lines = Column::<Element<'_, Message>>::new().spacing(14).width(Fill);
         for file in page.files.iter() {
-            lines = lines.push(file_lines(file, pictures));
+            lines = lines.push(file_lines(file, self.covered(file), pictures));
         }
         Some(side::page(
             FILES.to_owned(),
@@ -121,7 +142,7 @@ fn foot(page: &RoomFilesVm) -> Vec<Element<'_, Message>> {
     let quiet = |words| {
         text(words)
             .size(look::size::SMALL)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
             .width(Fill)
             .boxed()
     };
@@ -147,11 +168,15 @@ fn foot(page: &RoomFilesVm) -> Vec<Element<'_, Message>> {
 }
 
 /// A file's name and size, who sent it and when, and what can be done with it.
-fn file_lines<'a>(file: &'a RoomFile, pictures: &Pictures) -> Element<'a, Message> {
+fn file_lines<'a>(
+    file: &'a RoomFile,
+    covered: bool,
+    pictures: &Pictures,
+) -> Element<'a, Message> {
     let small = |words: String| {
         text(words)
             .size(look::size::SMALL)
-            .color(look::TEXT_2)
+            .style(look::quiet_text)
             .width(Fill)
             .boxed()
     };
@@ -209,6 +234,14 @@ fn file_lines<'a>(file: &'a RoomFile, pictures: &Pictures) -> Element<'a, Messag
         );
     if !matches!(file.attachment, Attachment::Image { .. }) {
         return about.boxed();
+    }
+    if covered {
+        let words = text(UNCOVER).size(look::size::SMALL);
+        let uncover = send(RoomFilesMsg::Uncover(Arc::clone(key)));
+        let tile = focusable_button(container(words).center(TILE), uncover)
+            .padding(0)
+            .style(look::secondary);
+        return row![tile, about].spacing(8).boxed();
     }
     let shown = pictures.get(&MediaKey::new(Arc::clone(key)), PictureSize::Avatar);
     let open = Message::Viewer(ViewerMsg::OpenFile {

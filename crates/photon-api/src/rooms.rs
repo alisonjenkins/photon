@@ -72,6 +72,10 @@ impl UnreadBadge {
 
 /// One row of the room list, ready to draw.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a separate fact about the room"
+)]
 pub struct RoomRow {
     pub id: RoomId,
     pub name: Arc<str>,
@@ -83,6 +87,8 @@ pub struct RoomRow {
     pub tag: RoomTag,
     /// Put away until something new is said in it: only the archived filter lists it.
     pub archived: bool,
+    /// The heading of the user's own that they put the room under.
+    pub own_section: Option<Arc<str>>,
     /// The room's picture's `mxc://` URI, if it has one.
     pub avatar: Option<Arc<str>>,
     /// The people in the room's call, each once, this account included. Empty when no call is
@@ -102,6 +108,8 @@ pub struct RoomRow {
     pub moderate: Option<CanModerate>,
     /// Present when the user may change the room's name and topic.
     pub edit_room: Option<CanEditRoom>,
+    /// Anyone can join it.
+    pub public: bool,
 }
 
 impl RoomRow {
@@ -119,6 +127,7 @@ impl RoomRow {
             mentions: 0,
             tag: RoomTag::None,
             archived: false,
+            own_section: None,
             avatar: None,
             call: Arc::from([]),
             call_kind: None,
@@ -127,6 +136,7 @@ impl RoomRow {
             order_key: 0,
             moderate: None,
             edit_room: None,
+            public: false,
         }
     }
 

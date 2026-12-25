@@ -14,8 +14,9 @@ use iced::widget::{column, container, image, responsive, row, scrollable, text};
 use iced::{Element, Fill, Size};
 use photon_api::media::{MediaKey, PictureSize};
 use photon_api::strings::MessageId;
+use photon_api::room_files::RoomFile;
 use photon_api::room_files::RoomFilesVm;
-use photon_api::timeline::{Attachment, TimelineVm};
+use photon_api::timeline::{Attachment, TimelineRow, TimelineVm};
 use photon_api::RoomId;
 
 use crate::encryption::Words;
@@ -140,13 +141,18 @@ impl ViewerArea {
     }
 
     /// Take the timeline shown. Another room, or the shown picture leaving it, closes the
-    /// viewer.
-    pub fn show_timeline(&mut self, timeline: &TimelineVm) {
+    /// viewer. A picture that `covered` says is covered is left out, as it is not to be fetched.
+    pub fn show_timeline(
+        &mut self,
+        timeline: &TimelineVm,
+        covered: impl Fn(&TimelineRow) -> bool,
+    ) {
         let moved = self.room != timeline.room;
         self.room.clone_from(&timeline.room);
         self.pictures = timeline
             .rows
             .iter()
+            .filter(|row| !covered(row))
             .filter_map(|row| picture_in(row.attachment.as_ref()?))
             .collect();
         if moved {
@@ -156,10 +162,17 @@ impl ViewerArea {
     }
 
     /// Take the room's files page. The shown picture leaving it, as when the page closes,
-    /// closes a viewer opened there.
-    pub fn show_files(&mut self, page: Option<&RoomFilesVm>) {
+    /// closes a viewer opened there. A picture that `covered` says is covered is left out.
+    pub fn show_files(
+        &mut self,
+        page: Option<&RoomFilesVm>,
+        covered: impl Fn(&RoomFile) -> bool,
+    ) {
         let files = page.iter().flat_map(|page| page.files.iter().rev());
-        self.files = files.filter_map(|file| picture_in(&file.attachment)).collect();
+        self.files = files
+            .filter(|file| !covered(file))
+            .filter_map(|file| picture_in(&file.attachment))
+            .collect();
         self.close_if_gone();
     }
 

@@ -3,17 +3,22 @@
 use crate::Core;
 use crate::client_port::ClientPortError;
 use crate::client_port::RoomsPort;
+use crate::rail::heading_order;
 use crate::room_label::is_unread;
+use crate::rooms::RoomsShared;
 use crate::rooms::failure_of;
 use crate::rooms::port_tag;
+use crate::timeline::TimelineShared;
 use photon_api::Observable;
 use photon_api::RoomId;
+use photon_api::room_menu::OWN_SECTION_MAX_CHARS;
 use photon_api::room_menu::RoomMenuApi;
 use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomTag;
 use photon_api::room_menu::Snooze;
 use photon_api::room_notify::NotifyMode;
 use photon_api::rooms::Membership;
+use photon_api::rooms::RoomRow;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
@@ -21,7 +26,24 @@ use photon_client::RoomMarks;
 use std::sync::Arc;
 use tracing::Instrument;
 
-impl<P: RoomsPort> RoomMenuApi for Core<P> {
+/// Mark `room` read to its end with no menu open. One that fails leaves it unread in the list.
+pub(super) async fn read_to_end<P: RoomsPort>(
+    port: P,
+    rooms: &RoomsShared,
+    timeline: &TimelineShared,
+    room: &RoomId,
+    private: bool,
+) {
+    match port.mark_room_read(room.to_string(), private).await {
+        Ok(()) => {
+            rooms.mark(room, |marks| marks.unread = false);
+            timeline.let_read(room);
+        }
+        Err(error) => tracing::warn!(%error, "the room is still unread"),
+    }
+}
+
+impl<P: RoomsPort + Clone + Send + Sync + 'static> RoomMenuApi for Core<P> {
     fn room_menu(&self) -> &Observable<Option<RoomMenuVm>> {
         self.room_menu.vm()
     }
@@ -40,6 +62,8 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             room: room.clone(),
             tag: row.tag,
             archived: row.archived,
+            own_section: row.own_section.clone(),
+            own_sections: own_sections(&rows),
             unread: is_unread(row),
             muted: false,
             snoozed: self.events.snoozer().room_until(room),
@@ -90,6 +114,26 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
         )
     }
 
+    fn set_own_section(
+        &self,
+        _: &Session<SignedIn>,
+        section: Option<&str>,
+    ) -> Option<BoxFuture<()>> {
+        let section = match section.map(str::trim) {
+            Some(name) if name.is_empty() || name.chars().count() > OWN_SECTION_MAX_CHARS => {
+                return None;
+            }
+            name => name.map(ToOwned::to_owned),
+        };
+        let shown = section.clone();
+        self.mark_room(
+            "Moving the room in the list",
+            |port, room| port.set_own_section(room, section),
+            move |marks| marks.own_section = shown,
+            false,
+        )
+    }
+
     fn mute_room(&self, _: &Session<SignedIn>, muted: bool) -> Option<BoxFuture<()>> {
         let choice = muted.then_some(NotifyMode::Mute);
         self.mark_room(
@@ -116,19 +160,13 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             .find(|row| row.id == *room && row.membership == Membership::Joined)?;
         let span = tracing::info_span!("notification.mark_read", %room);
         let private = !self.read_receipts_shown();
-        let asked = self.port.mark_room_read(room.to_string(), private);
+        let port = self.port.clone();
         let rooms = Arc::clone(&self.rooms);
         let timeline = Arc::clone(&self.timeline);
         let room = room.clone();
         Some(Box::pin(
             async move {
-                match asked.await {
-                    Ok(()) => {
-                        rooms.mark(&room, |marks| marks.unread = false);
-                        timeline.let_read(&room);
-                    }
-                    Err(error) => tracing::warn!(%error, "the room is still unread"),
-                }
+                read_to_end(port, &rooms, &timeline, &room, private).await;
             }
             .instrument(span),
         ))
@@ -152,6 +190,17 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             false,
         )
     }
+}
+
+/// The user's own headings over `rows`, each once, by name.
+fn own_sections(rows: &[RoomRow]) -> Arc<[Arc<str>]> {
+    let mut names: Vec<Arc<str>> = rows
+        .iter()
+        .filter_map(|row| row.own_section.clone())
+        .collect();
+    names.sort_by_cached_key(heading_order);
+    names.dedup();
+    names.into()
 }
 
 impl<P: RoomsPort> Core<P> {

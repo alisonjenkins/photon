@@ -47,6 +47,12 @@ impl<P> Core<P> {
                 };
                 self.events.lock().lock_after(*after);
             }
+            Edit::Choose(_) if row == privacy_page::SHOW_MEDIA => {
+                let Some(choice) = privacy_page::picked(edit) else {
+                    return false;
+                };
+                self.events.push(Event::ShowMedia(choice));
+            }
             Edit::Toggle(block) if row == privacy_page::BLOCK_INVITES => {
                 self.events.push(Event::BlockInvites(*block));
             }

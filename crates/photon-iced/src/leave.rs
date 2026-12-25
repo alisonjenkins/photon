@@ -154,7 +154,7 @@ fn heirs(card: &LeaveVm) -> Element<'_, Message> {
 fn user_id(heir: &Heir) -> Element<'_, Message> {
     text(heir.user.as_str())
         .size(look::size::SMALL)
-        .color(look::TEXT_3)
+        .style(look::faint_text)
         .boxed()
 }
 

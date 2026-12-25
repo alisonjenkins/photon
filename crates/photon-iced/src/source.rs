@@ -88,7 +88,7 @@ impl SourceArea {
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let card = self.card.as_ref()?;
         let shown: Element<'_, Message> = match &card.state {
-            SourceState::Loading => text("Loading…").color(look::TEXT_2).boxed(),
+            SourceState::Loading => text("Loading…").style(look::quiet_text).boxed(),
             SourceState::Failed => text(FAILED).style(text::danger).boxed(),
             SourceState::Ready { original, edit } => {
                 let mut parts = Column::<Element<'_, Message>>::new().spacing(10).width(Fill);
@@ -122,7 +122,7 @@ fn json<'a>(title: &'a str, source: &Arc<str>) -> Element<'a, Message> {
         .style(look::secondary);
     column![
         row![
-            text(title).size(look::size::SMALL).color(look::TEXT_2).width(Fill),
+            text(title).size(look::size::SMALL).style(look::quiet_text).width(Fill),
             copy
         ]
         .align_y(Center),
