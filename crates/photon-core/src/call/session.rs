@@ -5,6 +5,7 @@
 //! connection through [`CallMediaBackend`]. Every outcome goes back to the machine as an event.
 //! A plain async driver: no Bevy, and time is passed in by the caller.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -25,6 +26,7 @@ use thiserror::Error;
 use tracing::Instrument as _;
 
 use super::delayed_leave::HeldLeave;
+use super::heard_first::Quieted;
 use super::remote::{RemotePlayback, gain_of};
 use super::share_pause::SharePause;
 use crate::voice::VoiceControl;
@@ -33,6 +35,7 @@ use super::state::{
     LeaveStep, ReconnectPolicy,
 };
 use super::topic::TopicControl;
+use super::video_quality::VideoQualityControl;
 
 /// Sends and removes our call membership event.
 pub trait MembershipPort: MaybeSync {
@@ -361,6 +364,8 @@ pub struct CallSession<M, G, S> {
     /// The codec and size a caller dictated per kind, kept so a reconnect publishes the
     /// track as it was: frames that arrive encoded (OBS) exist in one codec only.
     publish_specs: Vec<(TrackKind, PublishSpec)>,
+    /// Says which codec the user picked for their pictures.
+    quality: Arc<VideoQualityControl>,
     publish_failed: Vec<(TrackKind, SessionError)>,
     subscribed: Vec<(ParticipantId, TrackKind, TrackId)>,
     /// What a reconnect still has to put back. Filled from the live lists when an attempt
@@ -398,6 +403,8 @@ pub struct CallSession<M, G, S> {
     /// Our membership's renewal while it is live: when it lapses and when to try next.
     renewal: Option<Renewal>,
     share_pause: SharePause,
+    /// Who plays quieter while someone else is heard first.
+    quieted: Quieted,
 }
 
 /// When our live membership lapses and when the call next tries to renew it, on the call's
@@ -438,6 +445,7 @@ where
             frame_keys: Mutex::new(Vec::new()),
             leave_failures: Vec::new(),
             local_previews: Vec::new(),
+            quality: Arc::default(),
             playback: RemotePlayback::default(),
             preview_ends: Duration::ZERO,
             deafened: false,
@@ -448,6 +456,7 @@ where
             told_views: Vec::new(),
             renewal: None,
             share_pause: SharePause::default(),
+            quieted: Quieted::default(),
         }
     }
 
@@ -675,8 +684,32 @@ where
         let percent = self.playback.set_volume(user_id, percent);
         tracing::info!(call_id = %self.call_id, user_id, percent, "remote volume set");
         if let Some(media) = self.media.as_ref() {
-            media.set_volume(user_id, gain_of(percent));
+            media.set_volume(user_id, gain_of(self.quieted.percent(user_id, percent)));
         }
+    }
+
+    /// Plays everyone but `first` quieter while one of `first` speaks. `present` are the
+    /// others in the call.
+    pub fn hear_first(
+        &mut self,
+        first: &BTreeSet<String>,
+        present: &[ParticipantId],
+        now: Duration,
+    ) {
+        let speaking = self.active_speakers();
+        let changed = self.quieted.follow(first, &speaking, present, now);
+        let Some(media) = self.media.as_ref().filter(|_| !changed.is_empty()) else {
+            return;
+        };
+        for user_id in &changed {
+            let percent = self.playback.volume(user_id);
+            media.set_volume(user_id, gain_of(self.quieted.percent(user_id, percent)));
+        }
+        tracing::debug!(
+            call_id = %self.call_id,
+            quiet = self.quieted.people().count(),
+            "the others play quieter, or as before"
+        );
     }
 
     /// Plays `user_id`'s screen-share audio at `percent` of its level, apart from their
@@ -923,6 +956,10 @@ where
             return;
         };
         for (user_id, percent) in self.playback.volumes() {
+            media.set_volume(user_id, gain_of(self.quieted.percent(user_id, percent)));
+        }
+        for user_id in self.quieted.people() {
+            let percent = self.quieted.percent(user_id, self.playback.volume(user_id));
             media.set_volume(user_id, gain_of(percent));
         }
         for (user_id, percent) in self.playback.share_volumes() {
@@ -1162,13 +1199,26 @@ where
     /// [`CallSessionError::NoMedia`] without a media session outside a reconnect, or
     /// [`CallSessionError::Publish`] when the transport refuses.
     pub async fn publish(&mut self, track: TrackKind) -> Result<TrackId, CallSessionError> {
-        let spec = self
-            .publish_specs
-            .iter()
-            .find(|(kind, _)| *kind == track)
-            .map(|(_, spec)| *spec)
-            .unwrap_or_default();
-        self.publish_inner(track, spec).await
+        let dictated = self.publish_specs.iter().find(|(kind, _)| *kind == track);
+        if let Some((_, spec)) = dictated {
+            let spec = *spec;
+            return self.publish_inner(track, spec).await;
+        }
+        match self.publish_inner(track, self.quality.publish_spec(track)).await {
+            Err(CallSessionError::Publish {
+                source: SessionError::CodecNotAllowed { codec },
+                ..
+            }) => {
+                tracing::warn!(call_id = %self.call_id, ?track, ?codec, "the call does not take the codec picked; it chooses");
+                self.publish_inner(track, PublishSpec::default()).await
+            }
+            published => published,
+        }
+    }
+
+    /// Publish pictures in the codec `quality` names, from the next publish on.
+    pub fn follow_quality(&mut self, quality: Arc<VideoQualityControl>) {
+        self.quality = quality;
     }
 
     /// [`Self::publish`] with the codec and size `spec` dictates, remembered for reconnects

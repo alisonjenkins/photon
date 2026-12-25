@@ -1,5 +1,6 @@
 //! Joining and leaving a call, served through `CallApi`.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use photon_platform::BoxFuture;
@@ -9,8 +10,8 @@ use photon_types::MediaDevice;
 use futures_channel::mpsc::{self, UnboundedSender};
 use futures_channel::oneshot;
 use photon_api::calls::{
-    CallDevice, CallFailure, CallPresenceVm, CallStatus, CallVm, DevicesVm, MuteVm,
-    ParticipantRow,
+    CallDevice, CallFailure, CallPresenceVm, CallStatus, CallVm, DevicesVm, MicrophoneTrouble,
+    MuteVm, ParticipantRow,
 };
 use photon_api::frames::{FrameSink, FrameTarget, TileSight};
 use photon_api::share::{
@@ -245,7 +246,24 @@ impl CallShared {
 
     /// Whether something turns down while people speak, so that a call tells at once who does.
     pub(crate) fn listens_closely(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.lowers_others())
+        self.page
+            .as_ref()
+            .is_some_and(|page| page.lowers_others() || !page.heard_first().is_empty())
+    }
+
+    /// Whom every call plays over the others, by user id.
+    pub(crate) fn heard_first(&self) -> BTreeSet<String> {
+        let page = self.page.as_ref();
+        page.map(|page| page.heard_first().people()).unwrap_or_default()
+    }
+
+    fn heard_first_vm(&self) -> Arc<[UserId]> {
+        self.heard_first().iter().map(|user| UserId::new(user.as_str())).collect()
+    }
+
+    /// Whom the user hears over the others changed.
+    pub(crate) fn heard_first_changed(&self) {
+        self.republish();
     }
 
     /// Watch who is in the call of the open room through `feed`. The first feed stays.
@@ -337,6 +355,7 @@ impl CallShared {
         vm.presence = self.presence_vm();
         vm.obs_endpoint.clone_from(&obs);
         self.add_speakers(&mut vm);
+        vm.heard_first = self.heard_first_vm();
         vm.own_sounds = lock(&self.own_board).vm();
         self.vm.publish(vm);
         drop(obs);
@@ -435,6 +454,7 @@ impl CallShared {
         let obs = lock(&self.obs);
         vm.obs_endpoint.clone_from(&obs);
         self.add_speakers(&mut vm);
+        vm.heard_first = self.heard_first_vm();
         vm.own_sounds = lock(&self.own_board).vm();
         // A panic elsewhere cannot leave the detail half-written: it is replaced whole.
         let mut slot = self.detail.lock().unwrap_or_else(PoisonError::into_inner);
@@ -736,6 +756,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+const fn microphone_trouble_of(controls: &ControlsStatus) -> Option<MicrophoneTrouble> {
+    if controls.microphone_silent {
+        Some(MicrophoneTrouble::Silent)
+    } else if controls.microphone_noisy {
+        Some(MicrophoneTrouble::Noisy)
+    } else {
+        None
+    }
+}
+
 /// What frontends see of a call, read off what its task last reported. The only way a
 /// [`CallVm`] is made, so the view model cannot disagree with the call task.
 #[must_use]
@@ -752,7 +782,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             talking_muted: detail.controls.talking_muted,
             deafened: detail.controls.deafened,
         },
-        microphone_silent: detail.controls.microphone_silent,
+        microphone_trouble: microphone_trouble_of(&detail.controls),
         devices: devices_of(&detail.controls),
         local_share: share_of(&detail.controls),
         share_cameras: share_cameras::shown(&detail.controls),
@@ -784,6 +814,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         volumes: volumes_of(&detail.remote),
         // Chosen for the whole app; the service adds them.
         own_sounds: Arc::default(),
+        heard_first: Arc::default(),
         minutes: detail.minutes,
         topic: detail.topic.as_deref().map(Arc::from),
     }

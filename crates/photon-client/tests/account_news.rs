@@ -48,9 +48,13 @@ impl Listening {
     }
 
     async fn hear(&mut self, content: &Value, age_ms: u64) -> Option<AccountNews> {
+        self.hear_as("m.room.message", content, age_ms).await
+    }
+
+    async fn hear_as(&mut self, kind: &str, content: &Value, age_ms: u64) -> Option<AccountNews> {
         let now: u64 = MilliSecondsSinceUnixEpoch::now().get().into();
         let event = json!({
-            "type": "m.room.message",
+            "type": kind,
             "sender": "@ana:example.org",
             "event_id": "$one",
             "origin_server_ts": now.saturating_sub(age_ms),
@@ -113,4 +117,24 @@ async fn an_invite_is_told_once_however_often_it_comes() {
     let mut later = AccountNewsWatch::start(&listening.client).await;
     listening.invite().await;
     assert_eq!(later.try_next(), None, "it was there before");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_that_asks_for_the_account_is_told_as_one() {
+    let mut listening = Listening::start().await;
+    let me = listening.client.user_id().expect("signed in").to_owned();
+    let content = json!({
+        "notification_type": "ring",
+        "lifetime": 30_000,
+        "m.mentions": { "user_ids": [me] },
+    });
+
+    let news = listening
+        .hear_as("org.matrix.msc4075.rtc.notification", &content, 0)
+        .await
+        .expect("it is told");
+
+    assert_eq!(news.room_id, ROOM);
+    assert_eq!(news.kind, NewsKind::Call { ring: true });
+    assert_eq!(listening.watch.try_next(), None, "told twice");
 }

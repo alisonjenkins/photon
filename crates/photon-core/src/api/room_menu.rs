@@ -6,8 +6,10 @@ use crate::client_port::RoomsPort;
 use crate::rail::heading_order;
 use crate::room_order::Step;
 use crate::room_label::is_unread;
+use crate::rooms::RoomsShared;
 use crate::rooms::failure_of;
 use crate::rooms::port_tag;
+use crate::timeline::TimelineShared;
 use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::room_menu::OWN_SECTION_MAX_CHARS;
@@ -27,7 +29,24 @@ use photon_client::RoomTag as PortTag;
 use std::sync::Arc;
 use tracing::Instrument;
 
-impl<P: RoomsPort> RoomMenuApi for Core<P> {
+/// Mark `room` read to its end with no menu open. One that fails leaves it unread in the list.
+pub(super) async fn read_to_end<P: RoomsPort>(
+    port: P,
+    rooms: &RoomsShared,
+    timeline: &TimelineShared,
+    room: &RoomId,
+    private: bool,
+) {
+    match port.mark_room_read(room.to_string(), private).await {
+        Ok(()) => {
+            rooms.mark(room, |marks| marks.unread = false);
+            timeline.let_read(room);
+        }
+        Err(error) => tracing::warn!(%error, "the room is still unread"),
+    }
+}
+
+impl<P: RoomsPort + Clone + Send + Sync + 'static> RoomMenuApi for Core<P> {
     fn room_menu(&self) -> &Observable<Option<RoomMenuVm>> {
         self.room_menu.vm()
     }
@@ -189,19 +208,13 @@ impl<P: RoomsPort> RoomMenuApi for Core<P> {
             .find(|row| row.id == *room && row.membership == Membership::Joined)?;
         let span = tracing::info_span!("notification.mark_read", %room);
         let private = !self.read_receipts_shown();
-        let asked = self.port.mark_room_read(room.to_string(), private);
+        let port = self.port.clone();
         let rooms = Arc::clone(&self.rooms);
         let timeline = Arc::clone(&self.timeline);
         let room = room.clone();
         Some(Box::pin(
             async move {
-                match asked.await {
-                    Ok(()) => {
-                        rooms.mark(&room, |marks| marks.unread = false);
-                        timeline.let_read(&room);
-                    }
-                    Err(error) => tracing::warn!(%error, "the room is still unread"),
-                }
+                read_to_end(port, &rooms, &timeline, &room, private).await;
             }
             .instrument(span),
         ))

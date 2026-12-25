@@ -122,7 +122,7 @@ pub fn rows(prefs: NotificationPrefs) -> Vec<Row> {
         ),
         Row::toggle(
             OTHER_ACCOUNTS,
-            "Messages to my other accounts",
+            "Messages and calls to my other accounts",
             prefs.other_accounts,
         )
         .hint(

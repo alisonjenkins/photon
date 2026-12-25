@@ -200,7 +200,9 @@ pub enum Operation {
     TagRoom,
     MarkUnread,
     FindPeople,
+    Friends,
     Ignored,
+    SetFriend,
     SetIgnored,
     InvitesBlocked,
     BlockInvites,
@@ -349,6 +351,8 @@ struct State {
     bots: HashMap<String, Vec<String>>,
     /// The ids of the people the account ignores, sorted.
     ignored: BTreeSet<String>,
+    /// The account's friends.
+    friends: BTreeSet<String>,
     /// Whether every invite is refused; `None` for a homeserver that cannot.
     invites_blocked: Option<bool>,
     /// Which pictures show without asking.
@@ -517,6 +521,7 @@ impl FakeClient {
                 bots: HashMap::new(),
                 identity_reset: identity_reset::ResetBy::default(),
                 ignored: BTreeSet::new(),
+                friends: BTreeSet::new(),
                 invites_blocked: Some(false),
                 show_media: crate::ShowMedia::default(),
                 banned: HashMap::new(),
@@ -623,6 +628,46 @@ impl FakeClient {
             .take(usize::try_from(limit).unwrap_or(usize::MAX))
             .cloned()
             .collect())
+    }
+
+    /// Make `user_id` a friend already.
+    #[must_use]
+    pub fn with_friend(self, user_id: &str) -> Self {
+        self.state().friends.insert(user_id.to_owned());
+        self
+    }
+
+    /// The account's friends.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn friends(&self) -> Result<Vec<String>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::Friends)?;
+        Self::signed_in(&state, Operation::Friends)?;
+        Ok(state.friends.iter().cloned().collect())
+    }
+
+    /// Make `user_id` a friend, or no longer one, and return who is then a friend.
+    ///
+    /// # Errors
+    /// [`FakeError::SignedOut`] when nobody is signed in; the scripted failure.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_friend(
+        &self,
+        user_id: &str,
+        friend: bool,
+    ) -> Result<Vec<String>, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetFriend)?;
+        Self::signed_in(&state, Operation::SetFriend)?;
+        if friend {
+            state.friends.insert(user_id.to_owned());
+        } else {
+            state.friends.remove(user_id);
+        }
+        Ok(state.friends.iter().cloned().collect())
     }
 
     /// Ignore `user_id` already.

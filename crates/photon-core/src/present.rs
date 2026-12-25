@@ -119,6 +119,11 @@ pub fn content_text(content: &ItemContent, sender: &str) -> String {
             caption: Some(caption),
             ..
         }
+        | ItemContent::Audio {
+            name,
+            caption: Some(caption),
+            ..
+        }
         | ItemContent::Video {
             name,
             caption: Some(caption),
@@ -126,6 +131,7 @@ pub fn content_text(content: &ItemContent, sender: &str) -> String {
         } => format!("{name}: {caption}"),
         ItemContent::Sticker { body, .. } => format!("Sticker: {body}"),
         ItemContent::Voice { .. } => "Voice message".to_owned(),
+        ItemContent::Audio { name, .. } => format!("Audio: {name}"),
         ItemContent::Video { name, .. } => format!("Video: {name}"),
         ItemContent::File { name, .. } => format!("File: {name}"),
         ItemContent::Poll(poll) => crate::polls::poll_text(poll),
@@ -173,8 +179,8 @@ const OPEN_NEW_ROOM: &str = "Open the new room";
 /// The end of the first notice in a room that replaced another, which links to that one.
 const OPEN_OLD_ROOM: &str = "See older messages";
 
-/// The largest video that plays, in bytes: all of it is in memory while it does.
-const LARGEST_VIDEO: u64 = 200 * 1024 * 1024;
+/// The largest video or song that plays, in bytes: all of it is in memory while it does.
+const LARGEST_CLIP: u64 = 200 * 1024 * 1024;
 
 /// How much of a new topic its notice quotes, in characters.
 const TOPIC_CHARS: usize = 80;
@@ -491,7 +497,7 @@ pub fn attachment_of(content: &ItemContent) -> Option<Attachment> {
             width,
             height,
             length,
-        } if size.is_none_or(|size| size <= LARGEST_VIDEO) => Some(Attachment::Video {
+        } if size.is_none_or(|size| size <= LARGEST_CLIP) => Some(Attachment::Video {
             name: name.as_str().into(),
             size: *size,
             key: media.key().into(),
@@ -500,6 +506,19 @@ pub fn attachment_of(content: &ItemContent) -> Option<Attachment> {
             height: *height,
             length: *length,
             pictured: media.has_thumbnail(),
+        }),
+        ItemContent::Audio {
+            name,
+            caption,
+            size,
+            media,
+            length,
+        } if size.is_none_or(|size| size <= LARGEST_CLIP) => Some(Attachment::Audio {
+            name: name.as_str().into(),
+            size: *size,
+            key: media.key().into(),
+            caption: caption.as_deref().map(Into::into),
+            length: *length,
         }),
         ItemContent::Video {
             name,

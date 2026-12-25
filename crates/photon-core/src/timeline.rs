@@ -288,6 +288,7 @@ impl TimelineShared {
                 ItemContent::Image { media, .. }
                 | ItemContent::Sticker { media, .. }
                 | ItemContent::Voice { media, .. }
+                | ItemContent::Audio { media, .. }
                 | ItemContent::Video { media, .. }
                 | ItemContent::File { media, .. }
                     if media.key() == key =>
@@ -1093,5 +1094,6 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
     #[tracing::instrument(name = "timeline.focus_changed", skip(self))]
     fn focus_changed(&self, focused: bool) {
         self.timeline.focus_changed(focused);
+        self.calls_page.window_focused(focused);
     }
 }

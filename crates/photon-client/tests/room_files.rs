@@ -100,6 +100,7 @@ fn names(part: &RoomFilesPart) -> Vec<(&str, &str)> {
         .map(|file| match &file.content {
             ItemContent::Image { body, .. } => ("image", body.as_str()),
             ItemContent::File { name, .. } => ("file", name.as_str()),
+            ItemContent::Audio { name, .. } => ("audio", name.as_str()),
             ItemContent::Video { name, .. } => ("video", name.as_str()),
             ItemContent::Voice { name, .. } => ("voice", name.as_str()),
             other => panic!("not a file: {other:?}"),
@@ -133,6 +134,7 @@ async fn files_are_gathered_newest_first_to_the_start_of_the_room() {
         vec![
             event("$2", 2, &upload("m.video", "trip.mp4")),
             event("$1", 1, &upload("m.file", "notes.txt")),
+            event("$s", 1, &upload("m.audio", "song.mp3")),
             event("$0", 0, &hello),
         ],
         None,
@@ -144,6 +146,7 @@ async fn files_are_gathered_newest_first_to_the_start_of_the_room() {
         ("image", "cat.png"),
         ("video", "trip.mp4"),
         ("file", "notes.txt"),
+        ("audio", "song.mp3"),
         ("voice", "hello.ogg"),
     ];
     assert_eq!(names(&part), all);
