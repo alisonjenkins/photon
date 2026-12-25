@@ -9,7 +9,9 @@ use crate::captions::PartWriter;
 use crate::translator::KnownLanguage;
 use crate::translator::Translator;
 
-/// A [`Translator`] for tests. It knows English, French and German, tells them by their
+/// A [`Translator`] for tests.
+///
+/// It knows English, French and German, tells them by their
 /// greetings, and puts "Hallo" into English as "(de-en) Hallo". "Moin" it takes for German only
 /// when nothing else tells.
 #[derive(Debug, Clone, Default)]

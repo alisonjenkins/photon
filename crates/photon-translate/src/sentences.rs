@@ -61,14 +61,14 @@ pub fn each(
 /// Where the sentences of `text` are. A model knows no lines, so none goes over the end of one.
 fn spans(text: &str) -> Vec<Span> {
     let sentences = IcuSegmenter::new();
-    let mut start = 0;
+    let mut start = 0_usize;
     let mut spans = Vec::new();
     for line in text.split('\n') {
         spans.extend(sentences.sentences(line).into_iter().map(|span| Span {
-            start: start + span.start,
-            end: start + span.end,
+            start: start.saturating_add(span.start),
+            end: start.saturating_add(span.end),
         }));
-        start += line.len() + 1;
+        start = start.saturating_add(line.len()).saturating_add(1);
     }
     spans
 }
