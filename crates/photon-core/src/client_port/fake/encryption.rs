@@ -26,6 +26,10 @@ impl EncryptionPort for FakePort {
         })
     }
 
+    fn session_verified(&self) -> Option<bool> {
+        self.client.session_verified()
+    }
+
     fn start_verification(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let client = self.client.clone();
         let port = self.clone();

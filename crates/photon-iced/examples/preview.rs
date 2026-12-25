@@ -585,6 +585,23 @@ fn many_room_id(name: &str) -> String {
     format!("!{}:example.org", name.to_lowercase().replace(' ', "-"))
 }
 
+/// What Ada offers to send straight from her computer, for `PREVIEW_DIRECT_FILE`.
+fn offered_file() -> photon_client::HeardDirectWord {
+    photon_client::HeardDirectWord {
+        user_id: "@ada:example.org".to_owned(),
+        device_id: "ADA".to_owned(),
+        name: "Ada".to_owned(),
+        word: photon_client::DirectWord {
+            id: "one".to_owned(),
+            room_id: "!general:example.org".to_owned(),
+            step: photon_client::DirectStep::Offer {
+                name: "Holiday film, the long cut.mkv".to_owned(),
+                bytes: 2_400_000_000,
+            },
+        },
+    }
+}
+
 /// Set the PIN 2468, for `PREVIEW_LOCK`.
 fn set_pin(core: &FakeCore) {
     let pin = |text: &str| Password::new(text.to_owned());
@@ -927,11 +944,15 @@ fn run() -> iced::Result {
         port.deliver_other_news(photon_api::accounts::AccountId::new(2), news);
     }
     let calls_of = port.call_builder();
+    if std::env::var_os("PREVIEW_DIRECT_FILE").is_some() {
+        port.deliver_direct_word(offered_file());
+    }
     let (core, signed_out) = Core::new(port);
     // Languages fetched by the app are found; nothing is fetched here.
     if let Some(translator) = photon_native::translator::ModelTranslator::for_user() {
         core.use_translator(Arc::new(translator));
     }
+    core.use_direct_links(std::sync::Arc::new(photon_native::direct::DirectConnections::default()));
     if let Some(rate) = std::env::var("PREVIEW_CAMERA")
         .ok()
         .and_then(|rate| rate.parse().ok())

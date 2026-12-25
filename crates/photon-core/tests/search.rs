@@ -11,6 +11,7 @@ use photon_api::RoomId;
 use photon_api::rooms::RoomsApi;
 use photon_api::search::HitRow;
 use photon_api::search::REACTIONS_TO_ME;
+use photon_api::search::REPLIES_TO_ME;
 use photon_api::search::SearchApi;
 use photon_api::search::SearchScope;
 use photon_api::search::SearchVm;
@@ -21,8 +22,10 @@ use photon_api::timeline::TimelineApi;
 use photon_client::ItemBody;
 use photon_client::Mention;
 use photon_client::MentionTarget;
+use photon_client::QuotedEvent;
 use photon_client::Reaction;
 use photon_client::Reactor;
+use photon_client::ReplyQuote;
 use photon_client::TimelineItem;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
@@ -201,6 +204,49 @@ fn each_reaction_to_my_messages_is_a_result() {
     );
     block_on(core.type_search(&session, "reactions:me from:bob").expect("a search"));
     assert_eq!(search(&core).hits.len(), 1);
+}
+
+/// `body`, answering a message by `whom`.
+fn answer(id: &str, body: &str, whom: &str) -> TimelineItem {
+    let mut item = message_from_other(id, body);
+    if let ItemBody::Event(event) = &mut item.body {
+        let mut sender = event.sender.clone();
+        whom.clone_into(&mut sender.user_id);
+        event.in_reply_to = Some(ReplyQuote {
+            event_id: "$question".to_owned(),
+            quoted: Some(QuotedEvent {
+                sender,
+                content: event.content.clone(),
+            }),
+        });
+    }
+    item
+}
+
+#[test]
+fn answers_to_my_messages_are_a_click_from_the_mentions() {
+    let client = fake_client()
+        .with_room(
+            room_summary(ROOM),
+            vec![answer("a", "yes", USER), message_from_other("b", "yes")],
+        )
+        .with_room(
+            room_summary(OTHER),
+            vec![answer("c", "no", USER), answer("d", "no", "@ann:example.org")],
+        );
+    let core = fake_core(&client);
+    core.set_search_pause(Duration::ZERO);
+    let session = fresh_signed_in(&core);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    block_on(core.open_mentions(&session));
+    block_on(core.type_search(&session, REPLIES_TO_ME).expect("a search"));
+
+    let found = search(&core);
+    assert_eq!(found.scope, SearchScope::Everywhere);
+    let mut events: Vec<_> = found.hits.iter().map(|hit| hit.event.as_str()).collect();
+    events.sort_unstable();
+    assert_eq!(events, ["$a", "$c"]);
 }
 
 #[test]

@@ -25,6 +25,9 @@ pub const MENTIONS_ME: &str = "mentions:me ";
 /// The text that asks for the reactions to the user's messages.
 pub const REACTIONS_TO_ME: &str = "reactions:me ";
 
+/// The text that asks for the answers to the user's messages.
+pub const REPLIES_TO_ME: &str = "replies:me ";
+
 /// The open search.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct SearchVm {

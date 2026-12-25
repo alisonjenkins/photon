@@ -26,6 +26,11 @@ impl EncryptionPort for RealPort {
         })
     }
 
+    fn session_verified(&self) -> Option<bool> {
+        let signed_in = self.inner.signed_in().ok()?;
+        photon_client::session_verified(&signed_in.client)
+    }
+
     fn start_verification(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {

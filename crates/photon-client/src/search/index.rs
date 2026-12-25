@@ -22,6 +22,7 @@ use matrix_sdk::ruma::{
 use matrix_sdk::search_index::SearchIndexStoreKind;
 use matrix_sdk::{Client, Room};
 
+use super::replies::answers;
 use super::words;
 use super::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope};
 use crate::origin::is_encrypted;
@@ -203,7 +204,9 @@ async fn hit(client: &Client, query: &SearchQuery, found: &Found) -> Option<Sear
         }
         _ => (said.clone(), said.content.clone().into()),
     };
-    if !matches(query, &original, &content) || client.is_user_ignored(&original.sender).await {
+    if !matches(query, &original, &content)
+        || !answers(client, query, room_id, &original).await
+        || client.is_user_ignored(&original.sender).await {
         return None;
     }
     Some(SearchHit {

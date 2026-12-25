@@ -214,6 +214,8 @@ user_actions! {
     ReadFile,
     /// Show a saved file in its folder.
     ShowSavedFile,
+    /// Hand a file straight to somebody, take one, or stop it.
+    HandOverFile,
     /// View a picture full size.
     ViewPicture,
     /// Copy several messages as one text.

@@ -1199,6 +1199,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::RecordVoice => control("composer.record_voice"),
         UserAction::SaveFile => control("timeline.save_file"),
         // Show in folder, on the line that says a file was saved.
+        UserAction::HandOverFile => control("files.hand_over"),
         UserAction::ShowSavedFile => control("files.show_saved"),
         // A message's picture, which opens the picture viewer.
         UserAction::ViewPicture => control("timeline.picture"),

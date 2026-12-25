@@ -40,6 +40,7 @@ use crate::store_lock::StoreLock;
 use crate::store_lock::StoreLockError;
 mod calls;
 mod devices;
+mod direct_files;
 mod drafts;
 mod encryption;
 mod identity_reset;
@@ -133,6 +134,8 @@ struct Live {
     reacted: photon_client::ReactedWatch,
     /// Says when a device or an identity changed, for who is verified in a call.
     trust: photon_client::TrustWatch,
+    /// What others say of files they hand straight to this account, from the first sync on.
+    direct_files: photon_client::DirectFileWatch,
     /// Being removed from a room by someone else, from the first sync on.
     removed: photon_client::RemovedWatch,
     /// The newest message each room notified about, from the first sync on.
@@ -294,6 +297,7 @@ async fn stop_live(live: Live) -> (SignedIn, SessionWatch, Place) {
         incoming,
         pending,
         call_keys: _,
+        direct_files: _,
         call_alerts,
         call_reactions,
         reacted,
@@ -555,6 +559,7 @@ impl Inner {
         let call_reactions = photon_client::CallReactionWatch::start(&signed_in.client);
         let reacted = photon_client::ReactedWatch::start(&signed_in.client, &signed_in.push_rules);
         let trust = photon_client::TrustWatch::start(&signed_in.client);
+        let direct_files = photon_client::DirectFileWatch::start(&signed_in.client);
         let removed = photon_client::RemovedWatch::start(&signed_in.client);
         let notified = photon_client::Notified::start(&signed_in.client).await;
         let sync = SyncHandle::new(signed_in.client.clone(), &signed_in.session_id)
@@ -592,6 +597,7 @@ impl Inner {
             thread: None,
             kept_thread: None,
             call_keys,
+            direct_files,
             call_alerts,
             call_reactions,
             reacted,

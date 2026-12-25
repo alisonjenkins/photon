@@ -29,6 +29,7 @@ pub mod device_check;
 pub mod device_picker;
 pub mod diagnostics;
 pub mod dialogs;
+pub mod direct_files;
 pub mod drag;
 pub mod edits;
 pub mod emoji_picker;

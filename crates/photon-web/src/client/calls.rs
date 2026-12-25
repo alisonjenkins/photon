@@ -10,3 +10,5 @@ use super::*;
 use photon_core::client_port::CallsPort;
 
 impl CallsPort for WebClientPort {}
+
+impl photon_core::client_port::DirectFilesPort for WebClientPort {}

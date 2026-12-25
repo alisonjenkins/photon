@@ -163,6 +163,18 @@ fn the_card_says_who_sent_the_invite_and_that_they_may_be_a_stranger() {
 }
 
 #[test]
+fn the_card_shows_what_was_written_with_the_invite() {
+    let client = invited_to_party()
+        .with_inviter(PARTY, "@bob:example.org", None)
+        .with_invite_message(PARTY, "Bring cake");
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Party");
+    assert!(shows(&shell, "They wrote: Bring cake"));
+}
+
+#[test]
 fn a_strangers_invites_are_all_declined_and_the_stranger_ignored_from_the_keyboard() {
     const OTHER: &str = "!other:example.org";
     const MAL: &str = "@mal:example.org";

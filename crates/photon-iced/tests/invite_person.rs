@@ -7,6 +7,7 @@ mod support;
 use photon_api::room_access::RoomAccess;
 use photon_api::room_access::WhoReads;
 use photon_client::FoundUser;
+use photon_client::RoomSummary;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
 use photon_iced::dialogs::DialogMsg;
@@ -19,6 +20,11 @@ const BOB: &str = "@bob:example.org";
 
 /// General's panel is open.
 fn in_general(client: FakeClient) -> (Shell<FakeCore>, FakeClient) {
+    in_room(client, room(GENERAL, "General"))
+}
+
+/// The panel of `general` is open.
+fn in_room(client: FakeClient, general: RoomSummary) -> (Shell<FakeCore>, FakeClient) {
     let bob = FoundUser {
         user_id: BOB.to_owned(),
         display_name: Some("Bob".to_owned()),
@@ -26,7 +32,7 @@ fn in_general(client: FakeClient) -> (Shell<FakeCore>, FakeClient) {
     };
     let client = client
         .with_directory(vec![bob])
-        .with_room(room(GENERAL, "General"), Vec::new());
+        .with_room(general, Vec::new());
     let server = client.clone();
     let mut shell = shell(client);
     support::sign_in(&mut shell);
@@ -53,6 +59,42 @@ fn someone_found_by_name_is_invited_with_a_click() {
     assert!(!shows(&shell, "Bob"), "the search was not cleared");
     click(&mut shell, "Done inviting");
     assert!(shows(&shell, "Invite"));
+}
+
+#[test]
+fn a_message_goes_with_every_invite_until_one_is_done_inviting() {
+    const NOTE: &str = "People you invite with a message cannot read earlier messages. Without one, they may be able to.";
+    let client = client();
+    client.set_access(
+        GENERAL,
+        RoomAccess {
+            reads: Some(WhoReads::Members),
+            ..RoomAccess::default()
+        },
+    );
+    let mut general = room(GENERAL, "General");
+    general.encrypted = true;
+    let (mut shell, server) = in_room(client, general);
+    let write = |typed: String| Message::RoomInfo(RoomInfoMsg::InviteMessage(typed));
+    click(&mut shell, "Invite");
+    assert!(!shows(&shell, NOTE));
+    send(&mut shell, write("Join us".to_owned()));
+    assert!(shows(&shell, NOTE));
+    for person in ["@eve:other.org", "@dan:other.org"] {
+        type_person(&mut shell, person);
+        send(&mut shell, Message::RoomInfo(RoomInfoMsg::SubmitPerson));
+    }
+    send(&mut shell, write("x".repeat(400)));
+    type_person(&mut shell, "@fay:other.org");
+    send(&mut shell, Message::RoomInfo(RoomInfoMsg::SubmitPerson));
+    click(&mut shell, "Done inviting");
+    click(&mut shell, "Invite");
+    type_person(&mut shell, "@gus:other.org");
+    send(&mut shell, Message::RoomInfo(RoomInfoMsg::SubmitPerson));
+
+    let said = Some("Join us".to_owned());
+    let long = Some("x".repeat(300));
+    assert_eq!(server.invite_messages(), [said.clone(), said, long, None]);
 }
 
 #[test]

@@ -969,6 +969,8 @@ pub enum NotificationKind {
     Call,
     /// Someone the user waited for, who is in the room, came online.
     Online,
+    /// Someone offers a file straight from their computer.
+    File,
     /// Someone reacted to a message of the user's.
     Reaction,
     /// The user asked to be reminded of a message now.

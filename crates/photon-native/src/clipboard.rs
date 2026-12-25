@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 
 use photon_api::drafts::DraftAttachment;
+use photon_api::encryption::RecoveryKey;
 use photon_api::media::Picture;
 use photon_core::client_port::ClientPortError;
 
@@ -175,6 +176,69 @@ fn write_system_clipboard(picture: &Picture) -> Result<(), ClientPortError> {
     *held = Some(clipboard);
     drop(held);
     Ok(())
+}
+
+/// Put `secret` on the clipboard, and ask the programs that keep what was copied to leave it
+/// out.
+///
+/// # Errors
+/// [`ClientPortError::Failed`] when the clipboard does not take it.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn write_secret(secret: RecoveryKey) -> Result<(), ClientPortError> {
+    tokio::task::spawn_blocking(move || write_system_secret(&secret))
+        .await
+        .map_err(secret_not_copied)?
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tracing::instrument(name = "copy.write_secret", skip_all)]
+fn write_system_secret(secret: &RecoveryKey) -> Result<(), ClientPortError> {
+    #[cfg(target_os = "macos")]
+    use arboard::SetExtApple as _;
+    #[cfg(all(unix, not(target_os = "macos")))]
+    use arboard::SetExtLinux as _;
+    #[cfg(windows)]
+    use arboard::SetExtWindows as _;
+
+    let mut held = WRITTEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut clipboard = match held.take() {
+        Some(clipboard) => clipboard,
+        None => arboard::Clipboard::new().map_err(secret_not_copied)?,
+    };
+    let set = clipboard.set();
+    #[cfg(windows)]
+    let set = set.exclude_from_monitoring();
+    #[cfg(not(windows))]
+    let set = set.exclude_from_history();
+    set.text(secret.expose()).map_err(secret_not_copied)?;
+    *held = Some(clipboard);
+    drop(held);
+    Ok(())
+}
+
+/// Put `secret` on the page's clipboard. The browser may refuse, as for a picture.
+///
+/// # Errors
+/// [`ClientPortError::Failed`] when the browser refuses it.
+#[cfg(target_arch = "wasm32")]
+pub async fn write_secret(secret: RecoveryKey) -> Result<(), ClientPortError> {
+    let window = web_sys::window()
+        .ok_or_else(|| secret_not_copied(std::io::Error::other("there is no page")))?;
+    let written = window.navigator().clipboard().write_text(secret.expose());
+    wasm_bindgen_futures::JsFuture::from(written)
+        .await
+        .map(|_| ())
+        .map_err(|error| secret_not_copied(std::io::Error::other(format!("{error:?}"))))
+}
+
+/// Why a secret was not copied.
+fn secret_not_copied(error: impl std::error::Error + Send + Sync + 'static) -> ClientPortError {
+    ClientPortError::Failed {
+        operation: "Copying the key",
+        source: Box::new(error),
+    }
 }
 
 /// Put `picture` on the page's clipboard. The browser may refuse, such as when the page is not

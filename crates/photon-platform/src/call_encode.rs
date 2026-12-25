@@ -58,6 +58,19 @@ pub trait CallEncoders: Send + Sync {
         config: CallVideoConfig,
     ) -> Result<Box<dyn CallVideoEncoder>, EncoderError>;
 
+    /// An encoder of a file for `config`: it leaves no picture out, though that may take more
+    /// than the bitrate asked for. A call's leaves out what does not fit.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::video_encoder`].
+    fn file_encoder(
+        &self,
+        config: CallVideoConfig,
+    ) -> Result<Box<dyn CallVideoEncoder>, EncoderError> {
+        self.video_encoder(config)
+    }
+
     /// An Opus encoder for `channels` (1 or 2) at `sample_rate`, tuned for `tuning`.
     ///
     /// # Errors

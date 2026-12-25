@@ -16,10 +16,19 @@ use std::sync::Arc;
 use tracing::Instrument;
 
 impl<P: RoomsPort> InviteApi for Core<P> {
-    fn invite(&self, _: &Session<SignedIn>, user: UserId) -> Option<BoxFuture<bool>> {
+    fn invite(
+        &self,
+        _: &Session<SignedIn>,
+        user: UserId,
+        message: &str,
+    ) -> Option<BoxFuture<bool>> {
         let (generation, room) = self.room_info.start_invite(&user)?;
         let span = tracing::info_span!("room_info.invite", %room);
-        let answer = self.port.invite_user(room.to_string(), user.to_string());
+        let message = message.trim();
+        let message = (!message.is_empty()).then(|| message.to_owned());
+        let answer = self
+            .port
+            .invite_user(room.to_string(), user.to_string(), message);
         let shared = Arc::clone(&self.room_info);
         Some(Box::pin(
             async move {

@@ -26,6 +26,7 @@ pub mod contract;
 mod core_api;
 pub mod delete_several;
 pub mod device_check;
+pub mod direct_files;
 pub mod drafts;
 pub mod edit_room;
 pub mod emoji;

@@ -185,8 +185,11 @@ impl RoomsPort for WebClientPort {
         &self,
         room_id: String,
         user_id: String,
+        message: Option<String>,
     ) -> BoxFuture<'static, Result<Invited, ClientPortError>> {
-        self.forward("Inviting someone", move |port| port.invite_user(room_id, user_id))
+        self.forward("Inviting someone", move |port| {
+            port.invite_user(room_id, user_id, message)
+        })
     }
 
     fn room_files(
