@@ -158,7 +158,7 @@ fn a_command_is_a_link_in_what_a_bot_says_and_nowhere_else() {
     let rows = &core.timeline().snapshot().rows;
     let hrefs: Vec<_> = rows
         .iter()
-        .map(|row| row.links.iter().map(|link| link.href.to_string()).collect())
+        .map(|row| row.links.iter().map(|link| link.href.to_string()).collect::<Vec<_>>())
         .collect();
     assert_eq!(hrefs, [vec![], vec!["command:!help".to_owned()]]);
     let go = core.classify_link("command:!help");
