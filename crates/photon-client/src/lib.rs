@@ -88,6 +88,7 @@ mod presence;
 mod profile;
 mod proxy;
 mod public_rooms;
+mod quotes;
 mod reacted;
 pub mod recovery;
 mod removed;
