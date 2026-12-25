@@ -104,10 +104,10 @@ impl Entry for Shown {
 }
 
 /// Rows shown beside a page's own.
-type Beside = Mutex<Vec<MoreRows>>;
+type Beside = Mutex<Vec<RowsFrom>>;
 
 /// The rows one feature shows beside a page's own. A page may have them from several.
-struct MoreRows {
+struct RowsFrom {
     page: &'static str,
     /// The feature they are from, which gives them their place among the others.
     from: &'static str,
@@ -311,7 +311,7 @@ impl SettingsService {
         if !rows.is_empty() {
             // By name, so the order does not hang on which feature was ready first.
             let at = more.partition_point(|shown| (shown.page, shown.from) < (page, from));
-            more.insert(at, MoreRows { page, from, rows });
+            more.insert(at, RowsFrom { page, from, rows });
         }
         drop(more);
         if moved {
@@ -396,7 +396,7 @@ impl SettingsService {
             .iter()
             .map(|entry| {
                 let info = entry.info();
-                let beside = |place: &[MoreRows]| -> Vec<Row> {
+                let beside = |place: &[RowsFrom]| -> Vec<Row> {
                     let here = place.iter().filter(|shown| shown.page == info.id);
                     here.flat_map(|shown| shown.rows.iter().cloned()).collect()
                 };

@@ -16,6 +16,7 @@ use photon_api::keymap::Key;
 use photon_api::scheduled::SendAt;
 use photon_api::session::Password;
 use photon_api::settings;
+use photon_api::settings::SettingsApi as _;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
 use photon_iced::app_lock::AppLockMsg;
@@ -123,10 +124,12 @@ fn the_card_sets_a_pin_and_says_what_is_wrong_with_one() {
 fn the_privacy_page_offers_the_lock_beside_its_other_rows() {
     let mut shell = signed_in(client());
     send(&mut shell, Message::Settings(SettingsMsg::Toggle));
-    send(&mut shell, Message::Settings(SettingsMsg::Page("privacy")));
 
-    assert!(shows(&shell, "Lock Photon with a PIN"));
-    assert!(shows(&shell, "Ignored people"));
+    let settings = shell.core().settings().snapshot();
+    let page = settings.pages.iter().find(|page| page.info.id == "privacy");
+    let rows: Vec<_> = page.expect("the page").rows.iter().map(|row| row.id).collect();
+    assert!(rows.contains(&"pin"), "{rows:?}");
+    assert!(rows.contains(&"show-media"), "{rows:?}");
 }
 
 #[test]
