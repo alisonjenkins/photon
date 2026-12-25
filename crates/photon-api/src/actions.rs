@@ -219,12 +219,12 @@ user_actions! {
     ToggleDeafen,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
-    /// Say what the call is about.
-    SetCallTopic,
     /// Turn the camera on or off.
     ToggleCamera,
     /// Hide the emoji one participant sends, for the user only, or show them again.
     HideCallReactions,
+    /// Say what the call is about.
+    SetCallTopic,
     /// Open the device picker.
     PickDevice,
     /// Share a screen or window, or stop.

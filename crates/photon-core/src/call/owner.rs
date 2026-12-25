@@ -207,10 +207,10 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 &own,
                 status.voice().voice().music(),
             ),
-            topic: status.topic().shown(),
             remote: RemoteMedia::new(others_sharing(session, &own), session.playback()),
             cameras_held: session.cameras_held(),
             share_watchers,
+            topic: status.topic().shown(),
             unsupported: unsupported
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)

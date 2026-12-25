@@ -204,15 +204,15 @@ impl CallShared {
         &self.voice
     }
 
+    /// Whether the user asked to be told when they talk while muted.
+    pub(crate) fn overhears_muted(&self) -> bool {
+        self.page.as_ref().is_some_and(|page| page.overhears_muted())
+    }
+
     /// What the running call is about: this device's membership is sent with it.
     #[must_use]
     pub const fn topic(&self) -> &Arc<TopicControl> {
         &self.topic
-    }
-
-    /// Whether the user asked to be told when they talk while muted.
-    pub(crate) fn overhears_muted(&self) -> bool {
-        self.page.as_ref().is_some_and(|page| page.overhears_muted())
     }
 
     /// The backdrop each call's camera follows: the media pipeline is started with it, and
