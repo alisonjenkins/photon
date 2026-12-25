@@ -187,7 +187,9 @@ pub fn suggest<'a>(
         };
         match &row.formatted {
             Some(body) => body.for_each_run(&mut |run| {
-                if let Some(RunLink::Address(href)) = &run.link {
+                if let Some(RunLink::Address(href)) = &run.link
+                    && run.spoiler.is_none()
+                {
                     offer(href);
                 }
             }),
