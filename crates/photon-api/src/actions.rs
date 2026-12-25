@@ -111,6 +111,8 @@ user_actions! {
     TagRoom,
     /// Archive a room until something new is said in it, or bring it back.
     ArchiveRoom,
+    /// Put a room under a heading of the user's own in the list, or under none.
+    SetOwnSection,
     /// Look for people by name, to chat with or invite.
     FindPeople,
     /// Browse and search the homeserver's public rooms.

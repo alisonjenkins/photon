@@ -382,6 +382,7 @@ impl Frontend for BevyFrontend {
             | UserAction::CopyRoomLink
             | UserAction::TagRoom
             | UserAction::ArchiveRoom
+            | UserAction::SetOwnSection
             | UserAction::FindPeople
             | UserAction::BrowseRooms
             | UserAction::VotePoll
