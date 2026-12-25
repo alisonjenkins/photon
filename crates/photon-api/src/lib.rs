@@ -115,6 +115,7 @@ pub mod style;
 pub mod sync;
 pub mod text_file;
 pub mod thread_list;
+pub mod thread_window;
 pub mod timeline;
 pub mod unread_from;
 pub mod unreadable;

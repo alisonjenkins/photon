@@ -135,6 +135,7 @@ pub mod switcher;
 pub mod test_account;
 pub mod text_file;
 pub mod thread_list;
+pub mod thread_window;
 pub mod tile;
 pub mod tile_chrome;
 pub mod tile_order;

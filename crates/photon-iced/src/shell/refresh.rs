@@ -55,7 +55,7 @@ pub(super) struct Shown {
     camera_effects: Seen,
     connection: Seen,
     /// The choice of pictures, the room list, the timeline and the files page.
-    covers: Seen<(u64, u64, u64, u64)>,
+    covers: Seen<(u64, u64, u64, u64, u64)>,
     device_check: Seen,
     drafted_rooms: Seen,
     edits: Seen,
@@ -113,6 +113,7 @@ pub(super) struct Shown {
     sync: Seen,
     text_file: Seen,
     thread_list: Seen,
+    thread_window: Seen,
     /// The timeline's and the open thread's versions.
     timeline: Seen<(u64, u64)>,
     vault: Seen,
@@ -222,6 +223,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_sync();
         self.show_tile_sights();
         self.show_thread_list();
+        self.show_thread_window();
         self.show_timeline();
         self.show_covers();
         self.show_vault();
@@ -258,6 +260,9 @@ impl<C: PhotonCore> Shell<C> {
         }
         self.theme = crate::look::theme_with(appearance.accent);
         self.gui.timeline_area().show_compact(appearance.compact);
+        let window = &mut self.gui.thread_window;
+        window.timeline.show_compact(appearance.compact);
+        window.composer.enter_sends(appearance.enter_sends);
         self.gui
             .timeline_area()
             .show_name_colours(appearance.name_colours);
@@ -880,19 +885,25 @@ impl<C: PhotonCore> Shell<C> {
             list.version(),
             timeline.version(),
             files.version(),
+            self.core.kept_thread().version(),
         );
         if !self.shown.covers.moved(versions) {
             return;
         }
         let shown = timeline.snapshot();
         let rows = list.snapshot();
-        let open = shown.room.as_ref();
-        let row = rows.iter().find(|row| Some(&row.id) == open);
-        let covers = Covers {
+        let covers_in = |room: Option<&RoomId>| Covers {
             media: media.snapshot(),
             // A room that is not listed may be anyone's.
-            public_room: row.is_none_or(|row| row.public),
+            public_room: rows
+                .iter()
+                .find(|row| Some(&row.id) == room)
+                .is_none_or(|row| row.public),
         };
+        let covers = covers_in(shown.room.as_ref());
+        let window = &mut self.gui.thread_window.timeline;
+        let in_window = covers_in(window.room());
+        window.show_covers(in_window);
         self.gui.room_files.show_covers(covers.clone());
         let area = self.gui.timeline_area();
         area.show_covers(covers.clone());
@@ -923,6 +934,25 @@ impl<C: PhotonCore> Shell<C> {
         let list = self.core.thread_list();
         if self.shown.thread_list.moved(list.version()) {
             self.gui.thread_list.show(list.snapshot().as_ref().as_ref());
+        }
+    }
+
+    /// The thread with a window of its own, and its field pointed at its draft.
+    fn show_thread_window(&mut self) {
+        let thread = self.core.kept_thread();
+        let can_play = self.core.plays_videos();
+        let window = &mut self.gui.thread_window;
+        window.timeline.videos.can_play = can_play;
+        if !self.shown.thread_window.moved(thread.version()) {
+            return;
+        }
+        let thread = thread.snapshot();
+        let rows = self.core.room_list().snapshot();
+        let row = rows.iter().find(|row| Some(&row.id) == thread.room.as_ref());
+        window.show(&thread, row.map(|row| row.name.to_string()).unwrap_or_default());
+        if let (Some(room), Some(root)) = (&thread.room, &thread.root) {
+            let id = self.core.composer_draft_id(room.as_str(), Some(root.as_str()));
+            window.composer.point_at(&id, &self.core.draft(&id));
         }
     }
 
