@@ -158,13 +158,13 @@ async fn an_edit_a_reaction_and_a_deletion_reach_the_other_person() {
 async fn a_thread_is_answered_and_listed() {
     let (ana, bo, room) = talking().await;
     ana.says("who brings cake?").await;
-    let root = bo.reads("who brings cake?").await;
+    let question = bo.reads("who brings cake?").await;
     bo.core
-        .open_thread(&bo.session, &root)
+        .open_thread(&bo.session, &question)
         .await
         .expect("it opens");
     let answer = |words: &str| OutgoingMessage {
-        thread_root: Some(root.clone()),
+        thread_root: Some(question.clone()),
         ..OutgoingMessage::text(words)
     };
     bo.core
@@ -172,13 +172,13 @@ async fn a_thread_is_answered_and_listed() {
         .await
         .expect("it is sent");
 
-    ana.sees_message("the thread", &root, |row| {
+    ana.sees_message("the thread", &question, |row| {
         let label = row.thread.as_ref().map(|link| link.label.to_string());
         label.as_deref() == Some("1 reply")
     })
     .await;
     ana.core
-        .open_thread(&ana.session, &root)
+        .open_thread(&ana.session, &question)
         .await
         .expect("it opens");
     let in_thread = |words: &'static str| {
@@ -204,7 +204,7 @@ async fn a_thread_is_answered_and_listed() {
         let [thread] = &*list.threads else {
             panic!("not one thread: {list:?}");
         };
-        assert_eq!(thread.root, root);
+        assert_eq!(thread.root, question);
         assert_eq!(&*thread.text, "who brings cake?");
         assert_eq!(&*thread.replies, "2 replies");
         let latest = thread.latest.as_deref().unwrap_or_default();
@@ -346,7 +346,7 @@ async fn what_was_said_is_found_in_every_room_and_sent_on() {
     let mut found = Vec::new();
     // Messages come into the index a moment after they arrive.
     for _ in 0..40 {
-        bo.core.type_search(&bo.session, "").map(drop);
+        drop(bo.core.type_search(&bo.session, ""));
         bo.core
             .type_search(&bo.session, "ferry")
             .expect("there is text")
