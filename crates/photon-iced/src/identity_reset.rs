@@ -23,13 +23,15 @@ use crate::shell::Message;
 
 /// The button on the encryption panel that opens the card.
 pub const OPEN: &str = "Lost your recovery key?";
+/// [`OPEN`] for an account that has none.
+pub const START_OVER: &str = "No other session? Start over…";
 pub const RESET: &str = "Reset my identity";
 pub const CONTINUE: &str = "Continue";
 pub const CANCEL: &str = "Cancel";
 pub const CLOSE: &str = "Close";
 
 const ONLY_IF: &str =
-    "Do this only if you lost your recovery key and have no other session to verify this one with.";
+    "Do this only if you have no recovery key and no other session to verify this one with.";
 const LOSSES: [&str; 3] = [
     "Older messages that this session cannot read now stay unreadable for good.",
     "Everyone who verified you has to verify you again.",
@@ -170,10 +172,10 @@ impl IdentityResetArea {
     }
 }
 
-/// The button that opens the card.
+/// The button that opens the card, which says `label`.
 #[must_use]
-pub fn opener() -> Element<'static, Message> {
-    focusable_button(text(OPEN), reset(IdentityResetMsg::Ask)).boxed()
+pub fn opener(label: &'static str) -> Element<'static, Message> {
+    focusable_button(text(label), reset(IdentityResetMsg::Ask)).boxed()
 }
 
 const fn reset(message: IdentityResetMsg) -> Message {
