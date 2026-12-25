@@ -1287,12 +1287,7 @@ impl FakeClient {
                 ItemBody::Event(event) => Some(event),
                 _ => None,
             })
-            .filter(|event| {
-                matches!(
-                    event.content,
-                    ItemContent::Image { .. } | ItemContent::File { .. }
-                )
-            })
+            .filter(|event| crate::room_files::is_file(&event.content))
             .filter_map(|event| {
                 Some(SentFile {
                     event_id: remote_id(event)?.to_owned(),
