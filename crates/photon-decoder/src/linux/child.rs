@@ -245,7 +245,12 @@ impl Decoder {
             TrackCodec::Opus => OpusDecoder::new(SAMPLE_RATE, CHANNELS)
                 .map(|decoder| Self::Opus(Box::new(decoder)))
                 .map_err(|_| Refusal::Start),
-            TrackCodec::Vp8 => Vp8Decoder::new().map(Self::Vp8).map_err(|_| Refusal::Start),
+            TrackCodec::Vp9 => Vp8Decoder::vp9()
+                .map(Self::Vp8)
+                .map_err(|_| Refusal::Start),
+            TrackCodec::Vp8 => Vp8Decoder::new()
+                .map(Self::Vp8)
+                .map_err(|_| Refusal::Start),
             TrackCodec::H264 => H264Decoder::new()
                 .map(Self::H264)
                 .map_err(|_| Refusal::Start),

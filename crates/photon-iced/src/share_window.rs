@@ -85,6 +85,7 @@ pub fn view<'a>(
     if !camera {
         controls = controls.push(share_zoom::bar(target, &zoom));
         controls = controls.push(share_marks::button(target, stage.draws_on(target)));
+        controls = controls.extend(stage.control_button(target));
     }
     controls = controls.push(
         focusable_button(

@@ -12,6 +12,7 @@ pub mod awake;
 pub mod call_encode;
 pub mod call_media;
 pub mod camera_effect;
+pub mod captions;
 pub mod capture;
 pub mod codec;
 pub mod decoder_stats;
@@ -33,6 +34,7 @@ pub mod other_apps;
 pub mod overlay;
 pub mod recording;
 pub mod screen;
+pub mod screen_input;
 pub mod secret;
 pub mod share_audio;
 pub mod sound;
@@ -78,6 +80,8 @@ pub use network::{NetworkChangeSink, NetworkWatch, NetworkWatchError};
 pub use screen::{
     CaptureStartError, PickError, PickRequest, ScreenCaptureBackend, ScreenCaptureCaps, ShareSource,
 };
+pub use screen_input::HeldInput;
+pub use screen_input::ScreenInput;
 pub use secret::{
     SecretDeleteError, SecretGetError, SecretSetError, SecretStore, SecretStoreCaps,
     SecretStoreKind, SecretValue,

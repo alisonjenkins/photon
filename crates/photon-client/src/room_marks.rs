@@ -10,6 +10,7 @@ use matrix_sdk::ruma::events::tag::TagInfo;
 use matrix_sdk::ruma::events::tag::TagName;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk_ui::timeline::RoomExt as _;
+use photon_api::room_menu::Place;
 
 use crate::SignedIn;
 use crate::timeline::read_to_end;
@@ -50,6 +51,8 @@ pub struct RoomMarks {
     pub archived: bool,
     /// The heading of the user's own that the room is under: its tag `u.<heading>`.
     pub own_section: Option<String>,
+    /// Where the user put the room by hand among the favourites, or else under their heading.
+    pub place: Option<Place>,
 }
 
 impl RoomMarks {
@@ -57,7 +60,9 @@ impl RoomMarks {
     /// favourite one wins.
     pub(crate) async fn of(room: &Room) -> Self {
         let newest = room.latest_event_timestamp().map_or(0, |at| at.get().into());
+        let own_section = own_section(room).await;
         Self {
+            place: place(room, own_section.as_deref()).await,
             tag: if room.is_favourite() {
                 RoomTag::Favourite
             } else if room.is_low_priority() {
@@ -70,7 +75,7 @@ impl RoomMarks {
                 .await
                 .iter()
                 .any(|(_, until)| *until >= newest),
-            own_section: own_section(room).await,
+            own_section,
         }
     }
 }
@@ -107,11 +112,32 @@ async fn own_section(room: &Room) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+/// The tag that says where `room` is in the list, and so holds its place there: the favourite
+/// one, or else that of the heading `own_section`.
+fn placing_tag(room: &Room, own_section: Option<&str>) -> Option<TagName> {
+    if room.is_favourite() {
+        return Some(TagName::Favorite);
+    }
+    own_section.map(|name| TagName::from(format!("{OWN}{name}")))
+}
+
+/// Where the user put `room` by hand. A store failure gives none and a warning.
+async fn place(room: &Room, own_section: Option<&str>) -> Option<Place> {
+    let tag = placing_tag(room, own_section)?;
+    let tags = room.tags().await.unwrap_or_else(|error| {
+        tracing::warn!(%error, "cannot read a room's tags");
+        None
+    })?;
+    tags.get(&tag)?.order.map(Place::new)
+}
+
 /// Why a room was not marked.
 #[derive(Debug, thiserror::Error)]
 pub enum RoomMarkError {
     #[error("{room_id} is not a room this account knows")]
     UnknownRoom { room_id: String },
+    #[error("the room is neither a favourite nor under a heading")]
+    NoHeading,
     #[error("the homeserver did not take the mark")]
     Request(#[source] matrix_sdk::Error),
     #[error("the room's messages could not be read")]
@@ -406,5 +432,36 @@ pub async fn set_own_section(
             .map_err(RoomMarkError::Request)?;
     }
     tracing::info!("room moved under another heading");
+    Ok(())
+}
+
+/// Put the room `room_id` at `place` among the favourites, or else under the user's own heading
+/// that it is under.
+///
+/// # Errors
+/// [`RoomMarkError::UnknownRoom`] or [`RoomMarkError::NoHeading`] before anything is sent;
+/// [`RoomMarkError::Request`] when the homeserver refuses or cannot be reached.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "room.place", skip(signed_in, place), fields(session_id = %signed_in.session_id))]
+pub async fn place_room(
+    signed_in: &SignedIn,
+    room_id: &str,
+    place: Place,
+) -> Result<(), RoomMarkError> {
+    let room = room_of(signed_in, room_id)?;
+    let own_section = own_section(&room).await;
+    let tag = placing_tag(&room, own_section.as_deref()).ok_or(RoomMarkError::NoHeading)?;
+    let mut info = TagInfo::new();
+    info.order = Some(place.order());
+    room.set_tag(tag, info)
+        .await
+        .map_err(RoomMarkError::Request)?;
+    tracing::info!("room put in its place");
     Ok(())
 }

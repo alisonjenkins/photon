@@ -15,6 +15,7 @@ use photon_api::calls::{CallPrefs, CallStatus, CallVm, MissingServerVm};
 use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::connection::ConnectionVm;
+use photon_api::captions::CaptionsVm;
 use photon_api::recording::RecordingVm;
 use photon_api::frontend::CallReactionsView;
 use photon_api::frontend::CallView;
@@ -49,6 +50,7 @@ pub struct CallArea {
     frames: VideoFrames,
     /// Why people of other homeservers are missing, one sentence each.
     missing: Vec<Arc<str>>,
+    captions: CaptionsVm,
     recording: RecordingVm,
     stage: Stage,
     topic: TopicField,
@@ -69,6 +71,7 @@ impl CallView for CallArea {
             self.topic = TopicField::default();
         }
         self.stage.show_marks(&call.share_marks);
+        self.stage.show_control(&call.control.of, call.own_screen.as_ref());
         self.stage.show_notices(&call.unsupported);
         self.stage.set_previewed(call.share_preview.clone());
         self.stage.show_volumes(&call.volumes);
@@ -151,6 +154,17 @@ impl CallArea {
     /// Close the call bar's menu.
     pub const fn close_bar_menu(&mut self) {
         self.bar_menu = None;
+    }
+
+    /// Show the captions of the call.
+    pub fn show_captions(&mut self, captions: &CaptionsVm) {
+        self.captions.clone_from(captions);
+    }
+
+    /// The captions of the call, as the core last showed them.
+    #[must_use]
+    pub const fn captions(&self) -> &CaptionsVm {
+        &self.captions
     }
 
     /// The pictures kept for each video track.

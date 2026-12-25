@@ -5,16 +5,19 @@
 
 mod support;
 
+use std::cell::Cell;
+use std::time::Duration;
+
 use photon_api::members::{MemberGroup, MembersApi};
 use photon_api::moderation::{
-    ModerationApi, ModerationStep, ModerationVm, RoomRole, RoomStanding,
+    ModerationApi, ModerationStep, ModerationVm, RoomRole, RoomStanding, TimeoutLength,
 };
 use photon_api::rooms::{RoomsApi, RoomsFailure};
 use photon_api::session::{Session, SessionApi, SignedIn};
 use photon_api::timeline::TimelineApi;
 use photon_api::{RoomId, UserId};
 use photon_client::fake::{FakeClient, Operation};
-use photon_client::{ItemBody, Moderation, RoomMember, RoomPowers, RoomSummary};
+use photon_client::{ItemBody, Moderation, RoomKind, RoomMember, RoomPowers, RoomSummary};
 use photon_core::FakeCore;
 use support::{block_on, fake_client, message_from_other, room_summary, signed_in_core};
 
@@ -290,4 +293,192 @@ fn deleting_someones_messages_is_not_offered_without_the_power() {
     open(&core, &session, BOB);
     assert_eq!(vm(&core).messages, 0);
     assert!(vm(&core).steps.is_empty());
+}
+
+const CLUB: &str = "!club:example.org";
+const FILMS: &str = "!films:example.org";
+const QUIZ: &str = "!quiz:example.org";
+
+/// Bob in every room: the club space with books, films and quiz in it, where the user moderates
+/// all but the quiz, and another room of no space.
+fn in_club() -> (FakeCore, Session<SignedIn>, FakeClient) {
+    let (core, session, mut client) = in_books(100);
+    let own = session.user().user_id.to_string();
+    let rooms = [ROOM, FILMS, QUIZ].map(ToOwned::to_owned);
+    let space = RoomKind::Space {
+        children: rooms.into(),
+    };
+    for (id, kind, own_level) in [
+        (CLUB, space, 100),
+        (FILMS, RoomKind::Room, 100),
+        (QUIZ, RoomKind::Room, 0),
+        ("!alone:example.org", RoomKind::Room, 100),
+    ] {
+        let powers = RoomPowers {
+            moderate: own_level >= 50,
+            ..RoomPowers::default()
+        };
+        let room = RoomSummary {
+            kind,
+            powers,
+            ..room_summary(id)
+        };
+        client = client
+            .with_room(room, Vec::new())
+            .with_members(id, vec![member(&own, own_level), member(BOB, 0)]);
+    }
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    (core, session, client)
+}
+
+/// The rooms where something was done to Bob, sorted.
+fn done_in(client: &FakeClient) -> Vec<String> {
+    let mut rooms: Vec<String> = client.moderated().into_iter().map(|done| done.0).collect();
+    rooms.sort();
+    rooms
+}
+
+#[test]
+fn someone_is_banned_from_a_whole_space_and_let_back_in() {
+    let (core, session, client) = in_club();
+    open(&core, &session, BOB);
+    assert_eq!(vm(&core).elsewhere, 2, "the space itself and the films");
+
+    core.ask_moderation(ModerationStep::BanEverywhere);
+    block_on(core.confirm_moderation(&session, "spam").expect("asked"));
+
+    assert_eq!(done_in(&client), [ROOM, CLUB, FILMS]);
+    assert_eq!(vm(&core).standing, RoomStanding::Banned);
+    assert_eq!(vm(&core).asking, None);
+
+    core.ask_moderation(ModerationStep::UnbanEverywhere);
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+    assert_eq!(done_in(&client).len(), 6);
+    assert_eq!(vm(&core).standing, RoomStanding::Away);
+}
+
+#[test]
+fn trying_again_leaves_out_the_rooms_where_the_ban_worked() {
+    let (core, session, client) = in_club();
+    // Someone else made Bob an admin of the films.
+    let own = session.user().user_id.to_string();
+    let client = client.with_members(FILMS, vec![member(&own, 100), member(BOB, 100)]);
+    open(&core, &session, BOB);
+    core.ask_moderation(ModerationStep::BanEverywhere);
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+
+    assert_eq!(done_in(&client), [ROOM, CLUB]);
+    let shown = vm(&core);
+    assert_eq!(shown.standing, RoomStanding::Banned);
+    let asking = shown.asking.expect("the question stays");
+    assert!(asking.failure.is_some() && !asking.busy);
+
+    let client = client.with_members(FILMS, vec![member(&own, 100), member(BOB, 0)]);
+    block_on(core.confirm_moderation(&session, "").expect("asked again"));
+    assert_eq!(done_in(&client), [ROOM, CLUB, FILMS]);
+    assert_eq!(vm(&core).asking, None);
+}
+
+#[test]
+fn a_ban_refused_in_the_room_shown_goes_nowhere_else() {
+    let (core, session, client) = in_club();
+    open(&core, &session, BOB);
+    client.fail_next(Operation::Moderate, "down");
+    core.ask_moderation(ModerationStep::BanEverywhere);
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+
+    assert!(done_in(&client).is_empty());
+    assert_eq!(vm(&core).standing, RoomStanding::Role(RoomRole::Member));
+    assert!(vm(&core).asking.is_some_and(|asking| asking.failure.is_some()));
+}
+
+const HOUR: u64 = 60 * 60 * 1000;
+
+thread_local! {
+    static NOW: Cell<u64> = const { Cell::new(1_774_711_800_000) };
+}
+
+fn now() -> u64 {
+    NOW.get()
+}
+
+fn time_bob_out(core: &FakeCore, session: &Session<SignedIn>) {
+    core.set_wall_clock(now);
+    open(core, session, BOB);
+    core.ask_moderation(ModerationStep::TimeOut(TimeoutLength::Hour));
+    block_on(core.confirm_moderation(session, "").expect("asked"));
+}
+
+fn asked_to_end(core: &FakeCore) -> usize {
+    let asked = core.port().take_requests();
+    asked.iter().filter(|name| **name == "end_due_timeouts").count()
+}
+
+#[test]
+fn a_timeout_is_shown_and_ends_when_its_time_is_over() {
+    let (core, session, client) = in_books(100);
+    assert_eq!(core.next_timeout(), None);
+    time_bob_out(&core, &session);
+
+    let shown = vm(&core);
+    assert!(shown.timed_out.is_some());
+    assert_eq!(shown.standing, RoomStanding::Role(RoomRole::Member));
+    assert!(shown.steps.contains(&ModerationStep::EndTimeout));
+    assert_eq!(core.next_timeout(), Some(Duration::from_mins(1)));
+    core.port().take_requests();
+    block_on(core.end_timeouts(&session));
+    assert_eq!(asked_to_end(&core), 0, "it was asked about too early");
+
+    NOW.set(now() + HOUR);
+    block_on(core.end_timeouts(&session));
+    assert_eq!(vm(&core).timed_out, None);
+    assert_eq!(core.next_timeout(), None);
+    let powers = block_on(client.member_powers(ROOM, BOB)).expect("Bob is there");
+    assert_eq!(powers.level, 0);
+}
+
+#[test]
+fn a_timeout_is_ended_early_and_a_moderator_stays_one() {
+    let (core, session, client) = in_books(100);
+    open(&core, &session, BOB);
+    core.ask_moderation(ModerationStep::SetRole(RoomRole::Moderator));
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+    time_bob_out(&core, &session);
+    core.ask_moderation(ModerationStep::EndTimeout);
+    block_on(core.confirm_moderation(&session, "").expect("asked"));
+    assert_eq!(vm(&core).standing, RoomStanding::Role(RoomRole::Moderator));
+    let powers = block_on(client.member_powers(ROOM, BOB)).expect("Bob is there");
+    assert_eq!(powers.level, 50);
+}
+
+#[test]
+fn a_timeout_that_is_over_while_photon_is_closed_ends_at_the_next_start() {
+    let (core, session, client) = in_books(100);
+    time_bob_out(&core, &session);
+    NOW.set(now() + 5 * HOUR);
+
+    let (next, session) = signed_in_core(&client);
+    next.set_wall_clock(now);
+    block_on(next.read_timeouts(&session));
+    assert!(next.next_timeout().is_some_and(|wait| wait < Duration::from_secs(1)));
+    block_on(next.end_timeouts(&session));
+    assert!(block_on(client.timeouts()).expect("read").is_empty());
+}
+
+#[test]
+fn a_timeout_that_cannot_be_ended_yet_is_asked_about_again_a_minute_later() {
+    let (core, session, client) = in_books(100);
+    time_bob_out(&core, &session);
+    NOW.set(now() + HOUR);
+    client.fail_next(Operation::Timeouts, "down");
+    core.port().take_requests();
+    block_on(core.end_timeouts(&session));
+    block_on(core.end_timeouts(&session));
+    assert_eq!(asked_to_end(&core), 1, "it was asked again at once");
+    assert_eq!(core.next_timeout(), Some(Duration::from_mins(1)));
+
+    NOW.set(now() + 60_000);
+    block_on(core.end_timeouts(&session));
+    assert_eq!(vm(&core).timed_out, None);
 }

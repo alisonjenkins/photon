@@ -79,7 +79,8 @@ impl<C: PhotonCore> Shell<C> {
                     return Task::none();
                 }
                 self.gui.room_info.start_inviting();
-                iced::widget::operation::focus(INVITE_FIELD)
+                let focus = iced::widget::operation::focus(INVITE_FIELD);
+                Task::batch([focus, self.read_who_is_there()])
             }
             RoomInfoMsg::Person(typed) => {
                 self.gui.room_info.type_person(typed.clone());
@@ -160,6 +161,17 @@ impl<C: PhotonCore> Shell<C> {
                 RoomInfoMsg::PanelSaved
             })
         })
+    }
+
+    fn read_who_is_there(&self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        self.core
+            .read_who_is_there(session)
+            .map_or_else(Task::none, |read| {
+                Task::perform(read, |()| Message::RoomInfo(RoomInfoMsg::PanelSaved))
+            })
     }
 
     fn invite(&mut self, person: UserId) -> Task<Message> {

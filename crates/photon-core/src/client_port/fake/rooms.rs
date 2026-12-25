@@ -7,6 +7,7 @@
 
 use photon_client::{SpaceChildEdit, SpaceChildren};
 use photon_api::account_notify::{AccountNotify, NotifyChange};
+use photon_api::room_menu::Place;
 use photon_api::room_notify::NotifyMode;
 use photon_client::AddressChange;
 use photon_client::AddressEdit;
@@ -16,6 +17,7 @@ use photon_client::Inviter;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
+use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::Reacted;
 use photon_client::Removed;
@@ -158,6 +160,31 @@ impl RoomsPort for FakePort {
                 .invited_members(&room_id)
                 .await
                 .map_err(|error| map_error("Reading who is invited", error))
+        })
+    }
+
+    fn timeouts(&self) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        self.log_request("timeouts");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .timeouts()
+                .await
+                .map_err(|error| map_error("Reading who is timed out", error))
+        })
+    }
+
+    fn end_due_timeouts(
+        &self,
+        now: u64,
+    ) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        self.log_request("end_due_timeouts");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .end_due_timeouts(now)
+                .await
+                .map_err(|error| map_error("Ending a timeout", error))
         })
     }
 
@@ -859,6 +886,24 @@ impl RoomsPort for FakePort {
         Box::pin(async move {
             client
                 .set_own_section(&room_id, section)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            report_room_list(&client, &diffs, OPERATION).await
+        })
+    }
+
+    fn place_room(
+        &self,
+        room_id: String,
+        place: Place,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Moving the room in the list";
+        self.log_request("place_room");
+        let client = self.client.clone();
+        let diffs = Arc::clone(&self.diffs);
+        Box::pin(async move {
+            client
+                .place_room(&room_id, place)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             report_room_list(&client, &diffs, OPERATION).await

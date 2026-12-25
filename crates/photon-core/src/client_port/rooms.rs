@@ -9,6 +9,7 @@ use photon_client::{SpaceChildEdit, SpaceChildren};
 use photon_platform::BoxFuture;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
+use photon_api::room_menu::Place;
 use photon_api::room_notify::NotifyMode;
 use photon_client::AddressChange;
 use photon_client::AddressEdit;
@@ -18,6 +19,7 @@ use photon_client::Inviter;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
+use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::Reacted;
 use photon_client::Removed;
@@ -374,6 +376,29 @@ pub trait RoomsPort {
         })
     }
 
+    /// Everyone this account timed out, in any room.
+    fn timeouts(&self) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Reading who is timed out",
+            })
+        })
+    }
+
+    /// End the timeouts that are over at `now`, in milliseconds since the Unix epoch, and
+    /// return those left.
+    fn end_due_timeouts(
+        &self,
+        now: u64,
+    ) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        let _ = now;
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Ending a timeout",
+            })
+        })
+    }
+
     /// The addresses of the room `room_id`.
     fn room_addresses(
         &self,
@@ -661,6 +686,20 @@ pub trait RoomsPort {
         })
     }
 
+    /// Put `room_id` at `place` among the favourites, or under the heading it is under.
+    fn place_room(
+        &self,
+        room_id: String,
+        place: Place,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        drop((room_id, place));
+        Box::pin(async {
+            Err(ClientPortError::Unsupported {
+                operation: "Moving a room in the list",
+            })
+        })
+    }
+
     /// Leave the joined room `room_id`. It leaves the list through [`Self::poll_room_list`].
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         drop(room_id);
@@ -881,6 +920,14 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         (**self).set_own_section(room_id, section)
     }
 
+    fn place_room(
+        &self,
+        room_id: String,
+        place: Place,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).place_room(room_id, place)
+    }
+
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).leave_room(room_id)
     }
@@ -1019,6 +1066,17 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
         moderation: Moderation,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).moderate(room_id, user_id, moderation)
+    }
+
+    fn timeouts(&self) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        (**self).timeouts()
+    }
+
+    fn end_due_timeouts(
+        &self,
+        now: u64,
+    ) -> BoxFuture<'static, Result<Vec<Timeout>, ClientPortError>> {
+        (**self).end_due_timeouts(now)
     }
 
     fn invite_user(

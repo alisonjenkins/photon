@@ -119,6 +119,8 @@ user_actions! {
     ArchiveRoom,
     /// Put a room under a heading of the user's own in the list, or under none.
     SetOwnSection,
+    /// Move a room up or down under its heading in the list.
+    OrderRoom,
     /// Look for people by name, to chat with or invite.
     FindPeople,
     /// Browse and search the homeserver's public rooms.
@@ -265,6 +267,8 @@ user_actions! {
     LetSpeak,
     /// Hold a key to be heard, while push to talk is on.
     PushToTalk,
+    /// Show what people in the call say, written down.
+    ShowCaptions,
     /// Record the call's sound to a file.
     RecordCall,
     /// Turn the camera on or off.
@@ -301,6 +305,11 @@ user_actions! {
     WatchShare,
     /// Draw on a shared screen, or point at a place on it, for everybody who watches.
     DrawOnShare,
+    /// Use the mouse and keyboard of a screen somebody shares: ask to, do it, or stop.
+    ControlScreen,
+    /// Let somebody use this computer's mouse and keyboard while its screen is shared, say no,
+    /// or take it back.
+    LetControlScreen,
     /// Set how loud one participant is, for the user only.
     SetParticipantVolume,
     // People.

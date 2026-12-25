@@ -4,11 +4,14 @@ use matrix_sdk::Room;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::power_levels::{RoomPowerLevels, RoomPowerLevelsEventContent};
 use matrix_sdk::ruma::{Int, RoomId, UserId};
+use photon_api::keeping::KeepFor;
 use photon_api::room_access::{JoinChoice, WhoReads};
 use photon_api::room_rules::RoomAction;
 
 use crate::SignedIn;
 use crate::room_access::{history_rule, join_rule, joins_from};
+use crate::keeping::RuleError;
+use crate::keeping::keep_for;
 use crate::room_rules::set_needed;
 
 /// Which of a room's details the account may change.
@@ -27,6 +30,8 @@ pub struct RoomEditPowers {
     pub rules: bool,
     /// The addresses the room names.
     pub addresses: bool,
+    /// How long messages last.
+    pub keeps: bool,
 }
 
 /// One change to a room.
@@ -43,6 +48,8 @@ pub enum RoomEdit {
     Reads(WhoReads),
     /// The power level this action needs.
     Needs(RoomAction, i64),
+    /// How long messages last.
+    Keeps(KeepFor),
 }
 
 /// Why a room was not changed.
@@ -56,6 +63,8 @@ pub enum EditRoomError {
     InvalidLevel { level: i64 },
     #[error("the homeserver did not take the change")]
     Request(#[source] matrix_sdk::Error),
+    #[error("how long messages last was not changed")]
+    Keeping(#[source] RuleError),
 }
 
 /// The type of the picture in `bytes`, from how it starts, of those every client shows.
@@ -136,6 +145,10 @@ pub async fn edit_room(
             let level = Int::try_from(level).map_err(|_| EditRoomError::InvalidLevel { level })?;
             require(&room, action, level).await
         }
+        RoomEdit::Keeps(keep) => {
+            keep_for(&room, keep).await.map_err(EditRoomError::Keeping)?;
+            Ok(())
+        }
     }
     .map_err(EditRoomError::Request)?;
     tracing::info!("room changed");
@@ -168,6 +181,7 @@ pub fn edit_powers(levels: &RoomPowerLevels, me: &UserId) -> RoomEditPowers {
         reads: may(StateEventType::RoomHistoryVisibility),
         rules: may(StateEventType::RoomPowerLevels),
         addresses: may(StateEventType::RoomCanonicalAlias),
+        keeps: may(StateEventType::RoomRetention),
     }
 }
 

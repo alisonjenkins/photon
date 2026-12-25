@@ -11,6 +11,7 @@
 
 use photon_client::CallAccount;
 use photon_client::CertificateProblem;
+use photon_client::MediaDetails;
 use photon_client::SignInRefusal;
 use photon_client::{
     ChangedIdentity, CorrelationId, EncryptionStatus, ListDiff, Media, MediaSize, Mention,
@@ -43,6 +44,8 @@ mod threads;
 mod typing;
 
 pub use calls::CallsPort;
+pub use calls::FileFetcher;
+pub use calls::TakeBytes;
 pub use devices::DevicesPort;
 pub use devices::LinkEnd;
 pub use drafts::DraftsPort;
@@ -298,6 +301,8 @@ pub struct OutgoingFile {
     pub in_reply_to: Option<String>,
     /// It is a voice message, this long and this loud.
     pub voice: Option<VoiceNote>,
+    /// What it says about itself.
+    pub details: MediaDetails,
 }
 
 // The file and its caption stay out of logs.

@@ -68,9 +68,12 @@ js-sys = "0.3.107"
 # The compositor's idle events, for showing the person as away (idle/wayland.rs). Pure Rust,
 # and already in the lock through winit.
 wayland-client = "0.31"
-wayland-protocols = { version = "0.32", features = ["client", "staging"] }
-# The surface over other windows that lists who is in the call (overlay.rs), and the memory it
-# lends the compositor. Pure Rust, in the lock through winit.
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+# The virtual keyboard for control of a shared screen (screen_input/wayland.rs).
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+# The surface over other windows that lists who is in the call (overlay.rs), the memory it
+# lends the compositor, and the virtual mouse for control of a shared screen. Pure Rust, in
+# the lock through winit.
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 rustix = { version = "1", features = ["fs"] }
 photon-client = { path = "../photon-client" }
@@ -91,6 +94,10 @@ zbus = { version = "6", default-features = false, features = ["default-rt", "ser
 ksni = { version = "0.4", default-features = false, features = ["zruntime", "blocking"] }
 # The camera's background effect: the person model and the compositor (camera_effects.rs).
 photon-camera-effects = { workspace = true }
+# Writes down what is said in a call, for its captions (captions.rs), and checks the model it
+# fetches for that.
+photon-speech = { workspace = true }
+sha2 = "0.11"
 photon-codec = { workspace = true }
 # Decodes other people's media in a confined child (spec 010).
 photon-decoder = { workspace = true }

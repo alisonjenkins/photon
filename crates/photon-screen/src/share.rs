@@ -102,6 +102,13 @@ pub enum ShareSource {
     X11 { source_id: String },
 }
 
+/// Where the portal says a monitor is on the desktop, as far as it does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MonitorPlace {
+    pub at: Option<(i32, i32)>,
+    pub size: Option<(i32, i32)>,
+}
+
 /// A running share.
 ///
 /// Dropping this ends the share. The portal session is closed explicitly by
@@ -117,6 +124,8 @@ pub struct ShareSession {
     /// scoped, and it is worth logging on its own: "the user shared a window" and "the user
     /// shared their desktop" are different events with different privacy weight.
     source_kind: Option<CaptureSourceKind>,
+    /// Where the monitor is, when the portal shares one.
+    place: Option<MonitorPlace>,
     /// The portal session, kept so it can be closed. `None` once closed, or for backends
     /// that have no session.
     #[cfg(target_os = "linux")]
@@ -146,6 +155,12 @@ impl ShareSession {
     #[must_use]
     pub const fn source_kind(&self) -> Option<CaptureSourceKind> {
         self.source_kind
+    }
+
+    /// Where the shared monitor is on the desktop; `None` for a window and outside a portal.
+    #[must_use]
+    pub const fn place(&self) -> Option<MonitorPlace> {
+        self.place
     }
 
     /// End the share, closing the portal session.
@@ -415,6 +430,10 @@ pub async fn start_share_for(monitors: bool, windows: bool) -> Result<ShareSessi
         backend: ShareBackend::WaylandPortal,
         source: ShareSource::Wayland { node_id },
         source_kind,
+        place: (source_kind == Some(CaptureSourceKind::Monitor)).then(|| MonitorPlace {
+            at: stream.position(),
+            size: stream.size(),
+        }),
         portal: Some(PortalSession { proxy, session }),
     })
 }
@@ -478,6 +497,7 @@ pub fn start_x11_share(source_id: Option<&str>) -> Result<ShareSession, ShareErr
             source_id: source_id.to_owned(),
         },
         source_kind,
+        place: None,
         portal: None,
     })
 }

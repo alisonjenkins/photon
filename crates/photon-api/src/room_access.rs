@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::RoomId;
+use crate::keeping::Keeping;
 
 /// Who may join, of what this account can choose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,7 +113,7 @@ pub fn toggled(spaces: &[AccessSpace], space: &RoomId) -> Vec<RoomId> {
         .collect()
 }
 
-/// Who gets into a room and who reads it.
+/// Who gets into a room, who reads it, and for how long.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RoomAccess {
     pub joins: WhoJoins,
@@ -122,6 +123,9 @@ pub struct RoomAccess {
     pub takes_requests: bool,
     /// This room's version can let in the members of chosen spaces.
     pub takes_spaces: bool,
+    /// How long messages last; `None` on a homeserver that never deletes old ones, or that has
+    /// not said.
+    pub keeps: Option<Keeping>,
 }
 
 impl RoomAccess {

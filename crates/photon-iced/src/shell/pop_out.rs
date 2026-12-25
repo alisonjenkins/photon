@@ -22,15 +22,20 @@ impl<C: PhotonCore> Shell<C> {
         if self.gui.call.windows().call() == Some(id) {
             return self.gui.call_window();
         }
+        if self.gui.thread_window.id() == Some(id) {
+            return self.thread_window_view();
+        }
         self.gui.call.window_view(id).unwrap_or_else(|| self.view())
     }
 
     /// The title of window `id`.
     #[must_use]
     pub fn title(&self, id: window::Id) -> String {
+        let thread = &self.gui.thread_window;
         self.gui
             .call
             .window_title(id)
+            .or_else(|| (thread.id() == Some(id)).then(|| thread.title()))
             .filter(|_| !self.is_covered())
             .unwrap_or_else(|| "Photon (iced)".to_owned())
     }
@@ -52,6 +57,7 @@ impl<C: PhotonCore> Shell<C> {
         self.gui
             .call_area()
             .close_requested(id)
+            .or_else(|| self.close_thread_window(id))
             .unwrap_or_else(|| self.close_main(id))
     }
 
@@ -81,6 +87,8 @@ impl<C: PhotonCore> Shell<C> {
 
     pub(super) fn window_closed(&mut self, id: window::Id) -> Task<Message> {
         self.gui.call_area().window_closed(id);
+        // The compositor may take a window without asking.
+        let _ = self.close_thread_window(id);
         Task::none()
     }
 }

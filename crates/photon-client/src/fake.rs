@@ -28,9 +28,11 @@ mod phone;
 pub use phone::{PHONE_CODE, PHONE_DIGITS};
 mod reminders;
 mod search;
+mod timeouts;
 mod find_server;
 
 use photon_api::account_notify::{AccountNotify, NotifyChange};
+use photon_api::keeping::Keeping;
 use photon_api::room_access::{JoinChoice, RoomAccess, WhoJoins, WhoReads};
 use photon_api::room_notify::{NotifyMode, RoomNotify};
 use photon_api::room_rules::RoomAction;
@@ -62,6 +64,10 @@ const NEW_ROOM: RoomAccess = RoomAccess {
     reads: Some(WhoReads::Members),
     takes_requests: true,
     takes_spaces: true,
+    keeps: Some(Keeping {
+        asked: None,
+        real: None,
+    }),
 };
 
 const fn no_addresses() -> RoomAddresses {
@@ -213,6 +219,7 @@ pub enum Operation {
     EventNear,
     PaginateForward,
     SearchMessages,
+    Timeouts,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -335,6 +342,7 @@ struct State {
     next_unsent: Option<SendFailure>,
     /// The direct message room with each user, by user id.
     dms: HashMap<String, String>,
+    chat_partners: Vec<crate::FoundUser>,
     /// Uploaded files' bytes, by `mxc://` URI.
     media: HashMap<String, Vec<u8>>,
     pages: HashMap<String, LinkedPage>,
@@ -374,6 +382,7 @@ struct State {
     identity_reset: identity_reset::ResetBy,
     /// The ids of each room's pinned messages, oldest pin first.
     reminders: Vec<crate::Reminder>,
+    timeouts: Vec<crate::Timeout>,
     saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
     /// What comes of asking for a key.
@@ -526,6 +535,7 @@ impl FakeClient {
                 next_local: 0,
                 next_unsent: None,
                 dms: HashMap::new(),
+                chat_partners: Vec::new(),
                 media: HashMap::new(),
                 pages: HashMap::new(),
                 downloads_stop: false,
@@ -554,6 +564,7 @@ impl FakeClient {
                 inviters: HashMap::new(),
                 threads_read: HashMap::new(),
                 reminders: Vec::new(),
+                timeouts: Vec::new(),
                 saved_later: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
@@ -619,6 +630,19 @@ impl FakeClient {
     pub fn with_directory(self, people: Vec<crate::FoundUser>) -> Self {
         self.state().directory = people;
         self
+    }
+
+    /// The account has direct chats with `people`, the newest first.
+    #[must_use]
+    pub fn with_chat_partners(self, people: Vec<crate::FoundUser>) -> Self {
+        self.state().chat_partners = people;
+        self
+    }
+
+    /// Those given with [`Self::with_chat_partners`].
+    #[must_use]
+    pub fn chat_partners(&self) -> Vec<crate::FoundUser> {
+        self.state().chat_partners.clone()
     }
 
     /// The first `limit` people of the directory whose name or id contains `term`, any case.
@@ -1261,6 +1285,7 @@ impl FakeClient {
                 reads: room.powers.edit_room,
                 rules: room.powers.edit_room,
                 addresses: room.powers.edit_room,
+                keeps: room.powers.edit_room,
             },
         })
     }
@@ -1705,6 +1730,17 @@ impl FakeClient {
         state
             .moderated
             .push((room_id.to_owned(), user_id.to_owned(), moderation.clone()));
+        match moderation {
+            Moderation::TimeOut { until } => {
+                timeouts::start(&mut state, room_id, user_id, until);
+                return Ok(());
+            }
+            Moderation::EndTimeout => {
+                timeouts::end(&mut state, room_id, user_id);
+                return Ok(());
+            }
+            _ => {}
+        }
         let State {
             asking,
             invited,
@@ -1730,6 +1766,7 @@ impl FakeClient {
                     member.power_level = level;
                 }
             }
+            Moderation::TimeOut { .. } | Moderation::EndTimeout => {}
         }
         Ok(())
     }
@@ -1789,6 +1826,13 @@ impl FakeClient {
             RoomEdit::Reads(who) => {
                 let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
                 access.reads = Some(who);
+            }
+            RoomEdit::Keeps(keep) => {
+                let access = access.entry(room_id.to_owned()).or_insert(NEW_ROOM);
+                access.keeps = Some(Keeping {
+                    asked: keep.age(),
+                    real: keep.age(),
+                });
             }
             RoomEdit::Needs(action, level) => {
                 let levels = levels
@@ -2504,7 +2548,23 @@ impl FakeClient {
         room_id: &str,
         section: Option<String>,
     ) -> Result<(), FakeError> {
-        self.mark(Operation::TagRoom, room_id, |marks| marks.own_section = section)
+        self.mark(Operation::TagRoom, room_id, |marks| {
+            marks.own_section = section;
+            marks.place = None;
+        })
+    }
+
+    /// Put `room_id` at `place` under its heading.
+    ///
+    /// # Errors
+    /// [`FakeError::UnknownRoom`] for a room that was not added.
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn place_room(
+        &self,
+        room_id: &str,
+        place: photon_api::room_menu::Place,
+    ) -> Result<(), FakeError> {
+        self.mark(Operation::TagRoom, room_id, |marks| marks.place = Some(place))
     }
 
     fn mark(
@@ -2859,10 +2919,11 @@ impl FakeClient {
         room_id: &str,
         filename: &str,
         bytes: &[u8],
+        details: crate::MediaDetails,
         caption: Option<&str>,
         in_reply_to: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes, caption);
+        let content = Self::file_content(filename, bytes, details, caption);
         self.append_own(room_id, Operation::SendFile, content, None, in_reply_to)?;
         self.state().uploads.push(bytes.to_vec());
         Ok(())
@@ -2880,9 +2941,10 @@ impl FakeClient {
         root: &str,
         filename: &str,
         bytes: &[u8],
+        details: crate::MediaDetails,
         caption: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes, caption);
+        let content = Self::file_content(filename, bytes, details, caption);
         self.append_own(room_id, Operation::SendFile, content, Some(root), None)?;
         self.state().uploads.push(bytes.to_vec());
         Ok(())
@@ -2916,22 +2978,39 @@ impl FakeClient {
 
     /// What a sent file shows as: a picture when the name says it is one, a file card
     /// otherwise. Its media is a made-up `mxc://` URI.
-    fn file_content(filename: &str, bytes: &[u8], caption: Option<&str>) -> ItemContent {
+    fn file_content(
+        filename: &str,
+        bytes: &[u8],
+        details: crate::MediaDetails,
+        caption: Option<&str>,
+    ) -> ItemContent {
+        let (width, height) = details.size.unzip();
+        let caption = caption.map(ToOwned::to_owned);
         let media = Media::plain(&format!("mxc://fake.local/sent-{filename}"));
         if crate::is_image(filename) {
             ItemContent::Image {
-                body: caption.unwrap_or(filename).to_owned(),
+                body: caption.unwrap_or_else(|| filename.to_owned()),
                 media,
-                width: None,
-                height: None,
+                width,
+                height,
                 moves: filename.to_lowercase().ends_with(".gif"),
+            }
+        } else if crate::content_type(filename).starts_with("video/") {
+            ItemContent::Video {
+                name: filename.to_owned(),
+                caption,
+                size: u64::try_from(bytes.len()).ok(),
+                media,
+                width,
+                height,
+                length: details.length,
             }
         } else {
             ItemContent::File {
                 name: filename.to_owned(),
                 size: u64::try_from(bytes.len()).ok(),
                 media,
-                caption: caption.map(ToOwned::to_owned),
+                caption,
             }
         }
     }

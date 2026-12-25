@@ -19,6 +19,7 @@ use photon_platform::call_media::{
 };
 use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
 use photon_platform::devices::{AudioDeviceError, AudioDevices, CameraBackend, CameraError};
+use photon_platform::ScreenInput;
 use photon_platform::{AudioScope, MaybeSend, StreamActivity};
 use photon_types::MediaDevice;
 use photon_api::share_cut::{ShareCut, SharePart, ShareSends};
@@ -35,6 +36,7 @@ use super::stage::Speakers;
 use super::indicator::ShareIndicator;
 use crate::voice::SilentMic;
 use crate::voice::VoiceControl;
+use super::screen_control::ControlRequest;
 use super::session::{CallSession, CallSessionError, LeaveReport, MembershipPort};
 
 /// What the user asked of the call controls. A UI writes these; whatever owns the
@@ -93,6 +95,8 @@ pub enum CallControlRequest {
     },
     /// Show everybody in the call what the user drew on a shared screen.
     MarkShare(ShareMark),
+    /// Controlling a shared screen, or letting somebody.
+    ControlScreen(ControlRequest),
     /// Show and hear `user_id`'s screen share, or stop. A share is hidden until watched.
     WatchShare {
         user_id: String,
@@ -288,6 +292,12 @@ pub trait ShareState: MaybeSend {
 
     /// One poll of "Follow active tab", run on the call's 1 s tick. Whether the share moved.
     fn follow_audio(&mut self, now: Duration) -> impl Future<Output = bool> + MaybeSend;
+
+    /// The mouse and keyboard of the monitor being shared; `None` when it is not a whole one,
+    /// or they cannot be used from here.
+    fn input(&self) -> Option<Arc<dyn ScreenInput>> {
+        None
+    }
 }
 
 /// Where the call controls hand a screen share over.
@@ -592,6 +602,17 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         self.share.fill_status(&mut status);
         status.screen_paused = self.share_paused;
         status
+    }
+
+    /// The mouse and keyboard somebody may be let use: those of the monitor shared, while all
+    /// of it goes out, so that whoever uses them sees what they do.
+    #[must_use]
+    pub fn screen_input(&self) -> Option<Arc<dyn ScreenInput>>
+    where
+        X: ShareState,
+    {
+        let seen = !self.share_paused && self.share_cut.sends == ShareSends::Whole;
+        seen.then(|| self.share.input()).flatten()
     }
 
     /// Ends what a reconnect could not put back: without the screen track the whole share ends,
@@ -1147,6 +1168,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             CallControlRequest::NetworkChanged
             | CallControlRequest::SetSpeakers(_)
             | CallControlRequest::MarkShare(_)
+            | CallControlRequest::ControlScreen(_)
             | CallControlRequest::SetTopic(_)
             // The owner's as well: they are between people, not about this device's media.
             | CallControlRequest::AskToMute { .. }

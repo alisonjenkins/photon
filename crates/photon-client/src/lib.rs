@@ -37,6 +37,8 @@ mod create_space;
 mod devices;
 mod diff;
 mod dm;
+#[cfg(not(target_arch = "wasm32"))]
+mod download;
 mod edit_room;
 mod edits;
 mod error;
@@ -64,6 +66,7 @@ mod media_previews;
 mod mention_names;
 mod join;
 mod join_requests;
+mod keeping;
 mod kept_drafts;
 mod mentions;
 mod moderation;
@@ -106,6 +109,7 @@ mod space_children;
 mod space_rooms;
 mod threads;
 mod timeline;
+mod timeouts;
 mod to_device;
 mod typing;
 mod unsent;
@@ -151,6 +155,8 @@ pub use devices::{
     sign_out_devices,
 };
 pub use diff::{ListDiff, ListMirror, ListUpdates, apply_diffs};
+#[cfg(not(target_arch = "wasm32"))]
+pub use download::{DownloadError, download};
 pub use dm::{StartDmError, dm_target, start_dm, start_group_dm};
 pub use photon_types::CorrelationId;
 pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};
@@ -193,7 +199,7 @@ pub use moderation::{
 pub use new_devices::NewDevice;
 pub use new_devices::NewDevicesWatch;
 pub use notified::Notified;
-pub use people::{FindPeopleError, FoundUser, find_people};
+pub use people::{FindPeopleError, FoundUser, chat_partners, find_people};
 pub use permalink::{PermalinkError, event_permalink, room_permalink};
 pub use reacted::{Reacted, ReactedWatch};
 pub use removed::Removed;
@@ -223,7 +229,7 @@ pub use recovery::{
 };
 pub use room_files::{RoomFilesError, RoomFilesPart, SentFile, room_files};
 pub use room_info::{RoomDetails, RoomDetailsError, room_details};
-pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, set_own_section, set_room_archived, set_room_tag};
+pub use room_marks::{RoomMarkError, RoomMarks, RoomTag, mark_room_read, mark_room_unread, mark_unread_from, place_room, set_own_section, set_room_archived, set_room_tag};
 pub use room_rules::RoomLevels;
 pub use room_notify::{SetRoomNotifyError, set_room_notify};
 pub use rooms::{
@@ -260,6 +266,8 @@ pub use space_children::{
     space_children,
 };
 pub use space_rooms::{SpaceRoomsError, space_rooms};
+pub use timeline::MediaDetails;
+pub use timeouts::{TIMEOUTS_TYPE, Timeout, end_due_timeouts, timeouts};
 pub use timeline::Reactor;
 pub use timeline::Reader;
 pub use timeline::{
