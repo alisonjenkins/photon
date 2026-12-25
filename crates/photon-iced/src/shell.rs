@@ -156,6 +156,7 @@ use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
 mod account_notify;
+mod addresses;
 mod asked;
 mod attach;
 mod camera_effects;

@@ -7,6 +7,7 @@ use photon_api::UserId;
 use photon_api::edit_room::RoomEdit;
 use photon_api::join_requests::Answer;
 use photon_api::room_notify::NotifyMode;
+use photon_api::room_notify::RoomAlerts;
 
 use super::Held;
 use super::Message;
@@ -70,6 +71,7 @@ impl<C: PhotonCore> Shell<C> {
                 let edit = self.gui.room_info.rules_mut().update(message);
                 self.save_picked(edit)
             }
+            RoomInfoMsg::Addresses(message) => self.addresses(message),
             RoomInfoMsg::Invite => {
                 self.core.forget_people();
                 if self.gui.room_info.is_inviting() {
@@ -98,6 +100,11 @@ impl<C: PhotonCore> Shell<C> {
                 self.refresh();
                 Task::none()
             }
+            RoomInfoMsg::Alerts(alerts) => self.set_room_alerts(alerts),
+            RoomInfoMsg::ShowAlerts => {
+                self.gui.room_info.toggle_alerts();
+                Task::none()
+            }
             RoomInfoMsg::Notify(choice) => self.set_room_notify(choice),
             RoomInfoMsg::PanelSaved | RoomInfoMsg::NotifySaved => {
                 self.refresh();
@@ -112,6 +119,14 @@ impl<C: PhotonCore> Shell<C> {
                 }
             }
         }
+    }
+
+    fn set_room_alerts(&mut self, alerts: RoomAlerts) -> Task<Message> {
+        if let Some(room) = self.gui.room_info.room() {
+            self.core.set_room_alerts(room, alerts);
+        }
+        self.refresh();
+        Task::none()
     }
 
     fn choose_room_picture(&mut self) -> Task<Message> {

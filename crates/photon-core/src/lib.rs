@@ -6,6 +6,7 @@
 //! `PhotonCore`, which each migration step fills in.
 
 mod account_notify;
+mod addresses;
 mod api;
 pub mod avatars;
 pub mod call;
@@ -64,6 +65,7 @@ pub mod notifications;
 pub mod obs;
 pub mod outside_keys;
 mod online_waits;
+mod own_reactions;
 pub mod passphrase;
 pub mod paths;
 mod people;
@@ -90,6 +92,7 @@ pub mod rail;
 pub mod recent_emoji;
 pub mod replies;
 mod report;
+mod room_alerts;
 mod room_filter;
 mod room_files;
 mod room_info;
