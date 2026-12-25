@@ -90,6 +90,8 @@ impl Default for CallPrefs {
 pub enum CallFailure {
     /// The call membership could not be sent to the room.
     MembershipNotSent,
+    /// The room lets only some people join calls, and not this account.
+    NotAllowed,
     /// The call service refused the media token.
     TokenRefused,
     /// The media server could not be reached.
@@ -108,6 +110,10 @@ impl fmt::Display for CallFailure {
             Self::MembershipNotSent => {
                 f.write_str("The room was not told you are joining. Try again.")
             }
+            Self::NotAllowed => f.write_str(
+                "This room does not let you join calls. Someone who runs it can change \
+                 \"Join calls\" in its settings.",
+            ),
             Self::TokenRefused => f.write_str("The call service refused to let you in."),
             Self::MediaServerUnreachable => {
                 f.write_str("The call server could not be reached. Check your connection.")
@@ -629,6 +635,7 @@ mod tests {
     fn a_call_failure_says_what_went_wrong() {
         let shown = [
             (CallFailure::MembershipNotSent, "not told you are joining"),
+            (CallFailure::NotAllowed, "does not let you join calls"),
             (CallFailure::TokenRefused, "refused"),
             (CallFailure::MediaServerUnreachable, "could not be reached"),
             (

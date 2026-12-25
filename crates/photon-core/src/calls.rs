@@ -1108,6 +1108,7 @@ const fn status_of(state: &CallState) -> CallStatus {
 const fn failure_from(error: &CallError) -> CallFailure {
     match error {
         CallError::MembershipNotSent { .. } => CallFailure::MembershipNotSent,
+        CallError::NotAllowed => CallFailure::NotAllowed,
         CallError::JwtRefused { .. } => CallFailure::TokenRefused,
         CallError::SfuUnreachable { .. } => CallFailure::MediaServerUnreachable,
         CallError::ReconnectGaveUp { attempts } => CallFailure::ReconnectGaveUp {
@@ -1249,6 +1250,7 @@ mod tests {
                 CallError::MembershipNotSent { reason: reason() },
                 CallFailure::MembershipNotSent,
             ),
+            (CallError::NotAllowed, CallFailure::NotAllowed),
             (
                 CallError::JwtRefused { reason: reason() },
                 CallFailure::TokenRefused,

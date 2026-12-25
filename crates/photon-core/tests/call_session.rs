@@ -447,6 +447,27 @@ async fn a_failed_membership_send_stops_the_join_before_the_grant() {
 }
 
 #[tokio::test]
+async fn a_room_that_lets_only_some_join_calls_is_told_from_a_failed_send() {
+    let refused = SendError::Status {
+        host: "hs.example.test".to_owned(),
+        status: 403,
+    };
+    let reply = Ok(GrantReply {
+        url: "wss://sfu.example.test".to_owned(),
+        jwt: Jwt::new("jwt-for-tests".to_owned()),
+    });
+    let (mut session, rig) = rig_with(reply, Some(refused), None);
+
+    let error = session.join(NOW).await.unwrap_err();
+
+    assert!(matches!(
+        error,
+        CallSessionError::JoinFailed(CallError::NotAllowed)
+    ));
+    assert_eq!(rig.log.calls(), ["send_join"]);
+}
+
+#[tokio::test]
 async fn a_refused_grant_never_reaches_the_sfu() {
     let (mut session, rig) = rig_with(Err(SfuGrantError::NotAdvertised), None, None);
 
