@@ -304,13 +304,15 @@ impl H264Encoder {
         max_framerate: u32,
     ) -> Result<Self, CodecError> {
         Self::with(width, height, |config| {
-            use openh264::encoder::{BitRate, FrameRate, Profile, UsageType};
+            use openh264::encoder::{BitRate, Complexity, FrameRate, Profile, UsageType};
             config
                 .bitrate(BitRate::from_bps(bitrate_kbps.saturating_mul(1000)))
                 .max_frame_rate(FrameRate::from_hz(f32::from(
                     u16::try_from(max_framerate.max(1)).unwrap_or(u16::MAX),
                 )))
-                .usage_type(UsageType::CameraVideoNonRealTime)
+                // It refuses to start with the kind of use that is not in real time.
+                .usage_type(UsageType::CameraVideoRealTime)
+                .complexity(Complexity::High)
                 .profile(Profile::High)
                 .skip_frames(false)
         })
