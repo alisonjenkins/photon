@@ -37,9 +37,9 @@ impl Place {
     /// have set, is taken for the nearest end.
     #[must_use]
     pub fn new(order: f64) -> Self {
-        // `max` first: it takes 0 for what is not a number.
-        let order = order.max(0.0).min(1.0);
-        // The bits of a negative zero compare above every other place.
+        let order = order.clamp(0.0, 1.0);
+        // Also for what is not a number, and for a negative zero, whose bits compare above
+        // every other place.
         Self(if order > 0.0 { order.to_bits() } else { 0 })
     }
 
