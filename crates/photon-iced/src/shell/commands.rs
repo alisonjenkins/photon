@@ -13,6 +13,9 @@ use crate::leave::LeaveMsg;
 use crate::moderation::ModerationMsg;
 use crate::room_info::RoomInfoMsg;
 
+/// What the shell says when a bot's command is pressed while a message is being written.
+pub const COMPOSER_IN_USE: &str = "Send or clear what you are writing, then press the command.";
+
 impl<C: PhotonCore> Shell<C> {
     /// The composer's text or caret changed: offer the commands the word typed there starts.
     pub(super) fn suggest_commands(&mut self) {
@@ -49,6 +52,27 @@ impl<C: PhotonCore> Shell<C> {
             iced::widget::operation::focus(composer::FIELD_ID),
             self.mention_caret(draft, caret),
         ])
+    }
+
+    /// Put a bot's `command` in the composer, for the user to finish and send. It takes the place
+    /// of another command, but not of a message.
+    pub(super) fn write_command(&mut self, command: &str) -> Task<Message> {
+        let composer = self.gui.composer_area();
+        if composer.draft().is_none() {
+            return Task::none();
+        }
+        let written = composer.text();
+        let is_message = !written.trim().is_empty() && !written.starts_with('!');
+        if is_message || composer.editing().is_some() {
+            self.notice = Some(COMPOSER_IN_USE);
+            return Task::none();
+        }
+        tracing::info!("a bot's command goes in the composer");
+        let edits = composer.replace(0, written.len(), &format!("{command} "));
+        self.notice = None;
+        self.apply_draft_edits(edits);
+        self.gui.commands.close();
+        iced::widget::operation::focus(composer::FIELD_ID)
     }
 
     /// Do the command the composer holds, or say why not. `None` when it holds a message.

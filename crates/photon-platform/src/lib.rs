@@ -14,6 +14,7 @@ pub mod call_media;
 pub mod camera_effect;
 pub mod capture;
 pub mod codec;
+pub mod decoder_stats;
 pub mod devices;
 pub mod dictionaries;
 pub mod do_not_disturb;
@@ -61,6 +62,9 @@ pub use capture::{AudioFrameSink, CaptureEnd, CaptureHandle, CaptureStopError, V
 pub use codec::{
     CodecCaps, CodecImpl, DecoderError, EncoderError, VideoDecoderFactory, VideoEncoderFactory,
 };
+pub use decoder_stats::DecodedMedia;
+pub use decoder_stats::DecoderLayers;
+pub use decoder_stats::DecoderStats;
 pub use devices::{
     AudioDeviceError, AudioDevices, AudioDevicesCaps, AudioPlayback, CameraBackend, CameraCaps,
     CameraError,

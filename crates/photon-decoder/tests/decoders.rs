@@ -7,6 +7,7 @@ use std::sync::Arc;
 use photon_codec::{OpusEncoder, RemoteDecoders as _, VideoCodec, Vp8Encoder};
 use photon_decoder::SandboxedDecoders;
 use photon_decoder::linux::LinuxSandbox;
+use photon_platform::DecodedMedia;
 use photon_platform::codec::{self as platform, DecoderConfig, EncodedFrame};
 use photon_platform::{CodecImpl, DecoderError, SlotFrame, VideoDecoderFactory as _};
 use photon_types::{AudioFrame, I420Frame, PlaintextMedia};
@@ -58,6 +59,28 @@ fn a_call_gets_pictures_and_sound() {
     let heard = audio.decode(&encoder.encode(&silence).unwrap()).unwrap();
     assert_eq!((heard.sample_rate, heard.channels), (48_000, 2));
     assert_eq!(heard.data.len(), 1920);
+}
+
+#[test]
+fn the_counters_name_the_layers_and_the_packets() {
+    let decoders = decoders();
+    let before = decoders.stats();
+    assert!(before.iter().all(|stats| stats.layers.is_none()));
+
+    decoders
+        .video(VideoCodec::Vp8, None)
+        .unwrap()
+        .decode(&vp8(), false)
+        .unwrap();
+    let video = decoders
+        .stats()
+        .into_iter()
+        .find(|stats| stats.media == DecodedMedia::Video)
+        .expect("video is counted");
+    assert_eq!((video.children, video.packets, video.dropped), (1, 1, 0));
+    assert!(video.round_trip_us.is_some());
+    let layers = video.layers.expect("the child said how it is confined");
+    assert!(layers.syscalls && layers.limits);
 }
 
 #[test]

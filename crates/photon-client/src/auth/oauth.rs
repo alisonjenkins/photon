@@ -1,4 +1,8 @@
-//! Sign in through OIDC (or SSO behind it).
+//! Sign in through OIDC (or SSO behind it), or through the older `m.login.sso` on a homeserver
+//! that has no OIDC.
+//!
+//! The older one opens the homeserver's own page too. Its redirect carries a login token rather
+//! than a code, and the session it makes is like one of a password.
 //!
 //! Natively the redirect comes back to a loopback listener, and the app supplies the step this
 //! crate cannot do: opening the authorization URL in the user's browser. In the browser build
@@ -130,7 +134,8 @@ where
 mod flow {
     use photon_platform::SecretStore;
     use matrix_sdk::Client;
-    use matrix_sdk::authentication::oauth::OAuthAuthorizationData;
+    use matrix_sdk::authentication::oauth::{CsrfToken, OAuthError};
+    use matrix_sdk::authentication::oauth::error::OAuthDiscoveryError;
     use matrix_sdk::authentication::oauth::registration::{
         ApplicationType, ClientMetadata, Localized, OAuthGrantType,
     };
@@ -138,6 +143,7 @@ mod flow {
     use matrix_sdk::ruma::serde::Raw;
     use url::Url;
 
+    use super::login_token;
     use crate::Connection;
     use crate::auth::{log_out_best_effort, new_store_passphrase};
     use crate::error::OAuthSignInError;
@@ -147,10 +153,24 @@ mod flow {
         StoreLocation,
     };
 
+    /// The homeserver's page to open, and what its redirect must carry to be believed.
+    pub(super) struct Page {
+        pub url: Url,
+        pub state: String,
+    }
+
+    /// What the redirect brings.
+    enum Brings {
+        Code,
+        LoginToken,
+    }
+
     /// A sign-in waiting for its redirect.
     pub(super) struct Pending {
-        pub client: Client,
-        pub authorization: OAuthAuthorizationData,
+        client: Client,
+        pub page: Page,
+        brings: Brings,
+        client_name: String,
         store_passphrase: Vec<u8>,
     }
 
@@ -207,27 +227,42 @@ mod flow {
 
         let login = client
             .oauth()
-            .login(registration.redirect_uri, None, Some(metadata.into()), None);
+            .login(registration.redirect_uri.clone(), None, Some(metadata.into()), None);
         let login = if registration.create_account {
             login.prompt(vec![Prompt::Create])
         } else {
             login
         };
-        let authorization = login
-            .build()
-            .await
-            .map_err(|source| OAuthSignInError::Authorize {
-                homeserver: homeserver.to_owned(),
-                source,
-            })?;
+        let (page, brings) = match login.build().await {
+            Ok(authorization) => {
+                let state = authorization.state.secret().to_owned();
+                let url = authorization.url;
+                (Page { url, state }, Brings::Code)
+            }
+            // The older page makes no accounts, so a new one is not sent there.
+            Err(OAuthError::Discovery(OAuthDiscoveryError::NotSupported))
+                if !registration.create_account && login_token::is_offered(&client).await =>
+            {
+                let page = login_token::page(&client, registration.redirect_uri, homeserver);
+                (page.await?, Brings::LoginToken)
+            }
+            Err(source) => {
+                return Err(OAuthSignInError::Authorize {
+                    homeserver: homeserver.to_owned(),
+                    source,
+                });
+            }
+        };
         Ok(Pending {
             client,
-            authorization,
+            page,
+            brings,
+            client_name: registration.client_name.to_owned(),
             store_passphrase,
         })
     }
 
-    /// Exchange the code in `redirect` and save the session in `secrets`. A device that signed
+    /// Exchange the code or token in `redirect` and save the session in `secrets`. A device that signed
     /// in but could not be saved is logged out again.
     #[cfg_attr(
         target_arch = "wasm32",
@@ -245,43 +280,22 @@ mod flow {
     ) -> Result<SignedIn, OAuthSignInError> {
         let Pending {
             client,
-            authorization,
+            page,
+            brings,
+            client_name,
             store_passphrase,
         } = pending;
-        let oauth = client.oauth();
-        let redirect = match redirect {
-            Ok(redirect) => redirect,
-            Err(error) => {
-                // Forget the pending authorization rather than leave it to a later redirect.
-                oauth.abort_login(&authorization.state).await;
-                return Err(error);
+        let (meta, access_token, refresh_token) = match brings {
+            Brings::Code => with_code(&client, page, redirect, homeserver).await?,
+            Brings::LoginToken => {
+                login_token::sign_in(&client, &redirect?, &client_name, homeserver).await?
             }
         };
-
-        oauth
-            .finish_login(redirect.into())
-            .await
-            .map_err(|source| OAuthSignInError::Finish {
-                homeserver: homeserver.to_owned(),
-                source,
-            })?;
-
-        let full = oauth
-            .full_session()
-            .ok_or_else(|| OAuthSignInError::NoSession {
-                homeserver: homeserver.to_owned(),
-            })?;
         let session = AccountSession::new(
-            SessionMeta {
-                user_id: full.user.meta.user_id.to_string(),
-                device_id: full.user.meta.device_id.to_string(),
-                homeserver: homeserver.to_owned(),
-                auth_kind: AuthKind::Oidc,
-                oauth_client_id: Some(full.client_id.as_str().to_owned()),
-            },
+            meta,
             SessionSecrets {
-                access_token: full.user.tokens.access_token,
-                refresh_token: full.user.tokens.refresh_token,
+                access_token,
+                refresh_token,
                 store_passphrase,
             },
         );
@@ -302,7 +316,59 @@ mod flow {
             push_rules: crate::PushRules::default(),
         })
     }
+
+    /// A new session: whose it is, its access token, and its refresh token if it has one.
+    pub(super) type NewSession = (SessionMeta, String, Option<String>);
+
+    /// Exchange the code in `redirect`.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(
+            clippy::future_not_send,
+            reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+        )
+    )]
+    async fn with_code(
+        client: &Client,
+        page: Page,
+        redirect: Result<Url, OAuthSignInError>,
+        homeserver: &str,
+    ) -> Result<NewSession, OAuthSignInError> {
+        let oauth = client.oauth();
+        let redirect = match redirect {
+            Ok(redirect) => redirect,
+            Err(error) => {
+                // Forget the pending authorization rather than leave it to a later redirect.
+                oauth.abort_login(&CsrfToken::new(page.state)).await;
+                return Err(error);
+            }
+        };
+        oauth
+            .finish_login(redirect.into())
+            .await
+            .map_err(|source| OAuthSignInError::Finish {
+                homeserver: homeserver.to_owned(),
+                source,
+            })?;
+
+        let full = oauth
+            .full_session()
+            .ok_or_else(|| OAuthSignInError::NoSession {
+                homeserver: homeserver.to_owned(),
+            })?;
+        let meta = SessionMeta {
+            user_id: full.user.meta.user_id.to_string(),
+            device_id: full.user.meta.device_id.to_string(),
+            homeserver: homeserver.to_owned(),
+            auth_kind: AuthKind::Oidc,
+            oauth_client_id: Some(full.client_id.as_str().to_owned()),
+        };
+        let tokens = full.user.tokens;
+        Ok((meta, tokens.access_token, tokens.refresh_token))
+    }
 }
+
+mod login_token;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
@@ -311,7 +377,7 @@ mod native {
     use url::Url;
 
     use super::OAuthSignInRequest;
-    use super::flow::{self, Registration};
+    use super::flow::{self, Page, Registration};
     use crate::Connection;
     use crate::auth::loopback::Loopback;
     use crate::error::{OAuthSignInError, OpenBrowserError};
@@ -349,7 +415,7 @@ mod native {
             store,
         )
         .await?;
-        let redirect = wait_for_redirect(request, open_browser, listener, &pending.authorization).await;
+        let redirect = wait_for_redirect(request, open_browser, listener, &pending.page).await;
         flow::finish(pending, redirect, request.homeserver, secrets, session_id).await
     }
 
@@ -357,16 +423,16 @@ mod native {
         request: &OAuthSignInRequest<'_>,
         open_browser: F,
         listener: Loopback,
-        authorization: &matrix_sdk::authentication::oauth::OAuthAuthorizationData,
+        page: &Page,
     ) -> Result<Url, OAuthSignInError>
     where
         F: FnOnce(Url) -> Result<(), OpenBrowserError>,
     {
-        open_browser(authorization.url.clone())
+        open_browser(page.url.clone())
             .map_err(|source| OAuthSignInError::OpenBrowser { source })?;
         match tokio::time::timeout(
             request.timeout,
-            listener.accept_redirect(authorization.state.secret()),
+            listener.accept_redirect(&page.state),
         )
         .await
         {
