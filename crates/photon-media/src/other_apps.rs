@@ -306,7 +306,7 @@ impl Stream {
         if !self.is_other {
             return;
         }
-        let Some(volumes) = self.volumes.to_write(gain) else {
+        let Some(volumes) = self.volumes.ask_for(gain) else {
             return;
         };
         let written = write_volumes(volumes);
@@ -332,7 +332,7 @@ impl Volumes {
     ///
     /// A stream found lower than its user set it, as after Photon was killed in a call, is
     /// brought back too.
-    fn to_write(&mut self, gain: f32) -> Option<Vec<f32>> {
+    fn ask_for(&mut self, gain: f32) -> Option<Vec<f32>> {
         let wanted: Vec<f32> = self.set.iter().map(|volume| volume * gain).collect();
         if wanted.is_empty() || near(&wanted, &self.applied) || near(&wanted, &self.asked) {
             return None;
@@ -487,16 +487,16 @@ mod tests {
             applied: vec![0.8, 0.8],
             asked: Vec::new(),
         };
-        assert_eq!(volumes.to_write(1.0), None, "a stream at its own volume is left alone");
-        assert_eq!(volumes.to_write(0.5), Some(vec![0.4, 0.4]));
-        assert_eq!(volumes.to_write(0.5), None);
+        assert_eq!(volumes.ask_for(1.0), None, "a stream at its own volume is left alone");
+        assert_eq!(volumes.ask_for(0.5), Some(vec![0.4, 0.4]));
+        assert_eq!(volumes.ask_for(0.5), None);
 
         // The mixer writes both.
         volumes.set = vec![0.6, 0.6];
         volumes.applied = vec![0.6, 0.6];
-        assert_eq!(volumes.to_write(0.5), Some(vec![0.3, 0.3]));
+        assert_eq!(volumes.ask_for(0.5), Some(vec![0.3, 0.3]));
         volumes.applied = vec![0.3, 0.3];
-        assert_eq!(volumes.to_write(1.0), Some(vec![0.6, 0.6]));
+        assert_eq!(volumes.ask_for(1.0), Some(vec![0.6, 0.6]));
     }
 
     #[test]
