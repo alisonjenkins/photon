@@ -61,6 +61,7 @@ use photon_api::timeline::TimelineRow;
 use photon_api::vault::VaultSlot;
 
 use crate::IcedFrontend;
+use crate::accounts::AccountsMsg;
 use crate::alerts::Alerts;
 use crate::app_lock::AppLockMsg;
 use crate::attach::Attachments;
@@ -163,6 +164,7 @@ use crate::watch::WatchMsg;
 use photon_native::links::OpenExternal;
 
 mod account_notify;
+mod accounts;
 mod addresses;
 mod app_lock;
 mod asked;
@@ -278,6 +280,8 @@ use zoom::zoom_key_pressed;
 #[derive(Debug, Clone, PartialEq)]
 #[deny(clippy::arbitrary_source_item_ordering)]
 pub enum Message {
+    /// Something about the accounts signed in on this device.
+    Accounts(AccountsMsg),
     /// Join the call that rings in a room.
     AnswerCall(RoomId, CallKind),
     /// Join (`true`) or turn down the invite to a room.
@@ -864,6 +868,7 @@ impl<C: PhotonCore> Shell<C> {
     #[allow(clippy::too_many_lines, reason = "one line for each message")]
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let done = match message {
+            Message::Accounts(message) => self.accounts(message),
             Message::AnswerCall(room, kind) => self.answer_call(room, kind),
             Message::AnswerInvite(room, accept) => self.answer_invite(room, accept),
             Message::AppLock(message) => self.app_lock(message),
@@ -1480,6 +1485,10 @@ impl<C: PhotonCore> Shell<C> {
                     let request = self.gui.encryption_area().open();
                     tasks.push(self.encryption_call(request));
                 }
+                Event::Open(Surface::Accounts) => {
+                    tracing::info!("opening the card of accounts");
+                    tasks.push(self.accounts(AccountsMsg::Open));
+                }
                 Event::Open(Surface::IgnoredPeople) => {
                     tracing::info!("opening the card of ignored people");
                     tasks.push(self.ignore(IgnoreMsg::Open));
@@ -1522,6 +1531,21 @@ impl<C: PhotonCore> Shell<C> {
             }
         }
         Task::batch(tasks)
+    }
+
+    /// Close what is open of the profile card, or on it; `None` when nothing is.
+    fn dismiss_profile(&mut self) -> Option<Task<Message>> {
+        let profile = self.gui.profile_area();
+        if profile.ignore.is_open() {
+            Some(self.ignore(IgnoreMsg::Close))
+        } else if profile.is_editing() {
+            let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
+            Some(Task::none())
+        } else if profile.moderation.is_asking() {
+            Some(self.moderate(ModerationMsg::Drop))
+        } else {
+            profile.is_open().then(|| self.profile_changed(true))
+        }
     }
 
     /// Close the top card, if one is open.
@@ -1596,14 +1620,10 @@ impl<C: PhotonCore> Shell<C> {
             return self.link_device(LinkMsg::Close);
         } else if self.gui.sessions.is_open() {
             return self.dismiss_sessions();
-        } else if self.gui.profile_area().ignore.is_open() {
-            return self.ignore(IgnoreMsg::Close);
-        } else if self.gui.profile_area().is_editing() {
-            let _ = self.gui.profile_area_mut().update(ProfileMsg::Cancel);
-        } else if self.gui.profile_area().moderation.is_asking() {
-            return self.moderate(ModerationMsg::Drop);
-        } else if self.gui.profile_area().is_open() {
-            return self.profile_changed(true);
+        } else if self.gui.accounts.is_open() {
+            return self.accounts(AccountsMsg::Close);
+        } else if let Some(task) = self.dismiss_profile() {
+            return task;
         } else if self.gui.settings_area().is_open() {
             self.edit_setting(SettingsMsg::Toggle);
         } else if self.gui.emoji.is_open() {
