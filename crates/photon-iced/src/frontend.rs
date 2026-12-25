@@ -76,6 +76,7 @@ use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
 use crate::panels::PanelsArea;
 use crate::picture_edit::PictureEditArea;
+use crate::planned_calls::PlannedCallsArea;
 use crate::polls::PollsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
@@ -163,6 +164,7 @@ pub struct IcedFrontend {
     /// The pictures the timeline and the viewer show.
     pub(crate) picture_edit: PictureEditArea,
     pub(crate) pictures: Pictures,
+    pub(crate) planned_calls: PlannedCallsArea,
     pub(crate) polls: PollsArea,
     pub(crate) profile: ProfileArea,
     pub(crate) rail: RailArea,
@@ -243,6 +245,7 @@ impl IcedFrontend {
             open_room: None,
             panels: PanelsArea::default(),
             picture_edit: PictureEditArea::default(),
+            planned_calls: PlannedCallsArea::default(),
             polls: PollsArea::default(),
             pictures: Pictures::default(),
             profile: ProfileArea::default(),
@@ -517,6 +520,7 @@ impl IcedFrontend {
         }
         let next = self.link_warning.card();
         let next = next.or_else(|| self.report.card());
+        let next = next.or_else(|| self.planned_calls.card());
         let next = next.or_else(|| self.polls.card());
         if let Some(card) = next.or_else(|| self.remind.card()) {
             return Some(card);
@@ -1022,6 +1026,10 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::EndPoll => control("timeline.end_poll"),
         // The Poll button beside the composer.
         UserAction::CreatePoll => control("composer.poll"),
+        // Beside the buttons that start a call.
+        UserAction::PlanCall => control("call_bar.plan"),
+        // Going and Can't go under the planned call.
+        UserAction::AnswerPlannedCall => control("timeline.planned_call_answer"),
         // Reply in the message's action bar.
         UserAction::Reply => control("timeline.reply"),
         // Edit in the message's action bar, or Up in the empty composer.

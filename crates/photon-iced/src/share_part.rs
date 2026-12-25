@@ -168,8 +168,8 @@ impl SharePartArea {
             column![
                 text("Share a part of your screen")
                     .size(look::size::TITLE)
-                    .color(look::TEXT),
-                text(line).size(look::size::BODY).color(look::TEXT_2),
+                    .style(look::main_text),
+                text(line).size(look::size::BODY).style(look::quiet_text),
                 picture.map_or_else(waiting, |picture| drawing(picture, frames, marked)),
                 presets,
                 answers,
@@ -185,7 +185,7 @@ fn waiting<'a>() -> Element<'a, Message> {
     container(
         text("Waiting for the first picture of it…")
             .size(look::size::BODY)
-            .color(look::TEXT_2),
+            .style(look::quiet_text),
     )
     .center_x(Fill)
     .center_y(PICTURE.height)
@@ -333,7 +333,7 @@ impl Widget<Message, Theme, Renderer> for PartPicker {
         &self,
         tree: &Tree,
         renderer: &mut Renderer,
-        _: &Theme,
+        theme: &Theme,
         _: &Style,
         layout: Layout,
         _: mouse::Cursor,
@@ -363,7 +363,7 @@ impl Widget<Message, Theme, Renderer> for PartPicker {
             Quad {
                 bounds: part,
                 border: iced::Border {
-                    color: look::ACCENT,
+                    color: look::accent(theme),
                     width: EDGE,
                     ..iced::Border::default()
                 },

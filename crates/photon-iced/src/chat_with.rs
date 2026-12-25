@@ -108,7 +108,7 @@ impl ChatWith {
         let above: Element<'a, Message> = if self.added.is_empty() {
             text(HINT)
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .boxed()
         } else {
             let added = self.added.iter().map(|person| {

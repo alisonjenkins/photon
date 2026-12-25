@@ -139,7 +139,7 @@ impl PeoplePicker {
             lines = lines.push(
                 text(status)
                     .size(look::size::SMALL)
-                    .color(look::TEXT_2)
+                    .style(look::quiet_text)
                     .boxed(),
             );
         }
@@ -162,7 +162,7 @@ fn person_row<'a>(
         names = names.push(
             text(person.user.as_str())
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .boxed(),
         );
     }

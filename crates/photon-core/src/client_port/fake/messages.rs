@@ -128,6 +128,7 @@ impl MessagesPort for FakePort {
         key: String,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         const OPERATION: &str = "Reacting to a message";
+        self.log_request("toggle_reaction");
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
         Box::pin(async move {
@@ -318,6 +319,30 @@ impl MessagesPort for FakePort {
         Box::pin(async move {
             client
                 .create_poll(&room_id, &poll)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            let items = client
+                .open_timeline(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))?;
+            push_own_echo(&timeline, &room_id, items.last().cloned());
+            Ok(())
+        })
+    }
+
+    fn plan_call(
+        &self,
+        room_id: String,
+        plan: photon_client::PlannedCall,
+        _words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        const OPERATION: &str = "Planning a call";
+        self.log_request("plan_call");
+        let client = self.client.clone();
+        let timeline = Arc::clone(&self.timeline);
+        Box::pin(async move {
+            client
+                .plan_call(&room_id, &plan)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
             let items = client

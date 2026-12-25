@@ -358,6 +358,11 @@ impl RowParts for Mirror<'_> {
         });
     }
 
+    /// The VR GUI only names a planned call; the desktop client plans and answers one.
+    fn planned_call(&mut self, _call: &photon_api::planned_calls::PlannedCallRow, body: &str) {
+        body.clone_into(&mut self.row.body);
+    }
+
     /// The VR GUI only names a poll; the desktop client draws it and votes.
     fn poll(&mut self, _poll: &photon_api::polls::PollRow, body: &str) {
         body.clone_into(&mut self.row.body);

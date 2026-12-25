@@ -201,7 +201,7 @@ impl JoinArea {
         let quiet = |line: String| {
             text(line)
                 .size(look::size::SMALL)
-                .color(look::TEXT_2)
+                .style(look::quiet_text)
                 .boxed()
         };
         let mut about = column![

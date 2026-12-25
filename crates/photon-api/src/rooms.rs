@@ -72,6 +72,10 @@ impl UnreadBadge {
 
 /// One row of the room list, ready to draw.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a separate fact about the room"
+)]
 pub struct RoomRow {
     pub id: RoomId,
     pub name: Arc<str>,
@@ -104,6 +108,8 @@ pub struct RoomRow {
     pub moderate: Option<CanModerate>,
     /// Present when the user may change the room's name and topic.
     pub edit_room: Option<CanEditRoom>,
+    /// Anyone can join it.
+    pub public: bool,
 }
 
 impl RoomRow {
@@ -130,6 +136,7 @@ impl RoomRow {
             order_key: 0,
             moderate: None,
             edit_room: None,
+            public: false,
         }
     }
 

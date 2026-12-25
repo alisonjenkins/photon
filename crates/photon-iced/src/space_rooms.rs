@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use crate::focusable_button::focusable_button;
 use crate::icons::Icon;
-use crate::icons::icon;
+use crate::icons::tinted;
 use crate::look;
 use crate::media::Pictures;
 use crate::media::Wanted;
@@ -183,7 +183,7 @@ impl SpaceRoomsArea {
 fn words(words: &'static str) -> Element<'static, Message> {
     text(words)
         .size(look::size::SMALL)
-        .color(look::TEXT_2)
+        .style(look::quiet_text)
         .width(Fill)
         .boxed()
 }
@@ -217,7 +217,7 @@ fn move_button<'a>(
             .boxed();
     };
     let press = focusable_button(
-        icon(shape, ACROSS, look::TEXT_2),
+        tinted(shape, ACROSS, look::quiet),
         send(SpaceRoomsMsg::Change(change)),
     )
     .padding(PADDING)

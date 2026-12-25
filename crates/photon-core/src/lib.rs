@@ -84,6 +84,7 @@ mod playing;
 pub mod picture;
 pub mod places;
 mod picture_edit;
+pub mod planned_calls;
 pub mod polls;
 mod presence;
 pub mod present;
@@ -135,6 +136,7 @@ mod sessions;
 pub mod session_meta;
 pub mod settings;
 pub mod shortcodes;
+mod show_media;
 pub mod sign_out;
 mod snooze;
 mod smaller;
@@ -291,6 +293,7 @@ pub struct Core<P> {
     report: Arc<report::ReportShared>,
     own_sounds: Arc<OwnSounds>,
     status_end: Arc<status_end::StatusEndShared>,
+    show_media: Arc<show_media::ShowMediaShared>,
     moderation: Arc<moderation::ModerationShared>,
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -461,6 +464,7 @@ impl<P> Core<P> {
             report: Arc::new(report::ReportShared::new()),
             own_sounds,
             status_end,
+            show_media: Arc::new(show_media::ShowMediaShared::new()),
             moderation: Arc::new(moderation::ModerationShared::new()),
             voice_page,
             #[cfg(not(target_arch = "wasm32"))]
@@ -623,6 +627,12 @@ impl<P> Core<P> {
     #[must_use]
     pub const fn speakers(&self) -> &Arc<speakers::Speakers> {
         &self.speakers
+    }
+
+    /// The platform hears all that the computer plays while a call's
+    /// [`voice::PlayedReference`] wants it: offer to cancel the echo of other apps too.
+    pub fn offer_all_sound_echo(&self) {
+        self.voice_page.offer_all_sound();
     }
 
     /// Record calls with `recorder`, and offer to.

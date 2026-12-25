@@ -79,6 +79,7 @@ pub mod picture_menu;
 pub mod pins;
 #[cfg(all(feature = "bin", target_os = "linux"))]
 pub mod platform;
+pub mod planned_calls;
 pub mod polls;
 pub mod playing;
 pub mod profile;
@@ -111,6 +112,7 @@ pub mod sessions;
 pub mod settings;
 pub mod share;
 pub mod share_marks;
+pub mod share_presenter;
 pub mod share_sound;
 pub mod share_camera;
 pub mod share_part;

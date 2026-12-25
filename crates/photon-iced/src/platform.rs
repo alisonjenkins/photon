@@ -170,6 +170,7 @@ fn assemble(
     if let Some(watch) = photon_native::idle::os_idle_watch() {
         core.use_idle_watch(Arc::from(watch));
     }
+    core.offer_all_sound_echo();
     core.use_recorder(Arc::new(photon_native::recorder::FileRecorder::new(
         photon_native::files::downloads_dir(),
     )));

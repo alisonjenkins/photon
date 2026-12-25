@@ -152,6 +152,7 @@ fn write_decoder(line: &mut String, d: &DecoderStats) {
     let media = match d.media {
         DecodedMedia::Audio => "audio",
         DecodedMedia::Video => "video",
+        DecodedMedia::VideoOnCard => "video_on_card",
     };
     let _ = write!(
         line,

@@ -10,6 +10,7 @@ use photon_api::frames::{FrameTarget, VideoTrack};
 
 use crate::focusable_button::focusable_button;
 use crate::share_marks;
+use crate::share_presenter;
 use crate::share_zoom::{self, ZoomableTile};
 use crate::shell::Message;
 use crate::stage::{Stage, StageMsg};
@@ -69,9 +70,14 @@ pub fn view<'a>(
         stage.with_marks(share, target, size)
     };
     let picture = mouse_area(tile).on_double_click(StageMsg::Fullscreen(target.clone()));
+    let presenter = (!camera).then(|| share_presenter::camera_of(target, frames)).flatten();
+    let over = presenter
+        .filter(|_| stage.shows_presenter())
+        .map(|presenter| share_presenter::corner(presenter, stage.mirrored(presenter), frames));
     if windows.is_calm(id) {
         let hidden = picture.interaction(mouse::Interaction::Hidden);
-        return hidden.boxed().map(Message::Stage).boxed();
+        let layers = std::iter::once(hidden.boxed()).chain(over);
+        return stack(layers).boxed().map(Message::Stage).boxed();
     }
     let mut controls = iced::widget::row![]
         .spacing(16)
@@ -87,6 +93,11 @@ pub fn view<'a>(
         )
         .boxed(),
     );
+    if presenter.is_some() {
+        let shown = stage.shows_presenter();
+        let words = text(share_presenter::label(shown));
+        controls = controls.push(focusable_button(words, StageMsg::Presenter(!shown)).boxed());
+    }
     if windows.is_pop_out(id) {
         controls = controls
             .push(focusable_button(text(BRING_BACK), StageMsg::PutBack(target.clone())).boxed());
@@ -100,7 +111,8 @@ pub fn view<'a>(
     let window: Element<'a, StageMsg> = if camera {
         hover(picture, controls).boxed()
     } else {
-        stack![picture, controls].boxed()
+        // Above the picture and under the buttons, which stay in reach.
+        stack(std::iter::once(picture.boxed()).chain(over).chain([controls.boxed()])).boxed()
     };
     window
         .map(Message::Stage)
