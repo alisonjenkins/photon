@@ -214,6 +214,8 @@ impl RoomRow {
             own_section: _,
             // The list is already in that order.
             place: _,
+            // The rail is in that order.
+            space_order: _,
             avatar,
             call,
             // Joining goes by it; the row looks the same.
