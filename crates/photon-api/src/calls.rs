@@ -14,8 +14,9 @@ pub use photon_types::LinkQuality;
 use crate::frames::{FrameSink, FrameTarget, TileSight};
 use crate::ringing::CallKind;
 use crate::session::{BoxFuture, Session, SignedIn};
-use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareVm};
+use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareSoundVm, ShareVm};
 use crate::{Millis, Observable, RoomId, UserId, Volume};
+use crate::sounds::OwnSoundVm;
 
 /// How a call tile shows that its person is speaking. Chosen on the calls settings page.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -269,6 +270,9 @@ pub struct CallVm {
     pub devices: DevicesVm,
     /// The screen share this device sends; `None` while nothing is shared.
     pub local_share: Option<ShareVm>,
+    /// The sounds that can be shared with no picture, found by the last
+    /// [`crate::share::ShareApi::list_share_sounds`]; `None` where that cannot be done.
+    pub share_sounds: Option<Arc<[ShareSoundVm]>>,
     /// What the user is shown about a share that is not live.
     pub share_prompt: Option<SharePromptVm>,
     /// Who is in the call of the open room; `None` while no room is open or before its
@@ -301,6 +305,9 @@ pub struct CallVm {
     /// How loud each person of the call plays here, for those not at full volume, sorted by
     /// user. A call starts with the volumes set in earlier ones; none is somebody muted.
     pub volumes: Arc<[(UserId, Volume)]>,
+    /// The user's own sounds for the soundboard, in order. Set apart from the call: they hold
+    /// outside one.
+    pub own_sounds: Arc<[OwnSoundVm]>,
     /// Whole minutes since the first person joined the call; `None` until it is up here.
     pub minutes: Option<u64>,
     /// What the call is about, as someone in it wrote.
