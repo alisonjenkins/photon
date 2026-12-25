@@ -573,7 +573,9 @@ impl<C: PhotonCore> Shell<C> {
         let mentions = self.core.mentions();
         let version = mentions.version();
         if self.shown.mentions.moved(version) {
-            self.gui.mentions_area().show(&mentions.snapshot());
+            let shown = mentions.snapshot();
+            self.gui.mentions_area().show(&shown);
+            self.gui.thread_window.mentions.show(&shown);
             tracing::debug!(version, "showed mention list");
         }
     }
@@ -1013,6 +1015,7 @@ impl<C: PhotonCore> Shell<C> {
         if let (Some(room), Some(root)) = (&thread.room, &thread.root) {
             let id = self.core.composer_draft_id(room.as_str(), Some(root.as_str()));
             window.composer.point_at(&id, &self.core.draft(&id));
+            window.mentions.bind(Some(id));
         }
     }
 

@@ -264,6 +264,7 @@ mod sync;
 mod text_file;
 mod thread_list;
 mod thread_window;
+mod thread_window_lists;
 mod typed;
 mod uncover;
 mod unread_from;
