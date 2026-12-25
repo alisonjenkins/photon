@@ -217,6 +217,7 @@ fn answer(id: &str, body: &str, whom: &str) -> TimelineItem {
             quoted: Some(QuotedEvent {
                 sender,
                 content: event.content.clone(),
+                decryption: event.decryption.clone(),
             }),
         });
     }

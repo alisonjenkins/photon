@@ -331,6 +331,7 @@ fn quote_of(index: u64) -> ReplyQuote {
             content: ItemContent::Text {
                 body: body.to_owned(),
             },
+            decryption: Decryption::Plain,
         }),
     }
 }

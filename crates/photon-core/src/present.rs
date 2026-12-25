@@ -386,7 +386,13 @@ pub fn quote_text(quote: &ReplyQuote) -> String {
         |quoted| {
             let name = display_name(&quoted.sender);
             let said = content_text(&quoted.content, &name);
-            format!("{name}: {}", preview(&said, QUOTE_CHARS))
+            let said = preview(&said, QUOTE_CHARS);
+            // The message has its own mark, but may be far above.
+            match doubt_about(&quoted.decryption).filter(|_| !is_deleted(&quoted.content)) {
+                Some(TrustIssue::NotEncrypted) => format!("(not encrypted) {name}: {said}"),
+                Some(TrustIssue::WrongSender) => format!("(perhaps not from) {name}: {said}"),
+                _ => format!("{name}: {said}"),
+            }
         },
     )
 }

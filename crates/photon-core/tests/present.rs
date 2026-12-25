@@ -5,7 +5,7 @@
 use jiff::tz::TimeZone;
 use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, MemberChange,
-    Mention, NameChange, Reaction, ReplyQuote, RoomChange, SendFailure, SendState, Sender,
+    Mention, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendFailure, SendState, Sender,
     TimelineItem, Trust, TrustDoubt,
 };
 use photon_api::{UnsentId, UserId};
@@ -262,6 +262,29 @@ fn reactions_and_threads_are_worded_for_reading() {
             who: "You and 1 other reacted with +1".into(),
         }]
     );
+}
+
+#[test]
+fn a_quote_says_when_the_message_may_not_be_theirs() {
+    let quote = |decryption| {
+        let asked = text("a", "alice", "lunch?");
+        let mut reply = text("b", "bob", "yes");
+        reply.in_reply_to = Some(ReplyQuote {
+            event_id: "$a".to_owned(),
+            quoted: Some(QuotedEvent {
+                sender: asked.sender,
+                content: asked.content,
+                decryption,
+            }),
+        });
+        rows(&[item("b", reply)])[0].quote.as_deref().map(str::to_owned)
+    };
+    let plain = quote(Decryption::Plain).expect("a quote");
+    assert!(plain.ends_with(": lunch?"), "{plain}");
+    let marked = |mark: &str| Some(format!("({mark}) {plain}"));
+    assert_eq!(quote(Decryption::SentInClear), marked("not encrypted"));
+    let trust = Trust::Doubted(TrustDoubt::WrongSender);
+    assert_eq!(quote(Decryption::Decrypted { trust }), marked("perhaps not from"));
 }
 
 #[test]

@@ -3143,6 +3143,7 @@ impl FakeClient {
                         Some(QuotedEvent {
                             sender: event.sender.clone(),
                             content: event.content.clone(),
+                            decryption: event.decryption.clone(),
                         })
                     }
                     _ => None,
