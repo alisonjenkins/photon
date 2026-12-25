@@ -436,6 +436,7 @@ impl CallShared {
         drop(slot);
         if let Some(page) = &self.page {
             page.call(&vm);
+            page.lower_others_in(&vm, members.own.as_ref().map(|own| own.user_id.as_str()));
         }
         if vm.mute.microphone_muted {
             // What is left of a sound would go out once the microphone is on again.

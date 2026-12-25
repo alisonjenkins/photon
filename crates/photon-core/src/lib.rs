@@ -619,6 +619,17 @@ impl<P> Core<P> {
         self.calls_page.use_stay_awake(desktop);
     }
 
+    /// Turn down what `apps` play while people in a call speak, and offer to.
+    pub fn use_other_apps(&self, apps: Arc<dyn photon_platform::other_apps::OtherApps>) {
+        self.calls_page.use_other_apps(apps);
+    }
+
+    /// Give other apps their own volume back for good, as Photon is about to quit. Returns
+    /// once they have it.
+    pub fn let_other_apps_be(&self) {
+        self.calls_page.let_other_apps_be();
+    }
+
     /// Offer to lock Photon with a PIN kept in `secrets`, and lock now if one is set. Only for a
     /// frontend that covers every window while [`photon_api::app_lock::AppLockVm::locked`].
     pub fn use_lock_store(&self, secrets: app_lock::LockStore) {

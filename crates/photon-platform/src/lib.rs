@@ -28,6 +28,7 @@ pub mod matrix_links;
 pub mod maybe_send;
 pub mod music;
 pub mod network;
+pub mod other_apps;
 pub mod recording;
 pub mod screen;
 pub mod secret;

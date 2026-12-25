@@ -263,6 +263,7 @@ where
     if let Some(link) = &launch.link {
         asks.ask(Ask::Open(link.clone()));
     }
+    let quitting = Arc::clone(&core);
     let result = iced::daemon(
         move || {
             let (shell, task) = signed_out.take().map_or_else(
@@ -300,6 +301,7 @@ where
         }
     })
     .run();
+    quitting.let_other_apps_be();
 
     match result {
         Ok(()) => ExitCode::SUCCESS,
