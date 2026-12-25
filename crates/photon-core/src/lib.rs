@@ -161,6 +161,7 @@ pub mod sounds;
 mod source;
 mod space_folders;
 pub mod speakers;
+mod speech_model;
 mod spelling;
 pub mod store_lock;
 mod status_end;
@@ -182,6 +183,7 @@ mod videos;
 mod visits;
 pub mod voice;
 mod voice_recording;
+mod voice_texts;
 pub mod watch_calm;
 mod wav;
 mod watch_together;
@@ -699,12 +701,6 @@ impl<P> Core<P> {
     /// Record calls with `recorder`, and offer to.
     pub fn use_recorder(&self, recorder: Arc<dyn photon_platform::recording::CallRecorder>) {
         self.calls.recording().use_recorder(recorder);
-    }
-
-    /// Write down calls with `captioner`, and offer to.
-    pub fn use_captioner(&self, captioner: Arc<dyn photon_platform::captions::Captioner>) {
-        let settings = Arc::clone(&self.settings);
-        self.calls.captions().use_captioner(captioner, settings);
     }
 
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.

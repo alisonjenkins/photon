@@ -1166,6 +1166,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ShowRoomCode => control("room_menu.show_code"),
         // Save in the action bar of a message with a picture or file.
         UserAction::PlayVideo => control("timeline.play_video"),
+        UserAction::WriteOutVoice => control("timeline.write_out_voice"),
         UserAction::PlayVoice => control("timeline.play_voice"),
         UserAction::RecordVoice => control("composer.record_voice"),
         UserAction::SaveFile => control("timeline.save_file"),
@@ -1450,6 +1451,7 @@ mod tests {
             (UserAction::AttachFile, control("composer.attach")),
             (UserAction::PastePicture, control("composer.field")),
             (UserAction::PlayVideo, control("timeline.play_video")),
+            (UserAction::WriteOutVoice, control("timeline.write_out_voice")),
             (UserAction::PlayVoice, control("timeline.play_voice")),
             (UserAction::RecordVoice, control("composer.record_voice")),
             (UserAction::TakeScreenshot, control("composer.screenshot")),

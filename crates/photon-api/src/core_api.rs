@@ -114,6 +114,7 @@ use crate::voice::VoiceApi;
 use crate::videos::VideosApi;
 use crate::voice_messages::VoiceMessagesApi;
 use crate::voice_recording::VoiceRecordingApi;
+use crate::voice_texts::VoiceTextsApi;
 use crate::watch_together::WatchTogetherApi;
 
 mod private {
@@ -207,6 +208,7 @@ pub trait PhotonCore:
     + VideosApi
     + VoiceMessagesApi
     + VoiceRecordingApi
+    + VoiceTextsApi
     + WatchTogetherApi
     + JumpApi
     + KeptDraftsApi
@@ -322,6 +324,7 @@ impl<T> PhotonCore for T where
     + VideosApi
     + VoiceMessagesApi
     + VoiceRecordingApi
+    + VoiceTextsApi
     + WatchTogetherApi
         + JumpApi
         + KeptDraftsApi

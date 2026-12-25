@@ -204,6 +204,8 @@ user_actions! {
     PlayVideo,
     /// Play a voice message, pause it, or move to another place in it.
     PlayVoice,
+    /// Write out a voice message as text, or hide that text.
+    WriteOutVoice,
     /// Read a text file in the chat, without saving it.
     ReadFile,
     /// Show a saved file in its folder.
