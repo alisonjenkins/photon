@@ -43,6 +43,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("AccountsApi", "close_accounts", Gui(CLOSES)),
     ("AccountsApi", "leave_account", User(&[AddAccount, SwitchAccount])),
     ("AccountsApi", "open_accounts", User(&[AddAccount, SwitchAccount])),
+    ("AccountsApi", "poll_other_accounts", Gui(LOOP)),
     ("AccountsApi", "read_accounts", Gui(LOOP)),
     ("AddressesApi", "change_addresses", User(&[ChangeAddresses])),
     ("AddressesApi", "load_addresses", User(&[ChangeAddresses])),

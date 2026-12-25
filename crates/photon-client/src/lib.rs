@@ -15,6 +15,7 @@ use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::{Client, ThreadingSupport};
 use matrix_sdk_base::crypto::CollectStrategy;
 
+mod account_news;
 mod account_notify;
 mod addresses;
 mod ask_for_key;
@@ -110,6 +111,7 @@ pub mod verification;
 pub use authorities::{Authorities, AuthoritiesError, Authority};
 pub use connection::{CertificateProblem, Connection};
 pub use own_certificate::{OwnCertificate, OwnCertificateError};
+pub use account_news::{AccountNews, AccountNewsWatch, NewsKind};
 pub use account_notify::{
     AccountNotifyError, PushRules, account_notify, change_account_notify,
 };

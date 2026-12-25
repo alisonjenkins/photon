@@ -41,6 +41,8 @@ pub struct AccountVm {
     /// Its address, or "Account 2" while streamer mode hides who the user is.
     pub name: String,
     pub in_use: bool,
+    /// Something came in for it since it was last in use.
+    pub has_news: bool,
 }
 
 /// Why the account in use stays in use.
@@ -91,6 +93,12 @@ pub trait AccountsApi: Sized {
 
     /// Close the card.
     fn close_accounts(&self);
+
+    /// Tell of what is new for the accounts that are not in use, as
+    /// [`Event::NotifyOther`](crate::events::Event::NotifyOther), and have them sync for it, or
+    /// stop, as the user's settings say. The GUI runs the future it gets, and asks again on
+    /// each wake.
+    fn poll_other_accounts(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>>;
 
     /// Stop using the signed-in account, which stays signed in, so that `next` can be used: the
     /// GUI then calls [`SessionApi::restore`] with the session it gets back. A new account has

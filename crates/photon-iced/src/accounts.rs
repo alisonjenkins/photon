@@ -11,6 +11,7 @@ use iced::widget::column;
 use iced::widget::row;
 use iced::widget::scrollable;
 use iced::widget::text;
+use photon_api::RoomId;
 use photon_api::accounts::AccountChoice;
 use photon_api::accounts::AccountId;
 use photon_api::accounts::AccountsVm;
@@ -41,13 +42,18 @@ pub enum AccountsMsg {
 /// The button that signs in to one more account.
 pub const ADD: &str = "Add an account";
 const TITLE: &str = "Your accounts";
-const QUIET: &str = "Only the account in use gets new messages and calls, and only its messages \
-                     to send later are sent.";
+/// What the card says of an account that something came in for.
+pub const HAS_NEWS: &str = "New messages";
+const QUIET: &str = "The others tell you about new messages, unless you turn that off in \
+                     Settings › Notifications. Calls come in only for the account in use, and \
+                     only its messages to send later are sent.";
 
 /// The accounts as the core last published them.
 #[derive(Debug, Default)]
 pub struct AccountsArea {
     vm: AccountsVm,
+    /// The room of a clicked notice, to open once its account is in use.
+    going_to: Option<RoomId>,
 }
 
 impl AccountsArea {
@@ -58,6 +64,23 @@ impl AccountsArea {
     #[must_use]
     pub const fn is_open(&self) -> bool {
         self.vm.open
+    }
+
+    /// Whether `account` is the one in use.
+    #[must_use]
+    pub fn uses(&self, account: AccountId) -> bool {
+        let mut accounts = self.vm.accounts.iter();
+        accounts.any(|shown| shown.id == account && shown.in_use)
+    }
+
+    /// Open `room` once the next account is in use, or none.
+    pub fn go_to(&mut self, room: Option<RoomId>) {
+        self.going_to = room;
+    }
+
+    /// The room to open now that another account is in use.
+    pub const fn take_room(&mut self) -> Option<RoomId> {
+        self.going_to.take()
     }
 
     /// The card, or `None` while it is closed.
@@ -73,7 +96,11 @@ impl AccountsArea {
                 let use_it = Message::Accounts(AccountsMsg::Use(account.id));
                 focusable_button(text(format!("Use {}", account.name)).size(12), use_it).boxed()
             };
-            row![text(&account.name).width(Fill), end]
+            let mut line = row![text(&account.name).width(Fill)];
+            if account.has_news {
+                line = line.push(text(HAS_NEWS).size(12).boxed());
+            }
+            line.push(end)
                 .spacing(8)
                 .align_y(Center)
                 .boxed()

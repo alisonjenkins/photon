@@ -8,7 +8,8 @@
 //! `PREVIEW_OWN_CARD=1` opens one's own profile card.
 //! `PREVIEW_LOCK=1` sets the PIN 2468 and locks the window; `PREVIEW_PIN=1` opens its card.
 //! `PREVIEW_RESET=1` opens the card that resets the account's identity.
-//! `PREVIEW_ACCOUNTS=1` signs a second account in on this device and opens the list of both.
+//! `PREVIEW_ACCOUNTS=1` signs a second account in on this device, with something new, and opens the
+//! list of both.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
 //! `PREVIEW_OFFLINE=1` loses the homeserver.
@@ -805,7 +806,17 @@ fn run() -> iced::Result {
             older_history: photon_client::OlderHistory::Available,
         });
     }
-    let (core, signed_out) = Core::new(FakePort::new(client));
+    let port = FakePort::new(client);
+    if std::env::var_os("PREVIEW_ACCOUNTS").is_some() {
+        let news = photon_client::AccountNews {
+            room_id: "!work:example.com".to_owned(),
+            room_name: "Work".to_owned(),
+            kind: photon_client::NewsKind::Mention,
+            age_ms: Some(0),
+        };
+        port.deliver_other_news(photon_api::accounts::AccountId::new(2), news);
+    }
+    let (core, signed_out) = Core::new(port);
     if let Some(rate) = std::env::var("PREVIEW_CAMERA")
         .ok()
         .and_then(|rate| rate.parse().ok())

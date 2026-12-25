@@ -67,6 +67,7 @@ impl<P> Core<P> {
         self.sync.reset();
         self.reacted.clear();
         self.removed.clear();
+        self.accounts.changed_hands();
         // No room is open once signed out, so no room's call is watched.
         self.calls.follow_room(None);
         self.ringing.clear();
