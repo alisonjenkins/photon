@@ -24,9 +24,9 @@ impl<P: MessagesPort> EditsApi for Core<P> {
     }
 
     fn open_edits(&self, _: &Session<SignedIn>, event: &EventId) -> Option<BoxFuture<()>> {
-        let room = self.timeline.vm().snapshot().room.clone()?;
+        let room = self.room_with(event.as_str())?;
         self.edits.show(event.clone(), EditsState::Loading);
-        let reading = self.port.message_edits(room.to_string(), event.to_string());
+        let reading = self.port.message_edits(room.clone(), event.to_string());
         let shared = Arc::clone(&self.edits);
         let clock = self
             .settings

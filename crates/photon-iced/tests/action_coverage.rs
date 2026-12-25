@@ -68,6 +68,7 @@ use photon_platform::call_media::ParticipantId;
 use photon_platform::call_media::PausedMedia;
 use photon_platform::call_media::TrackKind;
 use photon_iced::voice_messages::VoiceMessageMsg;
+use photon_iced::video_recording::VideoRecordingMsg;
 use photon_iced::voice_recording::VoiceRecordingMsg;
 
 const USER: &str = "@alice:example.org";
@@ -498,7 +499,9 @@ impl GuiHarness for Iced {
             UserAction::ListThreads
             | UserAction::PinMessage
             | UserAction::PlayVideo
+            | UserAction::WriteOutVoice
             | UserAction::PlayVoice
+            | UserAction::RecordVideo
             | UserAction::RecordVoice
             | UserAction::ToggleRoomFiles
             | UserAction::ToggleRoomInfo => {
@@ -653,7 +656,7 @@ impl GuiHarness for Iced {
             | UserAction::ShowCaptions => {
                 self.called()?;
                 self.core
-                    .use_captioner(Arc::new(photon_platform::fake::FakeCaptioner::default()));
+                    .use_speech_model(Arc::new(photon_platform::fake::FakeCaptioner::default()), None);
                 self.core
                     .use_recorder(Arc::new(photon_platform::fake::FakeRecorder::default()));
                 support::click(self.shell()?, "Join");
@@ -848,9 +851,16 @@ impl GuiHarness for Iced {
                 let key = photon_api::media::MediaKey::new("mxc://example.org/video");
                 self.send(Message::Video(VideoMsg::Play(key)))?;
             }
+            UserAction::WriteOutVoice => {
+                let key = photon_api::media::MediaKey::new("mxc://example.org/voice");
+                self.send(Message::VoiceMessage(VoiceMessageMsg::WriteOut { key, fetch: false }))?;
+            }
             UserAction::PlayVoice => {
                 let key = photon_api::media::MediaKey::new("mxc://example.org/voice");
                 self.send(Message::VoiceMessage(VoiceMessageMsg::Play { key, from: None }))?;
+            }
+            UserAction::RecordVideo => {
+                self.send(Message::VideoRecording(VideoRecordingMsg::Record(photon_api::video_recording::FilmSource::Camera)))?;
             }
             UserAction::RecordVoice => {
                 self.send(Message::VoiceRecording(VoiceRecordingMsg::Record))?;

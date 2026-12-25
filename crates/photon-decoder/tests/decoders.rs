@@ -132,6 +132,7 @@ fn what_it_says_it_decodes_is_what_it_makes_decoders_for() {
     }
 }
 
+#[allow(clippy::indexing_slicing)]
 mod files {
     //! A video from a file, as `photon-core` reads its packets out of one.
 
@@ -225,5 +226,73 @@ mod files {
             panic!("no sound");
         };
         assert_eq!(samples.len(), 2 * 1152);
+    }
+
+    /// The packet a decoder takes: how long the header is, the header, and the sound.
+    fn led_by(header: &[u8], sound: &[u8]) -> Vec<u8> {
+        let length = u16::try_from(header.len()).expect("short").to_be_bytes();
+        [&length, header, sound].concat()
+    }
+
+    #[test]
+    fn plain_samples_come_out_as_they_are() {
+        let mut decoder = decoders().file_sound(TrackCodec::Plain);
+        assert!(decoder.decode(&[0, 7, 1]).is_err());
+        // 192 kHz, stereo, 16 bits: as many as fit.
+        let packet = led_by(&[0, 2, 0xee, 0, 2, 16, 0], &[0, 0x40].repeat(16_384));
+        let Output::Samples(samples) = decoder.decode(&packet).expect("sound") else {
+            panic!("no sound");
+        };
+        assert_eq!(samples.len(), 16_384);
+        assert!(samples.iter().all(|&sample| sample.to_bits() == 0.5_f32.to_bits()));
+    }
+
+    /// The packets of an Ogg file.
+    fn packets_of(mut file: &[u8]) -> Vec<Vec<u8>> {
+        let mut packets = vec![Vec::new()];
+        while !file.is_empty() {
+            let (lengths, rest) = file[27..].split_at(usize::from(file[26]));
+            file = rest;
+            for &length in lengths {
+                let (part, rest) = file.split_at(usize::from(length));
+                file = rest;
+                packets.last_mut().expect("one").extend_from_slice(part);
+                if length < 255 {
+                    packets.push(Vec::new());
+                }
+            }
+        }
+        packets.pop();
+        packets
+    }
+
+    #[test]
+    fn songs_in_flac_and_vorbis_sound_as_loud_as_they_were_made() {
+        let vorbis = packets_of(include_bytes!("../../photon-core/tests/data/song.ogg"));
+        let headers = [&vorbis[0][..], &vorbis[2]].concat();
+        let vorbis = vorbis[3..].iter().map(|packet| led_by(&headers, packet)).collect();
+        let flac = include_bytes!("../../photon-core/tests/data/song.flac");
+        // Behind the stream information lie more parts, up to the one marked as last.
+        let mut sound = 42;
+        while flac[sound] & 0x80 == 0 {
+            sound += 4 + usize::from(u16::from_be_bytes([flac[sound + 2], flac[sound + 3]]));
+        }
+        sound += 4 + usize::from(u16::from_be_bytes([flac[sound + 2], flac[sound + 3]]));
+        let flac = vec![led_by(&flac[8..42], &flac[sound..])];
+        for (codec, packets) in [(TrackCodec::Flac, flac), (TrackCodec::Vorbis, vorbis)] {
+            let mut decoder = decoders().file_sound(codec);
+            assert!(decoder.decode(&[0, 2, 1, 2, 3]).is_err());
+            let mut heard = Vec::new();
+            for packet in &packets {
+                if let Output::Samples(samples) = decoder.decode(packet).expect("sound") {
+                    heard.extend(samples);
+                }
+            }
+            assert!(heard.len() >= 2_048, "{codec:?}");
+            assert!(heard.chunks_exact(2).all(|pair| pair[0].to_bits() == pair[1].to_bits()));
+            // The tone was made at an eighth of the loudest, shared by both sides.
+            let loudest = heard.iter().copied().fold(0.0, f32::max);
+            assert!((0.08..0.1).contains(&loudest), "{codec:?} {loudest}");
+        }
     }
 }

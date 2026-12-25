@@ -452,7 +452,7 @@ fn conversation() -> Vec<TimelineItem> {
     });
     let video = std::env::var_os("PREVIEW_VIDEO").map(|path| {
         let mut item = message(34, "Linus", "");
-        let song = ["mp3", "m4a", "ogg"].into_iter().any(|kind| {
+        let song = ["flac", "m4a", "mp3", "oga", "ogg", "wav"].into_iter().any(|kind| {
             std::path::Path::new(&path).extension().is_some_and(|extension| extension == kind)
         });
         let media = photon_client::Media::plain(VIDEO);
@@ -737,6 +737,13 @@ fn ada_profile() -> serde_json::Map<String, serde_json::Value> {
         (
             "com.alisonjenkins.photon.about",
             serde_json::json!("Writes the release notes. Ask me about the build."),
+        ),
+        (
+            "com.alisonjenkins.photon.game_accounts",
+            serde_json::json!([
+                { "service": "Steam", "name": "AdaL" },
+                { "service": "Battle.net", "name": "Ada#1815" },
+            ]),
         ),
         ("m.tz", serde_json::json!("Europe/London")),
     ]

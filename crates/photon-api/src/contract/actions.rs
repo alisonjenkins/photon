@@ -190,6 +190,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::CopyCode
         | UserAction::CopyMessages
         | UserAction::ReadAloud
+        | UserAction::RecordVideo
         | UserAction::RecordVoice
         | UserAction::RevealSpoiler
         | UserAction::PutOffKeyCheck
@@ -210,6 +211,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::ShowShortcuts
         | UserAction::TakeScreenshot
         | UserAction::ShareSound
+        | UserAction::WriteOutVoice
         | UserAction::ShowSavedFile
         | UserAction::UncoverMessage => Err(NO_PORT_REQUEST),
         UserAction::NextRoom

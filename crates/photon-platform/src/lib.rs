@@ -49,6 +49,7 @@ pub mod voice;
 pub mod video_player;
 pub mod voice_player;
 pub mod voice_places;
+pub mod voice_writer;
 pub mod window_owner;
 pub mod xr;
 

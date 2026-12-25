@@ -130,18 +130,13 @@ impl MessagesPort for FakePort {
         const OPERATION: &str = "Reacting to a message";
         self.log_request("toggle_reaction");
         let client = self.client.clone();
-        let timeline = Arc::clone(&self.timeline);
+        let port = self.clone();
         Box::pin(async move {
             client
                 .toggle_reaction(&room_id, &event_id, &key)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
-            let items = client
-                .open_timeline(&room_id)
-                .await
-                .map_err(|error| map_error(OPERATION, error))?;
-            push_changed_event(&timeline, &room_id, items, &event_id);
-            Ok(())
+            port.report_event(&room_id, &event_id, OPERATION).await
         })
     }
 
@@ -153,18 +148,13 @@ impl MessagesPort for FakePort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         const OPERATION: &str = "Editing a message";
         let client = self.client.clone();
-        let timeline = Arc::clone(&self.timeline);
+        let port = self.clone();
         Box::pin(async move {
             client
                 .edit(&room_id, &event_id, &body)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
-            let items = client
-                .open_timeline(&room_id)
-                .await
-                .map_err(|error| map_error(OPERATION, error))?;
-            push_changed_event(&timeline, &room_id, items, &event_id);
-            Ok(())
+            port.report_event(&room_id, &event_id, OPERATION).await
         })
     }
 
@@ -270,18 +260,13 @@ impl MessagesPort for FakePort {
         const OPERATION: &str = "Voting in a poll";
         self.log_request("vote_poll");
         let client = self.client.clone();
-        let timeline = Arc::clone(&self.timeline);
+        let port = self.clone();
         Box::pin(async move {
             client
                 .vote(&room_id, &event_id, &answers)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
-            let items = client
-                .open_timeline(&room_id)
-                .await
-                .map_err(|error| map_error(OPERATION, error))?;
-            push_changed_event(&timeline, &room_id, items, &event_id);
-            Ok(())
+            port.report_event(&room_id, &event_id, OPERATION).await
         })
     }
 
@@ -293,18 +278,13 @@ impl MessagesPort for FakePort {
         const OPERATION: &str = "Ending a poll";
         self.log_request("end_poll");
         let client = self.client.clone();
-        let timeline = Arc::clone(&self.timeline);
+        let port = self.clone();
         Box::pin(async move {
             client
                 .end_poll(&room_id, &event_id)
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
-            let items = client
-                .open_timeline(&room_id)
-                .await
-                .map_err(|error| map_error(OPERATION, error))?;
-            push_changed_event(&timeline, &room_id, items, &event_id);
-            Ok(())
+            port.report_event(&room_id, &event_id, OPERATION).await
         })
     }
 
@@ -403,18 +383,13 @@ impl MessagesPort for FakePort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         const OPERATION: &str = "Deleting a message";
         let client = self.client.clone();
-        let timeline = Arc::clone(&self.timeline);
+        let port = self.clone();
         Box::pin(async move {
             client
                 .redact(&room_id, &event_id, reason.as_deref())
                 .await
                 .map_err(|error| map_error(OPERATION, error))?;
-            let items = client
-                .open_timeline(&room_id)
-                .await
-                .map_err(|error| map_error(OPERATION, error))?;
-            push_changed_event(&timeline, &room_id, items, &event_id);
-            Ok(())
+            port.report_event(&room_id, &event_id, OPERATION).await
         })
     }
 

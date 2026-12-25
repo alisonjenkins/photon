@@ -106,6 +106,11 @@ pub fn lines(card: &ProfileCardVm) -> Vec<Line> {
         lines.push(line(LineStyle::Heading, "About me"));
         lines.push(line(LineStyle::Body, &**about));
     }
+    if !card.game_accounts.is_empty() {
+        lines.push(line(LineStyle::Heading, "Game accounts"));
+        let accounts = card.game_accounts.iter();
+        lines.extend(accounts.map(|account| line(LineStyle::Body, account.line())));
+    }
     if let Some(time) = card.time_line() {
         lines.push(line(LineStyle::Body, time));
     }

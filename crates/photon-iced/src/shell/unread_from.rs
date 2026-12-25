@@ -13,7 +13,7 @@ pub const NOT_MARKED_UNREAD: &str = "The room could not be marked unread.";
 
 impl<C: PhotonCore> Shell<C> {
     pub(super) fn mark_unread_from(&mut self, event: &EventId) -> Task<Message> {
-        self.gui.timeline_area().close_actions();
+        self.gui.close_actions();
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!("mark ignored: nobody is signed in");
             return Task::none();

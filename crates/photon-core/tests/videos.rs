@@ -15,6 +15,7 @@ use photon_api::frames::GpuFrame;
 use photon_api::frames::GpuImport;
 use photon_api::frames::GpuRefusal;
 use photon_api::media::MediaKey;
+use photon_api::session::SessionApi;
 use photon_api::timeline::Attachment;
 use photon_api::timeline::FileToSend;
 use photon_api::timeline::TimelineApi;
@@ -306,6 +307,29 @@ fn sent(name: &str, file: &[u8], plays: bool) -> ItemContent {
         Some(ItemBody::Event(event)) => event.content,
         other => panic!("no message: {other:?}"),
     }
+}
+
+#[test]
+fn a_file_does_not_go_out_as_the_next_account() {
+    let client = fake_client().with_room(room_summary(ROOM), Vec::new());
+    let core = fake_core(&client);
+    let session = fresh_signed_in(&core);
+    block_on(core.port().open_room(ROOM.to_owned())).expect("the room opens");
+    core.show_room(Some(ROOM));
+    core.pump();
+    let file = FileToSend {
+        in_reply_to: None,
+        filename: "trip.mp4".to_owned(),
+        bytes: FILE.to_vec(),
+        caption: None,
+        thread_root: None,
+    };
+    let sending = core.send_file(&session, file);
+    drop(block_on(core.sign_out(session)));
+    let _next = fresh_signed_in(&core);
+    assert!(block_on(sending).is_err());
+    let items = block_on(client.open_timeline(ROOM)).expect("the room");
+    assert!(items.is_empty());
 }
 
 #[test]
