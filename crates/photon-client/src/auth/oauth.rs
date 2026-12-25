@@ -170,7 +170,6 @@ mod flow {
         client: Client,
         pub page: Page,
         brings: Brings,
-        client_name: String,
         store_passphrase: Vec<u8>,
     }
 
@@ -257,7 +256,6 @@ mod flow {
             client,
             page,
             brings,
-            client_name: registration.client_name.to_owned(),
             store_passphrase,
         })
     }
@@ -282,13 +280,12 @@ mod flow {
             client,
             page,
             brings,
-            client_name,
             store_passphrase,
         } = pending;
         let (meta, access_token, refresh_token) = match brings {
             Brings::Code => with_code(&client, page, redirect, homeserver).await?,
             Brings::LoginToken => {
-                login_token::sign_in(&client, &redirect?, &client_name, homeserver).await?
+                login_token::sign_in(&client, &redirect?, photon_types::product::SESSION_NAME, homeserver).await?
             }
         };
         let session = AccountSession::new(

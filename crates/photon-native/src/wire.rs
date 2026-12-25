@@ -116,7 +116,7 @@ pub fn wire_at(
         secrets: Arc::clone(&secrets),
         store,
         proxy: proxy.clone(),
-        device_name: photon_types::product::DISPLAY_NAME.to_owned(),
+        device_name: photon_types::product::SESSION_NAME.to_owned(),
         session_file,
     })?;
     let calls = RealCallBuilder::new(Arc::new(port.clone()))
