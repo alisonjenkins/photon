@@ -231,6 +231,8 @@ user_actions! {
     ToggleCamera,
     /// Hide the emoji one participant sends, for the user only, or show them again.
     HideCallReactions,
+    /// Say what the call is about.
+    SetCallTopic,
     /// Open the device picker.
     PickDevice,
     /// Share a screen or window, or stop.

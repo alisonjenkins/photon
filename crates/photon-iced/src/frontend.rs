@@ -78,6 +78,7 @@ use crate::picture_edit::PictureEditArea;
 use crate::polls::PollsArea;
 use crate::profile::ProfileArea;
 use crate::rail::RailArea;
+use crate::ring_ask::RingAskArea;
 use crate::ringing::RingingArea;
 use crate::room_files::RoomFilesArea;
 use crate::room_info::RoomInfoArea;
@@ -160,6 +161,7 @@ pub struct IcedFrontend {
     pub(crate) rail: RailArea,
     /// The cards of the calls that ring, over everything else.
     pub(crate) report: ReportArea,
+    pub(crate) ring_ask: RingAskArea,
     pub(crate) ringing: RingingArea,
     pub(crate) room_files: RoomFilesArea,
     pub(crate) room_info: RoomInfoArea,
@@ -231,6 +233,7 @@ impl IcedFrontend {
             profile: ProfileArea::default(),
             rail: RailArea::default(),
             report: ReportArea::default(),
+            ring_ask: RingAskArea::default(),
             ringing: RingingArea::default(),
             room_files: RoomFilesArea::default(),
             room_info: RoomInfoArea::default(),
@@ -488,7 +491,7 @@ impl IcedFrontend {
         if let Some(card) = self.send_files.card() {
             return Some(card);
         }
-        if let Some(card) = self.leave.card() {
+        if let Some(card) = self.leave.card().or_else(|| self.ring_ask.card()) {
             return Some(card);
         }
         if let Some(card) = self.link_warning.card() {
@@ -1038,6 +1041,7 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ToggleMicrophone => control("call_bar.microphone"),
         // The key the Voice page names, held; the microphone's menu turns the mode on.
         UserAction::PushToTalk => control("call_bar.push_to_talk"),
+        UserAction::SetCallTopic => control("call.topic"),
         UserAction::ToggleDeafen => control("call_bar.deafen"),
         UserAction::RecordCall => control("call_bar.record"),
         UserAction::ToggleCamera => control("call_bar.camera"),
@@ -1199,6 +1203,7 @@ mod tests {
                     user: photon_api::UserId::new(format!("@{name}:example.org")),
                     speaking: false,
                     microphone_muted: false,
+                    deafened: false,
                     music: false,
                     connection: photon_api::calls::LinkQuality::Fine,
                 })

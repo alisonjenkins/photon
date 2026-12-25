@@ -57,6 +57,7 @@ use crate::phone_sign_in::PhoneSignInApi;
 use crate::pins::PinsApi;
 use crate::profiles::ProfilesApi;
 use crate::removed::RemovedApi;
+use crate::ring_ask::RingAskApi;
 use crate::ring_in::RingInApi;
 use crate::recording::RecordingApi;
 use crate::ringing::RingingApi;
@@ -182,6 +183,7 @@ pub trait PhotonCore:
     + DeleteSeveralApi
     + DeviceCheckApi
     + RemovedApi
+    + RingAskApi
     + RingInApi
     + RecordingApi
     + RingingApi
@@ -272,6 +274,7 @@ impl<T> PhotonCore for T where
         + DeleteSeveralApi
         + DeviceCheckApi
         + RemovedApi
+        + RingAskApi
         + RingInApi
         + RecordingApi
         + RingingApi
