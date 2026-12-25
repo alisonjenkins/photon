@@ -281,11 +281,10 @@ impl VideosArea {
             with_failure(lines, state, room.width)
         });
         Some(
-            container(column![bar, body].spacing(12))
-                .padding(16)
+            column![bar, body]
+                .spacing(12)
                 .width(Fill)
                 .height(Fill)
-                .style(container::rounded_box)
                 .boxed(),
         )
     }
