@@ -17,11 +17,13 @@ impl SearchPort for RealPort {}
 mod native {
     use futures_util::future::AbortHandle;
     use futures_util::future::Abortable;
+    use photon_client::KeepBack;
     use photon_client::SearchPage;
     use photon_client::SearchQuery;
     use photon_client::clear_index;
     use photon_client::index_history;
     use photon_client::index_state;
+    use photon_client::read_older;
     use photon_client::search_messages;
 
     use super::*;
@@ -46,7 +48,10 @@ mod native {
             })
         }
 
-        fn index_messages(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        fn index_messages(
+            &self,
+            keep: KeepBack,
+        ) -> BoxFuture<'static, Result<(), ClientPortError>> {
             let inner = Arc::clone(&self.inner);
             Box::pin(async move {
                 let signed_in = inner.signed_in()?;
@@ -59,6 +64,12 @@ mod native {
                 let reading = async {
                     crate::runtime::sleep(INDEX_AFTER).await;
                     index_history(&signed_in, &store).await;
+                    read_older(&signed_in, &store, keep, |room| {
+                        let live = inner.live();
+                        let open = live.as_ref().and_then(|live| live.timeline.as_ref());
+                        open.is_some_and(|open| open.room_id == room.as_str())
+                    })
+                    .await;
                 };
                 let _ = Abortable::new(reading, registration).await;
                 Ok(())

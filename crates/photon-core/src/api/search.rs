@@ -26,6 +26,7 @@ use crate::rooms::RoomsShared;
 use crate::runtime;
 use crate::search::SearchShared;
 use crate::settings::sections::search as search_page;
+use crate::settings::sections::search::KeepHistory;
 
 /// A room, and who is in it once that is read.
 type ReadMembers = (
@@ -162,9 +163,10 @@ impl<P: SearchPort + RoomsPort + Clone + Send + 'static> SearchApi for Core<P> {
 
     fn index_messages(&self, _: &Session<SignedIn>) -> BoxFuture<()> {
         let port = self.port.clone();
+        let KeepHistory { keep } = self.settings.value().unwrap_or_default();
         Box::pin(
             async move {
-                if let Err(error) = port.index_messages().await {
+                if let Err(error) = port.index_messages(keep).await {
                     tracing::debug!(%error, "older messages are not read for the search");
                 }
             }
@@ -226,6 +228,10 @@ impl<P: Clone> Core<P> {
         move |state| {
             if let Err(error) = &state {
                 tracing::warn!(%error, cause = ?std::error::Error::source(error), "search index not read or cleared");
+            }
+            if state.is_ok() {
+                let KeepHistory { keep } = settings.value().unwrap_or_default();
+                settings.show_above(search_page::PAGE.id, vec![search_page::keep_row(keep)]);
             }
             settings.show(Page {
                 info: search_page::PAGE,

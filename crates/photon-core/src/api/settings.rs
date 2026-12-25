@@ -3,6 +3,7 @@
 use crate::Core;
 use crate::app_lock::LockAfter;
 use crate::background::BackgroundShared;
+use crate::settings::Applied;
 use crate::settings::sections::account as account_page;
 use crate::settings::sections::appearance as appearance_page;
 use crate::settings::sections::backup as backup_page;
@@ -12,6 +13,7 @@ use crate::settings::sections::notifications as notifications_page;
 use crate::settings::sections::privacy as privacy_page;
 use crate::settings::sections::ring_speaker;
 use crate::settings::sections::search as search_page;
+use crate::settings::sections::search::KeepHistory;
 use crate::settings::sections::sounds as sounds_page;
 use crate::settings::sections::startup as startup_page;
 use crate::settings::sections::streamer as streamer_page;
@@ -28,6 +30,7 @@ use photon_api::settings::SettingsApi;
 use photon_api::settings::SettingsEditError;
 use photon_api::settings::SettingsVm;
 use photon_api::sounds::SoundId;
+use photon_client::KeepBack;
 use std::sync::Arc;
 
 use crate::snooze::Snoozer;
@@ -65,6 +68,33 @@ impl<P> Core<P> {
             _ => return false,
         }
         true
+    }
+}
+
+impl<P> Core<P> {
+    /// Keep messages as far back as `edit` chose. Also when the choice could not be kept: it
+    /// holds until the next start.
+    fn keep_history(&self, edit: &Edit) -> Result<(), SettingsEditError> {
+        let chosen = match edit {
+            Edit::Choose(index) => KeepBack::ALL.get(*index),
+            _ => None,
+        };
+        let Some(&keep) = chosen else {
+            return Err(SettingsEditError::UnknownRow {
+                page: search_page::PAGE.id.to_owned(),
+                row: search_page::KEEP_ROW.to_owned(),
+            });
+        };
+        let kept = self.settings.set(&KeepHistory { keep });
+        if !matches!(kept, Ok(Applied::Unchanged)) {
+            self.settings
+                .show_above(search_page::PAGE.id, vec![search_page::keep_row(keep)]);
+            self.events.push(Event::ReadOlderMessages);
+        }
+        kept.map(drop).map_err(|error| SettingsEditError::Save {
+            page: search_page::PAGE.id.to_owned(),
+            reason: error.to_string(),
+        })
     }
 }
 
@@ -124,6 +154,9 @@ impl<P> SettingsApi for Core<P> {
         {
             self.events.push(Event::ClearSearchIndex);
             return Ok(());
+        }
+        if page == search_page::PAGE.id && row == search_page::KEEP_ROW {
+            return self.keep_history(&edit);
         }
         if let Edit::Action(action) = edit
             && let Some(event) = opened_by(page, action)

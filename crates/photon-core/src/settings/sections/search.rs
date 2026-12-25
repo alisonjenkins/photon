@@ -3,9 +3,13 @@
 
 use photon_api::settings::PageInfo;
 use photon_api::settings::Row;
+use photon_client::KeepBack;
+use serde::Deserialize;
+use serde::Serialize;
 
 use crate::client_port::ClientPortError;
 use crate::client_port::IndexState;
+use crate::settings::Setting;
 
 /// The page's place in the list.
 pub const PAGE: PageInfo = PageInfo {
@@ -18,6 +22,49 @@ pub const PAGE: PageInfo = PageInfo {
 pub const INDEX_ROW: &str = "index";
 /// The button that deletes it.
 pub const CLEAR_ACTION: &str = "clear";
+
+/// The row that says how far back to read messages onto this device.
+pub const KEEP_ROW: &str = "keep";
+
+/// How far back this computer keeps messages. It is not in the settings file, as another
+/// computer may have less room.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeepHistory {
+    pub keep: KeepBack,
+}
+
+impl Setting for KeepHistory {
+    const KEY: &'static str = "history";
+}
+
+/// The choice of how far back to keep messages.
+#[must_use]
+pub fn keep_row(keep: KeepBack) -> Row {
+    let labels = KeepBack::ALL.map(|keep| match keep {
+        KeepBack::Quarter => "Three months",
+        KeepBack::Year => "A year",
+        KeepBack::Everything => "Everything",
+    });
+    let chosen = KeepBack::ALL.iter().position(|one| *one == keep);
+    Row::choice(
+        KEEP_ROW,
+        "Keep messages on this device",
+        labels,
+        chosen.unwrap_or_default(),
+    )
+    .hint(match keep {
+        KeepBack::Quarter => {
+            "About the last three months can be read and searched without a connection. Messages \
+             that are already here stay when you choose less."
+        }
+        KeepBack::Year | KeepBack::Everything => {
+            "Older messages are added slowly while Photon runs, which can take hours and use more \
+             disk. A very busy room stops at about its last 20,000 messages. Pictures and files \
+             are not included."
+        }
+    })
+}
 
 /// The rows for the index as read, or for why it was not.
 #[must_use]
@@ -83,6 +130,13 @@ mod tests {
         assert!(hint(true).contains("last three months"));
         assert!(hint(false).contains("are added"));
         assert!(hint(true).contains("encrypted"));
+    }
+
+    #[test]
+    fn a_file_with_nothing_in_it_keeps_three_months() {
+        let kept = crate::settings::parse::<KeepHistory>(b"{}").ok();
+        assert_eq!(kept, Some(KeepHistory::default()));
+        assert_eq!(KeepHistory::default().keep, KeepBack::Quarter);
     }
 
     #[test]

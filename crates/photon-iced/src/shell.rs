@@ -1600,6 +1600,7 @@ impl<C: PhotonCore> Shell<C> {
                 Event::ClearSearchIndex => {
                     tasks.push(self.search_index(C::clear_search_index));
                 }
+                Event::ReadOlderMessages => tasks.push(self.index_messages()),
                 Event::ShowWindow => tasks.push(self.bring_back()),
                 Event::Quit => tasks.push(self.quit()),
                 Event::SaveDiagnostics => tasks.push(self.save_diagnostics()),
