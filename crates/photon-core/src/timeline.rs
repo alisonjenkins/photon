@@ -43,6 +43,7 @@ use crate::client_port::{
 };
 use crate::present::HiddenNotices;
 use crate::photo_details::without_details;
+use crate::poster::with_poster;
 use crate::sent_details;
 use crate::settings::sections::privacy::PrivacyPrefs;
 use crate::settings::sections::time::TimePrefs;
@@ -858,6 +859,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         tracing::debug!(bytes = file.bytes.len(), "sending a file");
         let port = self.port.clone();
         let strip = self.strips_photo_details();
+        let player = self.media.videos.hand.player();
         Box::pin(
             async move {
                 let bytes = if strip {
@@ -868,13 +870,16 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
                 } else {
                     file.bytes
                 };
+                let details = sent_details::details(&bytes);
+                let bytes = Arc::new(bytes);
+                let details = with_poster(player, &bytes, details).await;
                 let sent = port.send_file(
                     showing.room.clone(),
                     file.thread_root.map(|id| id.to_string()),
                     OutgoingFile {
-                        details: sent_details::details(&bytes),
+                        details,
                         filename: file.filename,
-                        bytes,
+                        bytes: Arc::unwrap_or_clone(bytes),
                         caption: file.caption.filter(|caption| !caption.trim().is_empty()),
                         in_reply_to: file.in_reply_to.map(|id| id.to_string()),
                         voice: None,

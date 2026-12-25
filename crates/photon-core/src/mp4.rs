@@ -191,6 +191,7 @@ pub fn said(file: &[u8]) -> MediaDetails {
     MediaDetails {
         size: tracks.find_map(|(_, track)| size_of(track)),
         length,
+        poster: None,
     }
 }
 
@@ -439,7 +440,8 @@ fn aac(mut entry: Bytes<'_>) -> Option<(u8, u8)> {
 ///
 /// # Errors
 /// [`Unreadable`] when it holds none this can play.
-pub fn read(file: Vec<u8>) -> Result<VideoClip, Unreadable> {
+pub fn read(file: impl Into<Arc<Vec<u8>>>) -> Result<VideoClip, Unreadable> {
+    let file = file.into();
     let size = file.len();
     let movie = Bytes(&file).find(*b"moov").ok_or(Unreadable::NotMp4)?;
     let movie_scale = movie.find(*b"mvhd").and_then(scale_of).ok_or(Unreadable::Damaged)?;
@@ -501,7 +503,7 @@ pub fn read(file: Vec<u8>) -> Result<VideoClip, Unreadable> {
         turn,
         sound,
         length: length.unwrap_or_default(),
-        file: Arc::new(file),
+        file,
     })
 }
 

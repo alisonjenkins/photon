@@ -114,6 +114,10 @@ impl<C: Clip> ClipInHand<C> {
         self.held().player = Some(player);
     }
 
+    pub fn player(&self) -> Option<Arc<C::Player>> {
+        self.held().player.clone()
+    }
+
     pub fn can_play(&self) -> bool {
         self.held().player.is_some()
     }

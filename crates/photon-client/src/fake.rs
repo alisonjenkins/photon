@@ -2736,7 +2736,7 @@ impl FakeClient {
         caption: Option<&str>,
         in_reply_to: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes, details, caption);
+        let content = self.file_content(filename, bytes, details, caption);
         self.append_own(room_id, Operation::SendFile, content, None, in_reply_to)?;
         self.state().uploads.push(bytes.to_vec());
         Ok(())
@@ -2757,7 +2757,7 @@ impl FakeClient {
         details: crate::MediaDetails,
         caption: Option<&str>,
     ) -> Result<(), FakeError> {
-        let content = Self::file_content(filename, bytes, details, caption);
+        let content = self.file_content(filename, bytes, details, caption);
         self.append_own(room_id, Operation::SendFile, content, Some(root), None)?;
         self.state().uploads.push(bytes.to_vec());
         Ok(())
@@ -2792,6 +2792,7 @@ impl FakeClient {
     /// What a sent file shows as: a picture when the name says it is one, a file card
     /// otherwise. Its media is a made-up `mxc://` URI.
     fn file_content(
+        &self,
         filename: &str,
         bytes: &[u8],
         details: crate::MediaDetails,
@@ -2799,7 +2800,14 @@ impl FakeClient {
     ) -> ItemContent {
         let (width, height) = details.size.unzip();
         let caption = caption.map(ToOwned::to_owned);
-        let media = Media::plain(&format!("mxc://fake.local/sent-{filename}"));
+        let mxc = format!("mxc://fake.local/sent-{filename}");
+        let media = if let Some(poster) = details.poster {
+            let still = format!("{mxc}-still");
+            self.set_media(&still, poster.jpeg);
+            Media::plain_with_thumbnail(&mxc, &still)
+        } else {
+            Media::plain(&mxc)
+        };
         if crate::is_image(filename) {
             ItemContent::Image {
                 body: caption.unwrap_or_else(|| filename.to_owned()),
