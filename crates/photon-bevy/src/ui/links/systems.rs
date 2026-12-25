@@ -51,6 +51,8 @@ pub(super) fn open_links(
                 open_outside(&opener, &href);
                 continue;
             }
+            // It is typed there.
+            Some(LinkGo::Write(_)) => continue,
             // Nor does it find someone's card without a room they are in.
             Some(LinkGo::Person(_)) => {
                 open_outside(&opener, &request.href);
