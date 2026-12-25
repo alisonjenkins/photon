@@ -94,16 +94,15 @@ pub async fn find_server_through(
             server: server.to_owned(),
         });
     }
-    let password = match client.matrix_auth().get_login_types().await {
-        Ok(answer) => answer
-            .flows
-            .iter()
-            .any(|flow| matches!(flow, LoginType::Password(_))),
+    let flows = match client.matrix_auth().get_login_types().await {
+        Ok(answer) => answer.flows,
         Err(error) => {
             tracing::info!(%error, "the homeserver lists no sign-in types");
-            false
+            Vec::new()
         }
     };
+    let password = flows.iter().any(|flow| matches!(flow, LoginType::Password(_)));
+    let older_page = flows.iter().any(|flow| matches!(flow, LoginType::Sso(_)));
     let page = client.oauth().server_metadata().await;
     if let Err(error) = &page {
         tracing::info!(%error, "the homeserver has no sign-in page");
@@ -112,7 +111,7 @@ pub async fn find_server_through(
     let found = FoundServer {
         homeserver: homeserver.to_string(),
         password,
-        sso: page.is_ok(),
+        sso: page.is_ok() || older_page,
         sign_up: page.is_ok_and(|page| page.prompt_values_supported.contains(&Prompt::Create)),
         phone,
     };
