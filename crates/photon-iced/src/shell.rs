@@ -445,6 +445,9 @@ pub enum Message {
     Pins(PinsMsg),
     /// Something about a planned call.
     PlannedCall(PlannedCallMsg),
+    /// An invitation to the game that runs, for the draft it was asked from; `None` when no
+    /// game does.
+    PlayInvite(DraftId, Option<String>),
     /// Something about polls.
     Polls(PollsMsg),
     /// A refresh of the open card's presence ended: show it and start the next.
@@ -986,6 +989,9 @@ impl<C: PhotonCore> Shell<C> {
             Message::PictureMenu(message) => self.picture_menu(message),
             Message::Pins(message) => self.pins(message),
             Message::PlannedCall(message) => self.planned_call(message),
+            Message::PlayInvite(draft, invitation) => {
+                self.write_play_invite(draft, invitation.as_deref())
+            }
             Message::Polls(message) => self.polls(message),
             Message::PresenceRefreshed => self.presence_refreshed(),
             Message::Pressed(pressed) => self.shortcut(pressed),

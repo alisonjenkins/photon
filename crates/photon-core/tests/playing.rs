@@ -8,13 +8,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use photon_api::commands::CommandsApi as _;
 use photon_api::profiles::{PresenceChoice, ProfileEdit, ProfilesApi};
 use photon_api::session::{Session, SessionApi, SignedIn};
 use photon_api::settings::{Control, Edit, SettingsApi};
 use photon_client::fake::{FakeClient, Operation};
 use photon_core::settings::{MemoryStorage, SettingsService};
 use photon_core::{Core, FakeCore, FakePort};
-use photon_platform::games::{GameSink, GameWatch, Watching};
+use photon_platform::games::{Game, GameSink, GameWatch, Watching};
 use photon_platform::music::{MusicSink, MusicWatch, Track};
 use serde_json::{Value, json};
 use support::{SECRET, USER, fake_client, signed_in};
@@ -40,6 +41,14 @@ impl GameWatch for Steam {
         *self.sink.lock().unwrap() = Some(on_change);
         self.watches.fetch_add(1, Ordering::SeqCst);
         Box::new(Watch(Arc::clone(&self.watches)))
+    }
+
+    fn now(&self) -> BoxFuture<'static, Option<Game>> {
+        let game = Game {
+            name: "Celeste".to_owned(),
+            app: 504_230,
+        };
+        Box::pin(std::future::ready(Some(game)))
     }
 }
 
@@ -391,4 +400,14 @@ async fn a_status_the_user_wrote_stays_whatever_plays() {
     a_while().await;
     let mine = Some(json!({ "emoji": "", "text": "On holiday" }));
     assert_eq!(photon.status().await, mine);
+}
+
+#[tokio::test]
+async fn people_can_be_asked_to_the_game_also_when_others_do_not_see_it() {
+    let photon = start(&account(), &Arc::default());
+    assert_eq!(photon.steam.watched(), 0);
+    assert_eq!(
+        photon.core.play_invite("").await.as_deref(),
+        Some("Come and play Celeste with me! https://store.steampowered.com/app/504230")
+    );
 }

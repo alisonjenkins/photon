@@ -43,8 +43,10 @@ use photon_api::timeline::{
     Attachment, Folded, NoticeFold, ReactionChip, RowKind, SendStatus, ThreadLink, ThreadVm,
     TimelineRow, TimelineVm, TrustIssue, folded, new_messages_pill,
 };
+use photon_api::games::in_steam;
 use photon_api::link_previews::LinkPreview;
 use photon_api::link_previews::LinkPreviewsVm;
+use photon_api::link_previews::previewed_link;
 use photon_api::readers::ReadersRow;
 use photon_api::planned_calls::PlannedCallRow;
 use photon_api::polls::PollRow;
@@ -1335,6 +1337,7 @@ impl TimelineArea {
             head: None,
             readers: None,
             preview: self.preview_of(message),
+            steam: previewed_link(message).and_then(|href| in_steam(href)),
         };
         message.draw(&mut parts);
         let id = &message.id;
@@ -1966,6 +1969,8 @@ struct RowLines<'a> {
     readers: Option<Element<'a, Message>>,
     /// What the row's link leads to, and its address.
     preview: Option<Page<'a>>,
+    /// Shows in Steam the game the row links to.
+    steam: Option<String>,
     /// The sender's picture, which the header draws.
     avatar: Option<MediaKey>,
     /// What shows the row's picture, while it is covered.
@@ -2489,12 +2494,21 @@ impl<'a> RowLines<'a> {
         self.lines.push(line.into());
     }
 
-    /// The card of the page the row links to, if it is known.
+    /// The card of the page the row links to, if it is known, and the button that shows a game
+    /// in Steam.
     fn push_preview(&mut self) {
         if let Some(page) = self.preview {
             let pictures = (!page.covered).then_some(self.look.pictures);
             let card = link_previews::card(page.href, page.preview, pictures);
             self.push(card);
+        }
+        if let Some(href) = self.steam.take() {
+            let open = Message::Timeline(TimelineMsg::OpenLink(href.into()));
+            self.push(
+                focusable_button(text(OPEN_IN_STEAM).size(look::size::SMALL), open)
+                    .padding([4, 8])
+                    .style(look::secondary),
+            );
         }
     }
 
