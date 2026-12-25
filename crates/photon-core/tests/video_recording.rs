@@ -36,6 +36,7 @@ use photon_types::I420Frame;
 use photon_types::MediaDevice;
 use support::fake_client;
 use support::fake_core;
+use support::lock_photon;
 
 /// A camera that sees what the test shows it.
 #[derive(Default)]
@@ -264,4 +265,15 @@ fn a_screen_that_is_refused_is_said_to_be() {
     world.core.use_screen_recording(Arc::new(screen));
     block_on(world.core.record_video(&draft(ROOM), FilmSource::Screen));
     assert_eq!(world.state(), Some(FilmingState::NoScreen));
+}
+
+#[test]
+fn locking_photon_stops_the_camera_and_keeps_the_video() {
+    let world = World::new(FakeAudioDevices::default());
+    world.record(ROOM);
+    world.see(3);
+    lock_photon(&world.core);
+    assert_eq!(world.cameras_open(), 0);
+    assert_eq!(world.state(), Some(FilmingState::Ended));
+    assert!(block_on(world.core.finish_video()).is_some(), "it was kept");
 }
