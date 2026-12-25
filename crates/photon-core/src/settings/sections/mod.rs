@@ -7,6 +7,7 @@ pub mod appearance;
 mod authorities;
 mod all_sound;
 pub mod backup;
+mod call_overlay;
 pub mod calls;
 pub mod camera;
 pub mod hidden_reactions;
