@@ -1223,6 +1223,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::ReadFile => control("timeline.read_file"),
         // Under a message that will not decrypt.
         UserAction::AskForKey => control("timeline.ask_for_key"),
+        // "Show", under the message.
+        UserAction::UncoverMessage => control("timeline.uncover"),
         // Edit or Change picture on the room panel.
         UserAction::ToggleRoomFiles => control("timeline.files"),
         UserAction::EditRoom => control("room_info.edit"),

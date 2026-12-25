@@ -163,6 +163,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("FriendsApi", "open_friends", User(&[OpenFriends])),
     ("FriendsApi", "read_friends", Gui(LOOP)),
     ("FriendsApi", "set_friend", User(&[SetFriend])),
+    ("HiddenWordsApi", "uncover", User(&[UncoverMessage])),
     ("IdentityResetApi", "ask_identity_reset", User(&[ResetIdentity])),
     ("IdentityResetApi", "cancel_identity_reset", Gui(CLOSES)),
     ("IdentityResetApi", "confirm_identity_reset", User(&[ResetIdentity])),

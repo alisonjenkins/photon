@@ -28,6 +28,7 @@ mod emoji;
 mod events;
 mod explore;
 mod export;
+mod hidden_words;
 mod identity_reset;
 mod friends;
 mod ignore;

@@ -265,6 +265,7 @@ mod text_file;
 mod thread_list;
 mod thread_window;
 mod typed;
+mod uncover;
 mod unread_from;
 mod unreadable;
 mod unsent;
@@ -570,6 +571,8 @@ pub enum Message {
     },
     /// Something typed or pasted while no text field had the focus.
     Typed(TypedMsg),
+    /// Show a message that is hidden for a word in it.
+    Uncover(EventId),
     /// Mark the open room unread from this message on.
     UnreadFrom(EventId),
     /// Something about a message that will not decrypt.
@@ -1053,6 +1056,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
             Message::Typed(message) => self.typed(message),
+            Message::Uncover(event) => self.uncover(&event),
             Message::UnreadFrom(event) => self.mark_unread_from(&event),
             Message::Unreadable(message) => self.unreadable(message),
             Message::Video(message) => self.video_message(message),

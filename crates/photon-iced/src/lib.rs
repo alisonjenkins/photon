@@ -42,6 +42,7 @@ pub mod friends;
 pub mod frontend;
 pub mod gpu;
 pub mod hidden_pictures;
+pub mod hidden_words;
 pub mod icons;
 pub mod identity;
 pub mod ignore;

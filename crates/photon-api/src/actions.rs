@@ -347,6 +347,8 @@ user_actions! {
     ViewSource,
     /// Ask again for the key of a message that will not decrypt.
     AskForKey,
+    /// Show a message that is hidden for a word in it.
+    UncoverMessage,
     /// Change the open room's name, topic or picture.
     EditRoom,
     /// Add, remove or choose the open room's addresses, or list it for anyone to find.

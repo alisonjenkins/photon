@@ -442,6 +442,7 @@ impl Frontend for BevyFrontend {
             | UserAction::RecordVoice
             | UserAction::ReadFile
             | UserAction::AskForKey
+            | UserAction::UncoverMessage
             | UserAction::EditRoom
             | UserAction::SharePart
             | UserAction::ToggleDeafen

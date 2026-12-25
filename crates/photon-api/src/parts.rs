@@ -568,6 +568,7 @@ mod tests {
                     again: false,
                 }),
                 unlock: None,
+                uncover: false,
                 report: true,
             },
             attachment: Some(Attachment::File {
