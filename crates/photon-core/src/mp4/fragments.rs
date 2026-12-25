@@ -220,9 +220,9 @@ mod tests {
         let millis = |file| -> Vec<u128> {
             clip(file).pictures.iter().map(|piece| piece.at.as_millis()).collect()
         };
-        assert_eq!(millis(LATE), millis(WHOLE));
-        // Its index was written before it was known how much later the first one is shown.
+        // Their index was written before it was known how much later the first one is shown.
         let later: Vec<u128> = millis(WHOLE).iter().map(|at| at + 200).collect();
+        assert_eq!(millis(LATE), later);
         assert_eq!(millis(FRAGMENTS), later);
     }
 
@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(said(FRAGMENTS).size, Some((128, 72)));
         // This one only knows of its first half.
         let length = said(LATE).length.expect("a length");
-        assert!((1_100..1_300).contains(&length.as_millis()), "{length:?}");
+        assert!((1_200..1_400).contains(&length.as_millis()), "{length:?}");
     }
 
     /// Whatever a file says, no piece lies outside it and reading it ends.
