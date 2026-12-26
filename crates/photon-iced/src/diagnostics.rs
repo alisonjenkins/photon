@@ -30,7 +30,7 @@ pub struct Diagnostics {
 
 /// Hands the lines to something else that saves them; the file's name, or why it was not.
 #[derive(Clone)]
-struct HandOver(Arc<dyn Fn() -> Result<String, String>>);
+struct HandOver(Arc<dyn Fn() -> Result<String, String> + Send + Sync>);
 
 impl fmt::Debug for HandOver {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -63,7 +63,7 @@ impl Diagnostics {
     /// Let `save` keep the lines and save them, as a browser does. It answers with the file's
     /// name, or why there is none.
     #[must_use]
-    pub fn handed_over(save: impl Fn() -> Result<String, String> + 'static) -> Self {
+    pub fn handed_over(save: impl Fn() -> Result<String, String> + Send + Sync + 'static) -> Self {
         Self {
             hand_over: Some(HandOver(Arc::new(save))),
             ..Self::default()
