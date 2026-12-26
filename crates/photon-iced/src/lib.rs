@@ -74,6 +74,7 @@ pub mod link_previews;
 pub mod link_device;
 pub mod link_warning;
 pub mod long_message;
+pub mod long_press;
 pub mod look;
 pub mod marked;
 pub mod media;
