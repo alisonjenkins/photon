@@ -195,7 +195,7 @@ impl Person {
     }
 
     /// What the homeserver keeps at `path`, as this person may read it.
-    pub fn gets(&self, path: &str) -> String {
+    pub fn kept_at(&self, path: &str) -> String {
         ask("GET", path, Some(&self.token()), "")
     }
 

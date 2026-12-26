@@ -202,10 +202,10 @@ async fn a_pack_made_in_photon_is_used_by_the_other_and_goes_again() {
     let key = &dots.expect("the new pack").key;
     // Apps that know the old name only find it too.
     let old_name = place(&room, "im.ponies.room_emotes", key);
-    assert!(ana.gets(&old_name).contains("Dots"));
+    assert!(ana.kept_at(&old_name).contains("Dots"));
     let gone = ana.core.delete_pack(&ana.session, key);
     gone.expect("it can go").await;
-    assert!(!ana.gets(&old_name).contains("Dots"));
+    assert!(!ana.kept_at(&old_name).contains("Dots"));
     let vm = ana.core.room_packs().snapshot();
     let names = vm.as_ref().as_ref().map(|vm| vm.packs.len());
     assert_eq!(names, Some(1));
