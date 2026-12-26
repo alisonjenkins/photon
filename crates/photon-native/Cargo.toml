@@ -96,7 +96,7 @@ ksni = { version = "0.4", default-features = false, features = ["zruntime", "blo
 # Tells a screen reader what the windows show (screen_reader.rs), over the desktop's accessibility
 # bus. Pure Rust. Kept at the accesskit that Bevy's winit has, so there is one of it.
 accesskit = "0.24"
-accesskit_unix = "0.22"
+accesskit_unix = "0.24"
 # The camera's background effect: the person model and the compositor (camera_effects.rs).
 photon-camera-effects = { workspace = true }
 # Writes down what is said in a call, for its captions (captions.rs), and checks the model it
