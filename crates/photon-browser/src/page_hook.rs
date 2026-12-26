@@ -13,6 +13,19 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::future_to_promise;
 use web_sys::UrlSearchParams;
 
+/// Whether the user has clicked or pressed anything in the page. Until then it may make no
+/// sound. True where the browser does not say.
+#[must_use]
+pub fn was_touched() -> bool {
+    let told = web_sys::window().and_then(|window| {
+        let activation = Reflect::get(&window.navigator(), &"userActivation".into()).ok()?;
+        Reflect::get(&activation, &"hasBeenActive".into())
+            .ok()?
+            .as_bool()
+    });
+    told.unwrap_or(true)
+}
+
 /// Answers one request line with one reply line.
 pub type PageLineHandler = Rc<dyn Fn(String) -> Pin<Box<dyn Future<Output = String>>>>;
 

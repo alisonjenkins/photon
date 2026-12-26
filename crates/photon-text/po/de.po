@@ -914,6 +914,21 @@ msgstr "Während ich meinen Bildschirm teile"
 msgid "In any call"
 msgstr "In jedem Anruf"
 
+msgid "Your browser blocks Photon's notifications"
+msgstr "Dein Browser blockiert die Benachrichtigungen von Photon"
+
+msgid "Allow them in the browser's settings for this page."
+msgstr "Erlaube sie in den Einstellungen des Browsers für diese Seite."
+
+msgid "Your browser asks before it shows notifications"
+msgstr "Dein Browser fragt, bevor er Benachrichtigungen zeigt"
+
+msgid "Nothing pops up until you allow it."
+msgstr "Bis du es erlaubst, erscheint nichts."
+
+msgid "Allow…"
+msgstr "Erlauben…"
+
 msgid "Desktop notifications"
 msgstr "Benachrichtigungen auf dem Desktop"
 

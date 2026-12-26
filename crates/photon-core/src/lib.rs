@@ -166,6 +166,7 @@ pub mod shortcodes;
 pub mod share_clip;
 mod show_media;
 pub mod sign_out;
+pub mod notice_leave;
 mod snooze;
 mod smaller;
 #[cfg_attr(target_arch = "wasm32", path = "smaller_video/in_browser.rs")]
@@ -264,6 +265,7 @@ pub struct Core<P> {
     translations: Arc<translations::Translations>,
     /// What was fetched for those and for captions.
     fetched_models: fetched_models::FetchedModels,
+    notice_leave: notice_leave::LeaveRow,
     startup: settings::sections::startup::StartupPage,
     tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
@@ -437,6 +439,7 @@ impl<P> Core<P> {
             spelling: spelling::Spelling::default(),
             translations: Arc::default(),
             fetched_models: fetched_models::FetchedModels::default(),
+            notice_leave: notice_leave::LeaveRow::default(),
             startup: settings::sections::startup::StartupPage::new(Arc::clone(&tray)),
             tray,
             session: Arc::new(SessionShared::new(
@@ -674,6 +677,12 @@ impl<P> Core<P> {
     /// they chose.
     pub fn use_background_files(&self, files: &Arc<dyn background::BackgroundFiles>) {
         self.background.use_files(files);
+    }
+
+    /// Say on the notifications page whether they may show, as `leave` tells, and let the user
+    /// be asked.
+    pub fn use_notice_leave(&self, leave: Arc<dyn notice_leave::NoticeLeave>) {
+        self.notice_leave.follow(leave, &self.settings);
     }
 
     /// Let the user choose sound files of their own through `files`, and play those they chose.
