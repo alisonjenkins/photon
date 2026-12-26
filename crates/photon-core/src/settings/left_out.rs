@@ -7,6 +7,7 @@ use super::sections::camera;
 use super::sections::notifications;
 use super::sections::search;
 use super::sections::shortcuts;
+use super::sections::sounds;
 use super::sections::telemetry;
 use super::sections::voice;
 
@@ -20,8 +21,8 @@ pub enum LeftOut {
 /// What does nothing in a browser.
 ///
 /// The browser works on the microphone and the camera itself: Photon's own voice stages, camera
-/// effects and push to talk are not in between. A page signs in one account, keeps no index of
-/// the messages, and is started without an environment.
+/// effects, soundboard and push to talk are not in between. A page signs in one account, keeps no
+/// index of the messages, and is started without an environment.
 pub const IN_A_BROWSER: &[LeftOut] = &[
     LeftOut::Rows(calls::PAGE.id, &["talking-muted"]),
     LeftOut::Page(camera::PAGE.id),
@@ -40,6 +41,7 @@ pub const IN_A_BROWSER: &[LeftOut] = &[
             "volume",
         ],
     ),
+    LeftOut::Rows(sounds::PAGE.id, &["board-volume"]),
 ];
 
 /// `page` without what `left_out` names; `None` when that is all of it.
