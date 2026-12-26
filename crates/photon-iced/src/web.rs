@@ -119,7 +119,7 @@ fn main() {
             )
         },
         Shell::update,
-        Shell::view,
+        Shell::page_view,
     )
     .title("Photon")
     .scale_factor(Shell::scale_factor)
