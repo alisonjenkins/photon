@@ -263,7 +263,8 @@ mod tests {
             loud: true,
         };
         write(&PlatformStorage, dir.path(), &chosen).expect("written");
-        for storage in [&PlatformStorage as &dyn SettingsStorage, &FsStorage] {
+        let both: [&dyn SettingsStorage; 2] = [&PlatformStorage, &FsStorage];
+        for storage in both {
             assert_eq!(
                 read::<Volume>(storage, dir.path()).ok().flatten(),
                 Some(chosen.clone())
