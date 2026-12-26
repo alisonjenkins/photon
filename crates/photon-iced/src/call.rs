@@ -36,6 +36,7 @@ use crate::call_lock;
 use crate::call_topic::{CallTopicMsg, TopicField};
 use crate::call_window;
 use crate::focusable_button::focusable_button;
+use crate::own_windows;
 use crate::share_window;
 use crate::share_zoom::ZoomMsg;
 use crate::shell::Message;
@@ -267,7 +268,7 @@ impl CallArea {
         else {
             return Task::none();
         };
-        if self.windows.is_popped(target) {
+        if self.windows.is_popped(target) || !own_windows::POSSIBLE {
             return Task::none();
         }
         let leave_fullscreen = self.leave_main_fullscreen_on(target);
@@ -291,7 +292,7 @@ impl CallArea {
             tracing::info!("the small call window closes");
             return window::close(id);
         }
-        if !call_bar::is_up(&self.call.status) {
+        if !call_bar::is_up(&self.call.status) || !own_windows::POSSIBLE {
             return Task::none();
         }
         let (id, open) = window::open(call_window::settings());
@@ -510,7 +511,7 @@ impl CallArea {
 
     /// The button that opens the small call window, or closes it, while the call is up.
     fn window_button(&self) -> Option<Element<'_, Message>> {
-        call_bar::is_up(&self.call.status)
+        (own_windows::POSSIBLE && call_bar::is_up(&self.call.status))
             .then(|| call_window::opener(self.windows.call().is_some()).map(Message::Stage).boxed())
     }
 

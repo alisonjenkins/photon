@@ -37,6 +37,7 @@ use crate::focusable_button::focusable_button;
 use crate::icons;
 use crate::icons::Icon;
 use crate::look;
+use crate::own_windows;
 use crate::screen_control::{self, ControlLayer};
 use crate::share_marks::{self, MarkLayer};
 use crate::share_window::{self, BRING_BACK};
@@ -1052,13 +1053,15 @@ impl Stage {
             && target.track == VideoTrack::Screen
         {
             let popped = windows.is_popped(target);
-            let first = if popped {
-                focusable_button(text(tr(BRING_BACK)), StageMsg::PutBack(target.clone())).boxed()
+            let (label, message) = if popped {
+                (tr(BRING_BACK), StageMsg::PutBack(target.clone()))
             } else {
-                focusable_button(text(tr(POP_OUT)), StageMsg::PopOut(target.clone())).boxed()
+                (tr(POP_OUT), StageMsg::PopOut(target.clone()))
             };
+            let first = own_windows::POSSIBLE
+                .then(|| focusable_button(text(label), message).boxed());
             // A popped-out screen goes full screen in its own window.
-            let mut buttons = row![first].spacing(8);
+            let mut buttons = row![].extend(first).spacing(8);
             if !popped {
                 buttons = buttons.push(
                     focusable_button(
@@ -1207,6 +1210,7 @@ impl Stage {
         card = card.extend(self.trust_row(user));
         if let Slot::Video(target) = slot
             && target.track == VideoTrack::Camera
+            && own_windows::POSSIBLE
         {
             let (label, message) = if windows.is_popped(target) {
                 (tr(BRING_BACK), StageMsg::PutBack(target.clone()))
