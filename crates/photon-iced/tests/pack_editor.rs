@@ -3,6 +3,7 @@
 
 mod support;
 
+use iced::window;
 use photon_api::RoomId;
 use photon_api::pack_editor::PackEdit;
 use photon_api::pack_editor::PackEditorApi as _;
@@ -72,12 +73,12 @@ fn escape_keeps_what_was_changed() {
     click(&mut shell, NEW);
     let name = PackEdit::Name("Animals".to_owned());
     send(&mut shell, packs(PackEditorMsg::Change(name)));
-    send(&mut shell, Message::Escape);
+    send(&mut shell, Message::Escape(window::Id::unique()));
     let vm = shell.core().room_packs().snapshot();
     let draft = vm.as_ref().as_ref().and_then(|vm| vm.draft.as_ref());
     assert!(draft.is_some_and(|draft| &*draft.name == "Animals"));
     click(&mut shell, "Back without saving");
-    send(&mut shell, Message::Escape);
+    send(&mut shell, Message::Escape(window::Id::unique()));
     assert!(!shows(&shell, TITLE));
 }
 
