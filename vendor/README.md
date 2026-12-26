@@ -98,3 +98,18 @@ photon-iced copies every video frame through the CPU. Bevy already asks for it
 Drop it when an iced release requests the feature (or lets an app ask for device
 features), the change having been offered upstream: delete `vendor/iced_wgpu` and its patch
 entry, move `photon-iced` to that release, and run `cargo update -p iced`.
+
+## iced_winit 0.15.0-dev (iced master 1778a675)
+
+From the same commit as iced_wgpu above, in the same way.
+
+Change: in a browser, text is read from and written to the page's clipboard
+(`src/clipboard.rs`, marked `Photon change`; `Cargo.toml` asks web-sys for it).
+
+Why: iced had a stub there, which answers that there is no clipboard. In photon-iced's page
+nothing could be copied, and no text pasted into any field. iced's event loop belongs to this
+crate, so an app cannot do it from outside. Pictures are Photon's own
+(`photon-native/src/clipboard.rs`).
+
+Drop it when iced has a clipboard on wasm: delete `vendor/iced_winit` and its patch entry, and
+move `photon-iced` to that commit.

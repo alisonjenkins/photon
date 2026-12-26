@@ -151,10 +151,13 @@ mod platform {
     }
 }
 
-// TODO: Wasm support
+// Photon change: text goes to and comes from the page's clipboard. It was a stub.
 #[cfg(target_arch = "wasm32")]
 mod platform {
     use super::*;
+
+    use std::sync::Arc;
+    use wasm_bindgen_futures::{JsFuture, spawn_local};
 
     /// A buffer for short-term storage and transfer within and between
     /// applications.
@@ -167,13 +170,67 @@ mod platform {
         }
 
         /// Reads the current content of the [`Clipboard`] as text.
-        pub fn read(&self, _kind: Kind, callback: impl FnOnce(Result<Content, Error>)) {
-            callback(Err(Error::ClipboardUnavailable));
+        ///
+        /// The browser may ask the user first.
+        pub fn read(
+            &self,
+            kind: Kind,
+            callback: impl FnOnce(Result<Content, Error>) + 'static,
+        ) {
+            let clipboard = match kind {
+                Kind::Text => of_page(),
+                _ => None,
+            };
+
+            let Some(clipboard) = clipboard else {
+                callback(Err(Error::ClipboardUnavailable));
+                return;
+            };
+
+            spawn_local(async move {
+                let read = JsFuture::from(clipboard.read_text()).await;
+
+                callback(match read {
+                    Ok(text) => text
+                        .as_string()
+                        .map(Content::Text)
+                        .ok_or(Error::ContentNotAvailable),
+                    Err(error) => Err(refused(&error)),
+                });
+            });
         }
 
         /// Writes the given text contents to the [`Clipboard`].
-        pub fn write(&mut self, _content: Content, callback: impl FnOnce(Result<(), Error>)) {
-            callback(Err(Error::ClipboardUnavailable));
+        ///
+        /// The browser may refuse, such as when the user has not just pressed something.
+        pub fn write(
+            &mut self,
+            content: Content,
+            callback: impl FnOnce(Result<(), Error>) + 'static,
+        ) {
+            let (Content::Text(text), Some(clipboard)) = (content, of_page()) else {
+                callback(Err(Error::ClipboardUnavailable));
+                return;
+            };
+
+            spawn_local(async move {
+                let written = JsFuture::from(clipboard.write_text(&text)).await;
+
+                callback(written.map(drop).map_err(|error| refused(&error)));
+            });
+        }
+    }
+
+    /// The page's clipboard. A page that did not come over HTTPS has none.
+    fn of_page() -> Option<web_sys::Clipboard> {
+        web_sys::window()
+            .filter(web_sys::Window::is_secure_context)
+            .map(|window| window.navigator().clipboard())
+    }
+
+    fn refused(error: &wasm_bindgen_futures::wasm_bindgen::JsValue) -> Error {
+        Error::Unknown {
+            description: Arc::new(format!("{error:?}")),
         }
     }
 }
