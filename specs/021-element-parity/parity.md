@@ -93,7 +93,7 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 | D3 | Screen reader support | None | L | 3 | 015 US10 | – |
 | D4 | Tray icon, start at login, unread count on the taskbar | None | M | 3 | 015 US8; S13 (tray, login) | part (#1148 login, #1180 tray) |
 | D5 | Open Matrix links from other apps, automatic updates, spell check | None | M | 3 | S13 | part (#1161 and #1386 links, #1196 spell check) |
-| D6 | Other languages | English only | L | 3 | 015 US17 | – |
+| D6 | Other languages | English only | L | 3 | 015 US17 | done (#1668, #1673, #1676: German; texts of new features are translated as they come) |
 | D7 | Time format, and hiding joins and leaves | Fixed; joins are folded together | S | 3 | S14 | done (#1098, #1125, #1285) |
 
 ## Left out
