@@ -28,6 +28,7 @@ mod phone;
 pub use phone::{PHONE_CODE, PHONE_DIGITS};
 mod forum;
 mod groups;
+mod image_packs;
 mod reminders;
 mod search;
 mod timeouts;
@@ -225,6 +226,7 @@ pub enum Operation {
     Forum,
     SetForum,
     Groups,
+    ImagePacks,
 }
 
 /// Why a [`FakeClient`] operation failed.
@@ -401,6 +403,9 @@ struct State {
     /// The rooms that are forums.
     forums: HashSet<String>,
     groups: HashMap<String, Vec<crate::Group>>,
+    /// The content of each pack of emoji.
+    image_packs: std::collections::BTreeMap<crate::PackId, String>,
+    used_packs: std::collections::BTreeSet<crate::PackId>,
     saved_later: Vec<crate::SavedRef>,
     pinned: HashMap<String, Vec<String>>,
     /// What comes of asking for a key.
@@ -589,6 +594,8 @@ impl FakeClient {
                 timeouts: Vec::new(),
                 forums: HashSet::new(),
                 groups: HashMap::new(),
+                image_packs: std::collections::BTreeMap::new(),
+                used_packs: std::collections::BTreeSet::new(),
                 saved_later: Vec::new(),
                 pinned: HashMap::new(),
                 topics: HashMap::new(),
