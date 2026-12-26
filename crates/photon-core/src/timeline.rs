@@ -1194,12 +1194,13 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         let port = self.port.clone();
         let root = root.clone();
         let opened = port.open_thread(showing.room.clone(), root.to_string());
+        let private = !self.read_receipts_shown();
         Box::pin(
             async move {
                 shared.opened(&opening, opened.await)?;
                 list.opened(&root);
                 forum.opened(&root);
-                let marked = port.mark_thread_read(showing.room, root.to_string()).await;
+                let marked = port.mark_thread_read(showing.room, root.to_string(), private).await;
                 if let Err(error) = marked {
                     tracing::debug!(%error, "the thread was not marked read");
                 }

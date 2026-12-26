@@ -2,6 +2,7 @@
 
 use crate::Core;
 use crate::client_port::RoomsPort;
+use super::room_menu::read_all;
 use crate::room_label::can_be_marked;
 use crate::rooms::failure_of;
 use photon_api::Observable;
@@ -36,7 +37,7 @@ impl<P: RoomsPort> MarkAllReadApi for Core<P> {
         // Each request is only sent once it is awaited, so the homeserver gets one at a time.
         let asked: Vec<_> = unread
             .into_iter()
-            .map(|room| (self.port.mark_room_read(room.to_string(), private), room))
+            .map(|room| (read_all(&self.port, room.to_string(), private), room))
             .collect();
         let shared = Arc::clone(&self.mark_all_read);
         let rooms = Arc::clone(&self.rooms);

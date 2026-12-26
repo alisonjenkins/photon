@@ -58,6 +58,8 @@ pub struct FakePort {
     requests: Arc<Mutex<Vec<&'static str>>>,
     calls: Arc<Mutex<calls::FakeCalls>>,
     reacted: Arc<Mutex<VecDeque<photon_client::Reacted>>>,
+    /// The unread threads, and whether they changed since they were last polled.
+    unread_threads: Arc<Mutex<(photon_client::UnreadThreads, bool)>>,
     direct_files: Arc<Mutex<direct_files::FakeDirectFiles>>,
     removed: Arc<Mutex<VecDeque<photon_client::Removed>>>,
     other_news: Arc<Mutex<VecDeque<crate::places::OtherNews>>>,
@@ -119,6 +121,7 @@ impl FakePort {
             requests: Arc::default(),
             calls: Arc::default(),
             reacted: Arc::default(),
+            unread_threads: Arc::default(),
             direct_files: Arc::default(),
             removed: Arc::default(),
             other_news: Arc::default(),
@@ -189,6 +192,19 @@ impl FakePort {
     /// it is open, as sync does when it arrives.
     pub fn deliver_reply(&self, room_id: &str, root: &str, item: TimelineItem) {
         self.push_thread_reply(room_id, root, Some(item));
+    }
+
+    /// Say that the thread of `root` in `room_id` has replies this account has not read.
+    pub fn mark_thread_unread(&self, room_id: &str, root: &str) {
+        self.edit_unread_threads(|threads| {
+            threads.entry(room_id.to_owned()).or_default().insert(root.to_owned())
+        });
+    }
+
+    fn edit_unread_threads(&self, edit: impl FnOnce(&mut photon_client::UnreadThreads) -> bool) {
+        let mut unread = self.unread_threads.lock().unwrap_or_else(PoisonError::into_inner);
+        let changed = edit(&mut unread.0);
+        unread.1 |= changed;
     }
 
     /// Report `rooms` as the whole room list, as sync does when a room's counts or membership

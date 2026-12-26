@@ -57,7 +57,12 @@ impl<C: PhotonCore> Shell<C> {
         };
         self.refresh();
         // The read receipts held back go as the window comes back.
-        Task::batch([task, self.follow_app_lock(), self.mark_read()])
+        Task::batch([
+            task,
+            self.follow_app_lock(),
+            self.mark_read(),
+            self.mark_threads_read(),
+        ])
     }
 
     /// Put the focus in the field for the PIN when one is shown.
