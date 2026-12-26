@@ -94,6 +94,13 @@ function fail(title, reasons) {
   }
 }
 
+// The build of photon-iced turns this on: it draws a flat interface, which WebGL2 can do too.
+const webGl2WillDo = false;
+
+function hasWebGl2() {
+  return document.createElement("canvas").getContext("webgl2") !== null;
+}
+
 async function hasWebGpu() {
   if (!("gpu" in navigator)) return false;
   try {
@@ -110,16 +117,16 @@ function hasInsertableStreams() {
   );
 }
 
-const webgpu = await hasWebGpu();
+const canDraw = (await hasWebGpu()) || (webGl2WillDo && hasWebGl2());
 const streams = hasInsertableStreams();
 
-if (!webgpu) {
-  // The app renders through WebGPU only. There is no WebGL2 fallback (R1 criterion 3), so
+if (!canDraw) {
+  // photon-bevy renders through WebGPU only, with no WebGL2 fallback (R1 criterion 3), so
   // this is a stop, not a degraded mode.
   const reasons = [{
     heading: "WebGPU is not available",
     paragraphs: [
-      "Photon draws its 3D interface with WebGPU, and this browser did not give it a graphics adapter.",
+      "Photon draws its interface with WebGPU, and this browser did not give it a graphics adapter.",
       "WebGPU works in current desktop Chrome and Edge, in current Safari, and in Firefox on the platforms where it has shipped. Update your browser, or open this page in one of those.",
       "If your browser is one of those, WebGPU may be turned off or blocked. Check that hardware acceleration is on and that your graphics driver is up to date.",
     ],
