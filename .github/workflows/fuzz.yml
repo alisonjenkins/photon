@@ -2,8 +2,7 @@ name: fuzz
 
 # Fuzzes the parsers that read what strangers send (fuzz/), for ten minutes a target every
 # week, and briefly on pull requests that touch the targets or what they read. A crash fails the
-# run, and the
-# input that caused it is in the log.
+# run, and the input that caused it is in the log.
 
 on:
   schedule:
