@@ -39,6 +39,7 @@ pub struct OutgoingSticker {
 ///
 /// # Errors
 /// [`TimelineError::InvalidEventId`] when what it answers, or its thread, is not an event id.
+#[allow(clippy::result_large_err, reason = "the error every timeline call returns")]
 pub fn sticker_content(sticker: &OutgoingSticker) -> Result<StickerEventContent, TimelineError> {
     let mut info = ImageInfo::new();
     info.width = sticker.info.width.map(UInt::from);
@@ -58,6 +59,7 @@ pub fn sticker_content(sticker: &OutgoingSticker) -> Result<StickerEventContent,
     Ok(content)
 }
 
+#[allow(clippy::result_large_err, reason = "the error every timeline call returns")]
 fn event_id(text: &str) -> Result<OwnedEventId, TimelineError> {
     EventId::parse(text).map_err(|source| TimelineError::InvalidEventId {
         event_id: text.to_owned(),

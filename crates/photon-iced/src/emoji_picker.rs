@@ -405,7 +405,7 @@ impl Open {
 }
 
 /// The card while it is put together.
-type Card<'a> = Column<'a, Element<'a, Message>>;
+type Card<'a> = Column<Element<'a, Message>>;
 
 /// How high the emoji are shown, whichever there are.
 const GRID: f32 = 280.0;
@@ -434,7 +434,7 @@ fn picture_row<'a>(
     page: Page,
     source: Source<'_>,
 ) -> Element<'a, Message> {
-    let (columns, side) = page.grid();
+    let (columns, edge) = page.grid();
     let kept = if page == Page::Stickers {
         PictureSize::Sticker
     } else {
@@ -442,7 +442,7 @@ fn picture_row<'a>(
     };
     let line = pictures.iter().fold(row![].spacing(2), |line, emoji| {
         let wanted = (emoji.picture.clone(), kept);
-        let size = side / emoticon::HEIGHT;
+        let size = edge / emoticon::HEIGHT;
         let drawn = emoticon::picture(&wanted, source, size, 1.0).map(|(picture, _)| picture);
         let drawn = drawn.unwrap_or_else(|| text(&*emoji.name).size(10).boxed());
         let pick = if page == Page::Stickers {
@@ -451,14 +451,14 @@ fn picture_row<'a>(
             EmojiPickerMsg::Custom(emoji.clone())
         };
         let cell = focusable_button(
-            container(drawn).center_x(Fill).center_y(side).clip(true),
+            container(drawn).center_x(Fill).center_y(edge).clip(true),
             Message::EmojiPicker(pick),
         )
         .named(emoji.says.to_string())
         .padding(CELL_PADDING)
         .width(Fill)
         .style(button::text);
-        line.push(tip(cell, format!(":{}:", emoji.name)))
+        line.push(tip(cell.boxed(), format!(":{}:", emoji.name)))
     });
     let line = (pictures.len()..columns)
         .fold(line, |line, _| line.push(Space::new().width(Fill).boxed()));

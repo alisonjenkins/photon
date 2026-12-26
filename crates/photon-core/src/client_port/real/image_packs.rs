@@ -41,8 +41,8 @@ impl ImagePacksPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let (room, root) = (&sticker.room_id, sticker.thread_root.as_deref());
-            let sender = live_sender(inner.live().as_ref(), room, root)?;
+            let (room, thread) = (&sticker.room_id, sticker.thread_root.as_deref());
+            let sender = live_sender(inner.live().as_ref(), room, thread)?;
             sender
                 .send_sticker(&sticker)
                 .await

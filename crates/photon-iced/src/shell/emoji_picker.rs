@@ -137,7 +137,7 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch([operation::focus(field_id(at)), self.follow_writing(at)])
     }
 
-    fn send_sticker(&mut self, at: At, draft: &DraftId, sticker: &PickedEmoji) -> Task<Message> {
+    fn send_sticker(&self, at: At, draft: &DraftId, sticker: &PickedEmoji) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
             return Task::none();
         };

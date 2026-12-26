@@ -157,7 +157,7 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// The text in window `at` changed: its lists follow, and the room hears of the typing.
-    fn follow_writing(&mut self, at: At) -> Task<Message> {
+    pub(super) fn follow_writing(&mut self, at: At) -> Task<Message> {
         match at {
             At::Main => {
                 let suggested = self.suggest_emoji();
