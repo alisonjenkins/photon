@@ -1,10 +1,13 @@
 //! A finger held still on something opens what a right click opens there.
 
+#![allow(clippy::expect_used)]
+
 use iced::time::{Duration, Instant};
 use iced::touch::{Event as Touch, Finger};
-use iced::widget::{button, mouse_area, text};
+use iced::widget::{mouse_area, text};
 use iced::{Event, Point, Widget as _, window};
 use iced_test::{Simulator, simulator};
+use photon_iced::focusable_button::focusable_button;
 use photon_iced::long_press::{HOLD, STRAY, long_press};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -19,27 +22,28 @@ const LONG: Duration = HOLD.saturating_mul(2);
 const AT: Point = Point::new(5.0, 5.0);
 
 fn row<'a>() -> Simulator<'a, Said> {
-    let row = mouse_area(button(text("A room")).on_press(Said::Pressed)).on_right_press(Said::Menu);
+    let row =
+        mouse_area(focusable_button(text("A room"), Said::Pressed)).on_right_press(Said::Menu);
     let mut ui = simulator(long_press(row.boxed()));
     ui.point_at(AT);
     ui
 }
 
-fn down(at: Point) -> Event {
+const fn down(at: Point) -> Event {
     Event::Touch(Touch::FingerPressed {
         id: FINGER,
         position: at,
     })
 }
 
-fn moved(at: Point) -> Event {
+const fn moved(at: Point) -> Event {
     Event::Touch(Touch::FingerMoved {
         id: FINGER,
         position: at,
     })
 }
 
-fn up() -> Event {
+const fn up() -> Event {
     Event::Touch(Touch::FingerLifted {
         id: FINGER,
         position: AT,
@@ -47,7 +51,8 @@ fn up() -> Event {
 }
 
 fn drawn_after(wait: Duration) -> Event {
-    Event::Window(window::Event::RedrawRequested(Instant::now() + wait))
+    let then = Instant::now().checked_add(wait).expect("a time not far on");
+    Event::Window(window::Event::RedrawRequested(then))
 }
 
 fn said(events: &[Event]) -> Vec<Said> {
