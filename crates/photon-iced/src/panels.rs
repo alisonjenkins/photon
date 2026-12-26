@@ -40,6 +40,9 @@ pub const CHAT_MIN: f32 = 360.0;
 /// The narrowest chat with the composer's buttons beside its field, which then still holds a
 /// line of some 30 letters.
 const TOOLS_BESIDE: f32 = 600.0;
+/// The narrowest chat with all of a message's quick actions beside the name, also where the
+/// name has a warning after it.
+const ACTIONS_BESIDE: f32 = 560.0;
 /// Narrower than this, the room list goes above the chat, or the stage above the chat in a
 /// call.
 pub const STACK_BELOW: f32 = 760.0;
@@ -473,18 +476,29 @@ impl PanelsArea {
     /// Whether the composer's buttons fit beside its field as `placed`, with the side panel open
     /// or not, rather than going under it.
     #[must_use]
+    pub fn tools_fit(&self, placed: &Placed, side_open: bool) -> bool {
+        self.chat_beside(placed, side_open) >= TOOLS_BESIDE
+    }
+
+    /// Whether a message's name and all its quick actions fit on one line as `placed`, with the
+    /// side panel open or not.
+    #[must_use]
+    pub fn actions_fit(&self, placed: &Placed, side_open: bool) -> bool {
+        self.chat_beside(placed, side_open) >= ACTIONS_BESIDE
+    }
+
+    /// How wide the chat is as `placed`, less the side panel where that is beside it.
     #[allow(
         clippy::arithmetic_side_effects,
         reason = "f32 geometry has no overflow to guard"
     )]
-    pub fn tools_fit(&self, placed: &Placed, side_open: bool) -> bool {
+    fn chat_beside(&self, placed: &Placed, side_open: bool) -> f32 {
         let chat = placed.chat_column(self.size.width);
-        let side = if side_open && self.side_fits(placed) {
-            crate::side::WIDTH + GAP
+        if side_open && self.side_fits(placed) {
+            chat - crate::side::WIDTH - GAP
         } else {
-            0.0
-        };
-        chat - side >= TOOLS_BESIDE
+            chat
+        }
     }
 
     /// Whether the user opened the drawer, so Escape has something to close.
