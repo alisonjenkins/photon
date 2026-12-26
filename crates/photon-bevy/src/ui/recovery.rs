@@ -81,7 +81,7 @@ pub enum RecoveryAction {
 
 impl RecoveryAction {
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::SetUp => strings::text(MessageId::SetUpBackup),
             Self::Restore => strings::text(MessageId::RestoreFromKey),
@@ -118,7 +118,7 @@ pub struct OpenRecoveryRequested;
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecoveryActionPicked(pub RecoveryAction);
 
-const fn headline(flow: &RecoveryFlow) -> &'static str {
+fn headline(flow: &RecoveryFlow) -> &'static str {
     if flow.new_key.is_some() {
         return strings::text(MessageId::SaveNewKeyHeadline);
     }
