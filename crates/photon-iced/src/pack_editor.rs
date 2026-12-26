@@ -40,7 +40,7 @@ use crate::look;
 use crate::shell::Message;
 
 /// The button in the room's panel that opens the card.
-pub const OPEN: &str = "Emoji and stickers";
+pub const OPEN: &str = "Emoji";
 /// The card's title.
 pub const TITLE: &str = "Emoji and stickers of this room";
 pub const NEW: &str = "New pack";
@@ -282,6 +282,7 @@ fn picture_line<'a>(
             tr!("Use {name} as {kind}", name = picture.name, kind = words)
         };
         let style = if on { look::selected_row } else { look::plain_row };
+        let words = if on { format!("✓ {words}") } else { words.to_owned() };
         focusable_button(
             text(words).size(look::size::SMALL),
             change(PackEdit::Use { at, kind, on: !on }),

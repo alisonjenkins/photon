@@ -468,12 +468,8 @@ impl RoomInfoArea {
         }
         lines = lines.extend(self.access.view(panel, self.space));
         if panel.access.is_some() {
-            let openers = row![
-                RulesArea::opener(),
-                AddressesArea::opener(),
-                PackEditorArea::opener(panel.room.clone()),
-            ];
-            lines = lines.push(openers.spacing(8).wrap().boxed());
+            let openers = row![RulesArea::opener(), AddressesArea::opener()].spacing(8);
+            lines = lines.push(openers.wrap().boxed());
         }
         lines = lines.extend(self.rules.view(panel, self.space));
         lines = lines.extend(self.addresses.view(panel));
@@ -646,9 +642,11 @@ fn about_lines(panel: &RoomInfoVm) -> Vec<Element<'_, Message>> {
                 .boxed(),
         );
     }
-    if panel.may.name || panel.may.topic {
-        lines.push(small(tr!("Edit"), RoomInfoMsg::Edit));
-    }
+    let edit =
+        (panel.may.name || panel.may.topic).then(|| small(tr!("Edit"), RoomInfoMsg::Edit).boxed());
+    // Beside each other, so that leaving stays in view in a low window.
+    let packs = PackEditorArea::opener(panel.room.clone());
+    lines.push(row![].extend(edit).push(packs).spacing(8).boxed());
     lines
 }
 
