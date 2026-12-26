@@ -53,7 +53,9 @@ fn opened(client: &FakeClient, html: &str) -> (Shell<FakeCore>, FakePort) {
     click(&mut shell, "General");
     send(&mut shell, Message::CoreChanged);
     draw(&mut shell);
+    let asked_at_once = asked(&port);
     send(&mut shell, Message::CoreChanged);
+    assert_eq!(asked(&port), asked_at_once, "a picture waited for something else to happen");
     (shell, port)
 }
 

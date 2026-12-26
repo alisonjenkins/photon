@@ -2075,6 +2075,10 @@ impl<C: PhotonCore> Shell<C> {
     /// Do what a message or its actions ask for.
     fn timeline_request(&mut self, request: TimelineRequest) -> Task<Message> {
         let (event, key) = match request {
+            TimelineRequest::Emoji(keys) => {
+                self.gui.near_emoji.came(&keys);
+                return self.load_pictures();
+            }
             TimelineRequest::Pictures => return self.picture_covered(),
             TimelineRequest::Reply { event, .. } => {
                 let Some(draft) = self.gui.composer_area().draft().cloned() else {
