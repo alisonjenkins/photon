@@ -955,6 +955,7 @@ mod tests {
                     }
                     Some(RunLink::Mention(MentionTarget::Room)) => marks.push_str("@room"),
                     Some(RunLink::Mention(MentionTarget::Group(_))) => marks.push_str("@group"),
+                    Some(RunLink::Mention(MentionTarget::Emoji(_))) => marks.push_str(":emoji:"),
                     Some(RunLink::Mention(MentionTarget::OtherRoom(room))) => {
                         marks.push_str(room.as_str());
                     }

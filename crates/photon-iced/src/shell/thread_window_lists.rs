@@ -24,17 +24,23 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         let caret = window.composer.caret();
-        let list = self.core.suggest_emoji(&window.composer.text(), caret);
+        let text = window.composer.text();
+        let list = self.core.suggest_emoji(&draft, &text, caret);
         window.emoji.show(&draft, list);
+        let emoji = Task::batch([
+            self.read_image_packs(&draft, &text, caret),
+            self.load_pictures(),
+        ]);
         let Held::SignedIn(session) = &self.session else {
-            return Task::none();
+            return emoji;
         };
         let read = self.core.mention_caret(session, &draft, caret);
         self.shown.reshow_mentions();
         self.refresh();
-        read.map_or_else(Task::none, |read| {
+        let people = read.map_or_else(Task::none, |read| {
             Task::perform(read, |()| Message::CoreChanged)
-        })
+        });
+        Task::batch([emoji, people])
     }
 
     /// A `:` was just typed in the window: if it closes a name, put the emoji over it.
@@ -77,7 +83,13 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         }
         tracing::info!("emoji picked in a window of its own");
-        self.put_emoji_in_window(which, &pick);
+        if pick.custom.is_none() {
+            self.put_emoji_in_window(which, &pick);
+        } else if let Some(put) = self.core.pick_custom_emoji(&draft, &pick) {
+            self.drafts_changed = true;
+            self.gui.own_window(which).composer.apply_pick(&put);
+            self.show_everywhere(&draft);
+        }
         // A click on a row took the focus; writing goes on in the field.
         Task::batch([operation::focus(which.field_id()), self.suggest_in_window(which)])
     }

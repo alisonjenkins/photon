@@ -30,6 +30,7 @@ mod devices;
 mod drafts;
 mod encryption;
 mod identity_reset;
+mod image_packs;
 mod messages;
 mod receipts;
 mod rooms;

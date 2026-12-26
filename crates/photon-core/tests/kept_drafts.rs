@@ -11,6 +11,10 @@ use photon_api::UserId;
 use photon_api::drafts::DraftEdit;
 use photon_api::drafts::DraftsApi;
 use photon_api::drafts::MentionTarget;
+use photon_api::emoji::EmojiApi;
+use photon_api::emoji::EmojiPick;
+use photon_api::emoji::PickedEmoji;
+use photon_api::media::MediaKey;
 use photon_api::kept_drafts::KeptDraftsApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::Session;
@@ -141,6 +145,31 @@ fn a_group_picked_into_a_draft_still_means_its_people_after_a_restart() {
     let (core, _session) = launch(&client);
     let sent = core.outgoing_mentions(&composer(ROOM));
     assert_eq!(sent.first().map(|mention| &mention.target), Some(&group));
+}
+
+#[test]
+fn a_custom_emoji_picked_into_a_draft_is_still_that_picture_after_a_restart() {
+    let client = client();
+    let (core, session) = launch(&client);
+    let emoji = PickedEmoji {
+        picture: MediaKey::new("mxc://example.org/cat"),
+        name: "cat".into(),
+        says: "a cat".into(),
+    };
+    let pick = EmojiPick {
+        start: 0,
+        end: 0,
+        text: ":cat: ".to_owned(),
+        custom: Some(emoji.clone()),
+    };
+    core.pick_custom_emoji(&composer(ROOM), &pick)
+        .expect("it goes in");
+    assert!(keep(&core, &session));
+
+    let (core, _session) = launch(&client);
+    let sent = core.outgoing_mentions(&composer(ROOM));
+    let target = sent.first().map(|mention| &mention.target);
+    assert_eq!(target, Some(&MentionTarget::Emoji(emoji)));
 }
 
 #[test]

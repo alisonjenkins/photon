@@ -36,6 +36,7 @@ mod identity_reset;
 mod friends;
 mod groups;
 mod ignore;
+mod image_packs;
 mod invite;
 mod invite_block;
 mod forum;

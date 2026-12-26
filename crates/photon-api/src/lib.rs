@@ -49,6 +49,7 @@ pub mod ids;
 pub mod breakout;
 pub mod identity_reset;
 pub mod ignore;
+pub mod image_packs;
 pub mod invite;
 pub mod invite_block;
 pub mod join;

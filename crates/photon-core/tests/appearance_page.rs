@@ -86,7 +86,7 @@ fn a_skin_tone_is_used_for_emoji_picked_and_typed_also_at_the_next_start() {
     assert_eq!(typed(&core).as_deref(), Some("👋🏽"));
     let found = core.emoji("wave");
     assert!(found.results.iter().any(|cell| cell.glyph == "👋🏽"));
-    let offered = core.suggest_emoji(":wave", 5).expect("a list");
+    let offered = core.suggest_emoji(&core.composer_draft_id("!a:x", None), ":wave", 5).expect("a list");
     assert_eq!(offered.results.first().map(|found| found.glyph), Some("👋🏽"));
     assert_eq!(typed(&started(&storage)).as_deref(), Some("👋🏽"));
 }

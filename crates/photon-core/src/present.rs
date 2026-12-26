@@ -1043,7 +1043,8 @@ fn span(mention: &Mention, shift: usize) -> Option<MentionSpan> {
         MentionTarget::Room => drafts::MentionTarget::Room,
         // A received message's links to rooms are links in its formatted body.
         // A mention of a group comes in as its people, whom the text does not name.
-        MentionTarget::RoomLink(_) | MentionTarget::Group(_) => return None,
+        // Its emoji are pictures there likewise.
+        MentionTarget::RoomLink(_) | MentionTarget::Group(_) | MentionTarget::Emoji(_) => return None,
     };
     Some(MentionSpan {
         start: mention.start.checked_add(shift)?,

@@ -11,6 +11,7 @@ use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
+use crate::emoji::PickedEmoji;
 use crate::media::{Picture, format_size};
 use crate::observable::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -26,6 +27,8 @@ pub enum MentionTarget {
     /// Without this user, whom their own message does not notify.
     Group(Arc<[UserId]>),
     OtherRoom(RoomId),
+    /// No person: a picture in the text, which notifies nobody.
+    Emoji(PickedEmoji),
 }
 
 /// A mention inside a draft: the bytes `start..end` of the text name `target`.

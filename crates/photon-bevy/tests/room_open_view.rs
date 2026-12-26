@@ -154,6 +154,7 @@ impl photon_core::client_port::DevicesPort for HeldOpens {}
 impl photon_core::client_port::SavedPort for HeldOpens {}
 impl photon_core::client_port::DraftsPort for HeldOpens {}
 impl photon_core::client_port::ServerPagePort for HeldOpens {}
+impl photon_core::client_port::ImagePacksPort for HeldOpens {}
 impl photon_core::client_port::DirectFilesPort for HeldOpens {}
 impl photon_core::client_port::RemindersPort for HeldOpens {}
 impl photon_core::client_port::ScheduledPort for HeldOpens {}

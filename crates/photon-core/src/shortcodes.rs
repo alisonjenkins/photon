@@ -10,11 +10,14 @@
 //!
 //! The text is the user's message, so nothing here logs it.
 
+use std::sync::Arc;
+
 use emojis::Emoji;
 use emojis::SkinTone;
-use photon_api::emoji::{EmojiPick, EmojiSuggestion, EmojiSuggestions, SUGGESTED_EMOJI};
+use photon_api::emoji::{EmojiPick, EmojiSuggestion, EmojiSuggestions, SUGGESTED_EMOJI, Suggested};
 
 use crate::emoji::toned;
+use crate::image_packs::Offered;
 
 /// How many letters after the `:` open the list, so `:)` and `:D` do not.
 const MIN_LETTERS: usize = 2;
@@ -23,9 +26,15 @@ const MIN_LETTERS: usize = 2;
 const MAX_NAME: usize = 64;
 
 /// The emoji offered while `:name` is typed with the caret at byte `caret` of `text`; `None`
-/// when no name is being typed there or nothing matches it. Each is in skin tone `tone`.
+/// when no name is being typed there or nothing matches it. Each is in skin tone `tone`, and
+/// those of `custom` are offered among them.
 #[must_use]
-pub fn suggest(text: &str, caret: usize, tone: SkinTone) -> Option<EmojiSuggestions> {
+pub fn suggest(
+    text: &str,
+    caret: usize,
+    tone: SkinTone,
+    custom: &[Offered],
+) -> Option<EmojiSuggestions> {
     let head = text.get(..caret)?;
     let tail = text.get(caret..)?;
     // Within a word already written, a pick would leave its end behind.
@@ -36,13 +45,25 @@ pub fn suggest(text: &str, caret: usize, tone: SkinTone) -> Option<EmojiSuggesti
     if name.chars().count() < MIN_LETTERS {
         return None;
     }
-    let results = matching(&folded(name), tone);
+    let results = matching(&folded(name), tone, custom);
     (!results.is_empty()).then(|| EmojiSuggestions {
         start,
         end: caret,
         spaced: tail.chars().next().is_some_and(char::is_whitespace),
+        unencrypted: false,
         results: results.into(),
     })
+}
+
+/// Whether a `:`, with or without a name after it, is being typed with the caret at byte
+/// `caret` of `text`.
+#[must_use]
+pub fn is_typing(text: &str, caret: usize) -> bool {
+    let Some(head) = text.get(..caret) else {
+        return false;
+    };
+    let bare = head.strip_suffix(':');
+    bare.is_some_and(|before| starts_word(before) && !in_code(before)) || open_name(head).is_some()
 }
 
 /// The emoji to put over `:name:` when the `:` just typed before byte `caret` of `text` closes
@@ -55,6 +76,7 @@ pub fn finish(text: &str, caret: usize, tone: SkinTone) -> Option<EmojiPick> {
         start,
         end: caret,
         text: toned(emoji, tone).as_str().to_owned(),
+        custom: None,
     })
 }
 
@@ -157,12 +179,21 @@ fn match_of(name: &str, typed: &str) -> Option<Match> {
 
 /// The emoji whose names hold `typed` (folded), best first, at most [`SUGGESTED_EMOJI`], each
 /// under the name that matched best. A shortcode beats a Unicode name that matches as well;
-/// then the shorter name comes first, then Unicode's order.
-fn matching(typed: &str, tone: SkinTone) -> Vec<EmojiSuggestion> {
+/// then the shorter name comes first, then a custom one, then Unicode's order.
+fn matching(typed: &str, tone: SkinTone, custom: &[Offered]) -> Vec<EmojiSuggestion> {
     if typed.is_empty() {
         return Vec::new();
     }
-    let mut found: Vec<_> = emojis::iter()
+    let own = custom.iter().filter_map(|offered| {
+        let compared = folded(&offered.emoji.name);
+        let rank = (match_of(&compared, typed)?, false, compared.len());
+        let shows = Suggested::Custom {
+            emoji: offered.emoji.clone(),
+            pack: Arc::clone(&offered.pack),
+        };
+        Some((rank, offered.emoji.name.to_string(), shows))
+    });
+    let usual = emojis::iter()
         .filter_map(|emoji| {
             emoji
                 .shortcodes()
@@ -173,18 +204,17 @@ fn matching(typed: &str, tone: SkinTone) -> Vec<EmojiSuggestion> {
                     Some((rank, shown))
                 })
                 .min_by_key(|(rank, _)| *rank)
-                .map(|(rank, shortcode)| (rank, shortcode, emoji))
-        })
-        .collect();
-    // Stable, so ties stay in Unicode's order.
+                .map(|(rank, shortcode)| {
+                    (rank, shortcode, Suggested::Glyph(toned(emoji, tone).as_str()))
+                })
+        });
+    let mut found: Vec<_> = own.chain(usual).collect();
+    // Stable, so ties stay in this order.
     found.sort_by_key(|(rank, _, _)| *rank);
     found
         .into_iter()
         .take(SUGGESTED_EMOJI)
-        .map(|(_, shortcode, emoji)| EmojiSuggestion {
-            glyph: toned(emoji, tone).as_str(),
-            shortcode,
-        })
+        .map(|(_, shortcode, shows)| EmojiSuggestion { shows, shortcode })
         .collect()
 }
 

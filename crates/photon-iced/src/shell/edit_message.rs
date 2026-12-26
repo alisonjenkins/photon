@@ -160,8 +160,8 @@ impl<C: PhotonCore> Shell<C> {
     fn follow_writing(&mut self, at: At) -> Task<Message> {
         match at {
             At::Main => {
-                self.suggest_emoji();
-                self.typing()
+                let suggested = self.suggest_emoji();
+                Task::batch([suggested, self.typing()])
             }
             At::Window(which) => self.after_writing(which),
         }

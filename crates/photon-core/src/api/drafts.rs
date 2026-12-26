@@ -117,6 +117,8 @@ impl<P: RoomsPort> DraftsApi for Core<P> {
         let sign = match target {
             MentionTarget::User(_) | MentionTarget::Room | MentionTarget::Group(_) => '@',
             MentionTarget::OtherRoom(_) => '#',
+            // The list of names offers none.
+            MentionTarget::Emoji(_) => return None,
         };
         let typed = format!("{sign}{}", query.text);
         if self.drafts.get(id).text.get(query.start..query.end) != Some(typed.as_str()) {

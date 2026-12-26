@@ -961,6 +961,13 @@ pub fn outgoing_text(room: String, message: OutgoingMessage) -> OutgoingText {
                     MentionTarget::Group(members) => ClientMentionTarget::Group(
                         members.iter().map(ToString::to_string).collect(),
                     ),
+                    MentionTarget::Emoji(emoji) => {
+                        ClientMentionTarget::Emoji(photon_client::CustomEmoji {
+                            address: emoji.picture.as_str().to_owned(),
+                            name: emoji.name.to_string(),
+                            says: emoji.says.to_string(),
+                        })
+                    }
                     // The client finds a better way in when it knows the room.
                     MentionTarget::OtherRoom(room) => {
                         let via = server_of(room.as_str()).map(ToOwned::to_owned);

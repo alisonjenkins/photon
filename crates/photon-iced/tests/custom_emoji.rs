@@ -9,11 +9,18 @@ use std::sync::Arc;
 
 use iced::advanced::widget::Operation as _;
 use iced::advanced::widget::operation;
+use iced::widget::text_editor::Action;
+use iced::widget::text_editor::Edit;
 use iced_test::simulator;
+use photon_api::DraftId;
+use photon_api::RoomId;
+use photon_api::drafts::DraftsApi as _;
 use photon_client::ItemBody;
+use photon_client::MentionTarget;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
 use photon_core::client_port::FakePort;
+use photon_iced::composer::ComposerMsg;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
 use photon_iced::timeline::TimelineMsg;
@@ -67,6 +74,45 @@ fn asked(port: &FakePort) -> usize {
         .iter()
         .filter(|name| **name == "fetch_media")
         .count()
+}
+
+#[test]
+fn one_of_a_pack_is_offered_with_its_picture_and_sent_when_picked() {
+    let pack = format!(
+        r#"{{"images":{{"party_cat":{{"url":"{CAT}"}}}},"pack":{{"display_name":"Pets"}}}}"#
+    );
+    let mut secret = room(GENERAL, "General");
+    secret.encrypted = true;
+    let client = client()
+        ;
+    client.set_media(CAT, png(32));
+    let client = client
+        .with_room(secret, Vec::new())
+        .with_image_pack(GENERAL, "", &pack);
+    let (mut shell, port) = shell_with_port(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::OpenRoom(RoomId::new(GENERAL)));
+    for c in ":party".chars() {
+        let typed = Action::Edit(Edit::Insert(c));
+        send(&mut shell, Message::Composer(ComposerMsg::Edit(typed)));
+    }
+    assert!(support::shows(&shell, ":party_cat:"));
+    assert!(support::shows(&shell, "Pets"));
+    let note = "The pictures of custom emoji are not encrypted.";
+    assert!(support::shows(&shell, note));
+    assert_eq!(asked(&port), 1);
+    click(&mut shell, ":party_cat:");
+    let draft = DraftId::Composer(RoomId::new(GENERAL));
+    assert_eq!(&*shell.core().draft(&draft).text, ":party_cat: ");
+    send(&mut shell, Message::Composer(ComposerMsg::Send));
+    let sent = port.sent_messages();
+    let message = sent.first().expect("it was sent");
+    assert_eq!(message.body, ":party_cat:");
+    let target = message.mentions.first().map(|mention| &mention.target);
+    assert!(
+        matches!(target, Some(MentionTarget::Emoji(emoji)) if emoji.address == CAT),
+        "{target:?}"
+    );
 }
 
 fn open_menu(shell: &mut Shell<FakeCore>) {

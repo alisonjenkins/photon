@@ -57,6 +57,9 @@ pub struct Arrangement {
     pub rail_hidden: bool,
 }
 
+/// How many spaces over a room its emoji are taken from.
+const MOST_SPACES: usize = 5;
+
 #[derive(Debug, Default)]
 struct State {
     rooms: Vec<RoomSummary>,
@@ -155,6 +158,46 @@ impl RoomsShared {
                 )
             })
             .collect()
+    }
+
+    /// Whether the account is in `room`.
+    pub fn is_joined(&self, room: &str) -> bool {
+        self.lock().rooms.iter().any(|summary| {
+            summary.room_id == room && summary.membership == PortMembership::Joined
+        })
+    }
+
+    /// Whether `room` is encrypted, as far as is known.
+    pub fn is_encrypted(&self, room: &str) -> bool {
+        self.lock()
+            .rooms
+            .iter()
+            .any(|summary| summary.room_id == room && summary.encrypted)
+    }
+
+    /// `room`, the joined spaces it is in, and those they are in: the nearest first, each once,
+    /// and at most [`MOST_SPACES`] of them.
+    pub fn with_spaces_over(&self, room: &RoomId) -> Vec<RoomId> {
+        let state = self.lock();
+        let mut found = vec![room.clone()];
+        let mut at = 0_usize;
+        while let Some(inner) = found.get(at).cloned() {
+            at = at.saturating_add(1);
+            for space in &state.rooms {
+                let PortKind::Space { children } = &space.kind else {
+                    continue;
+                };
+                if found.len() <= MOST_SPACES
+                    && space.membership == PortMembership::Joined
+                    && children.iter().any(|child| child == inner.as_str())
+                    && !found.iter().any(|known| known.as_str() == space.room_id)
+                {
+                    found.push(RoomId::new(space.room_id.as_str()));
+                }
+            }
+        }
+        drop(state);
+        found
     }
 
     /// Whether `room` is a direct chat.

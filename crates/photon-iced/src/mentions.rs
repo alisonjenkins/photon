@@ -207,6 +207,8 @@ fn row_content(candidate: &MentionCandidate) -> Element<'_, MentionMsg> {
                 .spacing(8)
                 .boxed()
         }
+        // The list of emoji offers these.
+        MentionTarget::Emoji(_) => text(candidate.name.as_ref()).boxed(),
         MentionTarget::OtherRoom(room) => row![
             disc(room.as_str(), &candidate.name),
             text(candidate.name.as_ref()),

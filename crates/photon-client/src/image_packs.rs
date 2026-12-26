@@ -144,7 +144,11 @@ fn packs_of(room: &RoomId, state: &[Raw<AnySyncStateEvent>]) -> Vec<RawPack> {
             .collect()
     };
     let named = read(PACK);
-    let packs = if named.is_empty() { read(OLD_PACK) } else { named };
+    let packs = if named.is_empty() {
+        read(OLD_PACK)
+    } else {
+        named
+    };
     packs
         .into_iter()
         .map(|(key, content)| RawPack {

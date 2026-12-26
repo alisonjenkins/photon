@@ -15,7 +15,9 @@ use photon_api::UserId;
 use photon_api::drafts::MentionCandidate;
 use photon_api::drafts::MentionTarget;
 use photon_api::drafts::ReplyVm;
+use photon_api::emoji::PickedEmoji;
 use photon_api::kept_drafts::DraftedRooms;
+use photon_api::media::MediaKey;
 use photon_api::timeline::OutgoingMessage;
 use serde::Deserialize;
 use serde::Serialize;
@@ -66,7 +68,27 @@ struct KeptPerson {
     /// The people of the group it means.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     group: Option<Vec<String>>,
+    /// The custom emoji it stands for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    emoji: Option<KeptEmoji>,
     name: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct KeptEmoji {
+    picture: String,
+    name: String,
+    says: String,
+}
+
+impl KeptEmoji {
+    fn picked(&self) -> PickedEmoji {
+        PickedEmoji {
+            picture: MediaKey::new(self.picture.as_str()),
+            name: self.name.as_str().into(),
+            says: self.says.as_str().into(),
+        }
+    }
 }
 
 impl KeptDraft {
@@ -93,6 +115,7 @@ impl KeptDraft {
             people: people
                 .into_iter()
                 .map(|person| {
+                    let mut emoji = None;
                     let (user, other, group) = match person.target {
                         MentionTarget::User(user) => (Some(user.to_string()), None, None),
                         MentionTarget::Room => (None, None, None),
@@ -101,11 +124,21 @@ impl KeptDraft {
                             (None, None, Some(members))
                         }
                         MentionTarget::OtherRoom(other) => (None, Some(other.to_string()), None),
+                        MentionTarget::Emoji(picked) => {
+                            emoji = Some(KeptEmoji {
+                                picture: picked.picture.as_str().to_owned(),
+                                name: picked.name.to_string(),
+                                says: picked.says.to_string(),
+                            });
+                            // An older Photon takes this for a group of nobody.
+                            (None, None, Some(Vec::new()))
+                        }
                     };
                     KeptPerson {
                         user,
                         other,
                         group,
+                        emoji,
                         name: person.name.to_string(),
                     }
                 })
@@ -144,6 +177,7 @@ impl KeptDraft {
             .iter()
             .map(|person| MentionCandidate {
                 target: match (&person.user, &person.other, &person.group) {
+                    _ if let Some(emoji) = &person.emoji => MentionTarget::Emoji(emoji.picked()),
                     (Some(user), _, _) => MentionTarget::User(UserId::new(user.as_str())),
                     (None, Some(other), _) => MentionTarget::OtherRoom(RoomId::new(other.as_str())),
                     (None, None, Some(members)) => MentionTarget::Group(

@@ -55,6 +55,11 @@ impl HiddenEmoji {
         self.pictures.drain(..over);
     }
 
+    /// Whether `picture` is hidden.
+    pub fn has(&self, picture: &MediaKey) -> bool {
+        self.pictures.iter().any(|kept| kept == picture.as_str())
+    }
+
     /// How many are hidden.
     pub const fn len(&self) -> usize {
         self.pictures.len()

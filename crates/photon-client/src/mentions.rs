@@ -657,7 +657,7 @@ mod tests {
     use matrix_sdk::ruma::{OwnedUserId, owned_user_id};
 
     use super::{
-        Mention, MentionTarget, MessageStyle, incoming_mentions, kept_mentions, shown_body,
+        CustomEmoji, Mention, MentionTarget, MessageStyle, incoming_mentions, kept_mentions, shown_body,
         styled_content,
     };
 
@@ -711,6 +711,50 @@ mod tests {
         let html = sent["formatted_body"].as_str().unwrap();
         assert!(html.contains("<em>psst</em>"), "{html}");
         assert!(html.contains(BOB_LINK), "{html}");
+    }
+
+    fn cat(body: &str, address: &str) -> Mention {
+        let start = body.find(":cat:").unwrap();
+        Mention {
+            target: MentionTarget::Emoji(CustomEmoji {
+                address: address.to_owned(),
+                name: "cat".to_owned(),
+                says: "a \"cat\" <3".to_owned(),
+            }),
+            start,
+            end: start + 5,
+        }
+    }
+
+    #[test]
+    fn a_custom_emoji_goes_out_as_a_picture_and_its_name() {
+        let body = "**hi** :cat:";
+        let content = super::mention_content(body, &[cat(body, "mxc://x.org/cat")]);
+        assert_eq!(content.mentions.unwrap().user_ids.len(), 0);
+        let sent = serde_json::to_value(content.msgtype).unwrap();
+        assert_eq!(sent["body"], body);
+        let html = sent["formatted_body"].as_str().unwrap();
+        assert!(html.contains("<strong>hi</strong>"), "{html}");
+        let picture = "<img data-mx-emoticon src=\"mxc://x.org/cat\" \
+                       alt=\"a &quot;cat&quot; &lt;3\" title=\"cat\" height=\"32\" />";
+        assert!(html.contains(picture), "{html}");
+    }
+
+    #[test]
+    fn a_picture_from_the_web_is_not_sent_as_an_emoji() {
+        let content = super::mention_content(":cat:", &[cat(":cat:", "https://x.org/cat")]);
+        let sent = serde_json::to_value(content.msgtype).unwrap();
+        assert!(!sent.to_string().contains("x.org"), "{sent}");
+    }
+
+    #[test]
+    fn an_edit_keeps_the_custom_emoji_still_named() {
+        let html = "<img data-mx-emoticon src=\"mxc://x.org/cat\" alt=\"a &quot;cat&quot; &lt;3\" \
+                    title=\":cat:\"><img data-mx-emoticon src=\"mxc://x.org/dog\" title=\"dog\">\
+                    <img src=\"mxc://x.org/no\" title=\"no\">";
+        let body = "a :cat: no more dog :no:";
+        let kept = super::with_kept_emoji(body, html, Vec::new());
+        assert_eq!(kept, [cat(body, "mxc://x.org/cat")]);
     }
 
     #[test]

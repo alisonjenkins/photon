@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy::prelude::*;
 use photon_client::{MentionTarget as ClientMentionTarget, TimelineItem};
+use photon_api::emoji::PickedEmoji;
+use photon_api::media::MediaKey;
 
 use crate::client_port::{ClientPort, ClientPortError, OpenedRoom};
 use crate::runtime::{AsyncBridge, Reply};
@@ -784,6 +786,11 @@ fn outgoing_message(core: &AppCore, request: &SendMessageRequested) -> Option<Ou
                 ClientMentionTarget::Group(members) => Some(MentionTarget::Group(
                     members.iter().map(|id| UserId::new(id.as_str())).collect(),
                 )),
+                ClientMentionTarget::Emoji(emoji) => Some(MentionTarget::Emoji(PickedEmoji {
+                    picture: MediaKey::new(emoji.address.as_str()),
+                    name: emoji.name.as_str().into(),
+                    says: emoji.says.as_str().into(),
+                })),
                 ClientMentionTarget::RoomLink(href) => match links::classify(href) {
                     Some(LinkTarget::Room {
                         room: RoomRef::Id(room),

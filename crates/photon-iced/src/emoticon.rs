@@ -52,7 +52,7 @@ use crate::shell::Message;
 use crate::timeline::TimelineMsg;
 
 /// How high a picture is, in the size of the text around it: it fits the line as it is.
-const HEIGHT: f32 = 1.25;
+pub const HEIGHT: f32 = 1.25;
 /// The widest one, in its height. A wider one is drawn lower.
 const WIDEST: f32 = 3.0;
 /// The size of an emoji's words under its picture.
@@ -257,14 +257,26 @@ fn drawn<'a>(
     source: Source<'_>,
     size: f32,
 ) -> Option<(Element<'a, Message>, Size)> {
+    let (picture, room) = picture(&emoticon.picture, source, size, WIDEST)?;
+    Some((tip(picture, emoticon.name.to_string()), room))
+}
+
+/// The emoji `key` as large as in words of `size`, at most `widest` times as wide as high, and
+/// the room it takes. `None` while it is not there.
+pub fn picture<'a, Message: 'a>(
+    key: &MediaKey,
+    source: Source<'_>,
+    size: f32,
+    widest: f32,
+) -> Option<(Element<'a, Message>, Size)> {
     let (picture, room): (Element<'a, Message>, _) =
-        match source.pictures.get(&emoticon.picture, PictureSize::Emoticon)? {
+        match source.pictures.get(key, PictureSize::Emoticon)? {
             Shown::Ready {
                 handle,
                 width,
                 height,
             } => {
-                let room = fitted(*width, *height, size)?;
+                let room = fitted(*width, *height, size, widest)?;
                 let picture = image(handle.clone()).width(room.width).height(room.height);
                 (picture.boxed(), room)
             }
@@ -273,20 +285,20 @@ fn drawn<'a>(
                 width,
                 height,
             } => {
-                let room = fitted(*width, *height, size)?;
+                let room = fitted(*width, *height, size, widest)?;
                 (playing(frames.clone(), room).by(source.clock).boxed(), room)
             }
             Shown::Loading | Shown::Failed(_) => return None,
         };
-    Some((tip(picture, emoticon.name.to_string()), room))
+    Some((picture, room))
 }
 
 /// A picture of `width` by `height` in words of `size`, in its own shape.
-fn fitted(width: u32, height: u32, size: f32) -> Option<Size> {
+fn fitted(width: u32, height: u32, size: f32, widest: f32) -> Option<Size> {
     let width = f32::from(u16::try_from(width).ok().filter(|width| *width > 0)?);
     let height = f32::from(u16::try_from(height).ok().filter(|height| *height > 0)?);
     let highest = size * HEIGHT;
-    let scale = (highest / height).min(highest * WIDEST / width);
+    let scale = (highest / height).min(highest * widest / width);
     Some(Size::new(width * scale, height * scale))
 }
 
@@ -518,13 +530,13 @@ mod tests {
 
     #[test]
     fn a_picture_fits_the_line_in_its_own_shape() {
-        let square = fitted(64, 64, 16.0).expect("it has a size");
+        let square = fitted(64, 64, 16.0, WIDEST).expect("it has a size");
         assert_eq!(square, Size::new(20.0, 20.0));
-        let tall = fitted(32, 64, 16.0).expect("it has a size");
+        let tall = fitted(32, 64, 16.0, WIDEST).expect("it has a size");
         assert_eq!(tall, Size::new(10.0, 20.0));
-        let banner = fitted(64, 8, 16.0).expect("it has a size");
+        let banner = fitted(64, 8, 16.0, WIDEST).expect("it has a size");
         assert_eq!(banner, Size::new(60.0, 7.5));
-        assert_eq!(fitted(0, 64, 16.0), None);
+        assert_eq!(fitted(0, 64, 16.0, WIDEST), None);
     }
 
     #[test]

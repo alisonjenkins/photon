@@ -4,13 +4,16 @@
 use iced::Task;
 use iced::widget::text_editor::Action;
 use iced::widget::text_editor::Edit;
+use photon_api::DraftId;
 use photon_api::PhotonCore;
 use photon_api::emoji::EmojiPick;
 
+use super::Held;
 use super::Message;
 use super::Shell;
 use crate::composer;
 use crate::emoji_suggestions::EmojiSuggestionMsg;
+use crate::thread_window::OwnWindow;
 
 /// `action` types the `:` that may close a name. A pasted one does not, so pasted text stays as
 /// it was written.
@@ -30,13 +33,47 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// The composer's text or caret changed: offer the emoji the name typed there matches.
-    pub(super) fn suggest_emoji(&mut self) {
+    pub(super) fn suggest_emoji(&mut self) -> Task<Message> {
         let composer = self.gui.composer_area();
         let Some(draft) = composer.draft().cloned() else {
-            return;
+            return Task::none();
         };
-        let list = self.core.suggest_emoji(&composer.text(), composer.caret());
+        let (text, caret) = (composer.text(), composer.caret());
+        let list = self.core.suggest_emoji(&draft, &text, caret);
         self.gui.emoji_suggestions.show(&draft, list);
+        Task::batch([
+            self.read_image_packs(&draft, &text, caret),
+            self.load_pictures(),
+        ])
+    }
+
+    /// Read the custom emoji that can be used in `draft`, if a name of one may be starting.
+    pub(super) fn read_image_packs(&self, draft: &DraftId, text: &str, caret: usize) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        let read = self.core.read_image_packs(session, draft, text, caret);
+        let draft = draft.clone();
+        read.map_or_else(Task::none, |read| {
+            Task::perform(read, move |()| Message::ImagePacksRead(draft.clone()))
+        })
+    }
+
+    /// The custom emoji for `draft` were read: offer them wherever it is being written.
+    pub(super) fn image_packs_read(&mut self, draft: &DraftId) -> Task<Message> {
+        let main = if self.gui.composer_area().draft() == Some(draft) {
+            self.suggest_emoji()
+        } else {
+            Task::none()
+        };
+        let windows = [OwnWindow::Room, OwnWindow::Thread].map(|which| {
+            if self.gui.own_window_ref(which).composer.draft() == Some(draft) {
+                self.suggest_in_window(which)
+            } else {
+                Task::none()
+            }
+        });
+        Task::batch([main, Task::batch(windows)])
     }
 
     /// Act on the list, and put any pick in the draft it was made for.
@@ -49,7 +86,12 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         }
         tracing::info!("emoji picked from the list");
-        self.put_emoji(&pick);
+        if pick.custom.is_none() {
+            self.put_emoji(&pick);
+        } else if let Some(put) = self.core.pick_custom_emoji(&draft, &pick) {
+            self.drafts_changed = true;
+            self.gui.composer_area().apply_pick(&put);
+        }
         let caret = self.gui.composer_area().caret();
         Task::batch([
             // A click on a row took the focus; writing goes on in the field.

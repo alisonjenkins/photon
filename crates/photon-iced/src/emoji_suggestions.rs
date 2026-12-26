@@ -9,14 +9,22 @@ use iced::Element;
 use iced::Length;
 use iced::Widget as _;
 use iced::widget::column;
+use iced::widget::container;
 use iced::widget::row;
 use iced::widget::text;
 use photon_api::DraftId;
 use photon_api::emoji::EmojiPick;
 use photon_api::emoji::EmojiSuggestion;
 use photon_api::emoji::EmojiSuggestions;
+use photon_api::emoji::Suggested;
+use photon_api::media::PictureSize;
+use photon_text::tr;
 
+use crate::emoticon;
+use crate::emoticon::Source;
 use crate::focusable_button::focusable_button;
+use crate::look;
+use crate::media::Wanted;
 use crate::mentions::row_style;
 
 /// The width of the emoji's column, so the names line up.
@@ -120,9 +128,24 @@ impl EmojiSuggester {
             .map(|(index, found)| (found, index == self.selected))
     }
 
-    /// The open list, one row per emoji: the emoji and its `:name:`. Nothing while it is shut.
+    /// The pictures of the custom emoji offered.
+    pub fn wanted_pictures(&self) -> impl Iterator<Item = Wanted> + '_ {
+        self.rows().filter_map(|(found, _)| match &found.shows {
+            Suggested::Glyph(_) => None,
+            Suggested::Custom { emoji, .. } => {
+                Some((emoji.picture.clone(), PictureSize::Emoticon))
+            }
+        })
+    }
+
+    /// The open list, one row per emoji: the emoji, its `:name:`, and the pack a custom one is
+    /// from. Nothing while it is shut.
     #[must_use]
-    pub fn view(&self, draft: Option<&DraftId>) -> Option<Element<'_, EmojiSuggestionMsg>> {
+    pub fn view(
+        &self,
+        draft: Option<&DraftId>,
+        source: Source<'_>,
+    ) -> Option<Element<'_, EmojiSuggestionMsg>> {
         if !self.is_open(draft) {
             return None;
         }
@@ -131,17 +154,44 @@ impl EmojiSuggester {
             .enumerate()
             .map(|(index, (found, highlighted))| {
                 focusable_button(
-                    row![
-                        text(found.glyph).width(GLYPH_WIDTH),
-                        text(format!(":{}:", found.shortcode))
-                    ]
-                    .spacing(8),
+                    offered(found, source),
                     EmojiSuggestionMsg::Pick(index),
                 )
                 .style(row_style(highlighted))
                 .width(Length::Fill)
                 .boxed()
             });
-        Some(column(rows).spacing(2).boxed())
+        let unencrypted = self.list.as_ref().is_some_and(|(_, list)| list.unencrypted);
+        let note = unencrypted.then(|| {
+            text(tr!("The pictures of custom emoji are not encrypted."))
+                .size(12)
+                .style(look::quiet_text)
+        });
+        Some(column(rows).extend(note.map(iced::Widget::boxed)).spacing(2).boxed())
+    }
+}
+
+/// What a row says of `found`.
+fn offered<'a>(
+    found: &'a EmojiSuggestion,
+    source: Source<'_>,
+) -> Element<'a, EmojiSuggestionMsg> {
+    let name = text(format!(":{}:", found.shortcode));
+    match &found.shows {
+        Suggested::Glyph(glyph) => row![text(*glyph).width(GLYPH_WIDTH), name]
+            .spacing(8)
+            .boxed(),
+        Suggested::Custom { emoji, pack } => {
+            let size = GLYPH_WIDTH / emoticon::HEIGHT;
+            let picture = emoticon::picture(&emoji.picture, source, size, 1.0);
+            let place = container(column![].extend(picture.map(|(picture, _)| picture)))
+                .width(GLYPH_WIDTH)
+                .height(GLYPH_WIDTH);
+            let pack = text(pack.as_ref()).size(12).style(look::quiet_text);
+            row![place, name, pack]
+                .align_y(iced::Center)
+                .spacing(8)
+                .boxed()
+        }
     }
 }
