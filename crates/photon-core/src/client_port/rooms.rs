@@ -24,6 +24,7 @@ use photon_client::Timeout;
 use photon_client::Moderation;
 use photon_client::Reacted;
 use photon_client::Removed;
+use photon_client::UnreadThreads;
 use photon_client::RoomAddresses;
 use photon_client::RoomDetails;
 use photon_client::RoomEdit;
@@ -484,6 +485,23 @@ pub trait RoomsPort {
     /// muted. `None` when nothing waits. Never blocks.
     fn poll_reacted(&self) -> Option<Reacted> {
         None
+    }
+
+    /// The threads with replies this account has not read, of those it took part in, when they
+    /// changed since the last call. Never blocks.
+    fn poll_unread_threads(&self) -> Option<UnreadThreads> {
+        None
+    }
+
+    /// Mark the threads of `room_id` that [`Self::poll_unread_threads`] names read. With
+    /// `private`, nobody else is told.
+    fn mark_threads_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (room_id, private);
+        Box::pin(std::future::ready(Ok(())))
     }
 
     /// The next room someone else removed the account from. `None` when nothing waits. Never
@@ -1056,6 +1074,18 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn poll_reacted(&self) -> Option<Reacted> {
         (**self).poll_reacted()
+    }
+
+    fn poll_unread_threads(&self) -> Option<UnreadThreads> {
+        (**self).poll_unread_threads()
+    }
+
+    fn mark_threads_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).mark_threads_read(room_id, private)
     }
 
     fn poll_removed(&self) -> Option<Removed> {

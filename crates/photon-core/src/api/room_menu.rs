@@ -31,7 +31,21 @@ use photon_client::RoomTag as PortTag;
 use std::sync::Arc;
 use tracing::Instrument;
 
-/// Mark `room` read to its end with no menu open. One that fails leaves it unread in the list.
+/// Mark `room` and its threads read. What is asked for goes out once this is awaited.
+pub(super) fn read_all<P: RoomsPort>(
+    port: &P,
+    room: String,
+    private: bool,
+) -> BoxFuture<Result<(), ClientPortError>> {
+    let threads = port.mark_threads_read(room.clone(), private);
+    let marking = port.mark_room_read(room, private);
+    Box::pin(async move {
+        marking.await?;
+        threads.await
+    })
+}
+
+/// Mark `room` read to its end with no menu open; its threads stay as they are. One that fails leaves it unread in the list.
 pub(super) async fn read_to_end<P: RoomsPort>(
     port: P,
     rooms: &RoomsShared,
@@ -263,7 +277,7 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> RoomMenuApi for Core<P> {
         let private = !self.read_receipts_shown();
         self.mark_room(
             "Marking the room read",
-            |port, room| port.mark_room_read(room, private),
+            |port, room| read_all(port, room, private),
             |marks| marks.unread = false,
             true,
         )

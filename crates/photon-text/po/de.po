@@ -3701,6 +3701,11 @@ msgstr "✓ An dem Tag, an dem ich zurück bin"
 
 # ---- Texts about a number ----
 
+msgid "Threads (1 unread)"
+msgid_plural "Threads ({n} unread)"
+msgstr[0] "Threads (1 ungelesen)"
+msgstr[1] "Threads ({n} ungelesen)"
+
 msgid "1 vote"
 msgid_plural "{n} votes"
 msgstr[0] "1 Stimme"

@@ -55,9 +55,10 @@ impl ThreadsPort for WebClientPort {
         &self,
         room_id: String,
         root: String,
+        private: bool,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Marking a thread read", move |port| {
-            port.mark_thread_read(room_id, root)
+            port.mark_thread_read(room_id, root, private)
         })
     }
 

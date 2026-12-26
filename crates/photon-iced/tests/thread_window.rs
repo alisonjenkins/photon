@@ -10,6 +10,7 @@ use iced::widget::text_editor::Edit;
 use iced::window;
 use iced_test::simulator;
 use photon_api::drafts::DraftsApi;
+use photon_api::rooms::RoomsApi;
 use photon_client::ItemBody;
 use photon_client::RoomMember;
 use photon_core::FakeCore;
@@ -291,4 +292,59 @@ fn typing_a_name_in_the_main_window_closes_the_list_in_the_other() {
 
     assert!(shows(&shell, "@alan:example.org"));
     assert!(!window_shows(&shell, id, "@alan:example.org"));
+}
+
+/// Someone answers in the thread, which marks the room.
+fn a_new_reply(shell: &mut Shell<FakeCore>) {
+    let port = shell.core().port();
+    port.deliver_reply(GENERAL, "$m1", message_from_bob("m3", "or sunday"));
+    port.mark_thread_unread(GENERAL, "$m1");
+    send(shell, Message::CoreChanged);
+}
+
+/// How many threads of General the list says have unread replies.
+fn unread_threads(shell: &mut Shell<FakeCore>) -> u32 {
+    send(shell, Message::CoreChanged);
+    let rows = shell.core().room_list().snapshot();
+    let row = rows.iter().find(|row| row.id.as_str() == GENERAL);
+    row.expect("the room is listed").unread_threads
+}
+
+#[test]
+fn a_new_reply_shows_on_the_threads_button_until_the_thread_is_opened() {
+    let mut shell = in_a_thread();
+    click(&mut shell, CLOSE_THREAD);
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "Threads"));
+
+    a_new_reply(&mut shell);
+    assert!(shows(&shell, "Threads (1 unread)"));
+
+    click(&mut shell, "1 reply");
+    click(&mut shell, CLOSE_THREAD);
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "Threads"));
+}
+
+#[test]
+fn the_open_thread_is_read_only_while_the_window_has_the_focus() {
+    let mut shell = in_a_thread();
+    send(&mut shell, Message::WindowFocused(false));
+    a_new_reply(&mut shell);
+    assert_eq!(unread_threads(&mut shell), 1);
+
+    send(&mut shell, Message::WindowFocused(true));
+
+    assert_eq!(unread_threads(&mut shell), 0);
+}
+
+#[test]
+fn the_thread_is_read_in_its_window_while_that_has_the_focus() {
+    let (mut shell, _) = moved();
+    a_new_reply(&mut shell);
+    assert_eq!(unread_threads(&mut shell), 1, "read without the focus");
+
+    send(&mut shell, Message::ThreadWindowFocused(true));
+
+    assert_eq!(unread_threads(&mut shell), 0);
 }

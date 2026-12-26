@@ -140,15 +140,15 @@ async fn thread(room: &Room, encrypted: bool, first: TimelineEvent) -> Option<Ro
 }
 
 /// The newest reply of a thread.
-struct Newest {
-    own: bool,
-    id: Option<String>,
-    at: Option<MilliSecondsSinceUnixEpoch>,
+pub struct Newest {
+    pub own: bool,
+    pub id: Option<String>,
+    pub at: Option<MilliSecondsSinceUnixEpoch>,
 }
 
 impl Newest {
     /// Whether none of `read`, each the message read up to and when, covers it.
-    fn is_unread(&self, read: &[(String, Option<MilliSecondsSinceUnixEpoch>)]) -> bool {
+    pub fn is_unread(&self, read: &[(String, Option<MilliSecondsSinceUnixEpoch>)]) -> bool {
         let covers = |(event, at): &(String, Option<MilliSecondsSinceUnixEpoch>)| {
             self.id.as_ref() == Some(event) || (at.is_some() && *at >= self.at)
         };
@@ -157,7 +157,7 @@ impl Newest {
 }
 
 /// Where this account read the thread of `thread_root` up to, by its public and its private receipt.
-async fn last_read(
+pub async fn last_read(
     room: &Room,
     thread_root: &EventId,
 ) -> Vec<(String, Option<MilliSecondsSinceUnixEpoch>)> {
@@ -213,7 +213,7 @@ async fn message(
 }
 
 /// Whether the homeserver says that this account answered in the thread of `root`.
-fn took_part(root: &TimelineEvent) -> bool {
+pub fn took_part(root: &TimelineEvent) -> bool {
     #[derive(Deserialize)]
     struct Unsigned {
         #[serde(rename = "m.relations")]

@@ -81,13 +81,15 @@ pub trait ThreadsPort: MessagesPort {
         })
     }
 
-    /// Mark the open thread, at `root` in the room `room_id`, read up to its newest reply.
+    /// Mark the open or the kept thread, at `root` in the room `room_id`, read up to its newest
+    /// reply. With `private`, nobody else is told.
     fn mark_thread_read(
         &self,
         room_id: String,
         root: String,
+        private: bool,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        drop((room_id, root));
+        let _ = (room_id, root, private);
         Box::pin(async {
             Err(ClientPortError::Unsupported {
                 operation: "Marking a thread read",
@@ -193,8 +195,9 @@ impl<T: ThreadsPort + ?Sized> ThreadsPort for std::sync::Arc<T> {
         &self,
         room_id: String,
         root: String,
+        private: bool,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
-        (**self).mark_thread_read(room_id, root)
+        (**self).mark_thread_read(room_id, root, private)
     }
 
     fn close_thread(&self) {

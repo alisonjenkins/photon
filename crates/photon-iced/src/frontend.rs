@@ -164,6 +164,8 @@ pub struct IcedFrontend {
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
+    /// The custom emoji of the messages that came into view, in any window.
+    pub(crate) near_emoji: emoticon::Near,
     /// The sign-ins to the account that the user has not said are theirs.
     pub(crate) new_sessions: std::sync::Arc<[photon_api::new_sessions::NewSession]>,
     pub(crate) notifications: NoticesArea,
@@ -172,8 +174,6 @@ pub struct IcedFrontend {
     pub(crate) panels: PanelsArea,
     /// The card of past calls.
     pub(crate) past_calls: PastCallsArea,
-    /// The custom emoji of the messages that came into view, in any window.
-    pub(crate) near_emoji: emoticon::Near,
     /// The pictures the timeline and the viewer show.
     pub(crate) picture_edit: PictureEditArea,
     pub(crate) pictures: Pictures,
@@ -271,6 +271,7 @@ impl IcedFrontend {
             link_warning: LinkWarning::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
+            near_emoji: emoticon::Near::default(),
             new_sessions: std::sync::Arc::default(),
             notifications: NoticesArea,
             open_room: None,
@@ -278,7 +279,6 @@ impl IcedFrontend {
             picture_edit: PictureEditArea::default(),
             planned_calls: PlannedCallsArea::default(),
             polls: PollsArea::default(),
-            near_emoji: emoticon::Near::default(),
             pictures: Pictures::default(),
             profile: ProfileArea::default(),
             rail: RailArea::default(),

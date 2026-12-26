@@ -26,7 +26,6 @@ use crate::spoken;
 use crate::spoken::ReaderAsks;
 use crate::spoken::SpokenMsg;
 use crate::spoken::WindowMark;
-use crate::thread_window::OwnWindow;
 
 /// The way to the screen reader, and what it was told.
 #[derive(Default)]
@@ -75,9 +74,6 @@ impl<C: PhotonCore> Shell<C> {
         match message {
             SpokenMsg::Read(screen) => self.screen_read(screen),
             SpokenMsg::Window(id, focused) => {
-                if self.gui.own_window_of(id) == Some(OwnWindow::Thread) {
-                    self.gui.thread_window.focused = focused;
-                }
                 if let Some(way) = &self.reader.way {
                     way.window_focused(self.window_named(id), focused);
                 }

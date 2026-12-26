@@ -20,6 +20,13 @@ pub trait ThreadWindowApi: Sized {
     /// False, and nothing changed, while no thread is open or its messages have not come.
     fn keep_thread(&self) -> bool;
 
+    /// The user sees the open thread: mark it read up to its newest message. `None` when that
+    /// was done already, or no thread is open. The GUI runs the future.
+    fn mark_thread_read(&self) -> Option<BoxFuture<()>>;
+
+    /// As [`Self::mark_thread_read`], for the kept thread.
+    fn mark_kept_thread_read(&self) -> Option<BoxFuture<()>>;
+
     /// Stop keeping it.
     fn let_go_of_thread(&self);
 

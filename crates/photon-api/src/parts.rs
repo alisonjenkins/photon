@@ -207,6 +207,8 @@ impl RoomRow {
             kind,
             unread,
             mentions,
+            // The unread dot says it; the room itself says how many.
+            unread_threads: _,
             tag,
             // Only the menu says it; the row looks the same.
             archived: _,

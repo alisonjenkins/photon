@@ -28,6 +28,7 @@ use photon_client::RoomEdit;
 use photon_client::RoomFilesPart;
 use photon_client::RoomMember;
 use photon_client::RoomPage;
+use photon_client::UnreadThreads;
 use photon_core::client_port::{OpenedAt, ProfilesPort, RoomsPort};
 
 impl RoomsPort for WebClientPort {
@@ -37,6 +38,20 @@ impl RoomsPort for WebClientPort {
 
     fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>> {
         self.next(|inbox| &inbox.rooms)
+    }
+
+    fn poll_unread_threads(&self) -> Option<UnreadThreads> {
+        self.next(|inbox| &inbox.unread_threads)
+    }
+
+    fn mark_threads_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Marking the room's threads read", move |port| {
+            port.mark_threads_read(room_id, private)
+        })
     }
 
     fn room_members(

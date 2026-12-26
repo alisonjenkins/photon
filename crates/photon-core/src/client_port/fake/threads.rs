@@ -111,7 +111,16 @@ impl ThreadsPort for FakePort {
         &self,
         room_id: String,
         root: String,
+        private: bool,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request(if private {
+            "mark_thread_read privately"
+        } else {
+            "mark_thread_read"
+        });
+        self.edit_unread_threads(|threads| {
+            threads.get_mut(&room_id).is_some_and(|roots| roots.remove(&root))
+        });
         let client = self.client.clone();
         Box::pin(async move {
             client.mark_thread_read(&room_id, &root).await;

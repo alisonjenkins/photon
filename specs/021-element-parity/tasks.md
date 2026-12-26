@@ -84,4 +84,4 @@ to done. Order for Phase 2: R7, A1, M11, A3 first; M6 and M7 wait for the decode
 
 M21 comes after M1, M8 and M15, in this order, each safe to ship alone: show custom emoji and
 stickers from others with every limit of FR-007 to FR-010; then pick and send them; then make and
-manage packs. Its caps need a plan first.
+manage packs. Its limits and steps are in [emoji-packs.md](emoji-packs.md).

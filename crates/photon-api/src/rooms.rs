@@ -86,6 +86,9 @@ pub struct RoomRow {
     pub kind: RoomKind,
     pub unread: UnreadBadge,
     pub mentions: u32,
+    /// How many threads of the room have replies the user has not read, of those they took part
+    /// in. With any, `unread` is at least a dot.
+    pub unread_threads: u32,
     /// Where the user keeps the room in the list. The list is already in that order.
     pub tag: RoomTag,
     /// Put away until something new is said in it: only the archived filter lists it.
@@ -132,6 +135,7 @@ impl RoomRow {
             kind: RoomKind::Room,
             unread: UnreadBadge::None,
             mentions: 0,
+            unread_threads: 0,
             tag: RoomTag::None,
             archived: false,
             own_section: None,
