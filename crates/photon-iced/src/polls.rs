@@ -278,7 +278,8 @@ fn new_card(poll: &NewPoll, sending: bool, failed: bool) -> Element<'_, Message>
         );
     }
     let cancel = focusable_button(text(tr!("Cancel")), send(PollsMsg::Close)).style(look::secondary);
-    lines.push(buttons.push(cancel.boxed()).boxed()).boxed()
+    // The line beside it can be long, which would squeeze the button.
+    lines.push(buttons.push(cancel.boxed()).wrap().boxed()).boxed()
 }
 
 /// The poll of a message. `event` is the message's, where a press can act on it.

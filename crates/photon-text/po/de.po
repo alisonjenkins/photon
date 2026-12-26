@@ -2246,6 +2246,10 @@ msgstr "(bearbeitet)"
 msgid ", for {length}"
 msgstr ", {length} lang"
 
+msgctxt "a room"
+msgid "Space"
+msgstr "Space"
+
 msgctxt "a planned call"
 msgid "Call"
 msgstr "Anruf"

@@ -26,6 +26,7 @@ use photon_api::room_notify::AlertSound;
 use photon_api::room_notify::NotifyMode;
 use photon_api::room_notify::RoomAlerts;
 use photon_text::tr;
+use photon_text::tr_in;
 
 use crate::addresses::AddressesArea;
 use crate::addresses::AddressesMsg;
@@ -533,7 +534,7 @@ fn space_lines<'a>(spaces: &'a [RailItem], shown: &RailEntry) -> Option<Element<
         })
         .boxed()
     });
-    let label = if spaces.len() == 1 { tr!("Space") } else { tr!("Spaces") };
+    let label = if spaces.len() == 1 { tr_in("a room", "Space") } else { tr!("Spaces") };
     let heading = text(label).size(look::size::SMALL).width(Fill).boxed();
     Some(
         Column::with_children(std::iter::once(heading).chain(rows))
