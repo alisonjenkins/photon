@@ -94,6 +94,10 @@ fn main() {
         photon_browser::download::save_bytes(name, bytes)
             .map_err(|error| std::io::Error::other(error.to_string()))
     }));
+    let asked = Arc::clone(&core);
+    if let Err(error) = photon_browser::leaving::ask_while(move || in_call(&*asked)) {
+        tracing::warn!(?error, "the page will close during a call without asking");
+    }
     let signed_out = Handoff::new(signed_out);
     let result = iced::application(
         move || {
@@ -126,6 +130,18 @@ fn main() {
     if let Err(error) = result {
         tracing::error!(%error, "the page's window failed");
     }
+}
+
+/// Whether closing the page would end a call.
+#[cfg(target_arch = "wasm32")]
+fn in_call(core: &impl photon_api::PhotonCore) -> bool {
+    use photon_api::calls::CallStatus;
+
+    let status = core.call().snapshot().status.clone();
+    matches!(
+        status,
+        CallStatus::Joining | CallStatus::Connected | CallStatus::Reconnecting { .. }
+    )
 }
 
 /// Notices as the browser's notifications, with its leave for them told to `core`, and sounds
