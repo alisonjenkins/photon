@@ -256,6 +256,8 @@ impl<C: PhotonCore> Shell<C> {
         self.show_room_window();
         self.show_thread_window();
         self.show_timeline();
+        // Once the list and the open room are shown.
+        self.show_unread_threads();
         self.show_together();
         self.show_covers();
         self.show_vault();
@@ -322,6 +324,17 @@ impl<C: PhotonCore> Shell<C> {
             let room = before.scale() / appearance.scale();
             self.gui.panels.rescaled(room);
         }
+    }
+
+    /// How many threads of the open room have replies not read yet, by the room's row.
+    fn show_unread_threads(&mut self) {
+        let row = self
+            .gui
+            .timeline
+            .room()
+            .and_then(|room| self.gui.room_list.row(room));
+        let unread = row.map_or(0, |row| row.unread_threads);
+        self.gui.timeline.unread_threads = unread;
     }
 
     /// Whose messages stand out: the account's that is signed in, if it is to.

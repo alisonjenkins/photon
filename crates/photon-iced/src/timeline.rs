@@ -10,6 +10,7 @@
 //! A message with replies links to its thread. While a thread of the open room is open, the
 //! area shows it instead: its root, then its replies, with a way back to the room.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use iced::Widget as _;
@@ -54,6 +55,7 @@ use photon_api::emoji::QUICK_REACTIONS;
 use photon_api::emoji::QuickReactions;
 use photon_api::{EventId, RoomId, UnsentId, UserId};
 use photon_text::tr;
+use photon_text::trn;
 
 use crate::encryption::Words;
 use crate::field::text_input;
@@ -389,6 +391,8 @@ pub struct TimelineArea {
     /// The size of the words of messages, in percent; `None` for the usual.
     message_size: Option<u16>,
     names: Names,
+    /// How many threads of the open room have replies not read yet.
+    pub unread_threads: u32,
     /// Whose messages stand out: this account's, if the person wants that.
     own: Option<UserId>,
     /// The shortcuts in force, for the tips of the buttons that have one.
@@ -1070,10 +1074,19 @@ impl TimelineArea {
             opener(tr!("Members"), Message::OpenMembers),
             opener(tr(FILES), Message::RoomFiles(RoomFilesMsg::Toggle)),
             self.search_opener(),
-            opener(tr!("Threads"), Message::ThreadList(ThreadListMsg::Toggle)),
+            self.threads_opener(),
         ]
         .spacing(4)
         .boxed()
+    }
+
+    /// The button that opens the room's threads, which says how many have replies not read yet.
+    fn threads_opener(&self) -> Element<'static, Message> {
+        let label = match self.unread_threads {
+            0 => tr!("Threads").to_owned(),
+            unread => trn!(unread, "Threads (1 unread)", "Threads ({n} unread)"),
+        };
+        opener(label, Message::ThreadList(ThreadListMsg::Toggle))
     }
 
     /// The open room's messages.
@@ -1666,8 +1679,8 @@ fn sender_avatar<'a>(
 }
 
 /// A button above the timeline that opens a page of the side panel.
-fn opener(label: &'static str, opens: Message) -> Element<'static, Message> {
-    focusable_button(text(label).size(look::size::SMALL), opens)
+fn opener(label: impl Into<Cow<'static, str>>, opens: Message) -> Element<'static, Message> {
+    focusable_button(text(label.into()).size(look::size::SMALL), opens)
         .style(look::ghost)
         .boxed()
 }
