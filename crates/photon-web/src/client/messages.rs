@@ -15,9 +15,6 @@ use photon_client::KeyAsked;
 use photon_core::client_port::MessagesPort;
 use photon_core::client_port::OutgoingFile;
 
-/// The browser build keeps no index of messages yet.
-impl photon_core::client_port::SearchPort for WebClientPort {}
-
 impl MessagesPort for WebClientPort {
     fn poll_timeline(&self) -> Option<TimelineUpdate> {
         self.next(|inbox| &inbox.timeline)
