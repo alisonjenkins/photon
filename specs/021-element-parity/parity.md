@@ -34,7 +34,7 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 |---|---|---|---|---|---|---|
 | M1 | Formatted text, code blocks, quotes, lists, spoilers, both ways | Plain text only | L | 1 | 015 US3 | done (#1012, #1023, #1264, #1282 tables) |
 | M2 | Retry or delete a message that failed to send | Shows “not sent” with no way to act | S | 1 | S3 | done (#1021, #1280) |
-| M3 | Start a thread, list a room’s threads, see unread threads everywhere | Opens threads that already exist | M | 2 | 015 US13; S4 (list) | part (#1124, #1126 list with unread marks, #1535 a window of its own; no mark for unread threads outside their room’s list) |
+| M3 | Start a thread, list a room’s threads, see unread threads everywhere | Opens threads that already exist | M | 2 | 015 US13; S4 (list) | done (#1124, #1126 list with unread marks, #1535 a window of its own, #1705 marks for unread threads outside their room’s list) |
 | M4 | Forward, pin with a banner, report, view source | None | M | 2 | 015 US13 | done (#1110 forward, #1121 pin, #1163 source, #1164 report) |
 | M5 | See a message’s edit history | “Edited” mark only | S | 3 | S4 | done (#1171) |
 | M6 | Record and play voice messages | Shown as a file | M | 2 | 015 US12; S5 (record) | done (#1401 play, #1466 record, #1575 as text, #1580 speed) |
@@ -52,7 +52,7 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 | M18 | Strip location data from photos before sending (Labs in Element) | Not offered | S | 3 | S5 | done (#1311) |
 | M19 | Export a chat | None | M | 3 | S8 | done (#1189) |
 | M20 | Jump to a date (Labs in Element) | None | S | 3 | S8 | done (#1169) |
-| M21 | Custom emoji and sticker packs, animated ones too (Element does not have them; added 2026-12-22) | None | L | 3 | S15 | – |
+| M21 | Custom emoji and sticker packs, animated ones too (Element does not have them; added 2026-12-22) | None | L | 3 | S15 | done (#1704 limits, #1707 shown, #1710 hiding, #1713 and #1724 moving, #1716 by name, #1718 picker, #1720 everywhere, #1722 making packs, #1725 fuzzed, #1727 packs by the old name; tried with Cinny 5.0.3) |
 
 ## Rooms and people
 
