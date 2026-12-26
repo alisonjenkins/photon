@@ -249,6 +249,13 @@ impl Reading {
             .collect()
     }
 
+    /// [`Self::screens`], the main window before the others.
+    fn main_first(&self) -> Vec<Screen> {
+        let mut screens = self.screens();
+        screens.sort_by_key(|screen| screen.window.0);
+        screens
+    }
+
     fn screen(begins: &Begins, parts: &[Passed]) -> Screen {
         let mut seen: HashMap<u64, u64> = HashMap::new();
         let mut screen = Screen {
@@ -320,9 +327,7 @@ impl Operation<Vec<Screen>> for Reading {
     }
 
     fn finish(&self) -> Outcome<Vec<Screen>> {
-        let mut screens = self.screens();
-        screens.sort_by_key(|screen| screen.window.0);
-        Outcome::Some(screens)
+        Outcome::Some(self.main_first())
     }
 }
 
@@ -468,7 +473,7 @@ mod tests {
         window(&mut reading, 7, "Thread", "Reply");
         window(&mut reading, 0, "Photon", "Reply");
 
-        let screens = reading.screens();
+        let screens = reading.main_first();
 
         let told: Vec<_> = screens
             .iter()
