@@ -120,6 +120,10 @@ impl RoomsPort for RealPort {
         self.inner.live().as_mut()?.reacted.try_next()
     }
 
+    fn poll_unread_threads(&self) -> Option<photon_client::UnreadThreads> {
+        self.inner.live().as_ref()?.unread_threads.try_next()
+    }
+
     fn poll_removed(&self) -> Option<photon_client::Removed> {
         self.inner.live().as_mut()?.removed.try_next()
     }
@@ -901,6 +905,26 @@ impl RoomsPort for RealPort {
             decline_invite(&signed_in, &room_id)
                 .await
                 .map_err(|error| map_invite("Declining the invite", error))
+        })
+    }
+
+    fn mark_threads_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let marking = inner
+                .live()
+                .as_ref()
+                .ok_or(ClientPortError::NotSignedIn)?
+                .unread_threads
+                .read_all(&room_id, private);
+            marking.await.map_err(|error| ClientPortError::Failed {
+                operation: "Marking the room's threads read",
+                source: cause(&error),
+            })
         })
     }
 

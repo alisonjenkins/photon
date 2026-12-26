@@ -14,7 +14,25 @@ use tracing::Instrument;
 
 use crate::Core;
 use crate::client_port::ThreadsPort;
+use crate::thread::ThreadRef;
 use crate::timeline::outgoing_text;
+
+impl<P: ThreadsPort> Core<P> {
+    /// Mark `thread`, which is on show, read up to its newest reply.
+    fn read_thread(&self, thread: ThreadRef) -> BoxFuture<()> {
+        let private = !self.read_receipts_shown();
+        let marked = self.port.mark_thread_read(thread.room, thread.root, private);
+        Box::pin(
+            async move {
+                if let Err(error) = marked.await {
+                    // The next reply marks it again.
+                    tracing::debug!(%error, "the thread was not marked read");
+                }
+            }
+            .instrument(tracing::info_span!("thread.mark_read")),
+        )
+    }
+}
 
 impl<P: ThreadsPort + Clone + Send + 'static> ThreadWindowApi for Core<P> {
     fn kept_thread(&self) -> &Observable<ThreadVm> {
@@ -27,6 +45,14 @@ impl<P: ThreadsPort + Clone + Send + 'static> ThreadWindowApi for Core<P> {
             return false;
         }
         self.thread.move_to(&self.kept_thread)
+    }
+
+    fn mark_thread_read(&self) -> Option<BoxFuture<()>> {
+        self.thread.begin_reading().map(|thread| self.read_thread(thread))
+    }
+
+    fn mark_kept_thread_read(&self) -> Option<BoxFuture<()>> {
+        self.kept_thread.begin_reading().map(|thread| self.read_thread(thread))
     }
 
     fn let_go_of_thread(&self) {

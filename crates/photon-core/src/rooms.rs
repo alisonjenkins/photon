@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use photon_client::CallIntent;
 use photon_client::Inviter;
+use photon_client::UnreadThreads;
 use photon_client::{
     CallMember, ListDiff, Membership as PortMembership, RoomKind as PortKind,
     RoomMarks, RoomPrivacy as PortPrivacy, RoomSummary, RoomTag as PortTag, UnreadCounts,
@@ -75,6 +76,8 @@ struct State {
     awaited: Option<RoomId>,
     /// The rooms of the calls that rang out since the room was last opened.
     missed: HashSet<String>,
+    /// The threads with replies not read yet.
+    unread_threads: UnreadThreads,
     /// The rooms opened since sign-in, to go back and forward through.
     visits: Visits,
 }
@@ -137,6 +140,16 @@ impl RoomsShared {
         if !on_screen && state.missed.insert(room.to_string()) {
             self.publish_rooms(&mut state);
         }
+    }
+
+    /// `threads` are the ones with replies not read yet.
+    pub fn show_unread_threads(&self, threads: UnreadThreads) {
+        let mut state = self.lock();
+        if state.unread_threads != threads {
+            state.unread_threads = threads;
+            self.publish_rooms(&mut state);
+        }
+        drop(state);
     }
 
     /// The rooms the account is in that a message can link to, and their names: no direct
@@ -429,7 +442,7 @@ impl RoomsShared {
 
     /// Show the list as `state` holds it, and the rail over it.
     fn publish_rooms(&self, state: &mut State) {
-        let rows = rows_of(&state.rooms, &state.missed);
+        let rows = rows_of(&state.rooms, &state.missed, &state.unread_threads);
         self.publish_nav(&rows, state);
         self.list.reconcile(rows);
     }
@@ -745,7 +758,11 @@ impl RoomsShared {
     }
 }
 
-fn rows_of(rooms: &[RoomSummary], missed: &HashSet<String>) -> Vec<RoomRow> {
+fn rows_of(
+    rooms: &[RoomSummary],
+    missed: &HashSet<String>,
+    threads: &UnreadThreads,
+) -> Vec<RoomRow> {
     let mut listed: Vec<&RoomSummary> = rooms
         .iter()
         .filter(|summary| summary.membership != PortMembership::Left)
@@ -759,10 +776,19 @@ fn rows_of(rooms: &[RoomSummary], missed: &HashSet<String>) -> Vec<RoomRow> {
     listed
         .into_iter()
         .enumerate()
-        .map(|(index, summary)| RoomRow {
-            missed_call: missed.contains(&summary.room_id),
-            replaced: is_replaced(rooms, summary),
-            ..row_of(index, summary)
+        .map(|(index, summary)| {
+            let row = row_of(index, summary);
+            let threads = threads.get(&summary.room_id).map_or(0, BTreeSet::len);
+            RoomRow {
+                missed_call: missed.contains(&summary.room_id),
+                replaced: is_replaced(rooms, summary),
+                unread: match row.unread {
+                    UnreadBadge::None if threads > 0 => UnreadBadge::Dot,
+                    badge => badge,
+                },
+                unread_threads: u32::try_from(threads).unwrap_or(u32::MAX),
+                ..row
+            }
         })
         .collect()
 }
@@ -802,6 +828,7 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
             badge => badge,
         },
         mentions: saturate(summary.unread.highlights),
+        unread_threads: 0,
         tag: match summary.marks.tag {
             PortTag::None => RoomTag::None,
             PortTag::Favourite => RoomTag::Favourite,
@@ -1027,6 +1054,9 @@ impl<P: DirectFilesPort + RoomsPort> RoomsApi for Core<P> {
     }
 
     fn poll_room_list(&self, _: &Session<SignedIn>) {
+        while let Some(threads) = self.port.poll_unread_threads() {
+            self.rooms.show_unread_threads(threads);
+        }
         let reading = self.reading();
         let notices = self
             .rooms
