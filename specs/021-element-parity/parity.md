@@ -32,45 +32,45 @@ Features beyond this table, from Element's issue trackers, Discord, Zoom and Tea
 
 | # | Missing in Photon | Photon on 2026-12-22 | Size | Phase | Spec | Status |
 |---|---|---|---|---|---|---|
-| M1 | Formatted text, code blocks, quotes, lists, spoilers, both ways | Plain text only | L | 1 | 015 US3 | – |
-| M2 | Retry or delete a message that failed to send | Shows “not sent” with no way to act | S | 1 | S3 | – |
-| M3 | Start a thread, list a room’s threads, see unread threads everywhere | Opens threads that already exist | M | 2 | 015 US13; S4 (list) | – |
-| M4 | Forward, pin with a banner, report, view source | None | M | 2 | 015 US13 | – |
-| M5 | See a message’s edit history | “Edited” mark only | S | 3 | S4 | – |
-| M6 | Record and play voice messages | Shown as a file | M | 2 | 015 US12; S5 (record) | – |
-| M7 | Play video and audio in the timeline | Shown as a file | L | 2 | 015 US12 | – |
-| M8 | Animated GIFs and stickers | Stickers are a line of text | M | 2 | 015 US12 | – |
-| M9 | Vote in, create and end polls | A line of text | M | 2 | 015 US12; S7 (create) | – |
-| M10 | See who has read what; send private receipts | Sends public receipts, shows none | M | 2 | 015 US14 | – |
-| M11 | Search a room or every room | None | L | 2 | 015 US11 | – |
-| M12 | Drag and drop, several files at once, captions | One file at a time | M | 2 | S5 | – |
-| M13 | Jump to latest | Has “new messages” only | S | 2 | 015 US16 | – |
-| M14 | Warn when a message came from an unverified device | The client layer knows, but no screen shows it | S | 2 | S6 | – |
-| M15 | Complete emoji and room names while typing; slash commands | Completes people only | M | 3 | S7 | – |
-| M16 | Link previews | None | M | 3 | 015 US16 | – |
-| M17 | A room’s files list; next and previous picture | One picture at a time | M | 3 | S8 | – |
-| M18 | Strip location data from photos before sending (Labs in Element) | Not offered | S | 3 | S5 | – |
-| M19 | Export a chat | None | M | 3 | S8 | – |
-| M20 | Jump to a date (Labs in Element) | None | S | 3 | S8 | – |
+| M1 | Formatted text, code blocks, quotes, lists, spoilers, both ways | Plain text only | L | 1 | 015 US3 | done (#1012, #1023, #1264, #1282 tables) |
+| M2 | Retry or delete a message that failed to send | Shows “not sent” with no way to act | S | 1 | S3 | done (#1021, #1280) |
+| M3 | Start a thread, list a room’s threads, see unread threads everywhere | Opens threads that already exist | M | 2 | 015 US13; S4 (list) | part (#1124, #1126 list with unread marks, #1535 a window of its own; no mark for unread threads outside their room’s list) |
+| M4 | Forward, pin with a banner, report, view source | None | M | 2 | 015 US13 | done (#1110 forward, #1121 pin, #1163 source, #1164 report) |
+| M5 | See a message’s edit history | “Edited” mark only | S | 3 | S4 | done (#1171) |
+| M6 | Record and play voice messages | Shown as a file | M | 2 | 015 US12; S5 (record) | done (#1401 play, #1466 record, #1575 as text, #1580 speed) |
+| M7 | Play video and audio in the timeline | Shown as a file | L | 2 | 015 US12 | done (#1484 MP4, #1505 and #1590 sound, #1538 WebM, #1576) |
+| M8 | Animated GIFs and stickers | Stickers are a line of text | M | 2 | 015 US12 | done (#1146, #1152, #1201) |
+| M9 | Vote in, create and end polls | A line of text | M | 2 | 015 US12; S7 (create) | done (#1142, #1263) |
+| M10 | See who has read what; send private receipts | Sends public receipts, shows none | M | 2 | 015 US14 | done (#1145) |
+| M11 | Search a room or every room | None | L | 2 | 015 US11 | done (#1078, #1566 older history) |
+| M12 | Drag and drop, several files at once, captions | One file at a time | M | 2 | S5 | done (#1130) |
+| M13 | Jump to latest | Has “new messages” only | S | 2 | 015 US16 | done (#1103) |
+| M14 | Warn when a message came from an unverified device | The client layer knows, but no screen shows it | S | 2 | S6 | done (#1101) |
+| M15 | Complete emoji and room names while typing; slash commands | Completes people only | M | 3 | S7 | done (#1084 emoji, #1212 rooms, #1191 commands, #1273 skin tones) |
+| M16 | Link previews | None | M | 3 | 015 US16 | done (#1310) |
+| M17 | A room’s files list; next and previous picture | One picture at a time | M | 3 | S8 | done (#1179, #1506) |
+| M18 | Strip location data from photos before sending (Labs in Element) | Not offered | S | 3 | S5 | done (#1311) |
+| M19 | Export a chat | None | M | 3 | S8 | done (#1189) |
+| M20 | Jump to a date (Labs in Element) | None | S | 3 | S8 | done (#1169) |
 | M21 | Custom emoji and sticker packs, animated ones too (Element does not have them; added 2026-12-22) | None | L | 3 | S15 | – |
 
 ## Rooms and people
 
 | # | Missing in Photon | Photon on 2026-12-22 | Size | Phase | Spec | Status |
 |---|---|---|---|---|---|---|
-| R1 | Room panel with topic, people, Invite and Leave | Member list only; a room can’t be left | M | 1 | 015 US2 | – |
-| R2 | Change a room’s name, topic and picture | Set only when creating it, without a picture | S | 1 | 015 US2 | – |
-| R3 | Find people by name | Needs a full Matrix ID | S | 1 | 015 US4 | – |
-| R4 | Join by address or link, browse public rooms, see a space’s other rooms | Links open only rooms you’re in | M | 1 | 015 US4 | – |
-| R5 | Right-click a room: favourite, low priority, mark read or unread, leave | None | M | 2 | 015 US8, US16 | – |
-| R6 | Filter by unread, people, favourites or mentions; sections and sorting | One list per space | M | 2 | 015 US16; S11 (filters) | – |
+| R1 | Room panel with topic, people, Invite and Leave | Member list only; a room can’t be left | M | 1 | 015 US2 | done (#1022 leave, #1057, #1086 invite) |
+| R2 | Change a room’s name, topic and picture | Set only when creating it, without a picture | S | 1 | 015 US2 | done (#1066) |
+| R3 | Find people by name | Needs a full Matrix ID | S | 1 | 015 US4 | done (#1041) |
+| R4 | Join by address or link, browse public rooms, see a space’s other rooms | Links open only rooms you’re in | M | 1 | 015 US4 | done (#1047, #1071, #1080) |
+| R5 | Right-click a room: favourite, low priority, mark read or unread, leave | None | M | 2 | 015 US8, US16 | done (#1099, #1128, #1168) |
+| R6 | Filter by unread, people, favourites or mentions; sections and sorting | One list per space | M | 2 | 015 US16; S11 (filters) | done (#1138 filters, #1227 sorting, #1351 and #1498 headings, #1529 and #1581 by hand) |
 | R7 | Notifications per room, account defaults, keywords | One desktop on/off switch | M | 2 | 015 US8 | done (#1100, #1119, #1244, #1248, #1254, #1261, #1355, #1428) |
-| R8 | Remove, ban and unban people; change their role | Moderators can delete messages only | M | 2 | 015 US13 | – |
-| R9 | Ignore someone, block invites, hide media from strangers | None | M | 2 | S9 | – |
-| R10 | Full room settings: who can join, history, addresses, permissions | None | L | 3 | S10 | – |
-| R11 | Follow a room to its upgraded replacement | A notice, with no link to the new room | S | 2 | S10 | – |
-| R12 | Create and manage spaces | Shows spaces only | L | 3 | S11 | – |
-| R13 | Ask to join a room (Labs in Element) | None | M | 3 | S10 | – |
+| R8 | Remove, ban and unban people; change their role | Moderators can delete messages only | M | 2 | 015 US13 | done (#1105, #1540 across a space) |
+| R9 | Ignore someone, block invites, hide media from strangers | None | M | 2 | S9 | done (#1143, #1222, #1414, #1551, #1553) |
+| R10 | Full room settings: who can join, history, addresses, permissions | None | L | 3 | S10 | done (#1252, #1358, #1360, #1403) |
+| R11 | Follow a room to its upgraded replacement | A notice, with no link to the new room | S | 2 | S10 | done (#1117, #1194) |
+| R12 | Create and manage spaces | Shows spaces only | L | 3 | S11 | done (#1290, #1304, #1441, #1470, #1567) |
+| R13 | Ask to join a room (Labs in Element) | None | M | 3 | S10 | done (#1278, #1291) |
 
 ## Account and security
 
