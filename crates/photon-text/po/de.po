@@ -177,8 +177,8 @@ msgstr "Hinterlegt sie leicht mit der Akzentfarbe."
 msgid "Play moving emoji and stickers"
 msgstr "Bewegte Emojis und Sticker abspielen"
 
-msgid "Only while you use the window, to save power. When off, they stand still."
-msgstr "Nur während du das Fenster benutzt, um Strom zu sparen. Wenn aus, stehen sie still."
+msgid "Only while you use the window, to save power. When off, they move only while you point at them."
+msgstr "Nur während du das Fenster benutzt, um Strom zu sparen. Wenn aus, bewegen sie sich nur, solange du auf sie zeigst."
 
 msgid "Enter sends the message"
 msgstr "Eingabetaste sendet die Nachricht"
