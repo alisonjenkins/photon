@@ -493,15 +493,16 @@ fn header<'a>(page: Option<&'a Page>) -> Element<'a, Message> {
     });
     WidgetRow::new()
         .extend(back)
-        .push(text(name).size(look::size::TITLE).style(look::main_text))
-        .push(Space::new().width(Fill))
+        .push(text(name).size(look::size::TITLE).style(look::main_text).boxed())
+        .push(Space::new().width(Fill).boxed())
         .push(
             focusable_button(
                 text(tr!("Close settings")).size(look::size::SMALL),
                 settings(SettingsMsg::Toggle),
             )
             .padding([4, 10])
-            .style(look::ghost),
+            .style(look::ghost)
+            .boxed(),
         )
         .align_y(Center)
         .boxed()
