@@ -79,6 +79,7 @@ fn fetched(shell: &mut Shell<FakeCore>) -> bool {
         PictureSize::Thumbnail,
         PictureSize::Full,
         PictureSize::Moving,
+        PictureSize::Sticker,
     ];
     sizes
         .into_iter()
@@ -210,11 +211,13 @@ fn a_sticker_is_covered_like_a_picture() {
     client.set_media(CAT, png());
     let mut shell = opened(client);
     assert!(shows(&shell, "Show Waving cat"), "nothing says what it is");
+    support::draw(&mut shell);
     assert!(!fetched(&mut shell), "a covered sticker was fetched");
 
     click(&mut shell, "Show Waving cat");
     send(&mut shell, Message::CoreChanged);
     assert!(!shows(&shell, "Show Waving cat"), "the sticker is still covered");
+    support::draw(&mut shell);
     assert!(fetched(&mut shell), "the uncovered sticker was not fetched");
 }
 

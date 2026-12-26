@@ -288,8 +288,8 @@ impl ThreadWindowArea {
     ) -> Element<'a, Message> {
         let which = self.which;
         let messages = match which {
-            OwnWindow::Room => self.timeline.room_alone(main, pictures, say),
-            OwnWindow::Thread => self.timeline.alone(main, pictures, say),
+            OwnWindow::Room => self.timeline.room_alone(main.look(pictures, say).awake(self.focused)),
+            OwnWindow::Thread => self.timeline.alone(main.look(pictures, say).awake(self.focused)),
         };
         // The card takes the field's place, so the messages stay in sight and keeps its scroll.
         let field = self.card().map_or_else(

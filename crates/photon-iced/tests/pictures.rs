@@ -571,7 +571,7 @@ fn an_animated_picture_plays_only_while_it_is_pointed_at_or_viewed() {
 }
 
 #[test]
-fn an_animated_sticker_plays_while_it_is_pointed_at() {
+fn an_animated_sticker_plays_once_it_is_in_view() {
     const DANCE: &str = "mxc://example.org/dance";
     let sticker = ItemContent::Sticker {
         body: "dance".to_owned(),
@@ -585,13 +585,33 @@ fn an_animated_sticker_plays_while_it_is_pointed_at() {
     send(&mut shell, Message::CoreChanged);
     click(&mut shell, "General");
     send(&mut shell, Message::CoreChanged);
-    assert!(shown(&mut shell, DANCE, PictureSize::Moving).is_none());
+    assert!(shown(&mut shell, DANCE, PictureSize::Sticker).is_none());
+    assert!(shows(&shell, "dance"), "its name shows until it has come");
 
-    let row: Arc<str> = Arc::from("s1");
-    send(&mut shell, Message::Timeline(TimelineMsg::Hover(Arc::clone(&row))));
+    support::draw(&mut shell);
     send(&mut shell, Message::CoreChanged);
-    let playing = shown(&mut shell, DANCE, PictureSize::Moving);
+    let playing = shown(&mut shell, DANCE, PictureSize::Sticker);
     assert!(matches!(playing, Some(Shown::Moving { .. })), "{playing:?}");
-    send(&mut shell, Message::Timeline(TimelineMsg::Unhover(row)));
-    assert!(shown(&mut shell, DANCE, PictureSize::Moving).is_none());
+}
+
+#[test]
+fn a_sticker_too_large_opens_from_its_name() {
+    const WALL: &str = "mxc://example.org/wall";
+    let sticker = ItemContent::Sticker {
+        body: "wall".to_owned(),
+        media: photon_client::Media::plain(WALL),
+        moves: false,
+    };
+    let client = client().with_room(room(GENERAL, "General"), vec![from_bob("s1", sticker)]);
+    client.set_media(WALL, png(2049, 1));
+    let mut shell = support::shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    support::draw(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+
+    click(&mut shell, "wall");
+    assert!(shown(&mut shell, WALL, PictureSize::Full).is_some());
 }

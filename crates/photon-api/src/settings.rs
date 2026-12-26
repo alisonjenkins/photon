@@ -279,6 +279,9 @@ pub struct Appearance {
     pub own_messages: bool,
     /// Enter sends the message being written. Otherwise it adds a line, and Ctrl+Enter sends.
     pub enter_sends: bool,
+    /// Custom emoji and stickers that move do so, in the window that has the focus. Otherwise
+    /// their first frame shows.
+    pub moving_emoji: bool,
 }
 
 impl Default for Appearance {
@@ -292,6 +295,7 @@ impl Default for Appearance {
             name_colours: true,
             own_messages: false,
             enter_sends: true,
+            moving_emoji: true,
         }
     }
 }

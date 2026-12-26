@@ -39,6 +39,7 @@ use super::Message;
 use super::Shell;
 use crate::send_files::At;
 use crate::thread_window::OwnWindow;
+use crate::playing::Clock;
 use crate::timeline::Covers;
 
 /// The view-model versions the GUI last showed, one per area; `None` before the first copy.
@@ -319,6 +320,8 @@ impl<C: PhotonCore> Shell<C> {
         self.gui
             .timeline_area()
             .show_name_colours(appearance.name_colours);
+        let clock = if appearance.moving_emoji { Clock::Shared } else { Clock::Still };
+        self.gui.timeline_area().emoji_clock = clock.awake(self.focused);
         self.gui.composer_area().enter_sends(appearance.enter_sends);
         if let Some(before) = before {
             let room = before.scale() / appearance.scale();

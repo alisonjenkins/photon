@@ -4,6 +4,7 @@
 //! nothing runs once the picture is gone, and a window that is not drawn plays nothing.
 
 use std::sync::Arc;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use iced::ContentFit;
@@ -56,6 +57,12 @@ impl Frames {
         Self { frames, round }
     }
 
+    /// The memory the frames of a picture of `width` by `height` take.
+    #[must_use]
+    pub fn bytes(&self, width: u32, height: u32) -> usize {
+        still_bytes(width, height).saturating_mul(self.frames.len())
+    }
+
     /// The frame on show `played` after the start, and how long until the next.
     fn at(&self, played: Duration) -> (usize, Duration) {
         let into = played
@@ -74,10 +81,61 @@ impl Frames {
     }
 }
 
+/// The memory one picture of `width` by `height` takes.
+#[must_use]
+pub fn still_bytes(width: u32, height: u32) -> usize {
+    let bytes = u64::from(width).saturating_mul(u64::from(height)).saturating_mul(4);
+    usize::try_from(bytes).unwrap_or(usize::MAX)
+}
+
+/// What a moving picture goes by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Clock {
+    /// Its own, from when it came on show.
+    Own,
+    /// One for the whole app, so copies of a picture move together, and all that move are drawn
+    /// at the same moments.
+    #[default]
+    Shared,
+    /// It stays at the frame it is at.
+    Paused,
+    /// Its first frame alone shows.
+    Still,
+}
+
+impl Clock {
+    /// This clock in a window that has the focus, or not.
+    #[must_use]
+    pub const fn awake(self, awake: bool) -> Self {
+        match (self, awake) {
+            (Self::Paused, true) => Self::Shared,
+            (Self::Shared, false) => Self::Paused,
+            (clock, _) => clock,
+        }
+    }
+}
+
+/// The least time between two moments the shared clock draws at.
+const TICK: Duration = Duration::from_nanos(33_333_334);
+
+/// What the shared clock counts from.
+static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+/// How long until the first tick that is `left` or more from now, `since` the clock's start.
+fn until_tick(since: Duration, left: Duration) -> Duration {
+    let ticks = since.saturating_add(left).as_nanos().div_ceil(TICK.as_nanos());
+    let at = u64::try_from(ticks.saturating_mul(TICK.as_nanos())).unwrap_or(u64::MAX);
+    Duration::from_nanos(at).saturating_sub(since)
+}
+
 /// `frames` playing in a box of `size`.
 #[must_use]
 pub const fn playing(frames: Frames, size: Size) -> Playing {
-    Playing { frames, size }
+    Playing {
+        frames,
+        size,
+        clock: Clock::Own,
+    }
 }
 
 /// See [`playing`].
@@ -85,6 +143,16 @@ pub const fn playing(frames: Frames, size: Size) -> Playing {
 pub struct Playing {
     frames: Frames,
     size: Size,
+    clock: Clock,
+}
+
+impl Playing {
+    /// The picture, going by `clock`. By any but its own it also stops while out of view.
+    #[must_use]
+    pub const fn by(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
+    }
 }
 
 #[derive(Debug, Default)]
@@ -117,19 +185,33 @@ impl<Message> Widget<Message, Theme, Renderer> for Playing {
         &mut self,
         tree: &mut Tree,
         event: &Event,
-        _layout: Layout,
+        layout: Layout,
         _cursor: mouse::Cursor,
         _renderer: &Renderer,
         shell: &mut Shell<'_, Message>,
-        _viewport: &Rectangle,
+        viewport: &Rectangle,
     ) {
         let Event::Window(window::Event::RedrawRequested(now)) = event else {
             return;
         };
         let state = tree.state.downcast_mut::<State>();
-        let started = *state.started.get_or_insert(*now);
-        let (at, left) = self.frames.at(now.saturating_duration_since(started));
+        let started = match self.clock {
+            Clock::Own => *state.started.get_or_insert(*now),
+            Clock::Shared if layout.bounds().intersects(viewport) => *START,
+            Clock::Shared | Clock::Paused => return,
+            Clock::Still => {
+                state.at = 0;
+                return;
+            }
+        };
+        let since = now.saturating_duration_since(started);
+        let (at, left) = self.frames.at(since);
         state.at = at;
+        let left = if self.clock == Clock::Shared {
+            until_tick(since, left)
+        } else {
+            left
+        };
         if let Some(next) = now.checked_add(left) {
             shell.request_redraw_at(next);
         }
@@ -197,6 +279,17 @@ mod tests {
         assert_eq!(at(150), (2, 200));
         assert_eq!(at(350), (0, 100));
         assert_eq!(at(3 * 350 + 120), (1, 30));
+    }
+
+    #[test]
+    fn all_that_move_are_drawn_at_the_same_ticks() {
+        let ms = Duration::from_millis;
+        for (since, left) in [(0, 1), (0, 100), (20, 10), (1234, 57), (1234, 0)] {
+            let (since, left) = (ms(since), ms(left));
+            let wait = until_tick(since, left);
+            assert!(wait >= left && wait < left + TICK, "{since:?} {left:?} {wait:?}");
+            assert_eq!((since + wait).as_nanos() % TICK.as_nanos(), 0);
+        }
     }
 
     #[test]

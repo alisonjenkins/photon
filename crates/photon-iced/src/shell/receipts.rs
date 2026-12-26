@@ -99,6 +99,8 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         }
         self.focused = focused;
+        let messages = self.gui.timeline_area();
+        messages.emoji_clock = messages.emoji_clock.awake(focused);
         self.tell_focus();
         if !focused {
             // The talk key's release goes to another window now.

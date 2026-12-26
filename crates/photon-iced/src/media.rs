@@ -22,6 +22,7 @@ use photon_api::media::{
 use photon_api::session::BoxFuture;
 
 use crate::playing::Frames;
+use crate::playing::still_bytes;
 
 /// Saving a message's file to the Downloads folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +72,21 @@ pub enum Shown {
     },
     /// Could not be fetched or decoded; the line says why.
     Failed(Arc<str>),
+}
+
+impl Shown {
+    /// The memory its pixels take.
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Ready { width, height, .. } => still_bytes(*width, *height),
+            Self::Moving {
+                frames,
+                width,
+                height,
+            } => frames.bytes(*width, *height),
+            Self::Loading | Self::Failed(_) => 0,
+        }
+    }
 }
 
 /// The core's request for one picture, and what was last made of it.
@@ -132,6 +148,12 @@ impl Pictures {
                 held.version = version;
             }
         }
+    }
+
+    /// The memory `wanted` takes here.
+    #[must_use]
+    pub fn bytes(&self, wanted: &Wanted) -> usize {
+        self.held.get(wanted).map_or(0, |held| held.shown.bytes())
     }
 
     /// The picture `key` at `size`, or `None` when the window does not hold it.

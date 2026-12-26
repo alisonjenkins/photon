@@ -26,6 +26,7 @@ const ACCENT: &str = "accent";
 const COMPACT: &str = "compact";
 const DELETED: &str = "deleted";
 const ENTER_SENDS: &str = "enter-sends";
+const MOVING_EMOJI: &str = "moving-emoji";
 const JOINS: &str = "joins";
 const LOOK: &str = "look";
 const OWN_MESSAGES: &str = "own-messages";
@@ -83,6 +84,8 @@ pub struct AppearancePrefs {
     pub own_reactions: OwnReactions,
     /// Enter sends the message being written, rather than adding a line to it.
     pub enter_sends: bool,
+    /// Custom emoji and stickers that move do so.
+    pub moving_emoji: bool,
     /// Show people joining and leaving a room.
     pub show_joins: bool,
     /// Show people changing their name or picture.
@@ -108,6 +111,7 @@ impl Default for AppearancePrefs {
             own_messages: Appearance::default().own_messages,
             own_reactions: OwnReactions::default(),
             enter_sends: Appearance::default().enter_sends,
+            moving_emoji: Appearance::default().moving_emoji,
             show_joins: true,
             show_profile_changes: true,
             skin_tone: 0,
@@ -157,6 +161,7 @@ pub fn chosen(settings: &SettingsService) -> Appearance {
         name_colours: prefs.name_colours,
         own_messages: prefs.own_messages,
         enter_sends: prefs.enter_sends,
+        moving_emoji: prefs.moving_emoji,
     }
 }
 
@@ -246,6 +251,8 @@ impl SettingsPage for AppearancePrefs {
                 "Show name and picture changes",
                 self.show_profile_changes,
             ),
+            Row::toggle(MOVING_EMOJI, "Play moving emoji and stickers", self.moving_emoji)
+                .hint("Only while you use the window, to save power. When off, they stand still."),
             Row::choice(
                 SKIN_TONE,
                 "Emoji skin tone",
@@ -291,6 +298,7 @@ impl SettingsPage for AppearancePrefs {
             (NAME_COLOURS, Edit::Toggle(on)) => Applied::of(&mut self.name_colours, *on),
             (OWN_MESSAGES, Edit::Toggle(on)) => Applied::of(&mut self.own_messages, *on),
             (ENTER_SENDS, Edit::Toggle(sends)) => Applied::of(&mut self.enter_sends, *sends),
+            (MOVING_EMOJI, Edit::Toggle(moving)) => Applied::of(&mut self.moving_emoji, *moving),
             (JOINS, Edit::Toggle(show)) => Applied::of(&mut self.show_joins, *show),
             (PROFILES, Edit::Toggle(show)) => Applied::of(&mut self.show_profile_changes, *show),
             (SKIN_TONE, Edit::Choose(index)) if *index < TONES.len() => {
