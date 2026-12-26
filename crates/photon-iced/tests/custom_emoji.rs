@@ -9,8 +9,8 @@ use std::io::Cursor;
 use iced::advanced::widget::Operation as _;
 use iced::advanced::widget::operation;
 use iced_test::simulator;
-use photon_client::fake::FakeClient;
 use photon_client::ItemBody;
+use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
 use photon_core::client_port::FakePort;
 use photon_iced::shell::Message;
@@ -44,7 +44,9 @@ fn opened(client: &FakeClient, html: &str) -> (Shell<FakeCore>, FakePort) {
     if let ItemBody::Event(event) = &mut item.body {
         event.formatted = Some(html.to_owned());
     }
-    let client = client.clone().with_room(room(GENERAL, "General"), vec![item]);
+    let client = client
+        .clone()
+        .with_room(room(GENERAL, "General"), vec![item]);
     let (mut shell, port) = shell_with_port(client);
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
@@ -57,7 +59,10 @@ fn opened(client: &FakeClient, html: &str) -> (Shell<FakeCore>, FakePort) {
 
 fn asked(port: &FakePort) -> usize {
     let requests = port.requests();
-    requests.iter().filter(|name| **name == "fetch_media").count()
+    requests
+        .iter()
+        .filter(|name| **name == "fetch_media")
+        .count()
 }
 
 /// What Ctrl+A and Ctrl+C take from the window.

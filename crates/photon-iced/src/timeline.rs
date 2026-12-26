@@ -1497,7 +1497,7 @@ impl TimelineArea {
             copy: None,
             avatar: None,
             uncover: self.uncover(message),
-            covers_emoji: self.covers_sender(message),
+            emoji: (!self.covers_sender(message)).then_some(look.pictures),
             look,
             links: Vec::new(),
             open_long: self.open_long.contains(&message.id),
@@ -2172,8 +2172,8 @@ struct RowLines<'a> {
     avatar: Option<MediaKey>,
     /// What shows the row's picture, while it is covered.
     uncover: Option<Message>,
-    /// The names of custom emoji show in place of their pictures.
-    covers_emoji: bool,
+    /// Where the custom emoji come from. `None` while pictures from the sender are covered.
+    emoji: Option<&'a Pictures>,
     look: Look<'a>,
     /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
     links: Vec<Arc<str>>,
@@ -2499,12 +2499,11 @@ impl RowParts for RowLines<'_> {
             self.closed_spoiler = formatted::next_closed(formatted, open);
         }
         let scale = self.look.scale();
-        let emoji = (!self.covers_emoji).then_some(self.look.pictures);
         let drawn = formatted::Drawn {
             row,
             scale,
             open: &open,
-            emoji,
+            emoji: self.emoji,
         };
         self.push_words(body, formatted::view(formatted, drawn));
         self.push_preview();

@@ -57,6 +57,8 @@ const WIDEST: f32 = 3.0;
 const UNSEEN: f32 = 0.5;
 /// How wide a space is, in the size of the text.
 const SPACE: f32 = 0.25;
+/// The spaces that keep the place of the widest picture.
+const MOST_SPACES: u8 = 15;
 /// What keeps a picture's place: spaces that stay together.
 const PLACE: char = '\u{a0}';
 /// What ends its place: the line may go on below after it.
@@ -93,7 +95,10 @@ impl Near {
 pub fn keys(body: &FormattedBody, open: impl Fn(u32) -> bool) -> Arc<[MediaKey]> {
     let mut keys: Vec<MediaKey> = Vec::new();
     body.for_each_run(&mut |run| {
-        let shown = run.spoiler.as_ref().is_none_or(|spoiler| open(spoiler.index));
+        let shown = run
+            .spoiler
+            .as_ref()
+            .is_none_or(|spoiler| open(spoiler.index));
         if let Some(emoji) = run.emoticon.as_ref().filter(|_| shown)
             && !keys.contains(&emoji.picture)
         {
@@ -115,7 +120,7 @@ pub fn come(keys: &[MediaKey], pictures: &Pictures) -> usize {
 
 /// `message`, which asks for the pictures `keys` once it comes near the view.
 #[must_use]
-pub fn asking<'a>(message: Element<'a, Message>, keys: Arc<[MediaKey]>) -> Element<'a, Message> {
+pub fn asking(message: Element<'_, Message>, keys: Arc<[MediaKey]>) -> Element<'_, Message> {
     if keys.is_empty() {
         return message;
     }
@@ -150,12 +155,10 @@ impl<'a> Line<'a> {
         };
         let link = words.link.clone();
         spans.push(words.size(UNSEEN).color(Color::TRANSPARENT));
-        let mut place = String::new();
-        let mut width = 0.0;
-        while width < room.width {
-            place.push(PLACE);
-            width += size * SPACE;
-        }
+        let mut place: String = (0..MOST_SPACES)
+            .take_while(|at| f32::from(*at) * size * SPACE < room.width)
+            .map(|_| PLACE)
+            .collect();
         place.push(END);
         self.pictures.push((picture, room, spans.len()));
         spans.push(Span::new(place).link_maybe(link));
@@ -379,12 +382,12 @@ impl Widget<Message, Theme, Renderer> for Pictured<'_> {
         renderer: &Renderer,
     ) -> mouse::Interaction {
         let below = layout.iter(&tree.children).next();
-        self.children
-            .first()
-            .zip(below)
-            .map_or_else(mouse::Interaction::default, |(rich, (layout, tree))| {
+        self.children.first().zip(below).map_or_else(
+            mouse::Interaction::default,
+            |(rich, (layout, tree))| {
                 rich.mouse_interaction(tree, layout, cursor, viewport, renderer)
-            })
+            },
+        )
     }
 
     fn overlay<'b>(
