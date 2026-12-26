@@ -480,8 +480,8 @@ impl SettingsArea {
 
 /// The screen's name and the button that closes it. With `page`, the way back to the list of
 /// pages and that page's name instead.
-fn header<'a>(page: Option<&'a Page>) -> Element<'a, Message> {
-    let name = page.map_or(tr!("Settings"), |page| page.info.title);
+fn header(page: Option<&Page>) -> Element<'_, Message> {
+    let name = page.map_or_else(|| tr!("Settings"), |page| page.info.title);
     let back = page.map(|_| {
         focusable_button(
             text(tr!("All settings")).size(look::size::SMALL),
