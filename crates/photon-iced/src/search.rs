@@ -453,6 +453,10 @@ mod tests {
             ..vm(Vec::new())
         };
         assert!(shows(&area(&problem), "Nobody here is called “zed”."));
+        assert!(
+            !shows(&area(&problem), "Nothing found."),
+            "a search that never ran did not find nothing"
+        );
     }
 
     #[test]

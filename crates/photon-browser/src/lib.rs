@@ -15,6 +15,8 @@ pub mod e2ee;
 pub mod e2ee_attach;
 pub mod e2ee_worker;
 #[cfg(target_arch = "wasm32")]
+pub mod leaving;
+#[cfg(target_arch = "wasm32")]
 pub mod notices;
 #[cfg(target_arch = "wasm32")]
 pub mod page_hook;
