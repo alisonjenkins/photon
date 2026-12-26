@@ -129,6 +129,13 @@ Why: winit 0.30's web back-end cancels the animation frame that is waiting each 
 asked for. While pictures came in every frame, as when the screen is shared beside a camera, the
 page was never drawn again and looked frozen.
 
-Drop it when iced has a clipboard on wasm, tells keys there as on a desktop, starts in Firefox
-and draws while redraws are asked for: delete `vendor/iced_winit` and its patch entry, and move
+Fifth change: also in a browser, the canvas says when the app wants text and where its text
+cursor is (`src/typing.rs`, and two calls in `src/window.rs`).
+
+Why: winit's web back-end does nothing when it is told that. No keyboard came up on a phone, and
+nothing that takes more than one key press could be typed, such as Japanese. The page answers in
+`photon-browser/src/typing.rs`.
+
+Drop it when iced has a clipboard on wasm, tells keys there as on a desktop, starts in Firefox,
+draws while redraws are asked for and takes text from every keyboard: delete `vendor/iced_winit` and its patch entry, and move
 `photon-iced` to that commit.

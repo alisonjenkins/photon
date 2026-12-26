@@ -393,6 +393,11 @@ where
                 LogicalSize::new(cursor.width, cursor.height),
             );
             self.raw.set_ime_purpose(conversion::ime_purpose(purpose));
+            // Photon change: see `typing.rs`.
+            crate::typing::wanted(
+                &self.raw,
+                Some((cursor * self.state.scale_factor(), purpose)),
+            );
 
             self.ime_state = Some((cursor, purpose));
         }
@@ -401,6 +406,8 @@ where
     fn disable_ime(&mut self) {
         if self.ime_state.is_some() {
             self.raw.set_ime_allowed(false);
+            // Photon change: see `typing.rs`.
+            crate::typing::wanted(&self.raw, None);
             self.ime_state = None;
         }
 

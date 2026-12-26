@@ -32,4 +32,5 @@ pub mod time;
 #[cfg(target_arch = "wasm32")]
 pub mod tracing_layer;
 pub mod track_pump;
+pub mod typing;
 pub mod wrap;

@@ -45,7 +45,7 @@ sysinfo = { version = "0.33", optional = true }
 arboard = { version = "3.6", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-web-sys = { version = "0.3.104", features = ["Clipboard", "Document", "HtmlCanvasElement", "Navigator", "Window"] }
+web-sys = { version = "0.3.104", features = ["Clipboard", "Document", "Event", "HtmlCanvasElement", "Navigator", "Window"] }
 wasm-bindgen-futures = "0.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]

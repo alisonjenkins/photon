@@ -32,6 +32,7 @@ pub mod conversion;
 mod error;
 mod proxy;
 mod redraw;
+mod typing;
 mod window;
 
 pub use clipboard::Clipboard;

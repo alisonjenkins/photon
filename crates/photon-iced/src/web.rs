@@ -52,6 +52,9 @@ fn main() {
         },
     );
 
+    if let Err(error) = photon_browser::typing::install() {
+        tracing::error!(?error, "no text from the screen's keyboard");
+    }
     let settings = SettingsService::new(
         Arc::new(PlatformStorage),
         photon_core::paths::default_settings_dir(),

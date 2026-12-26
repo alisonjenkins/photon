@@ -9458,6 +9458,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tracing-web",
+ "unicode-segmentation",
  "url",
  "uuid",
  "wasm-bindgen",
