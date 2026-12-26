@@ -239,6 +239,7 @@ fn register_core_pages(settings: &SettingsService) {
     settings.keep::<settings::sections::search::KeepHistory>();
     settings.show(telemetry_page::page(None));
     settings.keep::<room_habits::RoomHabits>();
+    settings.keep::<HiddenEmoji>();
 }
 
 /// Ask the UI for a frame. The `fn()` every `Observable` of the core is built with:
@@ -591,7 +592,6 @@ impl<P> Core<P> {
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.kept_room.hide(appearance_page::hidden(&settings));
-        settings.keep::<HiddenEmoji>();
         settings.keep::<HiddenWords>();
         self.hide_words(&settings.value().unwrap_or_default());
         self.events.use_settings(Arc::clone(&settings));
