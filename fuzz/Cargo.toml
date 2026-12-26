@@ -1,6 +1,8 @@
 # Fuzz targets, outside the workspace: they need nightly Rust and libFuzzer.
 #
 #     cargo +nightly fuzz run hostile_child
+#     cargo +nightly fuzz run hostile_message
+#     cargo +nightly fuzz run hostile_pack
 [package]
 name = "photon-fuzz"
 version = "0.0.0"
@@ -14,11 +16,36 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+photon-api = { path = "../crates/photon-api", features = ["implementor"] }
 photon-decoder = { path = "../crates/photon-decoder" }
+photon-text = { path = "../crates/photon-text" }
+# What the files of photon-core in src/lib.rs use, as it has them.
+html5ever = "0.40"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+url = "2"
 
 [[bin]]
 name = "hostile_child"
 path = "fuzz_targets/hostile_child.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hostile_message"
+path = "fuzz_targets/hostile_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hostile_pack"
+path = "fuzz_targets/hostile_pack.rs"
 test = false
 doc = false
 bench = false
