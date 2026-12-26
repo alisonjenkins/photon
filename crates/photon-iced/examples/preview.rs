@@ -889,6 +889,15 @@ fn main() -> std::process::ExitCode {
     }
 }
 
+/// `shell` telling the desktop's screen reader what it shows, as in the app.
+#[cfg(target_os = "linux")]
+fn with_screen_reader(shell: Shell<FakeCore>) -> Shell<FakeCore> {
+    let asks = photon_iced::spoken::ReaderAsks::default();
+    let heard = asks.clone();
+    let way = photon_native::screen_reader::connect(Arc::new(move |asked| heard.ask(asked)));
+    shell.with_screen_reader(way, asks)
+}
+
 fn run() -> iced::Result {
     let client = client();
     client.set_media(GIF, ball_gif());
@@ -1024,6 +1033,10 @@ fn run() -> iced::Result {
                 || Shell::without_session(Arc::clone(&core)),
                 |session| Shell::new(Arc::clone(&core), session),
             );
+            #[cfg(target_os = "linux")]
+            {
+                shell = with_screen_reader(shell);
+            }
             let open = shell.open_main();
             let room = RoomId::new(room.as_str());
             let sign_in = Task::batch([

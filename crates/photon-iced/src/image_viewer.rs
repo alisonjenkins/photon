@@ -286,10 +286,16 @@ impl ViewerArea {
                 .style(crate::look::secondary)
                 .boxed()
         };
+        let zoom = |sign: &'static str, name: &'static str, message: ViewerMsg| {
+            focusable_button(text(sign), say(message))
+                .named(name)
+                .style(crate::look::secondary)
+                .boxed()
+        };
         bar = bar
-            .push(control(ZOOM_OUT, ViewerMsg::ZoomOut))
+            .push(zoom(ZOOM_OUT, tr!("Zoom out"), ViewerMsg::ZoomOut))
             .push(text(percent_label(self.scale)).size(12).boxed())
-            .push(control(ZOOM_IN, ViewerMsg::ZoomIn))
+            .push(zoom(ZOOM_IN, tr!("Zoom in"), ViewerMsg::ZoomIn))
             .push(control(tr(FIT), ViewerMsg::Fit))
             .push(control(tr(COPY), ViewerMsg::Copy))
             .push(control((self.say)(MessageId::SaveFile), ViewerMsg::Save))

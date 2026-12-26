@@ -17,7 +17,6 @@ use iced::widget::container;
 use iced::widget::progress_bar;
 use iced::widget::row;
 use iced::widget::text;
-use iced::widget::text_input;
 use iced::widget::tooltip;
 use photon_api::EventId;
 use photon_api::polls::MAX_ANSWERS;
@@ -27,6 +26,7 @@ use photon_api::polls::PollAnswerRow;
 use photon_api::polls::PollRow;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_checkbox;
 use crate::look;

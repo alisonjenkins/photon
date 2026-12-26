@@ -21,7 +21,6 @@ use iced::widget::container;
 use iced::widget::row;
 use iced::widget::scrollable;
 use iced::widget::text;
-use iced::widget::text_input;
 use iced::window;
 use photon_api::RoomId;
 use photon_api::UserId;
@@ -34,6 +33,7 @@ use photon_api::rooms::Activity;
 use photon_text::tr;
 
 use crate::cards::CardsMsg;
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::media::Pictures;

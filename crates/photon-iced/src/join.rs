@@ -16,7 +16,6 @@ use iced::widget::column;
 use iced::widget::container;
 use iced::widget::row;
 use iced::widget::text;
-use iced::widget::text_input;
 use photon_api::RoomId;
 use photon_api::join::Entry;
 use photon_api::join::JoinFailure;
@@ -27,6 +26,7 @@ use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_text::{tr, trn};
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::media::Pictures;
@@ -133,6 +133,7 @@ impl JoinArea {
             .push(
                 row![
                     text_input("#name:example.org", &self.address)
+                        .named(tr!("Room address or link"))
                         .id(ADDRESS_FIELD)
                         .on_input(|value| send(JoinMsg::Address(value)))
                         .on_submit(send(JoinMsg::LookUp)),

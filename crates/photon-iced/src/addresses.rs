@@ -8,12 +8,12 @@ use iced::Widget as _;
 use iced::widget::Column;
 use iced::widget::row;
 use iced::widget::text;
-use iced::widget::text_input;
 use photon_api::addresses::AddressEdit;
 use photon_api::addresses::RoomAddresses;
 use photon_api::room_info::RoomInfoVm;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::room_info::RoomInfoMsg;
@@ -136,6 +136,7 @@ fn addresses(read: &RoomAddresses, may: bool) -> Vec<Element<'_, Message>> {
 
 fn new_address<'a>(typed: &'a str, read: &'a RoomAddresses) -> Element<'a, Message> {
     let field = text_input("new-address", typed)
+        .named(tr!("New address"))
         .id(NEW_FIELD)
         .on_input(|typed| send(AddressesMsg::Type(typed)))
         .on_submit(send(AddressesMsg::Add))

@@ -173,9 +173,9 @@ fn choice<'a>(split: Split) -> Element<'a, Message> {
         |minutes| tr!("For {minutes} min", minutes = minutes),
     );
     row![
-        press("\u{2212}".to_owned(), BreakoutMsg::Fewer),
+        step("\u{2212}", tr!("One room fewer"), BreakoutMsg::Fewer),
         text(trn!(split.groups, "One room", "{n} rooms")).size(look::size::SMALL),
-        press("+".to_owned(), BreakoutMsg::More),
+        step("+", tr!("One room more"), BreakoutMsg::More),
         press(time, BreakoutMsg::NextTime),
         press(tr(SPLIT).to_owned(), BreakoutMsg::Split),
         press(tr!("Cancel").to_owned(), BreakoutMsg::Cancel),
@@ -190,6 +190,18 @@ fn quiet<'a>(words: String) -> Element<'a, Message> {
         .size(look::size::SMALL)
         .style(look::quiet_text)
         .boxed()
+}
+
+/// A button that shows only a `sign`, and is called `name` by a screen reader.
+fn step<'a>(sign: &'static str, name: &'static str, message: BreakoutMsg) -> Element<'a, Message> {
+    focusable_button(
+        text(sign).size(look::size::SMALL),
+        Message::Breakout(message),
+    )
+    .named(name)
+    .padding([2, 8])
+    .style(look::ghost)
+    .boxed()
 }
 
 fn press<'a>(label: String, message: BreakoutMsg) -> Element<'a, Message> {

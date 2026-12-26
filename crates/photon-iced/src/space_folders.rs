@@ -12,7 +12,6 @@ use iced::widget::row;
 use iced::widget::scrollable;
 use iced::widget::space;
 use iced::widget::text;
-use iced::widget::text_input;
 use iced::widget::tooltip;
 use photon_api::navigation::RailEntry;
 use photon_api::navigation::RailItem;
@@ -29,6 +28,7 @@ use photon_api::space_folders::moved;
 use photon_api::space_folders::rail_rows;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_checkbox;
 use crate::icons;
@@ -250,6 +250,7 @@ fn moves<'a>(
             container(icons::tinted(icon, 16.0, look::quiet)).center(MOVE),
             send(SpaceFoldersMsg::Move(part.clone(), step)),
         )
+        .named(words.as_str())
         .padding(0)
         .style(look::ghost);
         let words = container(text(words).size(look::size::SMALL))

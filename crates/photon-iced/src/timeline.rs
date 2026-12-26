@@ -20,7 +20,7 @@ use iced::advanced::widget::operation;
 use iced::advanced::widget::operation::Outcome;
 use iced::widget::{
     Column, button, column, container, image, mouse_area, rich_text, row, rule, scrollable,
-    space, span, stack, text, text_input,
+    space, span, stack, text,
 };
 use iced::widget::sensor;
 use iced::widget::tooltip;
@@ -56,6 +56,7 @@ use photon_api::{EventId, RoomId, UnsentId, UserId};
 use photon_text::tr;
 
 use crate::encryption::Words;
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::formatted;
 use crate::forward::ForwardMsg;
@@ -2642,10 +2643,11 @@ impl RowParts for RowLines<'_> {
                 quick = quick.push(bar_button(text(key).size(look::size::BODY).boxed(), press));
             }
             let more = Message::Timeline(TimelineMsg::PickEmoji(event.clone()));
-            quick = quick.push(bar_button(
-                text(MORE_REACTIONS).size(look::size::BODY).boxed(),
-                more,
-            ));
+            let plus = focusable_button(text(MORE_REACTIONS).size(look::size::BODY), more)
+                .named(tr!("React with another emoji"))
+                .padding([1, 5])
+                .style(look::ghost);
+            quick = quick.push(plus.boxed());
             // What is written under a thread answers all of it.
             if matches!(self.place, Place::Room | Place::RoomWindow) {
                 let reply = Message::Timeline(TimelineMsg::Reply {
@@ -2667,6 +2669,7 @@ impl RowParts for RowLines<'_> {
         });
         let more = iced::widget::popover(
             focusable_button(text(ACTIONS_LABEL).size(look::size::SMALL), toggle)
+                .named(tr!("Message actions"))
                 .id(actions_id(self.id))
                 .padding([1, 5])
                 .style(look::ghost),

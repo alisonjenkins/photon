@@ -2,10 +2,11 @@
 
 use iced::Element;
 use iced::Widget as _;
-use iced::widget::{column, row, text, text_input};
+use iced::widget::{column, row, text};
 use photon_api::status_end::StatusEnd;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::profile::ProfileMsg;
 use crate::shell::Message;

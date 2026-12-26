@@ -10,7 +10,6 @@ use iced::Widget as _;
 use iced::widget::container;
 use iced::widget::Row;
 use iced::widget::text;
-use iced::widget::text_input;
 use iced::widget::tooltip;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
@@ -20,6 +19,7 @@ use photon_api::space_rooms::SpaceRoomsVm;
 use photon_text::tr;
 use std::sync::Arc;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::icons::Icon;
 use crate::icons::tinted;
@@ -221,6 +221,7 @@ fn move_button<'a>(
         tinted(shape, ACROSS, look::quiet),
         send(SpaceRoomsMsg::Change(change)),
     )
+    .named(label)
     .padding(PADDING)
     .style(look::ghost);
     let words = container(text(label).size(look::size::SMALL))

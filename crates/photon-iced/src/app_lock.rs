@@ -16,13 +16,13 @@ use iced::widget::Space;
 use iced::widget::container;
 use iced::widget::row;
 use iced::widget::text;
-use iced::widget::text_input;
 use photon_api::app_lock::AppLockVm;
 use photon_api::app_lock::PinChange;
 use photon_api::app_lock::PinEntry;
 use photon_api::session::Password;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Handoff;

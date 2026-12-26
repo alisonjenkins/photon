@@ -354,6 +354,7 @@ impl VideosArea {
         // Seen on a picture of any colour.
         let play = icons::icon(Icon::Play, 28.0, look::TEXT);
         let play = focusable_button(play, send(VideoMsg::Play(key.clone())))
+            .named(tr!("Play"))
             .padding(14)
             .style(look::over_video);
         stack![under, container(play).center(Fill)]
@@ -415,7 +416,9 @@ impl VideosArea {
             (false, Kind::Video | Kind::Large) => None,
         };
         if let Some((sign, press)) = button {
+            let name = if sign == Icon::Play { tr!("Play") } else { tr!("Pause") };
             let button = focusable_button(tinted(sign, 14.0, look::main), send(press))
+                .named(name)
                 .padding(6)
                 .style(look::secondary);
             line = line.push(button.boxed());

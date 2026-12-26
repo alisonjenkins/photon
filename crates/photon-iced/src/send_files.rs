@@ -18,7 +18,6 @@ use iced::widget::container;
 use iced::widget::row;
 use iced::widget::scrollable;
 use iced::widget::text;
-use iced::widget::text_input;
 use iced::window;
 use photon_api::DraftId;
 use photon_api::EventId;
@@ -35,6 +34,7 @@ use photon_text::trn;
 
 use crate::attach::Found;
 use crate::composer::ComposerMsg;
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_checkbox;
 use crate::look;

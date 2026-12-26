@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use iced::widget::{
-    Column, Row as WidgetRow, Space, column, container, row, scrollable, text, text_input,
+    Column, Row as WidgetRow, Space, column, container, row, scrollable, text,
 };
 use iced::{Center, Element, Fill};
 use photon_api::frontend::SettingsView;
@@ -16,6 +16,7 @@ use photon_api::settings::{Control, Edit, Page, Row, SettingsVm};
 use photon_api::settings_search::find_settings;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::{focusable_radio, focusable_toggler};
 use crate::icons;
@@ -313,15 +314,16 @@ impl SettingsArea {
         list
     }
 
-    /// The field of row `id`, showing `value` until something is typed, sent with Enter.
+    /// The field of row `line`, showing `value` until something is typed, sent with Enter.
     fn field<'a>(
         &'a self,
         page: &'static str,
-        id: &'static str,
+        line: &'a Row,
         value: String,
         placeholder: &'a str,
         width: f32,
     ) -> Element<'a, Message> {
+        let id = line.id;
         let shown = self
             .drafts
             .get(&(page, id))
@@ -338,6 +340,7 @@ impl SettingsArea {
             .on_submit(settings(SettingsMsg::Submit { page, row: id }))
             .width(width)
             .style(look::field)
+            .named(line.label.as_str())
             .boxed()
     }
 
@@ -365,7 +368,7 @@ impl SettingsArea {
         let mut controls = WidgetRow::new().spacing(8).align_y(Center);
         match &line.control {
             Control::Toggle(on) => {
-                controls = controls.push(focusable_toggler("", *on, move |on| {
+                controls = controls.push(focusable_toggler(line.label.as_str(), *on, move |on| {
                     edit(Edit::Toggle(on))
                 }));
             }
@@ -380,10 +383,10 @@ impl SettingsArea {
                 }
             }
             Control::Number { value, .. } => {
-                controls = controls.push(self.field(page, id, value.to_string(), "", 120.0));
+                controls = controls.push(self.field(page, line, value.to_string(), "", 120.0));
             }
             Control::Text { value, placeholder } => {
-                controls = controls.push(self.field(page, id, value.clone(), placeholder, 240.0));
+                controls = controls.push(self.field(page, line, value.clone(), placeholder, 240.0));
             }
             Control::Value(value) => {
                 controls = controls.push(
@@ -401,6 +404,8 @@ impl SettingsArea {
                     text(action.label.as_str()).size(look::size::SMALL),
                     edit(Edit::Action(action.id)),
                 )
+                // Many rows have a "Manage…", so a screen reader says which this is.
+                .named(format!("{}, {}", action.label, line.label))
                 .padding([4, 10])
                 .boxed(),
             );

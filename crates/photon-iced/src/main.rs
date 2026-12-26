@@ -215,6 +215,15 @@ fn with_saved_panels<C: PhotonCore>(shell: Shell<C>) -> Shell<C> {
     )
 }
 
+/// `shell` telling the desktop's screen reader what the windows show, while one runs.
+#[cfg(target_os = "linux")]
+fn with_screen_reader<C: PhotonCore>(shell: Shell<C>) -> Shell<C> {
+    let asks = photon_iced::spoken::ReaderAsks::default();
+    let heard = asks.clone();
+    let way = photon_native::screen_reader::connect(Arc::new(move |asked| heard.ask(asked)));
+    shell.with_screen_reader(way, asks)
+}
+
 /// Open the window over `core`; `first` builds the first shell from the signed-out session,
 /// and it shows notices and plays sounds through `alerts`, and does what `asks` gets.
 #[cfg_attr(
@@ -257,6 +266,8 @@ where
             if let Some(idle) = idle.take().flatten() {
                 shell = shell.with_idle(move || idle.take());
             }
+            #[cfg(target_os = "linux")]
+            let mut shell = with_screen_reader(shell);
             // A daemon opens no window of its own.
             let open = shell.open_main();
             let task = Task::batch([task, open]);

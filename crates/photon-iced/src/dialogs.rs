@@ -6,7 +6,7 @@
 //! and opens; a refused one leaves the card and its text as they were.
 
 use iced::Widget as _;
-use iced::widget::{column, container, row, text, text_input};
+use iced::widget::{column, container, row, text};
 use iced::{Element, Fit};
 use photon_api::RoomId;
 use photon_api::UserId;
@@ -18,6 +18,7 @@ use photon_text::tr;
 
 use crate::chat_with::ChatWith;
 use crate::explore::ExploreMsg;
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_radio;
 use crate::icons::Icon;

@@ -69,6 +69,8 @@ pub mod running;
 pub mod screen;
 #[cfg(target_os = "linux")]
 pub mod screen_input;
+#[cfg(target_os = "linux")]
+pub mod screen_reader;
 pub mod screenshot;
 #[cfg(target_os = "linux")]
 pub mod secrets;

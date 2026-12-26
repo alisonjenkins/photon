@@ -8147,3 +8147,47 @@ msgstr "November"
 
 msgid "December"
 msgstr "Dezember"
+
+# ---- What a screen reader calls controls that show only a picture (photon-iced) ----
+
+msgid "Camera options"
+msgstr "Kameraoptionen"
+
+msgid "One room fewer"
+msgstr "Ein Raum weniger"
+
+msgid "Message actions"
+msgstr "Aktionen für die Nachricht"
+
+msgid "Microphone options"
+msgstr "Mikrofonoptionen"
+
+msgid "One room more"
+msgstr "Ein Raum mehr"
+
+msgid "New address"
+msgstr "Neue Adresse"
+
+msgid "Pick this message"
+msgstr "Diese Nachricht auswählen"
+
+msgid "React with another emoji"
+msgstr "Mit einem anderen Emoji reagieren"
+
+msgid "Share options"
+msgstr "Optionen zum Teilen"
+
+msgid "Sort and filter rooms"
+msgstr "Räume sortieren und filtern"
+
+msgid "The two digits the other device shows"
+msgstr "Die zwei Ziffern, die das andere Gerät zeigt"
+
+msgid "Volume and options"
+msgstr "Lautstärke und Optionen"
+
+msgid "Zoom in"
+msgstr "Vergrößern"
+
+msgid "Zoom out"
+msgstr "Verkleinern"

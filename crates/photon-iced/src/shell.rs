@@ -157,6 +157,7 @@ use crate::source::SourceMsg;
 use crate::space_folders::SpaceFoldersMsg;
 use crate::space_rooms::SpaceRoomsMsg;
 use crate::spelling::SpellingMsg;
+use crate::spoken::SpokenMsg;
 use crate::stage::StageMsg;
 use crate::stage::VolumeChange;
 use crate::suggestions::SuggestionKey;
@@ -273,6 +274,7 @@ mod source;
 mod space_folders;
 mod space_rooms;
 mod spelling;
+mod spoken;
 mod status_end;
 mod suggestions;
 mod switcher;
@@ -576,6 +578,8 @@ pub enum Message {
     SpaceRooms(SpaceRoomsMsg),
     /// Something about a misspelled word.
     Spelling(SpellingMsg),
+    /// What a screen reader is told.
+    Spoken(SpokenMsg),
     /// Something on the call stage: a tile or a person's volume menu.
     Stage(StageMsg),
     /// Open the room a step away from the open one, among the rooms the rail shows.
@@ -760,6 +764,8 @@ pub struct Shell<C> {
     kept_receipt_due: Option<Millis>,
     /// The desktop's idle news, where the platform has it; see [`Shell::with_idle`].
     desktop_idle: Option<IdleNews>,
+    /// The way to the desktop's screen reader.
+    reader: spoken::Reader,
     /// A line telling the user why the last thing they asked for did nothing.
     notice: Option<&'static str>,
     /// What the latest save of a file came to, such as "Saved notes.pdf to Downloads.", or
@@ -902,6 +908,7 @@ impl<C: PhotonCore> Shell<C> {
             thread_to_open: None,
             kept_receipt_due: None,
             desktop_idle: None,
+            reader: spoken::Reader::default(),
             notice: None,
             file_notice: None,
             saved: None,
@@ -1106,6 +1113,8 @@ impl<C: PhotonCore> Shell<C> {
             Message::SpaceFolders(message) => self.space_folders(message),
             Message::SpaceRooms(message) => self.space_rooms(message),
             Message::Spelling(message) => self.spelling(message),
+            // Telling of what is told would never end.
+            Message::Spoken(message) => return self.spoken(message),
             Message::Stage(message) => self.stage(message),
             Message::StepRoom(step) => self.step_room(step),
             Message::SubmitSignIn => self.submit_sign_in(),
@@ -1141,7 +1150,8 @@ impl<C: PhotonCore> Shell<C> {
             Message::ZoomKey(step) => zoom_key_pressed(step),
             Message::ZoomWatched(step) => self.zoom_watched(step),
         };
-        self.check_spelling(done)
+        let done = self.check_spelling(done);
+        self.tell_reader(done)
     }
 
     fn presence_refreshed(&mut self) -> Task<Message> {
@@ -1348,6 +1358,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.go_on_copying());
         tasks.push(self.follow_asks());
         tasks.push(self.follow_idle());
+        tasks.push(self.follow_reader());
         tasks.push(self.follow_call_end());
         tasks.push(self.follow_invite());
         tasks.push(self.follow_link());
@@ -2717,6 +2728,7 @@ impl<C: PhotonCore> Shell<C> {
             self.calm_subscription(),
             self.held_call_window(),
             self.focus_changes(),
+            self.reader_subscription(),
             self.dropped_files(),
             iced::event::listen_with(crate::typed::key),
             self.receipt_retry(),

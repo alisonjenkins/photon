@@ -12,7 +12,6 @@ use iced::widget::container;
 use iced::widget::row;
 use iced::widget::text;
 use iced::widget::text_editor;
-use iced::widget::text_input;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::edit_room::RoomEdit;
@@ -32,6 +31,8 @@ use crate::addresses::AddressesArea;
 use crate::addresses::AddressesMsg;
 use crate::attach::Chosen;
 use crate::export::ExportArea;
+use crate::field::marked;
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::leave::LeaveArea;
 use crate::look;
@@ -663,10 +664,14 @@ fn form_lines<'a>(form: &'a Form, panel: &'a RoomInfoVm) -> Vec<Element<'a, Mess
     if panel.may.topic {
         lines.push(label(tr!("Topic")));
         lines.push(
-            text_editor(&form.topic)
-                .placeholder(tr!("What the room is about"))
-                .on_action(|action| send(RoomInfoMsg::Topic(action)))
-                .boxed(),
+            marked(
+                text_editor(&form.topic)
+                    .placeholder(tr!("What the room is about"))
+                    .on_action(|action| send(RoomInfoMsg::Topic(action))),
+                tr!("Topic"),
+                form.topic.text(),
+            )
+            .boxed(),
         );
     }
     if !panel.saving {

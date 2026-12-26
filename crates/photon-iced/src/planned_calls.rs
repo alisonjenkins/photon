@@ -12,7 +12,6 @@ use iced::widget::Column;
 use iced::widget::Row;
 use iced::widget::container;
 use iced::widget::text;
-use iced::widget::text_input;
 use iced::widget::tooltip;
 use photon_api::EventId;
 use photon_api::planned_calls::Attendance;
@@ -28,6 +27,7 @@ use photon_text::tr;
 use photon_text::trn;
 
 use crate::call_bar::CallBarMsg;
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;

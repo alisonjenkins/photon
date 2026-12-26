@@ -445,7 +445,7 @@ pub fn view<'a>(
     let open_card = |which: BarMenu| open_card(which, menu, voice, camera);
     let mut controls = row![with_menu(
         crate::mute_ask::over(mic(call, voice, keys), &call.mute_asks),
-        voice.map(|_| (BarMenu::Microphone, MICROPHONE_MENU)),
+        voice.map(|_| (BarMenu::Microphone, MICROPHONE_MENU, tr!("Microphone options"))),
         open_card(BarMenu::Microphone),
     )]
     .spacing(6)
@@ -456,7 +456,7 @@ pub fn view<'a>(
     ));
     controls = controls.push(with_menu(
         camera_control(call, keys),
-        camera.map(|_| (BarMenu::Background, BACKGROUND_MENU)),
+        camera.map(|_| (BarMenu::Background, BACKGROUND_MENU, tr!("Camera options"))),
         open_card(BarMenu::Background),
     ));
     // One share at a time: each share button steps aside while the other is in use.
@@ -470,7 +470,7 @@ pub fn view<'a>(
         let card = (menu == Some(BarMenu::Share))
             .then(|| menu_card(tr!("Share"), crate::share_part::menu(call)))
             .map(|card| crate::share_sound::menu(call, crate::share_camera::menu(call, card)));
-        let caret = has_share_menu(call).then_some((BarMenu::Share, SHARE_MENU));
+        let caret = has_share_menu(call).then_some((BarMenu::Share, SHARE_MENU, tr!("Share options")));
         let share = crate::screen_control::over(share, &call.control);
         controls = controls.push(with_menu(share, caret, card));
     }
@@ -773,15 +773,16 @@ pub(crate) fn tip<'a>(control: Element<'a, Message>, words: impl text::IntoFragm
     .boxed()
 }
 
-/// `control` with the ▾ that opens its menu beside it, when it has one; `card` is that
+/// `control` with the ▾ that opens its menu beside it, when it has one: the menu, the id of
+/// its ▾, and what a screen reader calls that. `card` is that
 /// menu while it is open, floating right above the ▾ so the pointer barely moves. A click
 /// outside it, or on the ▾ again, closes it.
 fn with_menu<'a>(
     control: Element<'a, Message>,
-    menu: Option<(BarMenu, &'static str)>,
+    menu: Option<(BarMenu, &'static str, &'static str)>,
     card: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let Some((menu, id)) = menu else {
+    let Some((menu, id, name)) = menu else {
         return control;
     };
     let open = card.is_some();
@@ -795,6 +796,7 @@ fn with_menu<'a>(
             CallBarMsg::Menu(menu)
         }),
     )
+    .named(name)
     .padding([20, 4])
     .style(if open { look::selected_row } else { look::ghost });
     // The id lets a test find the ▾, which has no words.

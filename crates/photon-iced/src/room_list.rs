@@ -450,6 +450,7 @@ fn space_settings(space: &RoomId) -> Element<'static, Message> {
         crate::icons::tinted(Icon::Settings, 14.0, look::faint),
         Message::RoomInfo(RoomInfoMsg::Space(space.clone())),
     )
+    .named(tr!("Space settings"))
     .padding([6, 8])
     .style(look::ghost);
     let words = container(text(tr!("Space settings")).size(look::size::SMALL))

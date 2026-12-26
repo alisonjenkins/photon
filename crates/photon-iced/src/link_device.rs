@@ -16,10 +16,10 @@ use iced::widget::image::FilterMethod;
 use iced::widget::image::Handle;
 use iced::widget::row;
 use iced::widget::text;
-use iced::widget::text_input;
 use photon_api::link_device::LinkDeviceVm;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::media::handle_of;
@@ -220,6 +220,7 @@ pub(crate) fn digits_line<'a>(
 ) -> Element<'a, Message> {
     row![
         text_input("00", digits)
+            .named(tr!("The two digits the other device shows"))
             .id(id)
             .on_input(typed)
             .on_submit(sent.clone())

@@ -36,6 +36,7 @@ use photon_api::{DraftId, EventId};
 use photon_text::tr;
 
 use crate::attach::Pasted;
+use crate::field::marked;
 use crate::focusable_button::focusable_button;
 use crate::focusable_button::opens_menu;
 use crate::look;
@@ -502,7 +503,7 @@ impl ComposerArea {
     /// The field, with its misspelled words marked and corrections a right-click away.
     fn field(&self, id: &'static str, suggesting: bool, hint: String) -> Element<'_, Message> {
         let editor = iced::widget::text_editor(&self.editor)
-            .placeholder(hint)
+            .placeholder(hint.clone())
             .on_action(|action| Message::Composer(ComposerMsg::Edit(action)))
             .key_binding({
                 let state = self.key_state(suggesting);
@@ -514,6 +515,7 @@ impl ComposerArea {
             .style(editor_style)
             .height(Length::Shrink)
             .highlight_with::<crate::spelling::Marker>(self.spelling.marks.clone(), mark);
+        let editor = marked(editor, hint, self.editor.text());
         right_click(editor, |at| {
             // The editor counts from where its text starts.
             #[expect(clippy::arithmetic_side_effects, reason = "floats, a few pixels apart")]

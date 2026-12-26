@@ -548,6 +548,7 @@ fn ink_button<'a>(ink: Ink, used: bool) -> Element<'a, Message> {
         ..container::Style::default()
     });
     let button = focusable_button(swatch, send(PictureEditMsg::Ink(ink)))
+        .named(ink.name())
         .padding(6)
         .style(look::row(used));
     iced::widget::tooltip(

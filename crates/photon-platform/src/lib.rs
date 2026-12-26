@@ -36,6 +36,7 @@ pub mod overlay;
 pub mod recording;
 pub mod screen;
 pub mod screen_input;
+pub mod screen_reader;
 pub mod secret;
 pub mod share_audio;
 pub mod sound;

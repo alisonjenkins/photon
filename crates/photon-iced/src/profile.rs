@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use iced::Element;
 use iced::Widget as _;
-use iced::widget::{column, row, scrollable, text, text_input};
+use iced::widget::{column, row, scrollable, text};
 use photon_api::frontend::ProfileView;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
@@ -24,6 +24,7 @@ use photon_api::status_end::StatusEndVm;
 use photon_api::streamer::HIDDEN;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::friends::FriendsArea;
 use crate::ignore::IgnoreArea;

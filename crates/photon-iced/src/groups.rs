@@ -8,11 +8,11 @@ use iced::Widget as _;
 use iced::widget::column;
 use iced::widget::row;
 use iced::widget::text;
-use iced::widget::text_input;
 use photon_api::UserId;
 use photon_api::groups::GroupsVm;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;

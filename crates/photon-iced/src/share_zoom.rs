@@ -231,18 +231,20 @@ impl shader::Program<StageMsg> for ZoomableTile {
 /// The zoom bar for `target`: −, the track, +, the percentage and Fit.
 #[must_use]
 pub fn bar<'a>(target: &FrameTarget, zoom: &ShareZoom) -> Element<'a, StageMsg> {
-    let button = |label: &'static str, step: ZoomMsg| {
-        focusable_button(text(label), StageMsg::Zoom(target.clone(), step)).boxed()
+    let button = |label: &'static str, name: &'static str, step: ZoomMsg| {
+        focusable_button(text(label), StageMsg::Zoom(target.clone(), step))
+            .named(name)
+            .boxed()
     };
     row![
-        button("\u{2212}", ZoomMsg::Out),
+        button("\u{2212}", tr!("Zoom out"), ZoomMsg::Out),
         progress_bar(0.0..=1.0, zoom.slider())
             .length(TRACK_LENGTH)
             .girth(TRACK_GIRTH)
             .boxed(),
-        button("+", ZoomMsg::In),
+        button("+", tr!("Zoom in"), ZoomMsg::In),
         text(zoom.percent_label()).boxed(),
-        button(tr!("Fit"), ZoomMsg::Fit),
+        button(tr!("Fit"), tr!("Fit"), ZoomMsg::Fit),
     ]
     .spacing(8)
     .align_y(alignment::Vertical::Center)

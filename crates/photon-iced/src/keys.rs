@@ -12,13 +12,13 @@ use iced::Widget as _;
 use iced::widget::Column;
 use iced::widget::Row;
 use iced::widget::text;
-use iced::widget::text_input;
 use photon_api::RoomId;
 use photon_api::encryption::RecoveryKey;
 use photon_api::keys::KeysVm;
 use photon_text::tr;
 
 use crate::attach::Found;
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::shell::Handoff;
 use crate::shell::Message;

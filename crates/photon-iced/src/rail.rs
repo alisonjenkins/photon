@@ -155,6 +155,7 @@ impl RailArea {
                 container(face).center(ICON),
                 Message::SpaceFolders(SpaceFoldersMsg::Change(turned)),
             )
+            .named(folder.title())
             .padding(0)
             .style(move |theme, status| icon_style(theme, status, lit));
             let name = container(text(folder.title()).size(look::size::SMALL))
@@ -207,6 +208,7 @@ fn new_space() -> Element<'static, Message> {
         container(icons::tinted(Icon::Plus, 18.0, look::quiet)).center(ICON),
         Message::Dialog(DialogMsg::OpenCreateSpace),
     )
+    .named(tr!("Create a space"))
     .padding(0)
     .style(|theme, status| icon_style(theme, status, false));
     let words = container(text(tr!("Create a space")).size(look::size::SMALL))
@@ -254,6 +256,7 @@ fn icon<'a>(item: &'a RailItem, shown: bool, pictures: &Pictures) -> Element<'a,
         container(face).center(ICON),
         Message::ShowRailEntry(item.entry.clone()),
     )
+    .named(&*item.title)
     .padding(0)
     .style(move |theme, status| icon_style(theme, status, shown));
     row![press, mark(item.unread)]

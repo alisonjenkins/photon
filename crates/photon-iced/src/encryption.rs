@@ -11,7 +11,7 @@
 //! when this device lacks the keys its recovery holds, and whenever someone asks to verify.
 
 use iced::Widget as _;
-use iced::widget::{Column, Row, column, text, text_input};
+use iced::widget::{Column, Row, column, text};
 use iced::{Element, Fit};
 use photon_api::UserId;
 use photon_api::encryption::ChangedIdentities;
@@ -28,6 +28,7 @@ use photon_text::tr;
 /// The core's table of on-screen text: `C::text` of `photon_api::strings::StringsApi`.
 pub type Words = fn(MessageId) -> &'static str;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::identity_reset::OPEN;
 use crate::identity_reset::START_OVER;
