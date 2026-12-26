@@ -124,7 +124,6 @@ fn an_id_for_a_label_is_not_shown_as_a_name() {
     let name = |surface, label| match source_from_surface("s5", Some(surface), label) {
         ShareSource::Monitor { name, .. } => name,
         ShareSource::Window { title, .. } => title,
-        other => panic!("{other:?}"),
     };
     assert_eq!(name("monitor", "screen:-3:0"), "Screen");
     assert_eq!(name("window", "window:6291459:0"), "Window");
