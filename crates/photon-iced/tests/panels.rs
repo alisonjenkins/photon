@@ -1,11 +1,15 @@
 //! Hiding the room list, the narrow layouts and the rooms drawer in a call, in the iced
 //! window over the real core and its in-memory back-end.
 
+#![allow(clippy::expect_used)]
+
 mod support;
 
 use iced::Size;
-use photon_api::calls::{CallStatus, CallVm};
+use photon_api::calls::{CallStatus, CallVm, ParticipantRow};
+use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::frontend::CallView;
+use photon_api::ids::{DeviceId, UserId};
 use photon_core::FakeCore;
 use photon_iced::panels::{Divider, PanelMsg};
 use photon_iced::shell::{Message, Shell};
@@ -68,6 +72,19 @@ fn a_narrow_window_keeps_the_list_above_the_chat_where_the_button_hides_it() {
     click(&mut shell, "Hide rooms");
     assert!(!shows(&shell, LIST));
     assert!(shows(&shell, "Show rooms"));
+}
+
+#[test]
+fn a_window_found_open_is_the_main_one_and_lays_out_the_panels() {
+    let mut shell = signed_in_with_room();
+    resize(&mut shell, 1280.0, 800.0);
+    open_general(&mut shell);
+    in_a_call(&mut shell);
+    assert!(shows(&shell, LIST));
+    let page = iced::window::Id::unique();
+    send(&mut shell, Message::MainWindow(page, Size::new(390.0, 780.0)));
+    assert_eq!(shell.main_window(), Some(page));
+    assert!(!shows(&shell, LIST), "still laid out for a wide window");
 }
 
 #[test]
@@ -140,4 +157,45 @@ fn a_narrow_call_draws_its_stage_above_the_chat() {
     open_general(&mut shell);
     in_a_call(&mut shell);
     assert!(shows(&shell, "In the call.") && shows(&shell, "hello"));
+}
+
+#[test]
+fn a_screen_fills_the_one_window_of_a_page() {
+    let mut shell = signed_in_with_room();
+    let page = iced::window::Id::unique();
+    send(&mut shell, Message::MainWindow(page, Size::new(1280.0, 800.0)));
+    let alice = UserId::new("@alice:example.org");
+    let screen = FrameTarget {
+        user: alice.clone(),
+        device: DeviceId::new("DEVICE"),
+        track: VideoTrack::Screen,
+    };
+    let area = shell.gui().call_area();
+    area.show_call(&CallVm {
+        status: CallStatus::Connected,
+        participants: [ParticipantRow {
+            me: false,
+            user: alice,
+            speaking: false,
+            microphone_muted: false,
+            deafened: false,
+            music: false,
+            connection: photon_api::calls::LinkQuality::Fine,
+        }]
+        .into(),
+        ..CallVm::default()
+    });
+    let picture = photon_types::VideoPicture::Rgba(photon_types::VideoFrame {
+        width: 16,
+        height: 9,
+        data: vec![0; 16 * 9 * 4],
+        timestamp_us: 0,
+    });
+    photon_core::call::frames::show(area.frames(), &screen, picture).expect("a valid picture");
+    let drawn = |shell: &Shell<FakeCore>, label: &str| {
+        iced_test::simulator(shell.page_view()).find(label).is_ok()
+    };
+    assert!(!drawn(&shell, "Exit full screen"));
+    let _ = shell.gui().call_area().fullscreen(&screen);
+    assert!(drawn(&shell, "Exit full screen"));
 }
