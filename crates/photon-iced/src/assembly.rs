@@ -1,6 +1,8 @@
-//! What the programs wire alike: where files go, what opens them, and what plays the videos,
-//! songs and voice messages in the chat, for every back-end the desktop bin has; and the panel
-//! sizes kept between launches, for the browser's too.
+//! What the programs wire alike.
+//!
+//! That is where files go, what opens them, and what plays the videos, songs and voice messages
+//! in the chat, for every back-end the desktop bin has. The panel sizes kept between launches
+//! are for the browser's too.
 
 #[cfg(feature = "bin")]
 use std::sync::Arc;
