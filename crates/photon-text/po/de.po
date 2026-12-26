@@ -114,8 +114,8 @@ msgstr "Nur für die geschriebenen Wörter, zusätzlich zur Schriftgröße."
 msgid "Look"
 msgstr "Aussehen"
 
-msgid "The colours of the window. High contrast is white on black, with clear edges."
-msgstr "Die Farben des Fensters. Hoher Kontrast ist Weiß auf Schwarz mit deutlichen Rändern."
+msgid "The colours of the window. High contrast is white on black, with clear edges. Black is the dark look with nothing lit behind it, which saves power on an OLED screen."
+msgstr "Die Farben des Fensters. Hoher Kontrast ist Weiß auf Schwarz mit deutlichen Rändern. Schwarz ist das dunkle Aussehen, hinter dem nichts leuchtet. Das spart Strom auf einem OLED-Bildschirm."
 
 msgid "Dark"
 msgstr "Dunkel"
@@ -125,6 +125,9 @@ msgstr "Hell"
 
 msgid "High contrast"
 msgstr "Hoher Kontrast"
+
+msgid "Black"
+msgstr "Schwarz"
 
 msgid "Accent colour"
 msgstr "Akzentfarbe"

@@ -41,9 +41,10 @@ fn a_look_that_follows_the_computer_changes_with_it_and_another_does_not() {
     send(&mut shell, Message::SystemTheme(Mode::Light));
     assert_eq!(text(&shell), of(Look::Dark), "dark is what is chosen");
 
+    let follow = LookChoice::ALL.iter().position(|choice| *choice == LookChoice::Follow);
     shell
         .core()
-        .edit_setting("appearance", "look", Edit::Choose(3))
+        .edit_setting("appearance", "look", Edit::Choose(follow.expect("it is offered")))
         .expect("it is taken");
     send(&mut shell, Message::CoreChanged);
     assert_eq!(text(&shell), of(Look::Light), "what the computer said before counts");
