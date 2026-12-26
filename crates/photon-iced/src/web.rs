@@ -10,6 +10,10 @@
 //! `target/web-iced/`.
 
 #[cfg(target_arch = "wasm32")]
+#[path = "web/fonts.rs"]
+mod fonts;
+
+#[cfg(target_arch = "wasm32")]
 fn main() {
     use std::sync::Arc;
 
@@ -57,7 +61,8 @@ fn main() {
                 |session| Shell::restoring(Arc::clone(&core), session),
             );
             let coloured = iced::system::theme().map(photon_iced::shell::Message::SystemTheme);
-            (shell, iced::Task::batch([started, coloured]))
+            let fonts = fonts::load().discard();
+            (shell, iced::Task::batch([started, coloured, fonts]))
         },
         Shell::update,
         Shell::view,

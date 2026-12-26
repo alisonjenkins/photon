@@ -252,21 +252,26 @@ web-build features="":
 
 # The iced browser build into target/web-iced/ (spec 017, T075), beside the Bevy one, which the
 # hosted copy still deploys. The same host page, loading photon-iced-web.js instead; iced ships
-# Fira Sans inside the module, so no font files. Serve it as `web-build`'s output.
+# Fira Sans inside the module, and the fonts beside the page draw the rest (emoji, CJK, Arabic,
+# symbols). Serve it as `web-build`'s output.
 web-build-iced:
     #!/usr/bin/env bash
     set -euo pipefail
+    : "${PHOTON_WEB_FONTS:?run inside the nix dev shell: it provides the fonts}"
     cargo build --profile web -p photon-iced --features web --target wasm32-unknown-unknown --bin photon-iced-web
     rm -rf target/web-iced
-    mkdir -p target/web-iced
+    mkdir -p target/web-iced/assets/fonts
     wasm-bindgen --target web --no-typescript --out-dir target/web-iced --out-name photon-iced-web \
         target/wasm32-unknown-unknown/web/photon-iced-web.wasm
     wasm-opt -Os --all-features target/web-iced/photon-iced-web_bg.wasm -o target/web-iced/photon-iced-web_bg.wasm
     sed 's|\./photon-bevy\.js|./photon-iced-web.js|' web/index.html > target/web-iced/index.html
     grep -q 'photon-iced-web.js' target/web-iced/index.html
     cp web/sso-callback.html target/web-iced/
+    # Every font but Noto Sans, which Fira Sans stands in for here.
+    cp "$PHOTON_WEB_FONTS"/* target/web-iced/assets/fonts/
+    rm -f target/web-iced/assets/fonts/NotoSans-Regular.subset.ttf
     chmod -R u+w target/web-iced
-    du -h target/web-iced/photon-iced-web_bg.wasm
+    du -h target/web-iced/photon-iced-web_bg.wasm target/web-iced/assets/fonts/*
 
 # The browser app with test control (T153): open it with `?test_control_token=<token>` and the
 # page gets `window.__photonTestControl(line)`; `&test_secret_passphrase=<p>` skips the vault
