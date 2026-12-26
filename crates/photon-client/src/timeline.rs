@@ -2033,14 +2033,19 @@ impl TimelineSender {
     }
 
     /// Marks the thread this timeline shows read up to its newest reply, with a receipt for the
-    /// thread alone. Resolves `false` when it was read already.
+    /// thread alone. Resolves `false` when it was read already. With `private`, the receipt goes
+    /// to the homeserver only, and nobody else is told.
     ///
     /// # Errors
     /// [`TimelineError::MarkRead`] when the request fails.
     #[tracing::instrument(name = "timeline.mark_thread_read", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
-    pub async fn mark_thread_read(&self) -> Result<bool, TimelineError> {
+    pub async fn mark_thread_read(&self, private: bool) -> Result<bool, TimelineError> {
         self.timeline
-            .mark_as_read(ReceiptType::Read)
+            .mark_as_read(if private {
+                ReceiptType::ReadPrivate
+            } else {
+                ReceiptType::Read
+            })
             .await
             .map_err(|source| TimelineError::MarkRead {
                 room_id: self.room_id.clone(),

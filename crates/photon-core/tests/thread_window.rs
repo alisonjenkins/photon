@@ -15,9 +15,13 @@ use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::media::PictureState;
 use photon_api::report::ReportApi;
+use photon_api::room_menu::RoomMenuApi;
 use photon_api::rooms::RoomsApi;
+use photon_api::rooms::UnreadBadge;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_api::settings::Edit;
+use photon_api::settings::SettingsApi;
 use photon_api::source::SourceApi;
 use photon_api::source::SourceState;
 use photon_api::thread_window::ThreadWindowApi;
@@ -271,4 +275,82 @@ fn png() -> Vec<u8> {
         .write_to(&mut bytes, image::ImageFormat::Png)
         .expect("a picture");
     bytes.into_inner()
+}
+
+/// Whether [`ROOM`]'s row says that it has unread threads, once what the client has is read.
+fn threads_waiting(core: &FakeCore, session: &Session<SignedIn>) -> u32 {
+    core.poll_room_list(session);
+    let rows = core.room_list().snapshot();
+    let row = rows.iter().find(|row| row.id.as_str() == ROOM);
+    row.expect("the room is listed").unread_threads
+}
+
+fn friday_in(core: &FakeCore, id: &str) {
+    core.port().deliver_reply(ROOM, "$root", message_from_other(id, "or friday"));
+    core.port().mark_thread_unread(ROOM, "$root");
+    core.pump();
+}
+
+#[test]
+fn a_reply_in_a_thread_marks_the_room_until_the_open_thread_is_read() {
+    let (core, session) = in_a_thread();
+    core.pump();
+    assert_eq!(threads_waiting(&core, &session), 0);
+
+    friday_in(&core, "later");
+
+    assert_eq!(threads_waiting(&core, &session), 1);
+    let rows = core.room_list().snapshot();
+    let row = rows.iter().find(|row| row.id.as_str() == ROOM);
+    assert_eq!(row.map(|row| row.unread), Some(UnreadBadge::Dot));
+
+    block_on(core.mark_thread_read().expect("there is something to read"));
+    assert_eq!(threads_waiting(&core, &session), 0);
+    assert!(core.mark_thread_read().is_none(), "marked twice");
+}
+
+#[test]
+fn a_reply_in_the_kept_thread_is_read_there() {
+    let (core, session) = in_a_thread();
+    core.pump();
+    core.keep_thread();
+    show(&core, OTHER);
+    friday_in(&core, "later");
+    assert_eq!(threads_waiting(&core, &session), 1);
+
+    assert!(core.mark_thread_read().is_none(), "no thread is open");
+    block_on(core.mark_kept_thread_read().expect("there is something to read"));
+
+    assert_eq!(threads_waiting(&core, &session), 0);
+}
+
+#[test]
+fn a_thread_is_read_in_private_while_read_receipts_are_off() {
+    let (core, session) = in_a_thread();
+    core.edit_setting("privacy", "read_receipts", Edit::Toggle(false))
+        .expect("the page takes it");
+    core.pump();
+    let _ = core.port().take_requests();
+
+    friday_in(&core, "later");
+    block_on(core.mark_thread_read().expect("there is something to read"));
+    block_on(core.open_thread(&session, &EventId::new("$root"))).expect("the thread opens");
+
+    let requests = core.port().take_requests();
+    assert!(!requests.contains(&"mark_thread_read"), "{requests:?}");
+    let private = requests.iter().filter(|name| **name == "mark_thread_read privately");
+    assert_eq!(private.count(), 2, "{requests:?}");
+}
+
+#[test]
+fn marking_the_room_read_reads_its_threads() {
+    let (core, session) = in_a_thread();
+    core.pump();
+    friday_in(&core, "later");
+    assert_eq!(threads_waiting(&core, &session), 1);
+
+    core.open_room_menu(&RoomId::new(ROOM));
+    block_on(core.mark_room_read(&session).expect("it asks"));
+
+    assert_eq!(threads_waiting(&core, &session), 0);
 }

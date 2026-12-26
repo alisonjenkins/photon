@@ -136,14 +136,36 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
+    /// The thread's window has the keyboard, or lost it.
+    pub(super) fn thread_window_focused(&mut self, focused: bool) -> Task<Message> {
+        self.gui.thread_window.focused = focused;
+        self.mark_threads_read()
+    }
+
+    /// Mark the open thread read, and the one in the window of its own, each while the person
+    /// can read it. The core decides whether anything is to send.
+    pub(super) fn mark_threads_read(&self) -> Task<Message> {
+        if self.gui.app_lock.is_locked() || !matches!(self.session, Held::SignedIn(_)) {
+            return Task::none();
+        }
+        let open = self.focused.then(|| self.core.mark_thread_read());
+        let kept = self
+            .gui
+            .thread_window
+            .focused
+            .then(|| self.core.mark_kept_thread_read());
+        let marking = [open, kept].into_iter().flatten().flatten();
+        Task::batch(marking.map(|marking| Task::future(marking).discard()))
+    }
+
     /// The focus coming to Photon or leaving it. The windows of their own do not count as the
-    /// main one, whose open room the focus marks as read; a room's own marks that room.
+    /// main one, whose open room the focus marks as read; each marks what it shows.
     pub(super) fn focus_changes(&self) -> Subscription<Message> {
         iced::event::listen_with(receipts::window_focus)
             .with((self.gui.thread_window.id(), self.gui.room_window.id()))
             .filter_map(|((thread, room), (window, focused))| {
                 if thread == Some(window) {
-                    None
+                    Some(Message::ThreadWindowFocused(focused))
                 } else if room == Some(window) {
                     Some(Message::RoomWindowFocused(focused))
                 } else {

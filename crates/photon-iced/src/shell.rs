@@ -607,6 +607,8 @@ pub enum Message {
     ThreadList(ThreadListMsg),
     /// Something about the thread that has a window of its own.
     ThreadWindow(ThreadWindowMsg),
+    /// The window of the thread got the keyboard, or lost it.
+    ThreadWindowFocused(bool),
     /// The clock moved on, to find out whether the mouse has rested long enough to hide.
     Tick(Instant),
     /// Something in the timeline.
@@ -1131,6 +1133,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::TextFile(message) => self.text_file(message),
             Message::ThreadList(message) => self.thread_list(message),
             Message::ThreadWindow(message) => self.own_window(OwnWindow::Thread, message),
+            Message::ThreadWindowFocused(focused) => self.thread_window_focused(focused),
             Message::Tick(at) => self.tick(at),
             Message::Timeline(message) => self.timeline_message(message),
             Message::TimelineActed { failed, result } => self.timeline_acted(failed, &result),
@@ -1373,6 +1376,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.follow_sign_out());
         tasks.push(self.mark_read());
         tasks.push(self.mark_kept_room_read());
+        tasks.push(self.mark_threads_read());
         tasks.push(self.load_link_previews());
         tasks.push(self.load_pictures());
         tasks.push(self.place_line());

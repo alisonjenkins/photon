@@ -47,6 +47,7 @@ struct Inbox {
     rooms: Mutex<VecDeque<Vec<ListDiff<RoomSummary>>>>,
     timeline: Mutex<VecDeque<TimelineUpdate>>,
     thread: Mutex<VecDeque<ThreadUpdate>>,
+    unread_threads: Mutex<VecDeque<photon_client::UnreadThreads>>,
     typing: Mutex<VecDeque<TypingUpdate>>,
     identities: Mutex<VecDeque<IdentitiesUpdate>>,
     new_devices: Mutex<VecDeque<Vec<photon_client::NewDevice>>>,
@@ -138,6 +139,10 @@ impl WebClientPort {
             }
             while let Some(update) = port.poll_thread() {
                 locked(&inbox.thread).push_back(update);
+                found = true;
+            }
+            while let Some(threads) = port.poll_unread_threads() {
+                locked(&inbox.unread_threads).push_back(threads);
                 found = true;
             }
             while let Some(update) = port.poll_typing() {

@@ -120,6 +120,7 @@ mod timeline;
 mod timeouts;
 mod to_device;
 mod typing;
+mod unread_threads;
 mod unsent;
 mod unsigned_devices;
 mod valid_edit;
@@ -308,6 +309,7 @@ pub use timeline::{
 pub use threads::{RoomThread, ThreadMessage, ThreadsError, ThreadsPage, threads};
 pub use to_device::{CallKeyFeed, CallKeyInbox, ClientToDevice, FeedGuard};
 pub use typing::TypingWatch;
+pub use unread_threads::{UnreadThreads, UnreadThreadsWatch};
 pub use unsent::SendFailure;
 pub use unsigned_devices::UnsignedDevices;
 pub use photon_api::verification_ended::CancelReason;

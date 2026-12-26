@@ -494,6 +494,11 @@ impl RoomsPort for FakePort {
         self.client.notified_message(room_id, mention)
     }
 
+    fn poll_unread_threads(&self) -> Option<photon_client::UnreadThreads> {
+        let mut unread = self.unread_threads.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut unread.1).then(|| unread.0.clone())
+    }
+
     fn poll_reacted(&self) -> Option<Reacted> {
         self.reacted
             .lock()
@@ -833,6 +838,20 @@ impl RoomsPort for FakePort {
                 .map_err(|error| map_error("Declining the invite", error))?;
             report_room_list(&client, &diffs, "Declining the invite").await
         })
+    }
+
+    fn mark_threads_read(
+        &self,
+        room_id: String,
+        private: bool,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request(if private {
+            "mark_threads_read privately"
+        } else {
+            "mark_threads_read"
+        });
+        self.edit_unread_threads(|threads| threads.remove(&room_id).is_some());
+        Box::pin(std::future::ready(Ok(())))
     }
 
     fn mark_room_read(
