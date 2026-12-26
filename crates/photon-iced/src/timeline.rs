@@ -1121,6 +1121,7 @@ impl TimelineArea {
             saved: &self.saved,
             say,
             compact: self.compact,
+            actions_fit: true,
             message_size: self.message_size,
             names: self.names,
             own: self.own.as_ref(),
@@ -1170,11 +1171,25 @@ impl TimelineArea {
     /// The open room, with `pictures` for its message pictures and `say` for its words.
     #[must_use]
     pub fn view<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Element<'a, Message> {
+        self.view_in(pictures, say, true)
+    }
+
+    /// [`Self::view`] in a place where a message's quick actions fit beside its name, or not.
+    #[must_use]
+    pub fn view_in<'a>(
+        &'a self,
+        pictures: &'a Pictures,
+        say: Words,
+        actions_fit: bool,
+    ) -> Element<'a, Message> {
         let vm = &self.timeline;
         if vm.room.is_none() {
             return text(tr!("Pick a room.")).boxed();
         }
-        let look = self.look(pictures, say);
+        let look = Look {
+            actions_fit,
+            ..self.look(pictures, say)
+        };
         if self.thread_root().is_some() {
             return self.thread_view(look);
         }
@@ -1579,9 +1594,14 @@ impl TimelineArea {
                 .align_y(iced::Alignment::Center)
                 .height(BAR_HEIGHT)
                 .push(iced::widget::Space::new().width(iced::Length::Fill).boxed())
-                .extend(readers)
-                .extend(bar);
-            words = words.push(head.boxed());
+                .extend(readers);
+            let head = if look.actions_fit {
+                head.extend(bar).boxed()
+            } else {
+                // Over the end of the line, as the name may take all of it.
+                over_end(head.boxed(), bar)
+            };
+            words = words.push(head);
         }
         let words = words.extend(lines);
         let drawn: Element<'_, Message> = match (kind, face) {
@@ -1629,6 +1649,14 @@ fn compact_line<'a>(
         .push(iced::widget::Space::new().width(COMPACT_END).boxed())
         .spacing(8)
         .boxed();
+    over_end(line, bar)
+}
+
+/// `line`, with a message's `bar` over its end.
+fn over_end<'a>(
+    line: Element<'a, Message>,
+    bar: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
     let Some(bar) = bar else {
         return line;
     };
@@ -2158,6 +2186,8 @@ pub struct Look<'a> {
     saved: &'a SavedArea,
     say: Words,
     compact: bool,
+    /// All of a message's quick actions fit beside its name.
+    actions_fit: bool,
     /// The size of the words of messages, in percent; `None` for the usual.
     message_size: Option<u16>,
     names: Names,
@@ -2771,7 +2801,8 @@ impl RowParts for RowLines<'_> {
         // quick actions, so keyboard focus stays on it as the bar opens.
         let mut quick = iced::widget::Row::new().spacing(0);
         if self.bar_open {
-            for key in self.quick {
+            // Where there is no room for these, the "+" has them all.
+            for key in self.quick.into_iter().filter(|_| self.look.actions_fit) {
                 let press = Message::Timeline(TimelineMsg::React {
                     event: event.clone(),
                     key: Arc::from(key),
@@ -3602,6 +3633,7 @@ pub(crate) mod tests {
         let sized = |pictures: &Pictures| -> Vec<Row> {
             let look = Look {
                 compact: false,
+                actions_fit: true,
                 message_size: None,
                 names: Names::Coloured,
                 own: None,
@@ -3706,7 +3738,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, translations: &area.translations, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, clock: Clock::Shared, shift: area.shift, names: Names::Coloured, message_size: area.message_size, own: None };
+            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, translations: &area.translations, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, actions_fit: true, clock: Clock::Shared, shift: area.shift, names: Names::Coloured, message_size: area.message_size, own: None };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, Place::Room, look))
@@ -3899,6 +3931,26 @@ pub(crate) mod tests {
                 .is_some_and(|reply| words.intersection(&reply).is_none())),
             "the bar covers a message's words: {reply:?} over {before:?}"
         );
+    }
+
+    #[test]
+    #[allow(clippy::expect_used, reason = "a message not drawn is a failing test")]
+    fn the_bar_stays_in_a_narrow_chat() {
+        let mut area = area_with(vec![reacted("e1", &[])]);
+        let _ = area.update(TimelineMsg::Hover(Arc::from("item-e1")));
+        let pictures = Pictures::default();
+        let window = Size::new(240.0, 300.0);
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            window,
+            area.view_in(&pictures, say, false),
+        );
+        for label in [tr!("Reply"), MORE_REACTIONS, ACTIONS_LABEL] {
+            let button = ui.find(label).expect("the button").bounds();
+            assert!(button.x + button.width <= window.width, "{label}: {button:?}");
+        }
+        assert!(ui.find("Alice").is_ok());
+        assert!(ui.find("😂").is_err(), "the + has them all");
     }
 
     #[test]
