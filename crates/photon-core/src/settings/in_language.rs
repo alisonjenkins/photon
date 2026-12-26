@@ -6,6 +6,7 @@
 //! the user typed and what a row only shows are never looked up.
 
 use photon_api::settings::{Control, Page, Row};
+use photon_text::Language;
 
 /// `page` with every text that has a translation in the user's language.
 pub(super) fn in_language(page: Page) -> Page {
@@ -33,7 +34,12 @@ fn row_in_language(mut row: Row) -> Row {
     row
 }
 
+/// A language's own name stays, so that everyone finds theirs in the list of them.
 fn translate(text: &mut String) {
+    let own_name = |language: Language| language.own_name() == text;
+    if Language::ALL.into_iter().any(own_name) {
+        return;
+    }
     if let Some(translated) = photon_text::find(text) {
         translated.clone_into(text);
     }

@@ -12,6 +12,7 @@ use photon_api::server_page::ServerPage;
 use photon_api::session::UserSummary;
 use photon_api::settings::{Page, PageInfo, Row};
 use photon_api::streamer::HIDDEN;
+use photon_text::tr;
 
 use crate::settings::SettingsService;
 
@@ -68,10 +69,10 @@ pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>, hidde
         .map(|user| if hidden { HIDDEN.to_owned() } else { user.user_id.to_string() })
         .unwrap_or_default();
     let recovery = match status.map(|status| status.recovery) {
-        Some(RecoveryStatus::Enabled) => "Set up",
-        Some(RecoveryStatus::Incomplete) => "Incomplete",
-        Some(RecoveryStatus::Unknown | RecoveryStatus::Disabled) => "Not set up",
-        None => "Checking…",
+        Some(RecoveryStatus::Enabled) => tr!("Set up"),
+        Some(RecoveryStatus::Incomplete) => tr!("Incomplete"),
+        Some(RecoveryStatus::Unknown | RecoveryStatus::Disabled) => tr!("Not set up"),
+        None => tr!("Checking…"),
     };
     vec![
         Row::value("user", "Signed in as", user),

@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use photon_api::Millis;
 use photon_api::voice::{NoiseSuppression, Upstream, UpstreamVm, VoicePrefs, VoiceStages};
+use photon_text::tr;
 
 /// What the platform's probe found ahead of the microphone.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,20 +76,26 @@ pub fn in_effect(prefs: &VoicePrefs, upstream: Option<&UpstreamVm>) -> VoiceStag
 pub fn upstream_note(upstream: &UpstreamVm, prefs: &VoicePrefs) -> String {
     let processor = &upstream.processor;
     if upstream.ignored {
-        return format!(
-            "{processor} also processes this microphone. Photon's own processing runs too, as \
-             you chose."
+        return tr!(
+            "{processor} also processes this microphone. Photon's own processing runs too, as you chose.",
+            processor = processor
         );
     }
     let off = if prefs.defer_echo_to_upstream {
-        "noise suppression, automatic gain, low cut and echo cancellation"
+        tr!(
+            "{processor} already processes this microphone, so Photon's noise suppression, automatic gain, low cut and echo cancellation are off.",
+            processor = processor
+        )
     } else {
-        "noise suppression, automatic gain and low cut"
+        tr!(
+            "{processor} already processes this microphone, so Photon's noise suppression, automatic gain and low cut are off.",
+            processor = processor
+        )
     };
-    let delay = upstream
-        .latency
-        .map_or_else(String::new, |latency| format!(" It adds {} ms.", latency.0));
-    format!("{processor} already processes this microphone, so Photon's {off} are off.{delay}")
+    match upstream.latency {
+        Some(latency) => format!("{off} {}", tr!("It adds {delay} ms.", delay = latency.0)),
+        None => off,
+    }
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@
 use photon_api::settings::PageInfo;
 use photon_api::settings::Row;
 use photon_client::KeepBack;
+use photon_text::tr;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -72,17 +73,15 @@ pub fn rows(index: Result<&IndexState, &ClientPortError>) -> Vec<Row> {
     match index {
         Ok(state) => {
             let reach = if state.history_read {
-                "Finds what was said in about the last three months, and anything older that \
-                 is on this device."
+                tr!("Finds what was said in about the last three months, and anything older that is on this device.")
             } else {
-                "Finds what you have read on this device. Older messages, back to about three \
-                 months, are added while Photon runs."
+                tr!("Finds what you have read on this device. Older messages, back to about three months, are added while Photon runs.")
             };
             vec![
                 Row::value(INDEX_ROW, "Search index", size(state.bytes))
-                    .hint(format!(
-                        "{reach} It is encrypted, never leaves this device, and goes when you \
-                         sign out."
+                    .hint(tr!(
+                        "{reach} It is encrypted, never leaves this device, and goes when you sign out.",
+                        reach = reach
                     ))
                     .action(CLEAR_ACTION, "Clear"),
             ]
@@ -94,7 +93,7 @@ pub fn rows(index: Result<&IndexState, &ClientPortError>) -> Vec<Row> {
 /// `bytes` to read at a glance: "820 KB", "12.3 MB".
 fn size(bytes: u64) -> String {
     match bytes {
-        0 => "Nothing yet".to_owned(),
+        0 => tr!("Nothing yet").to_owned(),
         1..1_000_000 => format!("{} KB", bytes.div_ceil(1_000)),
         _ => {
             let tenths = bytes / 100_000;

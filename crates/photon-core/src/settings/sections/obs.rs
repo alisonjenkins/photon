@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use photon_api::events::CopyText;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
 use photon_api::share::{ObsEndpointVm, ObsKeyState};
+use photon_text::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::calls::CallShared;
@@ -104,10 +105,10 @@ pub fn rows(prefs: ObsWhipPrefs, key: &ObsKey) -> Vec<Row> {
             .hint("OBS's \"Bearer Token\". Anyone with it can share into your calls from this computer.")
             .action(COPY_KEY, "Copy")
             .action(REGENERATE, "Make a new key"),
-        (None, Some(problem)) => Row::value(KEY, "Stream key", "none")
+        (None, Some(problem)) => Row::value(KEY, "Stream key", tr!("none"))
             .hint(format!("No key: {problem}."))
             .action(REGENERATE, "Try again"),
-        (None, None) => Row::value(KEY, "Stream key", "making one…"),
+        (None, None) => Row::value(KEY, "Stream key", tr!("making one…")),
     };
     vec![
         Row::toggle(ENABLED, "Share from OBS", prefs.enabled).hint(

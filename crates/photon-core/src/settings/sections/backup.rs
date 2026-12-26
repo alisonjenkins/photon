@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_text::tr;
 
 use crate::settings::SettingsService;
 
@@ -132,7 +133,7 @@ impl BackupPage {
                 Ok(path) => {
                     tracing::info!("settings saved to a file");
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    format!("Saved {name} to Downloads.")
+                    tr!("Saved {name} to Downloads.", name = name)
                 }
                 Err(error) => error.to_string(),
             };

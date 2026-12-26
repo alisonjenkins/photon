@@ -11,6 +11,7 @@ use photon_api::RoomId;
 use photon_api::room_menu::Snooze;
 use photon_api::settings::{Edit, Row, SettingsEditError};
 use photon_api::timeline::{NotificationKind, NotificationVm};
+use photon_text::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::local_time::Clock;
@@ -219,7 +220,7 @@ impl Snoozer {
                     .action(TOMORROW_ACTION, "Until tomorrow")
             },
             |until| {
-                Row::note(ROW, format!("Snoozed until {until}"))
+                Row::note(ROW, tr!("Snoozed until {until}", until = until))
                     .hint("Nothing pops up, and mentions and incoming calls make no sound.")
                     .action(END_ACTION, "End now")
             },

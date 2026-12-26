@@ -21,6 +21,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::Observable;
+use photon_text::tr;
 pub use photon_api::keymap::{
     Action, ActionGroup, Binding, Conflict, HelpRow, HelpSection, Key, KeyChord, KeymapVm,
     ModifierStyle,
@@ -101,18 +102,18 @@ pub const fn key_name(key: Key) -> &'static str {
 /// The chord as the user reads it: "Ctrl+Shift+M", or "⌘⇧M" on macOS.
 #[must_use]
 pub fn label(chord: KeyChord, style: ModifierStyle) -> String {
-    let key = key_name(chord.key);
+    let key = tr(key_name(chord.key));
     match style {
         ModifierStyle::Pc => {
             let mut parts: Vec<&str> = Vec::with_capacity(4);
             if chord.primary {
-                parts.push("Ctrl");
+                parts.push(tr!("Ctrl"));
             }
             if chord.alt {
-                parts.push("Alt");
+                parts.push(tr!("Alt"));
             }
             if chord.shift {
-                parts.push("Shift");
+                parts.push(tr!("Shift"));
             }
             parts.push(key);
             parts.join("+")
@@ -345,19 +346,19 @@ pub fn sections(keymap: &Keymap) -> Vec<HelpSection> {
                 .filter_map(|&action| {
                     keymap.label(action).map(|keys| HelpRow {
                         keys,
-                        description: description(action),
+                        description: tr(description(action)),
                     })
                 });
             let context = CONTEXT_KEYS
                 .iter()
                 .filter(|(group, _, _)| *group == in_group)
                 .map(|&(_, keys, description)| HelpRow {
-                    keys: keys.to_owned(),
-                    description,
+                    keys: tr(keys).to_owned(),
+                    description: tr(description),
                 });
             HelpSection {
                 group: in_group,
-                title: group_title(in_group),
+                title: tr(group_title(in_group)),
                 rows: chords.chain(context).collect(),
             }
         })

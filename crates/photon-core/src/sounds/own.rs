@@ -13,6 +13,7 @@ use std::time::Duration;
 use photon_api::settings::{Edit, Row, SettingsEditError};
 use photon_api::sounds::{BoardSound, OwnSlot, SoundId};
 use photon_platform::sound::SoundClip;
+use photon_text::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::calls::CallShared;
@@ -158,10 +159,10 @@ impl Slot {
     /// What the row says with `file` chosen, or with none.
     fn hint(self, file: Option<&PathBuf>) -> String {
         match (file, self) {
-            (Some(file), _) => format!(
-                "Plays the first {} seconds of {}.",
-                longest(self.sound()).as_secs(),
-                name_of(file)
+            (Some(file), _) => tr!(
+                "Plays the first {seconds} seconds of {name}.",
+                seconds = longest(self.sound()).as_secs(),
+                name = name_of(file)
             ),
             (None, Self::Board(_)) => {
                 "Choose a file to play into calls. It joins the others on the soundboard.".to_owned()
@@ -235,11 +236,17 @@ impl OwnSounds {
                     Ok(clip) => own.put_on_board(slot, &chosen, clip),
                     Err(error) => {
                         tracing::warn!(sound = ?slot, %error, "own sound not loaded");
-                        let instead = match slot {
-                            Slot::Board(_) => "it is not on the soundboard",
-                            Slot::Mention | Slot::Ring => "the built-in sound plays",
+                        let why = match slot {
+                            Slot::Board(_) => tr!(
+                                "{name} could not be read, so it is not on the soundboard.",
+                                name = name
+                            ),
+                            Slot::Mention | Slot::Ring => tr!(
+                                "{name} could not be read, so the built-in sound plays.",
+                                name = name
+                            ),
                         };
-                        own.fail(slot, format!("{name} could not be read, so {instead}."));
+                        own.fail(slot, why);
                     }
                 };
                 files.load(slot.sound(), file.clone(), Box::new(loaded));

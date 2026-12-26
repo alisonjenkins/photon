@@ -12,6 +12,7 @@ use photon_api::settings::{Control, Edit, Page, Row, SettingsApi};
 use photon_core::FakeCore;
 use photon_core::settings::sections::language::speak_as_chosen;
 use photon_core::settings::{MemoryStorage, SettingsService, SettingsStorage};
+use photon_text::Language;
 use support::{fake_client, fake_core};
 
 fn kept_in(storage: &Arc<dyn SettingsStorage>) -> SettingsService {
@@ -35,9 +36,23 @@ fn texts(row: &Row) -> Vec<&str> {
     words.chain(buttons).map(String::as_str).collect()
 }
 
-/// Texts of the appearance page that are the same in German, or a language's own name.
-fn same_in_german(text: &str) -> bool {
-    text.ends_with('%') || matches!(text, "English" | "Deutsch" | "Orange")
+/// Every text of every page that Photon wrote.
+fn all_texts(core: &FakeCore) -> Vec<String> {
+    let shown = core.settings().snapshot();
+    let pages = shown.pages.iter();
+    pages
+        .flat_map(|page| {
+            let rows = page.rows.iter().flat_map(texts);
+            rows.chain([page.info.title]).map(str::to_owned)
+        })
+        .collect()
+}
+
+/// Whether `text` needs no translation: a number, a name of a file format, or a language by
+/// its own name.
+fn needs_none(text: &str) -> bool {
+    let words = text.chars().any(char::is_lowercase);
+    !words || Language::ALL.into_iter().any(|language| language.own_name() == text)
 }
 
 /// What the first row of the appearance page lets the user change.
@@ -58,7 +73,7 @@ fn offered(selected: usize) -> Control {
 }
 
 #[test]
-fn the_appearance_page_is_all_german_once_german_is_chosen() {
+fn the_settings_pages_are_all_german_once_german_is_chosen() {
     let storage: Arc<dyn SettingsStorage> = Arc::new(MemoryStorage::default());
     // Nothing is chosen yet, so this core is in English.
     let english = fake_core(&fake_client()).with_settings(kept_in(&storage));
@@ -71,14 +86,13 @@ fn the_appearance_page_is_all_german_once_german_is_chosen() {
     let core = fake_core(&fake_client()).with_settings(settings);
     let after = page(&core, "appearance");
     assert_eq!(after.info.title, "Darstellung");
-    let english: Vec<&str> = before.rows.iter().flat_map(texts).collect();
-    let left: Vec<&str> = after
-        .rows
-        .iter()
-        .flat_map(texts)
-        .filter(|text| english.contains(text) && !same_in_german(text))
+    let english = all_texts(&english);
+    let left: Vec<String> = all_texts(&core)
+        .into_iter()
+        .filter(|text| english.contains(text))
+        .filter(|text| photon_text::find(text).is_none() && !needs_none(text))
         .collect();
-    assert_eq!(left, Vec::<&str>::new(), "still in English");
+    assert_eq!(left, Vec::<String>::new(), "still in English");
 
     // The choice stands at the top, on the computer's language, and is kept.
     assert_eq!(choice(&core), offered(0));

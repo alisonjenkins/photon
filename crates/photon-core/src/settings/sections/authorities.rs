@@ -5,6 +5,7 @@ use photon_api::settings::Edit;
 use photon_api::settings::Row;
 use photon_api::settings::SettingsEditError;
 use photon_client::Authority;
+use photon_text::tr;
 
 use crate::authorities::AuthorityError;
 use crate::authorities::AuthoritySettings;
@@ -61,13 +62,13 @@ pub(super) fn rows(settings: &AuthoritySettings) -> Vec<Row> {
 
 pub(super) fn details(authority: &Authority) -> String {
     let validity = authority.valid_until.map_or_else(
-        || "No readable end date".to_owned(),
+        || tr!("No readable end date").to_owned(),
         |until| {
             let day = until.strftime("%Y-%m-%d");
             if until < Timestamp::now() {
-                format!("Expired on {day}")
+                tr!("Expired on {day}", day = day)
             } else {
-                format!("Valid until {day}")
+                tr!("Valid until {day}", day = day)
             }
         },
     );
@@ -77,7 +78,8 @@ pub(super) fn details(authority: &Authority) -> String {
         .fingerprint
         .split_at_checked(half)
         .unwrap_or((&authority.fingerprint, ""));
-    format!("{validity}. SHA-256 fingerprint:\n{first}\n{second}")
+    let heading = tr!("{validity}. SHA-256 fingerprint:", validity = validity);
+    format!("{heading}\n{first}\n{second}")
 }
 
 /// Apply `edit` to `row`, one of these.

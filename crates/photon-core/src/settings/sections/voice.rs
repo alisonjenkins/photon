@@ -15,6 +15,7 @@ use photon_api::voice::{
     THRESHOLD_MAX, THRESHOLD_MIN, TalkKey, VoiceEdit, VoiceEditError, VoicePrefs, VoiceStages,
     VoiceVm,
 };
+use photon_text::tr;
 use serde::{Deserialize, Serialize};
 
 use super::all_sound::{self, ALL_SOUND, KeptAllSound};
@@ -344,9 +345,9 @@ pub fn rows(vm: &VoiceVm) -> Vec<Row> {
                 NoiseSuppression::Strong { .. } => 2,
             },
         )
-        .hint(format!(
-            "Standard is light on battery. Strong removes more and uses more. Adds up to {} ms.",
-            vm.added_delay.0
+        .hint(tr!(
+            "Standard is light on battery. Strong removes more and uses more. Adds up to {delay} ms.",
+            delay = vm.added_delay.0
         )),
     ];
     if let Some(upstream) = &vm.upstream {

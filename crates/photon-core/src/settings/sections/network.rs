@@ -15,6 +15,7 @@ use photon_api::settings::Row;
 use photon_api::settings::SettingsEditError;
 use photon_client::ProxyAddress;
 use photon_platform::SecretStore;
+use photon_text::tr;
 
 use crate::authorities::AuthoritySettings;
 use crate::own_certificate::OwnCertificateSettings;
@@ -120,7 +121,7 @@ fn rows(
         );
         if prefs.has_password {
             rows.push(
-                Row::value(PASSWORD, "Proxy password", "saved in your keyring")
+                Row::value(PASSWORD, "Proxy password", tr!("saved in your keyring"))
                     .hint("Entering another address forgets it.")
                     .action(FORGET, "Forget"),
             );
