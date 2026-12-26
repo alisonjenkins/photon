@@ -79,6 +79,7 @@ use crate::jump_date::JumpDateMsg;
 use crate::jump::JumpMsg;
 use crate::jump::Land;
 use crate::jump::Landing;
+use crate::playing::Clock;
 use crate::playing::playing;
 use crate::media::{FilesMsg, Pictures, Shown, Wanted};
 use crate::mentions::{disc_style, initial};
@@ -149,8 +150,8 @@ const COMPACT_NAME: f32 = 160.0;
 pub enum TimelineMsg {
     /// The pointer moved onto the row with this id.
     Hover(Arc<str>),
-    /// A message with these custom emoji came near the view.
-    EmojiNear(Arc<[MediaKey]>),
+    /// A message with these custom emoji and stickers came near the view.
+    EmojiNear(Arc<[Wanted]>),
     /// The pointer left the row with this id.
     Unhover(Arc<str>),
     /// Open or close the action bar of the row with this id, from the keyboard or a click.
@@ -243,8 +244,8 @@ pub const DELETE_REASON_HINT: &str = "Why? (optional, others can read it)";
 /// What the timeline asks of the rest of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimelineRequest {
-    /// Fetch these custom emoji: a message with them came near the view.
-    Emoji(Arc<[MediaKey]>),
+    /// Fetch these custom emoji and stickers: a message with them came near the view.
+    Emoji(Arc<[Wanted]>),
     /// Fetch the pictures shown now, and let go of the others.
     Pictures,
     /// Toggle this account's `key` reaction on `event`, in the core.
@@ -349,6 +350,8 @@ pub struct TimelineArea {
     shift: bool,
     /// The open thread, of whichever room it is in.
     thread: ThreadVm,
+    /// What custom emoji and stickers that move go by.
+    pub emoji_clock: Clock,
     /// The pictures hidden one at a time.
     hidden_pictures: HiddenPictures,
     /// The row whose picture has its menu open.
@@ -975,8 +978,7 @@ impl TimelineArea {
             .any(|open| **open == *row)
     }
 
-    /// The animated picture or sticker of `row`, while its actions are open and it is not
-    /// covered.
+    /// The animated picture of `row`, while its actions are open and it is not covered.
     fn plays<'a>(&self, row: &'a TimelineRow) -> Option<&'a Arc<str>> {
         if self.covered(row) {
             return None;
@@ -984,9 +986,6 @@ impl TimelineArea {
         match &row.attachment {
             Some(
                 Attachment::Image {
-                    key, moves: true, ..
-                }
-                | Attachment::Sticker {
                     key, moves: true, ..
                 },
             ) if self.bar_open(&row.id) => Some(key),
@@ -1018,8 +1017,7 @@ impl TimelineArea {
             .chain(thread.into_iter().flatten())
             .flat_map(|row| {
                 let picture = match &row.attachment {
-                    Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. })
-                        if !self.covered(row) =>
+                    Some(Attachment::Image { key, .. }) if !self.covered(row) =>
                     {
                         Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
                     }
@@ -1094,7 +1092,8 @@ impl TimelineArea {
         with_keys(button, &self.keys, Action::SearchMessages)
     }
 
-    fn look<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Look<'a> {
+    /// How this window's messages look.
+    pub fn look<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Look<'a> {
         Look {
             pictures,
             pins: &self.pins,
@@ -1109,22 +1108,17 @@ impl TimelineArea {
             names: self.names,
             own: self.own.as_ref(),
             shift: self.shift,
+            clock: self.emoji_clock,
         }
     }
 
     /// The open thread by itself, for a window of its own. What plays, and how messages look,
-    /// is as in `main`, the main window's timeline.
+    /// is as `look` says, which is of the main window's timeline.
     #[must_use]
-    pub fn alone<'a>(
-        &'a self,
-        main: &'a Self,
-        pictures: &'a Pictures,
-        say: Words,
-    ) -> Element<'a, Message> {
+    pub fn alone<'a>(&'a self, look: Look<'a>) -> Element<'a, Message> {
         let lines = Column::<Element<'_, Message>>::new()
             .spacing(6)
             .extend(self.thread.failure.map(|failure| text(failure.to_string()).boxed()));
-        let look = main.look(pictures, say);
         let lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, Place::Window, look);
         scrollable(beside_bar(lines))
             .id("thread_window.rows")
@@ -1133,20 +1127,13 @@ impl TimelineArea {
             .boxed()
     }
 
-    /// The room by itself, for a window of its own. What plays, and how messages look, is as in
-    /// `main`, the main window's timeline.
+    /// The room by itself, for a window of its own, as [`Self::alone`].
     #[must_use]
-    pub fn room_alone<'a>(
-        &'a self,
-        main: &'a Self,
-        pictures: &'a Pictures,
-        say: Words,
-    ) -> Element<'a, Message> {
+    pub fn room_alone<'a>(&'a self, look: Look<'a>) -> Element<'a, Message> {
         let vm = &self.timeline;
         let lines = Column::<Element<'_, Message>>::new()
             .spacing(4)
             .extend(self.older_line());
-        let look = main.look(pictures, say);
         let lines = self
             .push_rows(lines, &vm.rows, &self.lines, Place::RoomWindow, look)
             .extend(vm.failure.map(|failure| text(failure.to_string()).boxed()));
@@ -1348,15 +1335,19 @@ impl TimelineArea {
             .is_some_and(|covers| covers.media.covers_from(&row.sender_id, covers.public_room))
     }
 
-    /// The custom emoji `row` shows, unless pictures from its sender are covered.
-    fn emoji_of(&self, row: &TimelineRow) -> Arc<[MediaKey]> {
+    /// The custom emoji and the sticker `row` shows, unless they are covered.
+    fn emoji_of(&self, row: &TimelineRow) -> Arc<[Wanted]> {
+        if let Some(Attachment::Sticker { key, .. }) = &row.attachment {
+            let sticker = (MediaKey::new(Arc::clone(key)), PictureSize::Sticker);
+            return (!self.covered(row)).then_some(sticker).into_iter().collect();
+        }
         let shown = row
             .formatted
             .as_ref()
             .filter(|_| !self.covers_sender(row));
         shown.map_or_else(Arc::default, |body| {
             let open = |index| self.open_spoilers.contains(&(Arc::clone(&row.id), index));
-            emoticon::keys(body, open)
+            emoticon::keys(body, open).into()
         })
     }
 
@@ -1421,12 +1412,21 @@ impl TimelineArea {
             {
                 Some((0, u32::MAX))
             }
-            Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) => {
+            Some(
+                sent @ (Attachment::Image { key, .. } | Attachment::Sticker { key, .. }),
+            ) => {
                 let key = MediaKey::new(Arc::clone(key));
-                match look.pictures.get(&key, PictureSize::Thumbnail) {
-                    Some(Shown::Ready { width, height, .. }) => Some((*width, *height)),
+                let size = if matches!(sent, Attachment::Sticker { .. }) {
+                    PictureSize::Sticker
+                } else {
+                    PictureSize::Thumbnail
+                };
+                match look.pictures.get(&key, size) {
+                    Some(
+                        Shown::Ready { width, height, .. } | Shown::Moving { width, height, .. },
+                    ) => Some((*width, *height)),
                     Some(Shown::Failed(_)) => Some((0, 0)),
-                    Some(Shown::Moving { .. } | Shown::Loading) | None => None,
+                    Some(Shown::Loading) | None => None,
                 }
             }
             _ => None,
@@ -1519,7 +1519,7 @@ impl TimelineArea {
             avatar: None,
             uncover: self.uncover(message),
             hideable: self.hideable(message),
-            emoji: (!self.covers_sender(message)).then_some(look.pictures),
+            emoji: (!self.covers_sender(message)).then_some(look.emoji()),
             look,
             links: Vec::new(),
             open_long: self.open_long.contains(&message.id),
@@ -2128,7 +2128,7 @@ struct Page<'a> {
 
 /// What drawing a row needs from outside the timeline.
 #[derive(Clone, Copy)]
-struct Look<'a> {
+pub struct Look<'a> {
     pictures: &'a Pictures,
     pins: &'a PinsArea,
     aloud: &'a ReadAloudArea,
@@ -2145,9 +2145,25 @@ struct Look<'a> {
     own: Option<&'a UserId>,
     /// Shift is held, so Delete does not ask first.
     shift: bool,
+    /// What custom emoji and stickers that move go by.
+    clock: Clock,
 }
 
-impl Look<'_> {
+impl<'a> Look<'a> {
+    /// The same in a window that has the focus, or not.
+    #[must_use]
+    pub const fn awake(mut self, awake: bool) -> Self {
+        self.clock = self.clock.awake(awake);
+        self
+    }
+
+    const fn emoji(&self) -> emoticon::Source<'a> {
+        emoticon::Source {
+            pictures: self.pictures,
+            clock: self.clock,
+        }
+    }
+
     /// How much larger than usual the words of messages are.
     fn scale(&self) -> f32 {
         self.message_size
@@ -2209,7 +2225,7 @@ struct RowLines<'a> {
     /// What the menu can hide everywhere: its line, and the picture.
     hideable: Vec<(String, MediaKey)>,
     /// Where the custom emoji come from. `None` while pictures from the sender are covered.
-    emoji: Option<&'a Pictures>,
+    emoji: Option<emoticon::Source<'a>>,
     look: Look<'a>,
     /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
     links: Vec<Arc<str>>,
@@ -2262,10 +2278,63 @@ impl RowLines<'_> {
         }
     }
 
-    /// A picture or a sticker.
+    /// A sticker, which moves if it can. Until it has come its name shows, and when it is refused
+    /// as too large, its name opens it in the viewer, which takes larger ones.
+    fn sticker(&mut self, name: &Arc<str>, key: &Arc<str>, media: &MediaKey) {
+        let picture: Element<'_, Message> =
+            match self.look.pictures.get(media, PictureSize::Sticker) {
+                Some(Shown::Ready {
+                    handle,
+                    width,
+                    height,
+                }) => {
+                    let drawn = fit_within((*width, *height), STICKER_BOX);
+                    image(handle.clone())
+                        .width(drawn.width)
+                        .height(drawn.height)
+                        .boxed()
+                }
+                Some(Shown::Moving {
+                    frames,
+                    width,
+                    height,
+                }) => {
+                    let drawn = fit_within((*width, *height), STICKER_BOX);
+                    playing(frames.clone(), drawn).by(self.look.clock).boxed()
+                }
+                Some(Shown::Failed(_)) => {
+                    let open = Message::Viewer(ViewerMsg::Open {
+                        key: Arc::clone(key),
+                        name: Arc::clone(name),
+                    });
+                    focusable_button(text(name.to_string()), open)
+                        .style(look::ghost)
+                        .boxed()
+                }
+                Some(Shown::Loading) | None => text(name.to_string()).style(look::quiet_text).boxed(),
+            };
+        let says = container(text(name.to_string()).size(look::size::SMALL))
+            .padding([4, 8])
+            .style(look::raised);
+        self.push(
+            picture_menu::under(
+                tooltip(picture, says)
+                    .position(tooltip::Position::Bottom)
+                    .gap(4)
+                    .boxed(),
+                self.id,
+                (media, name),
+                self.picture_menu == Some(self.id),
+            ),
+        );
+    }
+
+    /// A picture.
     fn sight(&mut self, attachment: &Attachment, name: &Arc<str>, key: &Arc<str>, media: &MediaKey) {
-        let sticker = matches!(attachment, Attachment::Sticker { .. });
-        let area = if sticker { STICKER_BOX } else { THUMBNAIL_BOX };
+        if matches!(attachment, Attachment::Sticker { .. }) {
+            self.sticker(name, key, media);
+            return;
+        }
         let picture: Element<'_, Message> =
             match self.look.pictures.get(media, PictureSize::Thumbnail) {
                 Some(Shown::Ready {
@@ -2273,7 +2342,7 @@ impl RowLines<'_> {
                     width,
                     height,
                 }) => {
-                    let drawn = fit_within((*width, *height), area);
+                    let drawn = fit_within((*width, *height), THUMBNAIL_BOX);
                     // It fills the still picture's place, so nothing around it moves. The
                     // viewer may hold the frames too, so ask whether this row plays.
                     match self.look.pictures.get(media, PictureSize::Moving) {
@@ -2295,23 +2364,6 @@ impl RowLines<'_> {
             };
         let moves = matches!(attachment, Attachment::Image { moves: true, .. });
         let mark = if moves { MOVES } else { "" };
-        if sticker {
-            let says = container(text(name.to_string()).size(look::size::SMALL))
-                .padding([4, 8])
-                .style(look::raised);
-            self.push(
-                picture_menu::under(
-                    tooltip(picture, says)
-                        .position(tooltip::Position::Bottom)
-                        .gap(4)
-                        .boxed(),
-                    self.id,
-                    (media, name),
-                    self.picture_menu == Some(self.id),
-                ),
-            );
-            return;
-        }
         let open = Message::Viewer(ViewerMsg::Open {
             key: Arc::clone(key),
             name: Arc::clone(name),
@@ -3534,6 +3586,7 @@ pub(crate) mod tests {
                 names: Names::Coloured,
                 own: None,
                 shift: false,
+                clock: Clock::Shared,
                 pictures,
                 pins: &area.pins,
                 aloud: &area.aloud,
@@ -3636,7 +3689,7 @@ pub(crate) mod tests {
         let mut area = numbered(0..2);
         let pictures = Pictures::default();
         let sized = |area: &TimelineArea| -> Vec<Row> {
-            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, translations: &area.translations, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, shift: area.shift, names: Names::Coloured, message_size: area.message_size, own: None };
+            let look = Look { pictures: &pictures, pins: &area.pins, aloud: &area.aloud, translations: &area.translations, saved: &area.saved, voice: &area.voice, videos: &area.videos, say, compact: area.compact, clock: Clock::Shared, shift: area.shift, names: Names::Coloured, message_size: area.message_size, own: None };
             let placed = area.lines.placed.iter().zip(area.timeline.rows.iter());
             placed
                 .map(|(&(_, placed), row)| area.with_look(placed, row, Place::Room, look))

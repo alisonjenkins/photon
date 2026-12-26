@@ -23,6 +23,7 @@ use crate::downloads::Downloads;
 use crate::emoticon;
 use crate::moving::MovingLimits;
 use crate::moving::decode_moving;
+use crate::picture::DecodeError;
 use crate::picture::decode_bounded;
 use crate::smaller_video::Shrinking;
 use crate::saved_file::{OpenFile, saving_line, write_new};
@@ -161,18 +162,23 @@ const fn limits(size: PictureSize) -> Limits {
             max_side: THUMBNAIL_SIDE,
             max_bytes: crate::picture::MAX_DECODE_BYTES,
         },
-        PictureSize::Emoticon => Limits {
-            fetch: MediaSize::UpTo {
-                bytes: emoticon::MAX_FILE_BYTES,
-            },
-            max_side: emoticon::KEPT_SIDE,
-            max_bytes: emoticon::MAX_DECODE_BYTES,
-        },
+        PictureSize::Emoticon => emoticon_limits(&emoticon::EMOJI),
+        PictureSize::Sticker => emoticon_limits(&emoticon::STICKER),
         PictureSize::Full | PictureSize::Moving => Limits {
             fetch: MediaSize::Full,
             max_side: FULL_SIDE,
             max_bytes: FULL_DECODE_BYTES,
         },
+    }
+}
+
+const fn emoticon_limits(limits: &emoticon::Limits) -> Limits {
+    Limits {
+        fetch: MediaSize::UpTo {
+            bytes: limits.file_bytes,
+        },
+        max_side: limits.kept_side,
+        max_bytes: limits.decode_bytes,
     }
 }
 
@@ -214,26 +220,21 @@ fn decode(
     size: PictureSize,
     limits: &Limits,
 ) -> Result<PictureState, MediaFailed> {
+    let failed = |error: DecodeError| MediaFailed::Decode {
+        cause: error.to_string().into(),
+    };
+    match size {
+        PictureSize::Emoticon => return emoticon::decode(bytes, &emoticon::EMOJI).map_err(failed),
+        PictureSize::Sticker => return emoticon::decode(bytes, &emoticon::STICKER).map_err(failed),
+        _ => {}
+    }
     if size == PictureSize::Moving {
-        let moving = decode_moving(bytes, MovingLimits::default()).map_err(|error| {
-            MediaFailed::Decode {
-                cause: error.to_string().into(),
-            }
-        })?;
+        let moving = decode_moving(bytes, MovingLimits::default()).map_err(failed)?;
         if let Some(moving) = moving {
             return Ok(PictureState::Moving(moving));
         }
     }
-    let decoded = if size == PictureSize::Emoticon {
-        emoticon::decode(bytes)
-    } else {
-        decode_bounded(bytes, limits.max_side, limits.max_bytes)
-    };
-    let decoded = decoded.map_err(|error| {
-        MediaFailed::Decode {
-            cause: error.to_string().into(),
-        }
-    })?;
+    let decoded = decode_bounded(bytes, limits.max_side, limits.max_bytes).map_err(failed)?;
     let rgba = decoded.into_rgba8();
     let (width, height) = rgba.dimensions();
     Ok(PictureState::Ready(Picture {

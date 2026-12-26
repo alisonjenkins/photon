@@ -53,9 +53,11 @@ pub enum PictureSize {
     Avatar,
     /// A picture in a message, shrunk to fit the timeline.
     Thumbnail,
-    /// A custom emoji in a line of text: small, its first frame if it moves, and refused when
+    /// A custom emoji in a line of text: small, with every frame if it moves, and refused when
     /// it is larger than one has reason to be.
     Emoticon,
+    /// The same for a sticker, which is larger.
+    Sticker,
     /// The whole uploaded picture, as large as a viewer can use.
     Full,
     /// Every frame of a picture that moves, to play. One that does not move comes as
@@ -114,7 +116,8 @@ pub enum PictureState {
     /// Being fetched or decoded.
     Loading,
     Ready(Picture),
-    /// Every frame, for [`PictureSize::Moving`].
+    /// Every frame, for [`PictureSize::Moving`], [`PictureSize::Emoticon`] and
+    /// [`PictureSize::Sticker`].
     Moving(MovingPicture),
     /// Could not be fetched or decoded. It stays so while the GUI holds the request, so a
     /// failed picture is not asked for again.

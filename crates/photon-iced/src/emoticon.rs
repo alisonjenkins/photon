@@ -46,6 +46,8 @@ use crate::call_bar::tip;
 use crate::media::Pictures;
 use crate::media::Shown;
 use crate::media::Wanted;
+use crate::playing::Clock;
+use crate::playing::playing;
 use crate::shell::Message;
 use crate::timeline::TimelineMsg;
 
@@ -64,36 +66,55 @@ const PLACE: char = '\u{a0}';
 /// What ends its place: the line may go on below after it.
 const END: char = '\u{200b}';
 
-/// How many pictures are kept: 24 MiB of them at the core's largest, 64 pixels a side.
+/// The memory the pictures may take together.
+const MOST_BYTES: usize = 24 * 1024 * 1024;
+/// How many pictures are kept, whatever they take.
 const KEPT: usize = 1536;
 /// How far past the part in view pictures are asked for, in logical pixels.
 const AHEAD: f32 = 200.0;
 
-/// The pictures of the messages that came into view, the last seen at the end.
+/// The custom emoji and stickers of the messages that came into view, the last seen at the end.
 #[derive(Debug, Default)]
-pub struct Near(VecDeque<MediaKey>);
+pub struct Near(VecDeque<Wanted>);
 
 impl Near {
     /// A message with these came near the view.
-    pub fn came(&mut self, keys: &[MediaKey]) {
-        self.0.retain(|kept| !keys.contains(kept));
-        self.0.extend(keys.iter().cloned());
+    pub fn came(&mut self, pictures: &[Wanted]) {
+        self.0.retain(|kept| !pictures.contains(kept));
+        self.0.extend(pictures.iter().cloned());
         let over = self.0.len().saturating_sub(KEPT);
+        self.0.drain(..over);
+    }
+
+    /// Let go of those not seen for longest, until the rest fit their share of memory as they
+    /// are in `pictures`.
+    pub fn fit(&mut self, pictures: &Pictures) {
+        let bytes = self.0.iter().map(|wanted| pictures.bytes(wanted));
+        let over = past_room(bytes.rev(), MOST_BYTES);
+        let over = over.map_or(0, |kept| self.0.len().saturating_sub(kept));
         self.0.drain(..over);
     }
 
     /// What to want of them.
     pub fn wanted(&self) -> impl Iterator<Item = Wanted> + '_ {
-        self.0
-            .iter()
-            .map(|key| (key.clone(), PictureSize::Emoticon))
+        self.0.iter().cloned()
     }
+}
+
+/// How many of `sizes`, from the first, fit in `room`. `None` when all do.
+fn past_room(sizes: impl Iterator<Item = usize>, room: usize) -> Option<usize> {
+    let mut taken = 0_usize;
+    sizes.enumerate().find_map(|(index, size)| {
+        taken = taken.saturating_add(size);
+        (taken > room).then_some(index)
+    })
 }
 
 /// The emoji of `body`, each once, leaving out those in a spoiler that is not `open`.
 #[must_use]
-pub fn keys(body: &FormattedBody, open: impl Fn(u32) -> bool) -> Arc<[MediaKey]> {
-    named(body, open).into_iter().map(|(key, _)| key).collect()
+pub fn keys(body: &FormattedBody, open: impl Fn(u32) -> bool) -> Vec<Wanted> {
+    let named = named(body, open).into_iter();
+    named.map(|(key, _)| (key, PictureSize::Emoticon)).collect()
 }
 
 /// As [`keys`], each with the words it is read as.
@@ -114,28 +135,36 @@ pub fn named(body: &FormattedBody, open: impl Fn(u32) -> bool) -> Vec<(MediaKey,
     found
 }
 
-/// How many of `keys` have come: what the height of their message hangs on.
+/// How many of `wanted` have come: what the height of their message hangs on.
 #[must_use]
-pub fn come(keys: &[MediaKey], pictures: &Pictures) -> usize {
-    let is_there = |key: &&MediaKey| {
-        let shown = pictures.get(key, PictureSize::Emoticon);
-        matches!(shown, Some(Shown::Ready { .. }))
+pub fn come(wanted: &[Wanted], pictures: &Pictures) -> usize {
+    let is_there = |(key, size): &&Wanted| {
+        let shown = pictures.get(key, *size);
+        matches!(shown, Some(Shown::Ready { .. } | Shown::Moving { .. }))
     };
-    keys.iter().filter(is_there).count()
+    wanted.iter().filter(is_there).count()
 }
 
-/// `message`, which asks for the pictures `keys` once it comes near the view.
+/// `message`, which asks for the pictures `wanted` once it comes near the view.
 #[must_use]
-pub fn asking(message: Element<'_, Message>, keys: Arc<[MediaKey]>) -> Element<'_, Message> {
-    if keys.is_empty() {
+pub fn asking(message: Element<'_, Message>, wanted: Arc<[Wanted]>) -> Element<'_, Message> {
+    if wanted.is_empty() {
         return message;
     }
-    let asked = Arc::clone(&keys);
+    let asked = Arc::clone(&wanted);
     sensor(message)
-        .key(keys)
+        .key(wanted)
         .on_show(move |_| Message::Timeline(TimelineMsg::EmojiNear(Arc::clone(&asked))))
         .anticipate(AHEAD)
         .boxed()
+}
+
+/// Where custom emoji are drawn from.
+#[derive(Debug, Clone, Copy)]
+pub struct Source<'a> {
+    pub pictures: &'a Pictures,
+    /// What those that move go by.
+    pub clock: Clock,
 }
 
 /// A paragraph with pictures in it, while it is put together.
@@ -153,10 +182,10 @@ impl<'a> Line<'a> {
         spans: &mut Vec<Span<'a, Link>>,
         words: Span<'a, Link>,
         emoticon: &Emoticon,
-        pictures: &Pictures,
+        source: Source<'_>,
         size: f32,
     ) -> Option<Span<'a, Link>> {
-        let Some((picture, room)) = drawn(emoticon, pictures, size) else {
+        let Some((picture, room)) = drawn(emoticon, source, size) else {
             return Some(words);
         };
         let link = words.link.clone();
@@ -225,20 +254,31 @@ impl<'a> Places<'a> {
 /// words of `size`.
 fn drawn<'a>(
     emoticon: &Emoticon,
-    pictures: &Pictures,
+    source: Source<'_>,
     size: f32,
 ) -> Option<(Element<'a, Message>, Size)> {
-    let Some(Shown::Ready {
-        handle,
-        width,
-        height,
-    }) = pictures.get(&emoticon.picture, PictureSize::Emoticon)
-    else {
-        return None;
-    };
-    let room = fitted(*width, *height, size)?;
-    let picture = image(handle.clone()).width(room.width).height(room.height);
-    Some((tip(picture.boxed(), emoticon.name.to_string()), room))
+    let (picture, room): (Element<'a, Message>, _) =
+        match source.pictures.get(&emoticon.picture, PictureSize::Emoticon)? {
+            Shown::Ready {
+                handle,
+                width,
+                height,
+            } => {
+                let room = fitted(*width, *height, size)?;
+                let picture = image(handle.clone()).width(room.width).height(room.height);
+                (picture.boxed(), room)
+            }
+            Shown::Moving {
+                frames,
+                width,
+                height,
+            } => {
+                let room = fitted(*width, *height, size)?;
+                (playing(frames.clone(), room).by(source.clock).boxed(), room)
+            }
+            Shown::Loading | Shown::Failed(_) => return None,
+        };
+    Some((tip(picture, emoticon.name.to_string()), room))
 }
 
 /// A picture of `width` by `height` in words of `size`, in its own shape.
@@ -468,6 +508,13 @@ impl operation::Text for PlainText<'_> {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_seen_are_kept_up_to_the_memory_they_share() {
+        assert_eq!(past_room([4, 4, 2].into_iter(), 10), None);
+        assert_eq!(past_room([4, 4, 3].into_iter(), 10), Some(2));
+        assert_eq!(past_room([11, 1].into_iter(), 10), Some(0));
+    }
 
     #[test]
     fn a_picture_fits_the_line_in_its_own_shape() {
