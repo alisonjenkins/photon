@@ -830,6 +830,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.gate.edit(field, value);
                 Task::none()
             }
+            GateMsg::Repeat => iced::widget::operation::focus(crate::vault_gate::REPEAT_FIELD),
             GateMsg::Submit => match self.vault.take() {
                 Some(VaultSlot::Asking(asking)) => {
                     let (passphrase, confirm) = self.gate.take();

@@ -27,6 +27,9 @@ use crate::shell::{Handoff, Message};
 /// The passphrase's field, to type into as the prompt opens.
 pub const PASSPHRASE_FIELD: &str = "vault-passphrase";
 
+/// The field for the same passphrase again.
+pub const REPEAT_FIELD: &str = "vault-passphrase-again";
+
 /// A text field of the prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GateField {
@@ -39,6 +42,8 @@ pub enum GateField {
 pub enum GateMsg {
     /// Text typed into a field.
     Typed(GateField, String),
+    /// Go on to the field for the same passphrase again.
+    Repeat,
     /// Create or unlock with what was typed.
     Submit,
     /// Delete the saved sign-in and choose a new passphrase.
@@ -105,12 +110,18 @@ impl GateArea {
         }
         let twice = prompt.fields == PromptFields::PassphraseAndConfirm;
         if twice || prompt.fields == PromptFields::Passphrase {
-            let submits = prompt.submit.is_some();
+            let submit = prompt.submit.map(|_| gate(GateMsg::Submit));
+            // A password field in iced goes wrong on an Enter that does nothing.
+            let first = if twice {
+                Some(gate(GateMsg::Repeat))
+            } else {
+                submit.clone()
+            };
             lines.push(label(tr!("Passphrase")));
             lines.push(
                 typed(tr!("Passphrase"), &self.passphrase, GateField::Passphrase)
                     .id(PASSPHRASE_FIELD)
-                    .on_submit_maybe((submits && !twice).then_some(gate(GateMsg::Submit)))
+                    .on_submit_maybe(first)
                     .boxed(),
             );
             if twice {
@@ -121,7 +132,8 @@ impl GateArea {
                         &self.confirm,
                         GateField::Confirm,
                     )
-                    .on_submit_maybe(submits.then_some(gate(GateMsg::Submit)))
+                    .id(REPEAT_FIELD)
+                    .on_submit_maybe(submit)
                     .boxed(),
                 );
             }

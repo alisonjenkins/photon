@@ -12,7 +12,8 @@ use photon_api::vault::VaultError;
 use photon_core::passphrase::VaultPort;
 use photon_core::{Core, FakeCore, FakePort};
 use photon_iced::shell::{Message, Shell};
-use photon_iced::vault_gate::{GateField, GateMsg};
+use photon_iced::vault_gate::{GateField, GateMsg, PASSPHRASE_FIELD, REPEAT_FIELD};
+use support::keyboard::{Key, Keyboard};
 use support::{click, client, room, run, send, shows};
 
 const GENERAL: &str = "!general:example.org";
@@ -106,6 +107,21 @@ fn the_first_run_chooses_a_passphrase_then_shows_the_sign_in_form() {
         "nothing was saved, so the form shows"
     );
     assert_eq!(vault.0.lock().unwrap().saved.as_deref(), Some(PASSPHRASE));
+}
+
+#[test]
+fn enter_goes_on_to_the_repeat_and_then_saves() {
+    let mut shell = restoring(client(), &FakeVault::default());
+    let mut keyboard = Keyboard::new();
+
+    keyboard.focus(shell.view(), PASSPHRASE_FIELD);
+    let first = keyboard.press(shell.view(), Key::Enter);
+    assert!(matches!(first[..], [Message::Gate(GateMsg::Repeat)]));
+    send(&mut shell, Message::Gate(GateMsg::Repeat));
+
+    keyboard.focus(shell.view(), REPEAT_FIELD);
+    let second = keyboard.press(shell.view(), Key::Enter);
+    assert!(matches!(second[..], [Message::Gate(GateMsg::Submit)]));
 }
 
 #[test]
