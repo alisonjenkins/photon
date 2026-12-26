@@ -174,6 +174,12 @@ msgstr "Eigene Nachrichten hervorheben"
 msgid "Puts a tint behind them, in the accent colour."
 msgstr "Hinterlegt sie leicht mit der Akzentfarbe."
 
+msgid "Play moving emoji and stickers"
+msgstr "Bewegte Emojis und Sticker abspielen"
+
+msgid "Only while you use the window, to save power. When off, they stand still."
+msgstr "Nur während du das Fenster benutzt, um Strom zu sparen. Wenn aus, stehen sie still."
+
 msgid "Enter sends the message"
 msgstr "Eingabetaste sendet die Nachricht"
 

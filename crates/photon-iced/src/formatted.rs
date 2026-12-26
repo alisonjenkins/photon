@@ -32,7 +32,6 @@ use crate::focusable_button::focusable_button;
 use crate::emoticon;
 use crate::link_warning::LinkWarningMsg;
 use crate::look;
-use crate::media::Pictures;
 use crate::shell::Message;
 use crate::timeline::TimelineMsg;
 
@@ -53,7 +52,7 @@ pub struct Drawn<'a> {
     pub scale: f32,
     pub open: &'a dyn Fn(u32) -> bool,
     /// The custom emoji. `None` where only their names show.
-    pub emoji: Option<&'a Pictures>,
+    pub emoji: Option<emoticon::Source<'a>>,
 }
 
 /// What a press on a piece of text does.
@@ -261,7 +260,7 @@ fn words<'a>(
         closed = None;
         let piece = piece(run, heading);
         let piece = match run.emoticon.as_ref().zip(drawn.emoji) {
-            Some((emoji, pictures)) => line.push(&mut spans, piece, emoji, pictures, size),
+            Some((emoji, source)) => line.push(&mut spans, piece, emoji, source, size),
             None => Some(piece),
         };
         spans.extend(piece);
