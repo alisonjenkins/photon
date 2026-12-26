@@ -70,14 +70,14 @@ impl<C: PhotonCore> Shell<C> {
         Some(self.update(message))
     }
 
-    /// Escape while a message is picked and no card is open: close its menu, or else go back to
-    /// writing.
+    /// Escape while no card is open: close a message's menu, or else go back to writing from the
+    /// picked message.
     pub(super) fn leave_message(&mut self) -> Option<Task<Message>> {
         if self.gui.has_card() {
             return None;
         }
         let area = self.gui.timeline_area();
-        if area.keyed_row().is_some() && area.close_menu() {
+        if area.close_menu() {
             return Some(Task::none());
         }
         if !area.leave_keyed() {
