@@ -78,6 +78,8 @@ pub mod secrets;
 pub mod background;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod own_sounds;
+#[cfg(target_arch = "wasm32")]
+mod page_files;
 #[cfg(target_os = "linux")]
 pub mod settings_files;
 pub mod share;
