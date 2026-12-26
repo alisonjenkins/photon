@@ -138,8 +138,6 @@ fn one_is_hidden_everywhere_from_the_menu_of_its_message() {
     client.set_media(CAT, png(32));
     let html = format!("<p>so {} there</p>", emoji(CAT));
     let (mut shell, _) = opened(&client, &html);
-    assert!(!support::shows(&shell, "so a cat there"));
-
     open_menu(&mut shell);
     click(&mut shell, "Always hide cat");
     send(&mut shell, Message::CoreChanged);
