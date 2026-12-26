@@ -2,7 +2,8 @@
 //! opens them.
 //!
 //! Any front end asks for one file and gets its name and bytes, or `None` when the chooser is
-//! closed without a file. The portal is Linux only; elsewhere the answer is "unsupported".
+//! closed without a file. The portal is Linux only, and a page has the browser's own chooser
+//! (`page_files.rs`); elsewhere the answer is "unsupported".
 //! [`downloads_dir`] and [`open_with_desktop`] are what each GUI hands the core's
 //! `use_downloads`, so every GUI saves to the same folder and opens files the same way.
 
@@ -10,10 +11,17 @@
 use std::path::Path;
 use std::path::PathBuf;
 
+#[cfg(not(target_arch = "wasm32"))]
 use photon_core::client_port::ClientPortError;
 #[cfg(target_os = "linux")]
 use photon_core::file_uri::path_from_uri;
+#[cfg(not(target_arch = "wasm32"))]
 use photon_text::tr;
+
+#[cfg(target_arch = "wasm32")]
+pub use crate::page_files::{
+    choose_file, choose_files, find_file, find_file_of_any_size, read_file,
+};
 
 /// The largest file the chooser will attach. Matrix servers commonly refuse uploads past
 /// 50 to 100 MiB, and the whole file is held in memory while it is sent.
@@ -177,47 +185,11 @@ pub async fn read_file(path: PathBuf) -> Result<ChosenFile, ClientPortError> {
     })
 }
 
-/// A browser has no files to look at by their path.
-///
-/// # Errors
-/// Always [`ClientPortError::Unsupported`].
-#[cfg(target_arch = "wasm32")]
-#[allow(clippy::unused_async, reason = "same shape as on a desktop")]
-pub async fn find_file(_path: PathBuf) -> Result<FoundFile, ClientPortError> {
-    Err(ClientPortError::Unsupported {
-        operation: tr!("Attaching a file"),
-    })
-}
-
-/// A browser has no files to look at by their path.
-///
-/// # Errors
-/// Always [`ClientPortError::Unsupported`].
-#[cfg(target_arch = "wasm32")]
-#[allow(clippy::unused_async, reason = "same shape as on a desktop")]
-pub async fn find_file_of_any_size(_path: PathBuf) -> Result<FoundFile, ClientPortError> {
-    Err(ClientPortError::Unsupported {
-        operation: tr!("Attaching a file"),
-    })
-}
-
-/// A browser has no files to read by their path.
-///
-/// # Errors
-/// Always [`ClientPortError::Unsupported`].
-#[cfg(target_arch = "wasm32")]
-#[allow(clippy::unused_async, reason = "same shape as on a desktop")]
-pub async fn read_file(_path: PathBuf) -> Result<ChosenFile, ClientPortError> {
-    Err(ClientPortError::Unsupported {
-        operation: tr!("Attaching a file"),
-    })
-}
-
 /// This target has no file chooser.
 ///
 /// # Errors
 /// Always [`ClientPortError::Unsupported`].
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_arch = "wasm32")))]
 #[allow(clippy::unused_async, reason = "same shape as the portal chooser")]
 pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
     Err(ClientPortError::Unsupported {
@@ -229,7 +201,7 @@ pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
 ///
 /// # Errors
 /// Always [`ClientPortError::Unsupported`].
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_arch = "wasm32")))]
 #[allow(clippy::unused_async, reason = "same shape as the portal chooser")]
 pub async fn choose_files() -> Result<Vec<PathBuf>, ClientPortError> {
     Err(ClientPortError::Unsupported {
