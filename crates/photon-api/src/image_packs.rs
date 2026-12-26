@@ -7,6 +7,7 @@ use std::sync::Arc;
 use photon_text::tr;
 
 use crate::DraftId;
+use crate::RoomId;
 use crate::emoji::PickedEmoji;
 use crate::session::BoxFuture;
 use crate::session::Session;
@@ -21,9 +22,19 @@ pub enum PackUse {
     Sticker,
 }
 
+/// Which pack it is: the room it is in, and its key there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackRef {
+    pub room: RoomId,
+    pub key: Arc<str>,
+}
+
 /// The pictures one pack has for one use, never none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackVm {
+    pub id: PackRef,
+    /// It can be used in every room, not only in its own and those of its space.
+    pub everywhere: bool,
     /// What the pack is called.
     pub name: Arc<str>,
     pub pictures: Arc<[PickedEmoji]>,
@@ -50,8 +61,24 @@ impl fmt::Display for StickerNotSent {
 
 impl std::error::Error for StickerNotSent {}
 
+/// Whether a pack can be used in every room was not kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PackNotKept;
+
+impl fmt::Display for PackNotKept {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(tr!("This was not saved. Try again."))
+    }
+}
+
+impl std::error::Error for PackNotKept {}
+
 /// The packs of custom emoji and stickers.
 pub trait ImagePacksApi {
+    /// Offer the pack `pack` no more, wherever it is. Its pictures still show in messages. The
+    /// privacy page offers it again.
+    fn hide_pack(&self, pack: &PackRef);
+
     /// The pictures of packs for `kind` whose name or words hold `query`, all with a blank one,
     /// that can be put in draft `id`. As read last.
     fn packs(&self, id: &DraftId, kind: PackUse, query: &str) -> PacksVm;
@@ -68,6 +95,15 @@ pub trait ImagePacksApi {
         id: &DraftId,
         sticker: &PickedEmoji,
     ) -> BoxFuture<Result<(), StickerNotSent>>;
+
+    /// Use the pack `pack` in every room on all the account's devices, or only where it is. Once
+    /// it is kept, [`Self::read_packs`] reads anew.
+    fn use_pack(
+        &self,
+        s: &Session<SignedIn>,
+        pack: &PackRef,
+        everywhere: bool,
+    ) -> BoxFuture<Result<(), PackNotKept>>;
 
     /// Read the packs that can be used in draft `id`, once a `:` that may start a name is typed
     /// with the caret at byte `caret` of `text`. `None` while what was read before still counts.

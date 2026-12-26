@@ -38,6 +38,7 @@ use photon_api::events::Surface;
 use photon_api::frontend::ComposerView;
 use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::Reason;
+use photon_api::image_packs::PackNotKept;
 use photon_api::image_packs::StickerNotSent;
 use photon_api::links::PermalinkFailed;
 use photon_api::media::MediaKey;
@@ -479,6 +480,9 @@ pub enum Message {
     /// Something about one's own picture, on one's own profile card.
     OwnPicture(OwnPictureMsg),
     /// The window's size, the room list's handle, or the rooms drawer.
+    /// Whether a pack is used in every room was kept, as this window asked where this draft is
+    /// written, or was not.
+    PackKept(At, DraftId, Result<(), PackNotKept>),
     Panels(PanelMsg),
     /// Something on the card of past calls.
     PastCalls(PastCallsMsg),
@@ -1069,6 +1073,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
             Message::OwnPicture(message) => self.own_picture(message),
+            Message::PackKept(at, draft, kept) => self.pack_kept(at, draft, kept),
             Message::Panels(message) => self.panels(message),
             Message::PastCalls(message) => self.past_calls(message),
             Message::PermalinkMade(made) => self.permalink_made(made),

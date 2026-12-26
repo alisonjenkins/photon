@@ -98,6 +98,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         UserAction::RetrySend => Ok("retry_send"),
         UserAction::SendLater => Ok("send_to_room"),
         UserAction::SendSticker => Ok("send_sticker"),
+        UserAction::UsePack => Ok("use_pack"),
         UserAction::DeleteUnsent => Ok("delete_unsent"),
         UserAction::BrowseRooms => Ok("public_rooms"),
         UserAction::VotePoll => Ok("vote_poll"),
@@ -164,6 +165,7 @@ pub const fn expected_request(action: UserAction) -> Result<&'static str, &'stat
         | UserAction::PauseShare
         | UserAction::SaveClip
         | UserAction::OpenEmojiCard
+        | UserAction::HidePack
         | UserAction::PickEmoji
         | UserAction::PickMessage
         | UserAction::DrawOnShare
@@ -467,6 +469,7 @@ mod tests {
                 UserAction::JoinRoom,
                 UserAction::AskToJoin,
                 UserAction::SendSticker,
+                UserAction::UsePack,
                 UserAction::SendLater,
                 UserAction::RetrySend,
                 UserAction::DeleteUnsent,

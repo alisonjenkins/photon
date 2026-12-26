@@ -154,6 +154,10 @@ user_actions! {
     OpenEmojiCard,
     /// Send a sticker from that card.
     SendSticker,
+    /// Use a pack of that card in every room, or only where it is.
+    UsePack,
+    /// Offer a pack of that card no more.
+    HidePack,
     /// Pick a person from the mention list.
     PickMention,
     /// Put a correction over a misspelled word.

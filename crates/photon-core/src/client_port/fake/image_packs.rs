@@ -15,6 +15,7 @@ use super::*;
 use crate::client_port::ImagePacksPort;
 use crate::client_port::image_packs::OPERATION;
 use crate::client_port::image_packs::STICKER;
+use crate::client_port::image_packs::USE;
 
 impl ImagePacksPort for FakePort {
     fn image_packs(
@@ -52,6 +53,17 @@ impl ImagePacksPort for FakePort {
                 push_own_echo(&port.open_rooms(), room, items.last().cloned());
             }
             Ok(())
+        })
+    }
+
+    fn use_pack(&self, id: PackId, on: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("use_pack");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .use_pack(id, on)
+                .await
+                .map_err(|error| map_error(USE, error))
         })
     }
 

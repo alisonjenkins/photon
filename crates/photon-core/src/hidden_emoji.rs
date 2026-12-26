@@ -30,6 +30,8 @@ const MOST: usize = 1000;
 #[serde(default)]
 pub struct HiddenEmoji {
     pictures: Vec<String>,
+    /// The packs not offered: the room of each, and its key there.
+    packs: Vec<(String, String)>,
 }
 
 // Which pictures someone saw stays out of logs.
@@ -37,6 +39,7 @@ impl fmt::Debug for HiddenEmoji {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HiddenEmoji")
             .field("pictures", &self.pictures.len())
+            .field("packs", &self.packs.len())
             .finish()
     }
 }
@@ -55,14 +58,29 @@ impl HiddenEmoji {
         self.pictures.drain(..over);
     }
 
+    /// Offer the pack `key` of `room` no more.
+    pub fn add_pack(&mut self, room: &str, key: &str) {
+        if self.has_pack(room, key) {
+            return;
+        }
+        self.packs.push((room.to_owned(), key.to_owned()));
+        let over = self.packs.len().saturating_sub(MOST);
+        self.packs.drain(..over);
+    }
+
+    /// Whether the pack `key` of `room` is not to be offered.
+    pub fn has_pack(&self, room: &str, key: &str) -> bool {
+        self.packs.iter().any(|(at, kept)| at == room && kept == key)
+    }
+
     /// Whether `picture` is hidden.
     pub fn has(&self, picture: &MediaKey) -> bool {
         self.pictures.iter().any(|kept| kept == picture.as_str())
     }
 
-    /// How many are hidden.
+    /// How many are hidden, a pack as one.
     pub const fn len(&self) -> usize {
-        self.pictures.len()
+        self.pictures.len().saturating_add(self.packs.len())
     }
 }
 

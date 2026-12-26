@@ -455,6 +455,8 @@ impl Frontend for BevyFrontend {
             | UserAction::HideEmoji
             | UserAction::OpenEmojiCard
             | UserAction::SendSticker
+            | UserAction::UsePack
+            | UserAction::HidePack
             | UserAction::UncoverMessage
             | UserAction::EditRoom
             | UserAction::SetForum

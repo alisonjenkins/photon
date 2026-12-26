@@ -29,6 +29,10 @@ impl ImagePacksPort for WebClientPort {
         self.forward("Sending the sticker", move |port| port.send_sticker(sticker))
     }
 
+    fn use_pack(&self, id: PackId, on: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Keeping the packs you use", move |port| port.use_pack(id, on))
+    }
+
     fn used_packs(&self) -> BoxFuture<'static, Result<BTreeSet<PackId>, ClientPortError>> {
         self.forward("Reading custom emoji", |port| port.used_packs())
     }

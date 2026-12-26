@@ -80,6 +80,23 @@ async fn packs_come_from_the_room_its_space_and_where_they_are_used() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the homeserver of test-env"]
+async fn a_pack_is_used_everywhere_and_no_more() {
+    let ana = Person::new("ana").await;
+    let room = ana.make("Chat", RoomPrivacy::Private, &[]).await;
+    let far = ana.make("Far", RoomPrivacy::Private, &[]).await;
+    ana.puts(&place(&far, "m.room.image_pack", "cats"), &pack("cat"));
+    assert_eq!(ana.packs(&far).await, ["cat"]);
+    let packs = ana.core.packs(&DraftId::Composer(far), PackUse::Emoji, "");
+    let id = &packs.packs.first().expect("the pack").id;
+    for (on, expected) in [(true, vec!["cat"]), (false, vec![])] {
+        let kept = ana.core.use_pack(&ana.session, id, on);
+        kept.await.expect("it is kept");
+        assert_eq!(ana.packs(&room).await, expected);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
 async fn a_picked_emoji_reaches_the_other_as_its_picture() {
     let (ana, bo) = (Person::new("ana").await, Person::new("bo").await);
     let room = ana.make("Chat", RoomPrivacy::Private, &[&bo]).await;

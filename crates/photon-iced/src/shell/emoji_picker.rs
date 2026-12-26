@@ -9,6 +9,7 @@ use photon_api::EventId;
 use photon_api::PhotonCore;
 use photon_api::emoji::EmojiPick;
 use photon_api::emoji::PickedEmoji;
+use photon_api::image_packs::PackNotKept;
 use photon_api::image_packs::StickerNotSent;
 
 use super::Held;
@@ -41,14 +42,35 @@ impl<C: PhotonCore> Shell<C> {
         tracing::info!("opening the card of emoji and stickers");
         let listed = self.core.emoji("");
         self.picker_at(at).open_to_write(draft.clone(), listed);
+        let read = self.read_packs(draft);
+        Task::batch([read, operation::focus(emoji_picker::SEARCH_ID)])
+    }
+
+    fn read_packs(&self, draft: DraftId) -> Task<Message> {
         let read = match &self.session {
             Held::SignedIn(session) => self.core.read_packs(session, &draft),
             _ => None,
         };
-        let read = read.map_or_else(Task::none, |read| {
+        read.map_or_else(Task::none, |read| {
             Task::perform(read, move |()| Message::ImagePacksRead(draft))
-        });
-        Task::batch([read, operation::focus(emoji_picker::SEARCH_ID)])
+        })
+    }
+
+    /// Whether a pack is used in every room was kept, or was not.
+    pub(super) fn pack_kept(
+        &mut self,
+        at: At,
+        draft: DraftId,
+        kept: Result<(), PackNotKept>,
+    ) -> Task<Message> {
+        let failed = kept.err().map(|why| why.to_string());
+        let read = failed.is_none();
+        self.picker_at(at).pack_kept(failed);
+        if read {
+            self.read_packs(draft)
+        } else {
+            Task::none()
+        }
     }
 
     /// The packs for `draft` were read: show them on the cards that list them.
@@ -110,6 +132,22 @@ impl<C: PhotonCore> Shell<C> {
                     text: format!(":{}: ", emoji.name),
                     custom: Some(emoji),
                 })
+            }
+            PickerRequest::HidePack { draft, pack } => {
+                tracing::info!("hiding a pack of emoji");
+                self.core.hide_pack(&pack);
+                self.show_packs_read(&draft)
+            }
+            PickerRequest::UsePack {
+                draft,
+                pack,
+                everywhere,
+            } => {
+                let Held::SignedIn(session) = &self.session else {
+                    return Task::none();
+                };
+                let kept = self.core.use_pack(session, &pack, everywhere);
+                Task::perform(kept, move |kept| Message::PackKept(at, draft, kept))
             }
             PickerRequest::Send { draft, sticker } => self.send_sticker(at, &draft, &sticker),
             PickerRequest::React { event, glyph } => {

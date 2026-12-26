@@ -20,13 +20,16 @@ use std::sync::Arc;
 
 use iced::Widget as _;
 use iced::alignment::Horizontal::Center;
+use iced::widget::text::Wrapping;
 use iced::widget::{Column, Row, Space, Text, button, container, row, scrollable, text};
 use iced::Element;
 use iced::Fill;
 use photon_api::DraftId;
 use photon_api::EventId;
 use photon_api::emoji::PickedEmoji;
+use photon_api::image_packs::PackRef;
 use photon_api::image_packs::PackUse;
+use photon_api::image_packs::PackVm;
 use photon_api::image_packs::PacksVm;
 use photon_api::media::PictureSize;
 use photon_api::emoji::{EmojiCell, EmojiRun, EmojiSection, EmojiVm};
@@ -88,6 +91,10 @@ pub enum EmojiPickerMsg {
     Custom(PickedEmoji),
     /// Send this sticker.
     Sticker(PickedEmoji),
+    /// Use this pack in every room, or only where it is.
+    UsePack(PackRef, bool),
+    /// Offer this pack no more.
+    HidePack(PackRef),
     /// Close the card without reacting.
     Close,
 }
@@ -158,6 +165,15 @@ pub enum PickerRequest {
     },
     /// Send a sticker to where `draft` goes; the card has closed.
     Send { draft: DraftId, sticker: PickedEmoji },
+    /// Use a pack in every room, or only where it is, and say with
+    /// [`pack_kept`](EmojiPickerArea::pack_kept) how that ended.
+    UsePack {
+        draft: DraftId,
+        pack: PackRef,
+        everywhere: bool,
+    },
+    /// Offer a pack no more.
+    HidePack { draft: DraftId, pack: PackRef },
 }
 
 /// The open card: what it is for, what is typed, the tab, and what the core listed.
@@ -166,6 +182,9 @@ struct Open {
     purpose: Purpose,
     page: Page,
     packs: PacksVm,
+    /// Whether a pack is used in every room is being kept, or could not be.
+    keeping: bool,
+    failed: Option<String>,
     query: String,
     tab: EmojiSection,
     vm: EmojiVm,
@@ -194,6 +213,8 @@ impl EmojiPickerArea {
             purpose,
             page: Page::default(),
             packs: PacksVm::default(),
+            keeping: false,
+            failed: None,
             query: String::new(),
             tab,
             vm,
@@ -227,6 +248,14 @@ impl EmojiPickerArea {
         }
     }
 
+    /// Whether a pack is used in every room was kept, or was not because `failed`.
+    pub fn pack_kept(&mut self, failed: Option<String>) {
+        if let Some(open) = &mut self.open {
+            open.keeping = false;
+            open.failed = failed;
+        }
+    }
+
     /// The packs for `draft` were read: what to ask the core for again, if they are on show.
     #[must_use]
     pub fn packs_read(&self, draft: &DraftId) -> Option<PickerRequest> {
@@ -255,6 +284,22 @@ impl EmojiPickerArea {
             EmojiPickerMsg::Tab(tab) => {
                 open.tab = tab;
                 None
+            }
+            EmojiPickerMsg::UsePack(pack, everywhere) => {
+                let draft = open.draft()?.clone();
+                if std::mem::replace(&mut open.keeping, true) {
+                    return None;
+                }
+                open.failed = None;
+                Some(PickerRequest::UsePack {
+                    draft,
+                    pack,
+                    everywhere,
+                })
+            }
+            EmojiPickerMsg::HidePack(pack) => {
+                let draft = open.draft()?.clone();
+                Some(PickerRequest::HidePack { draft, pack })
             }
             // Enter sends no sticker, which a press on one does.
             EmojiPickerMsg::Submit if open.page == Page::Stickers => None,
@@ -339,6 +384,14 @@ impl EmojiPickerArea {
 }
 
 impl Open {
+    /// The draft it writes in, if it does.
+    const fn draft(&self) -> Option<&DraftId> {
+        match &self.purpose {
+            Purpose::React(_) => None,
+            Purpose::Write(draft) => Some(draft),
+        }
+    }
+
     /// What to ask the core for, as the card is now.
     fn search(&self) -> PickerRequest {
         match (&self.purpose, self.page.of_packs()) {
@@ -395,7 +448,7 @@ impl Open {
             if shown.is_empty() {
                 break;
             }
-            grid = grid.push(small(&pack.name));
+            grid = grid.push(pack_heading(pack));
             for chunk in shown.chunks(self.page.grid().0) {
                 grid = grid.push(picture_row(chunk, self.page, source));
             }
@@ -414,6 +467,7 @@ impl Open {
         };
         let unencrypted = self.packs.unencrypted && !self.packs.packs.is_empty();
         card.push(scrollable(grid).spacing(4).height(GRID).width(Fill).boxed())
+            .extend(self.failed.as_deref().map(small))
             .extend(unencrypted.then(|| small(tr(note))))
     }
 }
@@ -440,6 +494,37 @@ fn pages<'a>(open: Page) -> Row<Element<'a, Message>> {
                 .boxed(),
         )
     })
+}
+
+/// What a pack is called, and what can be done with it.
+fn pack_heading(pack: &PackVm) -> Element<'_, Message> {
+    let act = |words: &'static str, name: String, message| {
+        focusable_button(text(words).size(12), Message::EmojiPicker(message))
+            .named(name)
+            .padding([2, 6])
+            .style(button::text)
+            .boxed()
+    };
+    let name = &pack.name;
+    let everywhere = if pack.everywhere {
+        let named = tr!("Stop using {pack} everywhere", pack = name);
+        let message = EmojiPickerMsg::UsePack(pack.id.clone(), false);
+        act(tr!("Stop using everywhere"), named, message)
+    } else {
+        let named = tr!("Use {pack} everywhere", pack = name);
+        let message = EmojiPickerMsg::UsePack(pack.id.clone(), true);
+        act(tr!("Use everywhere"), named, message)
+    };
+    let hidden = tr!("Hide {pack}", pack = name);
+    let hide = act(tr!("Hide"), hidden, EmojiPickerMsg::HidePack(pack.id.clone()));
+    let name = text(&**name).size(12).wrapping(Wrapping::None);
+    row![
+        container(name).width(Fill).clip(true),
+        everywhere,
+        hide
+    ]
+    .align_y(iced::alignment::Vertical::Center)
+    .boxed()
 }
 
 /// One row of pictures of a pack, which are asked for once it is near the view.

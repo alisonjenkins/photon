@@ -27,6 +27,7 @@ use photon_api::timeline::Attachment;
 use photon_api::timeline::TimelineApi;
 use photon_client::RoomKind;
 use photon_client::fake::FakeClient;
+use photon_client::fake::Operation;
 use photon_core::FakeCore;
 use support::block_on;
 use support::fake_client;
@@ -242,6 +243,57 @@ fn a_hidden_one_is_not_offered() {
     assert!(read(&core, &session, ROOM));
     core.hide_emoji(&MediaKey::new("mxc://example.org/room"));
     assert!(packs(&core, ROOM).is_empty());
+}
+
+#[test]
+fn a_pack_used_everywhere_is_offered_in_another_room_at_once() {
+    let client = client().with_image_pack(ROOM, "pets", &pack("cat", "blob"));
+    let (core, session) = started(&client);
+    let read = |room: &str| {
+        let read = core.read_packs(&session, &composer(room));
+        read.map(block_on).is_some()
+    };
+    let packs = |room: &str| core.packs(&composer(room), PackUse::Emoji, "").packs;
+    assert!(read(FAR) && read(ROOM));
+    assert!(packs(FAR).is_empty());
+    let cat = packs(ROOM).first().expect("one").clone();
+    assert!(!cat.everywhere);
+
+    block_on(core.use_pack(&session, &cat.id, true)).expect("it is kept");
+    assert!(read(FAR), "it is read anew");
+    let there = packs(FAR);
+    assert!(matches!(&*there, [only] if only.everywhere && only.id == cat.id));
+
+    block_on(core.use_pack(&session, &cat.id, false)).expect("it is kept");
+    assert!(read(FAR));
+    assert!(packs(FAR).is_empty());
+}
+
+#[test]
+fn a_list_that_is_not_kept_changes_nothing() {
+    let client = client().with_image_pack(ROOM, "", &pack("cat", "blob"));
+    let (core, session) = started(&client);
+    let read = || core.read_packs(&session, &composer(ROOM)).map(block_on);
+    assert!(read().is_some());
+    let packs = core.packs(&composer(ROOM), PackUse::Emoji, "").packs;
+    client.fail_next(Operation::ImagePacks, "offline");
+    let id = &packs.first().expect("one").id;
+    assert!(block_on(core.use_pack(&session, id, true)).is_err());
+    assert!(read().is_none(), "nothing is to be read anew");
+}
+
+#[test]
+fn a_hidden_pack_is_offered_nowhere_until_all_are_shown_again() {
+    let client = client()
+        .with_image_pack(ROOM, "", &pack("cat", "blob"))
+        .with_image_pack(ROOM, "b", &pack("dog", "blob"));
+    let (core, session) = started(&client);
+    write(&core, ROOM, ":blob");
+    assert!(read(&core, &session, ROOM));
+    let first = core.packs(&composer(ROOM), PackUse::Emoji, "").packs;
+    core.hide_pack(&first.first().expect("two").id);
+    assert_eq!(packs(&core, ROOM), ["dog"]);
+    assert_eq!(listed(&core, PackUse::Sticker, "").len(), 1);
 }
 
 /// The names of what the packs have for `kind` in `room`, pack by pack.

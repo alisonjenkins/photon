@@ -92,4 +92,21 @@ impl FakeClient {
         Self::signed_in(&state, Operation::ImagePacks)?;
         Ok(state.used_packs.clone())
     }
+
+    /// Use the pack `id` in every room, or stop that.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::ImagePacks`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn use_pack(&self, id: PackId, on: bool) -> Result<(), FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::ImagePacks)?;
+        Self::signed_in(&state, Operation::ImagePacks)?;
+        if on {
+            state.used_packs.insert(id);
+        } else {
+            state.used_packs.remove(&id);
+        }
+        Ok(())
+    }
 }

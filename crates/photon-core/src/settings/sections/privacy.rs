@@ -247,7 +247,8 @@ fn hidden_emoji(emoji: &HiddenEmoji) -> Row {
     let hidden = emoji.len();
     let label = "Hidden custom emoji and stickers";
     let row = Row::value(HIDDEN_EMOJI, label, hidden.to_string()).hint(
-        "Their names show instead. To hide one, open the menu of a message that has it.",
+        "Their names show instead. To hide one, open the menu of a message that has it. A pack \
+         you hid counts as one, and is only left out of the lists.",
     );
     if hidden == 0 {
         row

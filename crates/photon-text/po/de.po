@@ -1031,8 +1031,8 @@ msgstr "Benutzerdefiniertes Emoji"
 msgid "Hidden custom emoji and stickers"
 msgstr "Verborgene benutzerdefinierte Emojis und Sticker"
 
-msgid "Their names show instead. To hide one, open the menu of a message that has it."
-msgstr "Stattdessen erscheinen ihre Namen. Um eines zu verbergen, öffne das Menü einer Nachricht, die es enthält."
+msgid "Their names show instead. To hide one, open the menu of a message that has it. A pack you hid counts as one, and is only left out of the lists."
+msgstr "Stattdessen erscheinen ihre Namen. Um eines zu verbergen, öffne das Menü einer Nachricht, die es enthält. Ein verborgenes Paket zählt als eines und fehlt nur in den Listen."
 
 msgid "Show all again"
 msgstr "Alle wieder anzeigen"
@@ -7598,6 +7598,27 @@ msgstr "Die Bilder von Stickern sind nicht verschlüsselt."
 
 msgid "Stickers"
 msgstr "Sticker"
+
+msgid "Use everywhere"
+msgstr "Überall nutzen"
+
+msgid "Stop using everywhere"
+msgstr "Nicht mehr überall nutzen"
+
+msgid "Use {pack} everywhere"
+msgstr "{pack} überall nutzen"
+
+msgid "Stop using {pack} everywhere"
+msgstr "{pack} nicht mehr überall nutzen"
+
+msgid "Hide {pack}"
+msgstr "{pack} verbergen"
+
+msgid "This was not saved. Try again."
+msgstr "Das wurde nicht gespeichert. Versuche es noch einmal."
+
+msgid "Keeping the packs you use"
+msgstr "Das Speichern der genutzten Pakete"
 
 msgid "Emoji and stickers"
 msgstr "Emojis und Sticker"

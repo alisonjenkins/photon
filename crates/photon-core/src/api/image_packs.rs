@@ -7,6 +7,8 @@ use photon_api::DraftId;
 use photon_api::RoomId;
 use photon_api::emoji::PickedEmoji;
 use photon_api::image_packs::ImagePacksApi;
+use photon_api::image_packs::PackNotKept;
+use photon_api::image_packs::PackRef;
 use photon_api::image_packs::PackUse;
 use photon_api::image_packs::PacksVm;
 use photon_api::image_packs::StickerNotSent;
@@ -15,6 +17,7 @@ use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use photon_client::CustomEmoji;
 use photon_client::OutgoingSticker;
+use photon_client::PackId;
 use tracing::Instrument;
 
 use crate::Core;
@@ -27,6 +30,37 @@ use crate::runtime::unix_now_ms;
 use crate::shortcodes;
 
 impl<P: ImagePacksPort + Clone + Send + 'static> ImagePacksApi for Core<P> {
+    fn hide_pack(&self, pack: &PackRef) {
+        let mut hidden: HiddenEmoji = self.settings.value().unwrap_or_default();
+        hidden.add_pack(pack.room.as_str(), &pack.key);
+        self.keep_hidden_emoji(&hidden);
+    }
+
+    fn use_pack(
+        &self,
+        _: &Session<SignedIn>,
+        pack: &PackRef,
+        everywhere: bool,
+    ) -> BoxFuture<Result<(), PackNotKept>> {
+        let id = PackId {
+            room_id: pack.room.to_string(),
+            key: pack.key.to_string(),
+        };
+        let kept = self.port.use_pack(id, everywhere);
+        let packs = Arc::clone(&self.image_packs);
+        Box::pin(
+            async move {
+                kept.await.map_err(|error| {
+                    tracing::warn!(%error, "the packs used everywhere were not kept");
+                    PackNotKept
+                })?;
+                packs.read_anew();
+                Ok(())
+            }
+            .instrument(tracing::info_span!("image_packs.use", everywhere)),
+        )
+    }
+
     fn read_image_packs(
         &self,
         s: &Session<SignedIn>,
@@ -152,7 +186,10 @@ impl<P> Core<P> {
         if hidden.len() == 0 {
             return offered;
         }
-        let shown = offered.iter().filter(|one| !hidden.has(&one.emoji.picture));
+        let shown = offered.iter().filter(|one| {
+            let from = &one.from;
+            !hidden.has(&one.emoji.picture) && !hidden.has_pack(&from.room_id, &from.key)
+        });
         shown.cloned().collect()
     }
 }
