@@ -4,15 +4,19 @@
 //! text being typed, which no other part of Photon needs until the form is sent.
 
 use iced::Widget as _;
-use iced::widget::{Column, column, container, text};
-use iced::{Element, Fit};
+use iced::widget::{column, container, text};
+use iced::Element;
 use photon_api::find_server::{FindServerVm, FoundServer};
 use photon_api::frontend::SignInView;
 use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm, SsoSignIn};
 use photon_text::tr;
 
+use crate::entry_card::card;
+use crate::entry_card::label;
+use crate::entry_card::problem;
+use crate::entry_card::title;
+use crate::entry_card::wide;
 use crate::field::text_input;
-use crate::focusable_button::FocusableButton;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::phone_sign_in::{PhoneSignInArea, PhoneSignInMsg};
@@ -208,23 +212,15 @@ impl SignInArea {
         failure: Option<String>,
         instead: Option<Element<'a, Message>>,
     ) -> Element<'a, Message> {
-        let lines = self
+        let mut lines = self
             .server
             .found()
             .map_or_else(|| self.server_lines(), |found| self.account_lines(found));
-        let mut form = Column::with_children(lines)
-            .spacing(8)
-            .width(Fit.max(360));
         if let Some(failure) = failure {
-            form = form.push(text(failure).style(look::alarm_text).boxed());
+            lines.push(problem(failure));
         }
-        if let Some(instead) = instead {
-            form = form.push(instead);
-        }
-        container(container(form).padding(24).style(look::raised))
-            .center_x(iced::Fill)
-            .padding([24, 0])
-            .boxed()
+        lines.extend(instead);
+        card(lines)
     }
 
     /// The question which server the account is on.
@@ -232,7 +228,7 @@ impl SignInArea {
         let find = Message::FindServer(FindServerMsg::Submit);
         let mut lines = vec![
             title(tr!("Sign in")),
-            label(tr!("User ID or server")).boxed(),
+            label(tr!("User ID or server")),
             text_input(tr!("@you:example.org or example.org"), &self.homeserver)
                 .named(tr!("User ID or server"))
                 .id(SERVER_FIELD)
@@ -246,7 +242,7 @@ impl SignInArea {
             FindServerVm::Finding => lines.push(text(tr!("Looking for your server…")).boxed()),
             FindServerVm::Failed(why) => {
                 lines.push(wide(tr!("Continue"), find).style(look::primary).boxed());
-                lines.push(text(why.to_string()).style(look::alarm_text).boxed());
+                lines.push(problem(why.to_string()));
             }
             FindServerVm::Asking | FindServerVm::Found(_) => {
                 lines.push(wide(tr!("Continue"), find).style(look::primary).boxed());
@@ -260,7 +256,7 @@ impl SignInArea {
         let mut lines = vec![title(tr!("Sign in to {server}", server = found.name))];
         if found.password {
             lines.extend([
-                label(tr!("Username")).boxed(),
+                label(tr!("Username")),
                 text_input("@you:example.org", &self.username)
                     .named(tr!("Username"))
                     .id(USERNAME_FIELD)
@@ -268,7 +264,7 @@ impl SignInArea {
                     .padding(8)
                     .style(look::field)
                     .boxed(),
-                label(tr!("Password")).boxed(),
+                label(tr!("Password")),
                 text_input("", self.password.expose())
                     .named(tr!("Password"))
                     .id(PASSWORD_FIELD)
@@ -318,23 +314,4 @@ impl SignInArea {
         );
         lines
     }
-}
-
-fn title<'a>(words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    text(words)
-        .size(look::size::TITLE)
-        .style(look::quiet_text)
-        .boxed()
-}
-
-/// A button across the whole form.
-fn wide(words: &'static str, press: Message) -> FocusableButton<'static, Message> {
-    focusable_button(container(text(words)).center_x(iced::Fill), press)
-        .width(iced::Fill)
-        .padding(8)
-}
-
-/// A field's label over it.
-fn label(words: &str) -> iced::widget::Text<'_> {
-    text(words).size(look::size::SMALL).style(look::quiet_text)
 }

@@ -830,6 +830,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.gate.edit(field, value);
                 Task::none()
             }
+            GateMsg::Repeat => iced::widget::operation::focus(crate::vault_gate::REPEAT_FIELD),
             GateMsg::Submit => match self.vault.take() {
                 Some(VaultSlot::Asking(asking)) => {
                     let (passphrase, confirm) = self.gate.take();
@@ -868,7 +869,7 @@ impl<C: PhotonCore> Shell<C> {
                     }
                     Some(waiting) => {
                         self.vault = Some(waiting);
-                        Task::none()
+                        iced::widget::operation::focus(crate::vault_gate::PASSPHRASE_FIELD)
                     }
                     None => {
                         tracing::warn!("a gate step was delivered twice");
