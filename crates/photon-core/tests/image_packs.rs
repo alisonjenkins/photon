@@ -296,7 +296,7 @@ fn a_sticker_answers_what_the_draft_answers_and_leaves_its_text() {
     let shown = core.timeline().snapshot();
     let row = shown.rows.last().expect("a message");
     let answered = row.quoted.as_ref().map(EventId::as_str);
-    assert_eq!(answered, Some("$a"));
+    assert_eq!(answered, Some("$a"), "{row:?}");
     assert!(
         matches!(&row.attachment, Some(Attachment::Sticker { key, .. }) if **key == *"mxc://example.org/wave"),
         "{row:?}"

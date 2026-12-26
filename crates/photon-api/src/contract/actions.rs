@@ -466,6 +466,7 @@ mod tests {
                 UserAction::Forward,
                 UserAction::JoinRoom,
                 UserAction::AskToJoin,
+                UserAction::SendSticker,
                 UserAction::SendLater,
                 UserAction::RetrySend,
                 UserAction::DeleteUnsent,

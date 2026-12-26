@@ -37,11 +37,21 @@ impl ImagePacksPort for FakePort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.log_request("send_sticker");
         let client = self.client.clone();
+        let port = self.clone();
         Box::pin(async move {
-            client
-                .send_sticker(&sticker)
-                .await
-                .map_err(|error| map_error(STICKER, error))
+            let failed = |error| map_error(STICKER, error);
+            client.send_sticker(&sticker).await.map_err(failed)?;
+            // The fake appends the echo to its own list; report it as the next diff.
+            let room = &sticker.room_id;
+            let items = client.open_timeline(room).await.map_err(failed)?;
+            if let Some(root) = &sticker.thread_root {
+                let replies = client.open_thread(room, root).await.map_err(failed)?;
+                port.push_thread_reply(room, root, replies.last().cloned());
+                port.push_root_change(room, root, &items);
+            } else {
+                push_own_echo(&port.open_rooms(), room, items.last().cloned());
+            }
+            Ok(())
         })
     }
 

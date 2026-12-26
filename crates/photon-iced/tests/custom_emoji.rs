@@ -115,14 +115,13 @@ fn one_of_a_pack_is_offered_with_its_picture_and_sent_when_picked() {
     );
 }
 
-/// General open in a shell, with one pack of a picture that is an emoji and a sticker.
+/// General open in a shell, with one pack of a picture that is an emoji and a sticker. The
+/// picture does not come, so its name stands in its place.
 fn with_pack() -> (Shell<FakeCore>, FakePort) {
     let pack = format!(
         r#"{{"images":{{"party_cat":{{"url":"{CAT}","body":"a cat"}}}},"pack":{{"display_name":"Pets"}}}}"#
     );
-    let client = client();
-    client.set_media(CAT, png(32));
-    let client = client
+    let client = client()
         .with_room(room(GENERAL, "General"), Vec::new())
         .with_image_pack(GENERAL, "", &pack);
     let (mut shell, port) = shell_with_port(client);
@@ -150,7 +149,7 @@ fn the_card_beside_the_field_puts_emoji_where_the_caret_is() {
     draw(&mut shell);
     assert!(support::shows(&shell, "Pets"));
     assert_eq!(asked(&port), 1);
-    click(&mut shell, "a cat");
+    click(&mut shell, "party_cat");
     assert_eq!(text(&shell), "\u{1f680}:party_cat: ");
     assert!(!support::shows(&shell, "Pets"), "the card closed");
 }
@@ -164,7 +163,7 @@ fn a_sticker_of_the_card_is_sent_by_a_press() {
     send(&mut shell, Message::EmojiPicker(EmojiPickerMsg::Submit));
     assert!(!port.requests().contains(&"send_sticker"));
     draw(&mut shell);
-    click(&mut shell, "a cat");
+    click(&mut shell, "party_cat");
     let sent = port.requests();
     let sent = sent.iter().filter(|name| **name == "send_sticker");
     assert_eq!(sent.count(), 1);
