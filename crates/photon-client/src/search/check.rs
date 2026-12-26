@@ -23,6 +23,12 @@ pub(super) const BATCH: usize = 10;
 /// few hits, and the rest on request, instead of a search without an end.
 pub(super) const PAGE_READS: usize = 400;
 
+/// What went wrong in the store. In a browser that is a value of the page's own thread.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) type StoreError = Box<dyn std::error::Error + Send + Sync>;
+#[cfg(target_arch = "wasm32")]
+pub(super) type StoreError = Box<dyn std::error::Error>;
+
 /// Why a search gave nothing.
 #[derive(Debug, thiserror::Error)]
 pub enum SearchMessagesError {
@@ -32,7 +38,7 @@ pub enum SearchMessagesError {
     #[error("the direct messages could not be told from the other rooms")]
     DirectMessages(#[source] matrix_sdk::Error),
     #[error("the messages kept on this device could not be read")]
-    Events(#[source] Box<dyn std::error::Error + Send + Sync>),
+    Events(#[source] StoreError),
 }
 
 /// `user` by the name they set in `room`, as far as it is known here.
