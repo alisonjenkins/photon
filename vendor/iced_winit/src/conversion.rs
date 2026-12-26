@@ -211,8 +211,14 @@ pub fn window_event(
 
                 #[cfg(target_arch = "wasm32")]
                 {
-                    // TODO: Fix inconsistent API on Wasm
-                    event.logical_key.clone()
+                    // Photon change: the key without Shift, as on a desktop, so that a
+                    // shortcut such as Ctrl+Shift+U is told as "u". It was "U".
+                    match event.logical_key.clone() {
+                        winit::keyboard::Key::Character(c) => {
+                            winit::keyboard::Key::Character(c.to_lowercase().into())
+                        }
+                        key => key,
+                    }
                 }
             };
 
@@ -227,8 +233,12 @@ pub fn window_event(
 
                 #[cfg(target_arch = "wasm32")]
                 {
-                    // TODO: Fix inconsistent API on Wasm
-                    event.text
+                    // Photon change: a shortcut types nothing. The browser tells its letter,
+                    // so Ctrl+J typed a "j". AltGr is Ctrl and Alt on Windows, and types.
+                    let is_shortcut = modifiers.super_key()
+                        || modifiers.control_key() && !modifiers.alt_key();
+
+                    event.text.filter(|_| !is_shortcut)
                 }
             }
             .filter(|text| !text.as_str().chars().any(is_private_use));

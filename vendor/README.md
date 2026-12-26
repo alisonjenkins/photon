@@ -111,5 +111,11 @@ nothing could be copied, and no text pasted into any field. iced's event loop be
 crate, so an app cannot do it from outside. Pictures are Photon's own
 (`photon-native/src/clipboard.rs`).
 
-Drop it when iced has a clipboard on wasm: delete `vendor/iced_winit` and its patch entry, and
+Second change: also in a browser, a key pressed with Ctrl or the Super key types nothing, and
+a letter pressed with Shift is told as its small letter too (`src/conversion.rs`).
+
+Why: a browser tells the letter whatever is held, where the desktop back-ends tell a control
+character or the plain key. Ctrl+J typed a "j", and shortcuts with Ctrl+Shift were not known.
+
+Drop it when iced has a clipboard on wasm and tells keys there as on a desktop: delete `vendor/iced_winit` and its patch entry, and
 move `photon-iced` to that commit.
