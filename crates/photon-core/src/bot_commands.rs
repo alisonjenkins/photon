@@ -132,7 +132,7 @@ fn blocks(from: &[Block]) -> Arc<[Block]> {
 fn runs(from: &[TextRun]) -> Arc<[TextRun]> {
     let mut done = Vec::with_capacity(from.len());
     for run in from {
-        if run.link.is_some() {
+        if run.link.is_some() || run.emoticon.is_some() {
             done.push(run.clone());
             continue;
         }

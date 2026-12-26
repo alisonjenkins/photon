@@ -53,6 +53,9 @@ pub enum PictureSize {
     Avatar,
     /// A picture in a message, shrunk to fit the timeline.
     Thumbnail,
+    /// A custom emoji in a line of text: small, its first frame if it moves, and refused when
+    /// it is larger than one has reason to be.
+    Emoticon,
     /// The whole uploaded picture, as large as a viewer can use.
     Full,
     /// Every frame of a picture that moves, to play. One that does not move comes as

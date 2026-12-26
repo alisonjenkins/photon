@@ -8,6 +8,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::drafts::MentionTarget;
+use crate::media::MediaKey;
 
 /// A formatted message, top to bottom. Never empty.
 #[derive(Clone, PartialEq, Eq)]
@@ -71,6 +72,18 @@ pub struct TextRun {
     pub link: Option<RunLink>,
     /// The spoiler this run is part of, hidden until the user asks for it.
     pub spoiler: Option<Spoiler>,
+    /// The custom emoji to draw in place of `text`, which is what it reads as.
+    pub emoticon: Option<Emoticon>,
+}
+
+/// A custom emoji: a picture as high as its line of text. Until it has come, or when it is
+/// refused, the run's text shows.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Emoticon {
+    /// The picture to ask for, at [`PictureSize::Emoticon`](crate::media::PictureSize::Emoticon).
+    pub picture: MediaKey,
+    /// Its name, to show while it is pointed at.
+    pub name: Arc<str>,
 }
 
 /// How a run is drawn.
@@ -171,6 +184,12 @@ impl fmt::Debug for TextRun {
     }
 }
 
+impl fmt::Debug for Emoticon {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Emoticon").finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for RunLink {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -199,6 +218,7 @@ mod tests {
             style: TextStyle::default(),
             link: None,
             spoiler: None,
+            emoticon: None,
         }
     }
 

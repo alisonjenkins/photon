@@ -24,6 +24,7 @@ use photon_api::UserId;
 use photon_api::drafts::MentionTarget;
 use photon_api::formatted::Block;
 use photon_api::formatted::CodeBlock;
+use photon_api::formatted::Emoticon;
 use photon_api::formatted::FormattedBody;
 use photon_api::formatted::RunLink;
 use photon_api::formatted::Spoiler;
@@ -31,6 +32,7 @@ use photon_api::formatted::Table;
 use photon_api::formatted::TextRun;
 use photon_api::formatted::TextStyle;
 
+use crate::emoticon;
 use crate::link_disguise;
 use crate::links;
 
@@ -81,6 +83,8 @@ type DraftRow = Vec<Vec<DraftRun>>;
 struct DraftRun {
     text: String,
     look: Look,
+    /// The custom emoji the text stands for.
+    emoticon: Option<Emoticon>,
 }
 
 /// Everything about a run but its text: two pieces of text with the same look are one run.
@@ -177,6 +181,7 @@ struct State {
     /// The tag whose text is dropped, and how many of it are open.
     dropping: Option<(String, usize)>,
     spoilers: u32,
+    emoticons: emoticon::Counted,
 }
 
 impl State {
@@ -198,10 +203,7 @@ impl State {
                 return;
             }
             "img" => {
-                // A custom emoji, or a picture Photon does not fetch: what it stands for.
-                if let Some(alt) = attribute(tag, "alt").or_else(|| attribute(tag, "title")) {
-                    self.text(&alt);
-                }
+                self.picture(tag);
                 return;
             }
             "input" | "wbr" | "col" | "link" | "meta" | "base" | "area" | "embed" | "source"
@@ -600,16 +602,40 @@ impl State {
         self.push(&piece);
     }
 
+    /// A custom emoji, or a picture Photon does not fetch: what it stands for.
+    fn picture(&mut self, tag: &Tag) {
+        if self.code().is_some() {
+            // Code is text alone.
+            if let Some(alt) = attribute(tag, "alt").or_else(|| attribute(tag, "title")) {
+                self.text(&alt);
+            }
+            return;
+        }
+        match emoticon::read(tag, &mut self.emoticons) {
+            Some(emoticon::Found {
+                says,
+                picture: Some(emoticon),
+            }) => self.runs.push(DraftRun {
+                text: says,
+                look: self.look.clone(),
+                emoticon: Some(emoticon),
+            }),
+            Some(found) => self.text(&found.says),
+            None => {}
+        }
+    }
+
     /// Add `text` to the line as it is.
     fn push(&mut self, text: &str) {
         if text.is_empty() {
             return;
         }
         match self.runs.last_mut() {
-            Some(last) if last.look == self.look => last.text.push_str(text),
+            Some(last) if last.look == self.look && last.emoticon.is_none() => last.text.push_str(text),
             _ => self.runs.push(DraftRun {
                 text: text.to_owned(),
                 look: self.look.clone(),
+                emoticon: None,
             }),
         }
     }
@@ -670,6 +696,7 @@ fn barred(row: DraftRow) -> Draft {
             line.push(DraftRun {
                 text: " | ".to_owned(),
                 look: Look::default(),
+                emoticon: None,
             });
         }
         line.extend(cell);
@@ -733,7 +760,10 @@ fn is_plain(block: &Draft) -> bool {
             Some(RunLink::Disguised { .. }) => false,
             Some(RunLink::Mention(_)) | None => true,
         };
-        *style == TextStyle::default() && spoiler.is_none() && link_shows
+        run.emoticon.is_none()
+            && *style == TextStyle::default()
+            && spoiler.is_none()
+            && link_shows
     })
 }
 
@@ -742,6 +772,7 @@ fn put_first(blocks: &mut Vec<Draft>, prefix: &str) {
     let run = DraftRun {
         text: prefix.to_owned(),
         look: Look::default(),
+        emoticon: None,
     };
     match blocks.first_mut() {
         Some(Draft::Paragraph(runs)) => runs.insert(0, run),
@@ -788,7 +819,14 @@ fn finish_blocks(blocks: Vec<Draft>, room: &mut bool) -> Arc<[Block]> {
 /// The runs to draw, with addresses in plain text made links and `@room` marked.
 fn finish_runs(runs: Vec<DraftRun>, room: &mut bool) -> Arc<[TextRun]> {
     let mut done = Vec::with_capacity(runs.len());
-    for DraftRun { text, look } in runs {
+    for DraftRun {
+        text,
+        look,
+        emoticon,
+    } in runs
+    {
+        // The words of an emoji are its name, in which no address or `@room` counts.
+        let whole = emoticon.is_some() || look.link.is_some() || look.style.code;
         let mut add = |piece: &str, link: Option<RunLink>| {
             if !piece.is_empty() {
                 done.push(TextRun {
@@ -796,10 +834,11 @@ fn finish_runs(runs: Vec<DraftRun>, room: &mut bool) -> Arc<[TextRun]> {
                     style: look.style,
                     link,
                     spoiler: look.spoiler.clone(),
+                    emoticon: emoticon.clone(),
                 });
             }
         };
-        if look.link.is_some() || look.style.code {
+        if whole {
             add(&text, look.link.clone());
             continue;
         }
