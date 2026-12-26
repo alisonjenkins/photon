@@ -27,10 +27,7 @@ pub const IN_A_BROWSER: &[LeftOut] = &[
     LeftOut::Page(camera::PAGE.id),
     LeftOut::Rows(notifications::PAGE.id, &["other-accounts"]),
     LeftOut::Page(search::PAGE.id),
-    LeftOut::Rows(
-        shortcuts::PAGE.id,
-        &["Lock Photon", "Search messages", "Share from OBS, or stop"],
-    ),
+    LeftOut::Rows(shortcuts::PAGE.id, &["Lock Photon", "Share from OBS, or stop"]),
     LeftOut::Rows(telemetry::PAGE.id, &["otlp"]),
     LeftOut::Rows(
         voice::PAGE.id,
