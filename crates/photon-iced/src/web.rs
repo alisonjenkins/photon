@@ -67,7 +67,7 @@ fn main() {
     });
     core.calls().wire(
         Arc::new(wired.calls),
-        Arc::new(|call| wasm_bindgen_futures::spawn_local(call)),
+        Arc::new(wasm_bindgen_futures::spawn_local),
     );
     // Who is in the open room's call, for its join button.
     core.calls().watch_presence(Arc::new(presence));
