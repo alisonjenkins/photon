@@ -98,3 +98,28 @@ fn the_open_room_is_marked_read_only_while_the_window_has_focus() {
         "not marked read on coming back"
     );
 }
+
+#[test]
+fn a_room_behind_the_room_list_of_a_phone_stays_unread() {
+    use photon_iced::panels::PanelMsg;
+
+    let mut general = room(GENERAL, "General");
+    general.unread.messages = 1;
+    let fake = client().with_room(general, vec![message_from_bob("m1", "hello")]);
+    let mut shell = shell(fake.clone());
+    support::sign_in(&mut shell);
+    let phone = iced::Size::new(390.0, 780.0);
+    send(&mut shell, Message::Panels(PanelMsg::Resized(phone)));
+    send(&mut shell, Message::WindowFocused(false));
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Open rooms");
+    send(&mut shell, Message::WindowFocused(true));
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(fake.receipts_sent(GENERAL), 0, "nobody saw the message");
+
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    assert!(shows(&shell, "hello"));
+    assert_eq!(fake.receipts_sent(GENERAL), 1);
+}

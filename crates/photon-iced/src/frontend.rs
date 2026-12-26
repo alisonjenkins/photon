@@ -559,6 +559,17 @@ impl IcedFrontend {
         self.ringing.over(cards::layer(base, card, self.panels.is_phone()), &self.pictures)
     }
 
+    /// Whether the open room's chat is drawn: neither folded away beside a call, nor behind the
+    /// room list on a phone.
+    #[must_use]
+    pub fn chat_on_screen(&self) -> bool {
+        let placed = self
+            .panels
+            .place_folded(self.call.held(), self.watch.chat_folded());
+        !matches!(placed.stage, Some(crate::panels::Stage::Alone))
+            && !(self.panels.is_phone() && matches!(placed.rooms, crate::panels::Rooms::Drawer))
+    }
+
     /// Whether the composer is drawn, with nothing over it: a card, the room drawer or a side
     /// panel that covers the chat.
     #[must_use]
