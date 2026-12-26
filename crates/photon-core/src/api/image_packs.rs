@@ -1,5 +1,6 @@
 //! [`ImagePacksApi`](photon_api) for [`Core`].
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use photon_api::DraftId;
@@ -37,7 +38,7 @@ impl<P: ImagePacksPort + Clone + Send + 'static> ImagePacksApi for Core<P> {
             async move {
                 let used = port.used_packs().await.unwrap_or_else(|error| {
                     tracing::warn!(%error, "the packs used everywhere were not read");
-                    Default::default()
+                    BTreeSet::default()
                 });
                 let near = rooms.with_spaces_over(&room);
                 let far = used.iter().map(|pack| pack.room_id.as_str());

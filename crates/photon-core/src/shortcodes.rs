@@ -25,8 +25,9 @@ const MIN_LETTERS: usize = 2;
 /// The longest name looked up: past this, the `:` did not start one.
 const MAX_NAME: usize = 64;
 
-/// The emoji offered while `:name` is typed with the caret at byte `caret` of `text`; `None`
-/// when no name is being typed there or nothing matches it. Each is in skin tone `tone`, and
+/// The emoji offered while `:name` is typed with the caret at byte `caret` of `text`.
+///
+/// `None` when no name is being typed there or nothing matches it. Each is in skin tone `tone`, and
 /// those of `custom` are offered among them.
 #[must_use]
 pub fn suggest(
@@ -228,8 +229,15 @@ mod tests {
         super::finish(text, caret, SkinTone::Default)
     }
 
+    const fn glyph(found: &EmojiSuggestion) -> &'static str {
+        match found.shows {
+            Suggested::Glyph(glyph) => glyph,
+            Suggested::Custom { .. } => "custom",
+        }
+    }
+
     fn suggest(text: &str, caret: usize) -> Option<EmojiSuggestions> {
-        super::suggest(text, caret, SkinTone::Default)
+        super::suggest(text, caret, SkinTone::Default, &[])
     }
 
     /// What closing the name at the end of `text` leaves.
@@ -246,7 +254,7 @@ mod tests {
             .map(|list| {
                 list.results
                     .iter()
-                    .map(|found| (found.glyph, found.shortcode.clone()))
+                    .map(|found| (glyph(found), found.shortcode.clone()))
                     .collect()
             })
             .unwrap_or_default()
@@ -369,8 +377,8 @@ mod tests {
     fn a_name_gives_its_emoji_in_the_tone_chosen() {
         let closed = super::finish(":wave:", 6, SkinTone::Dark).expect("a name");
         assert_eq!(closed.text, "👋🏿");
-        let offered = super::suggest(":wave", 5, SkinTone::Dark).expect("a list");
-        assert_eq!(offered.results.first().map(|found| found.glyph), Some("👋🏿"));
+        let offered = super::suggest(":wave", 5, SkinTone::Dark, &[]).expect("a list");
+        assert_eq!(offered.results.first().map(glyph), Some("👋🏿"));
         let rocket = super::finish(":rocket:", 8, SkinTone::Dark).expect("a name");
         assert_eq!(rocket.text, "🚀");
     }

@@ -20,7 +20,6 @@ use matrix_sdk::ruma::events::GlobalAccountDataEventType;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::serde::Raw;
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 use serde_json::value::RawValue;
 
 use crate::SignedIn;
@@ -69,7 +68,7 @@ pub enum ImagePacksError {
 #[derive(Deserialize)]
 struct Event<'a> {
     #[serde(rename = "type")]
-    event_type: String,
+    kind: String,
     state_key: String,
     #[serde(borrow)]
     content: &'a RawValue,
@@ -78,7 +77,7 @@ struct Event<'a> {
 #[derive(Default, Deserialize)]
 struct Used {
     #[serde(default)]
-    rooms: BTreeMap<String, BTreeMap<String, IgnoredAny>>,
+    rooms: BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
 }
 
 /// The packs in `rooms`, in the order of the rooms and then of the state keys. A room that is
@@ -139,7 +138,7 @@ fn packs_of(room: &RoomId, state: &[Raw<AnySyncStateEvent>]) -> Vec<RawPack> {
         state
             .iter()
             .filter_map(|event| serde_json::from_str::<Event<'_>>(event.json().get()).ok())
-            .filter(|event| event.event_type == name)
+            .filter(|event| event.kind == name)
             .map(|event| (event.state_key, event.content.get().to_owned()))
             .collect()
     };
@@ -193,7 +192,7 @@ fn used_in(content: &str) -> BTreeSet<PackId> {
     used.rooms
         .into_iter()
         .flat_map(|(room_id, keys)| {
-            keys.into_keys().map(move |key| PackId {
+            keys.into_iter().map(move |(key, _)| PackId {
                 room_id: room_id.clone(),
                 key,
             })

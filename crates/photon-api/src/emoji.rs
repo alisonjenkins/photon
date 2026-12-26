@@ -4,6 +4,9 @@
 //! Every glyph, name and shortcode is a `&'static str` from the core's emoji table, so a list
 //! of results copies no text.
 
+use crate::DraftId;
+use crate::drafts::MentionPick;
+use crate::media::MediaKey;
 use photon_text::tr;
 use std::sync::Arc;
 

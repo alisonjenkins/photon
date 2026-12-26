@@ -345,8 +345,8 @@ mod tests {
         };
         assert_eq!(names(&images(MOST_PICTURES)).len(), MOST_PICTURES);
         assert_eq!(names(&images(MOST_PICTURES + 1)).len(), MOST_PICTURES);
-        let mut long = with("cat");
-        long["pad"] = "x".repeat(MOST_BYTES).into();
+        let image = json!({ "url": "mxc://x.org/a" });
+        let long = json!({ "images": { "cat": image }, "pad": "x".repeat(MOST_BYTES) });
         assert!(names(&long).is_empty());
 
         let packs = |count: usize| -> Vec<RawPack> {
@@ -371,7 +371,7 @@ mod tests {
         ];
         let used = [&packs[0], &packs[2]].map(|pack| pack.id.clone()).into();
         let rooms = [RoomId::new("!a:x"), RoomId::new("!space:x")];
-        let offered = offered(&packs, &used, &rooms, Into::into);
+        let offered = offered(&packs, &used, &rooms, |room| room.into());
         let names: Vec<&str> = offered.iter().map(|one| &*one.emoji.name).collect();
         assert_eq!(names, ["here", "used", "space"]);
     }

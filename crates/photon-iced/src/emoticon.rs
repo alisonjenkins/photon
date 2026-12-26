@@ -263,6 +263,7 @@ fn drawn<'a>(
 
 /// The emoji `key` as large as in words of `size`, at most `widest` times as wide as high, and
 /// the room it takes. `None` while it is not there.
+#[must_use]
 pub fn picture<'a, Message: 'a>(
     key: &MediaKey,
     source: Source<'_>,

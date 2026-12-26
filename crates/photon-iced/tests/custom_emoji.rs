@@ -83,8 +83,7 @@ fn one_of_a_pack_is_offered_with_its_picture_and_sent_when_picked() {
     );
     let mut secret = room(GENERAL, "General");
     secret.encrypted = true;
-    let client = client()
-        ;
+    let client = client();
     client.set_media(CAT, png(32));
     let client = client
         .with_room(secret, Vec::new())

@@ -1,7 +1,7 @@
 //! Custom emoji from the packs of a room: offered by name once read, and sent as the picture
 //! that was picked.
 #![cfg(feature = "fake")]
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::panic)]
 
 mod support;
 
@@ -106,12 +106,12 @@ fn packs(core: &FakeCore, room: &str) -> Vec<String> {
 }
 
 /// Pick the custom emoji of `pack` from the list.
-fn pick(core: &FakeCore, room: &str, pack: &str) {
+fn choose(core: &FakeCore, room: &str, from: &str) {
     let offered = offered(core, room).expect("a list");
     let index = offered
         .results
         .iter()
-        .position(|one| matches!(&one.shows, Suggested::Custom { pack: of, .. } if **of == *pack));
+        .position(|one| matches!(&one.shows, Suggested::Custom { pack: of, .. } if **of == *from));
     let pick = offered.pick(index.expect("it is offered")).expect("a pick");
     core.pick_custom_emoji(&composer(room), &pick)
         .expect("it goes in");
@@ -185,7 +185,7 @@ fn only_a_pick_puts_a_picture_in() {
 
     core.clear_draft(&composer(ROOM));
     write(&core, ROOM, "x:blob: no, :blo");
-    pick(&core, ROOM, "room");
+    choose(&core, ROOM, "room");
     let (body, _) = sent(&core, ROOM);
     assert_eq!(body, "x:blob: no, :blob:");
 }
@@ -198,10 +198,10 @@ fn two_pictures_of_one_name_stay_apart() {
     let (core, session) = started(&client);
     write(&core, ROOM, ":blob");
     assert!(read(&core, &session, ROOM));
-    pick(&core, ROOM, "room");
+    choose(&core, ROOM, "room");
     for of in ["inner", "room"] {
         write(&core, ROOM, ":blob");
-        pick(&core, ROOM, of);
+        choose(&core, ROOM, of);
     }
     let (body, emoji) = sent(&core, ROOM);
     assert_eq!(body, ":blob: :blob~2: :blob:");

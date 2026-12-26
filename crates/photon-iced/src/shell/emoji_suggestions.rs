@@ -55,7 +55,7 @@ impl<C: PhotonCore> Shell<C> {
         let read = self.core.read_image_packs(session, draft, text, caret);
         let draft = draft.clone();
         read.map_or_else(Task::none, |read| {
-            Task::perform(read, move |()| Message::ImagePacksRead(draft.clone()))
+            Task::perform(read, move |()| Message::ImagePacksRead(draft))
         })
     }
 
