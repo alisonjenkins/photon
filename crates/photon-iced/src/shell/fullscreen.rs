@@ -58,7 +58,6 @@ pub fn input_event(event: iced::Event, _: iced::event::Status, id: window::Id) -
 
 /// Finds the window that was open before the shell: a page has just the one, and it is not for
 /// the shell to open.
-#[must_use]
 pub fn find_main() -> Task<Message> {
     window::latest().and_then(|id| window::size(id).map(move |size| Message::MainWindow(id, size)))
 }
