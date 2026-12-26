@@ -14,7 +14,7 @@ use matrix_sdk::ruma::{OwnedEventId, OwnedUserId, RoomId};
 use matrix_sdk::{Client, Room};
 use matrix_sdk_base::event_cache::store::{EventCacheStoreLockGuard, EventCacheStoreLockState};
 
-use super::index::{
+use super::check::{
     BATCH, PAGE_HITS, PAGE_READS, SearchMessagesError, matches, message_of, name_in, thread_root,
 };
 use super::replies::answers;
@@ -69,7 +69,7 @@ pub async fn search(
 }
 
 /// The joined rooms of `scope`.
-async fn rooms(client: &Client, scope: &SearchScope) -> Result<Vec<Room>, SearchMessagesError> {
+pub(super) async fn rooms(client: &Client, scope: &SearchScope) -> Result<Vec<Room>, SearchMessagesError> {
     let mut rooms = client.joined_rooms();
     match scope {
         SearchScope::Everywhere => {}
@@ -100,7 +100,7 @@ pub(super) async fn events(client: &Client) -> Result<EventCacheStoreLockGuard, 
     }
 }
 
-fn unread(error: impl std::error::Error + Send + Sync + 'static) -> SearchMessagesError {
+pub(super) fn unread(error: impl std::error::Error + Send + Sync + 'static) -> SearchMessagesError {
     SearchMessagesError::Events(Box::new(error))
 }
 
