@@ -10,6 +10,7 @@ use futures_channel::mpsc::UnboundedSender;
 use photon_client::PhoneStep;
 
 use super::*;
+use photon_client::SyncStatus;
 use photon_core::client_port::SessionPort;
 
 impl SessionPort for WebClientPort {
@@ -53,5 +54,24 @@ impl SessionPort for WebClientPort {
 
     fn restore_session(&self) -> BoxFuture<'static, Result<AccountInfo, ClientPortError>> {
         self.forward("Restoring the session", |port| port.restore_session())
+    }
+
+    fn poll_session_ended(&self) -> Option<BoxFuture<'static, ()>> {
+        self.here()?.poll_session_ended()
+    }
+
+    fn poll_sync_status(&self) -> Option<SyncStatus> {
+        self.here()?.poll_sync_status()
+    }
+
+    fn restart_sync(&self) -> BoxFuture<'static, ()> {
+        match self.here() {
+            Some(port) => port.restart_sync(),
+            None => Box::pin(async {}),
+        }
+    }
+
+    fn sign_out(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.on_page("Signing out", |port| port.sign_out())
     }
 }

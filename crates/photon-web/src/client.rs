@@ -9,7 +9,11 @@
 //! pumps left in the inbox and, when it is empty, ask the actor for one more pump. An update
 //! therefore shows up a frame after it arrives, which a UI that polls every frame does not
 //! notice.
+//!
+//! What must answer at once goes to the port itself, which the page's thread keeps in [`PORTS`].
+//! There is no other thread, so [`WebClientPort::here`] always finds it.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,7 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_client::{EncryptionStatus, ListDiff, Media, MediaSize, RecoveryKey, RoomSummary};
 use photon_platform::BoxFuture;
-use photon_platform::local_actor::{LocalActor, LocalFuture};
+use photon_platform::local_actor::{ActorStopped, LocalActor, LocalFuture};
 
 use photon_core::client_port::DevicesPort;
 use photon_core::client_port::{
@@ -42,6 +46,11 @@ mod session;
 mod threads;
 mod typing;
 
+thread_local! {
+    /// The ports started on this thread, which stay for as long as the page does.
+    static PORTS: RefCell<Vec<RealPort>> = const { RefCell::new(Vec::new()) };
+}
+
 /// Updates the actor has pulled out of the client and the UI has not read yet.
 #[derive(Default)]
 struct Inbox {
@@ -65,6 +74,8 @@ fn locked<T>(queue: &Mutex<VecDeque<T>>) -> std::sync::MutexGuard<'_, VecDeque<T
 /// [`ClientPort`] over a [`RealPort`] that lives on the page's thread.
 pub struct WebClientPort {
     actor: LocalActor<RealPort>,
+    /// Where in [`PORTS`] the port is.
+    index: usize,
     inbox: Arc<Inbox>,
     /// The homeserver of the last sign-in before the page opened.
     last_homeserver: Option<String>,
@@ -75,7 +86,12 @@ impl WebClientPort {
     #[must_use]
     pub fn start(port: RealPort) -> Self {
         let last_homeserver = port.last_homeserver();
+        let index = PORTS.with_borrow_mut(|ports| {
+            ports.push(port.clone());
+            ports.len().saturating_sub(1)
+        });
         Self {
+            index,
             actor: LocalActor::start(port, |future: LocalFuture| {
                 wasm_bindgen_futures::spawn_local(future);
             }),
@@ -88,6 +104,31 @@ impl WebClientPort {
     #[must_use]
     pub fn call_builder(&self) -> crate::calls::WebCallBuilder {
         crate::calls::WebCallBuilder::new(self.actor.clone())
+    }
+
+    /// The port itself, on the page's thread.
+    fn here(&self) -> Option<RealPort> {
+        PORTS.with_borrow(|ports| ports.get(self.index).cloned())
+    }
+
+    /// Ask the port itself at once, as [`Self::here`] finds it. For what it must do as it is
+    /// called, such as dropping the account on signing out.
+    fn on_page<R: 'static>(
+        &self,
+        operation: &'static str,
+        ask: impl FnOnce(RealPort) -> BoxFuture<'static, Result<R, ClientPortError>>,
+    ) -> BoxFuture<'static, Result<R, ClientPortError>> {
+        self.here().map_or_else(
+            || -> BoxFuture<'static, _> {
+                Box::pin(async move {
+                    Err(ClientPortError::Failed {
+                        operation,
+                        source: Box::new(ActorStopped),
+                    })
+                })
+            },
+            ask,
+        )
     }
 
     /// Run `job` on the client's thread and give its result back as the port's own future.

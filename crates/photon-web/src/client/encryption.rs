@@ -95,4 +95,12 @@ impl EncryptionPort for WebClientPort {
             port.check_recovery_key(key)
         })
     }
+
+    fn poll_encryption_status(&self) -> Option<EncryptionStatus> {
+        self.here()?.poll_encryption_status()
+    }
+
+    fn session_verified(&self) -> Option<bool> {
+        self.here()?.session_verified()
+    }
 }
