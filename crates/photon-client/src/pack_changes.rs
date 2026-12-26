@@ -1,8 +1,8 @@
 //! Making and changing a room's packs of custom emoji and stickers (MSC2545), for those with
 //! the power.
 //!
-//! Packs are written under the name in the spec. A room with packs under the name clients used
-//! before gets those under the new one too, as the old name counts only in a room without it.
+//! Packs are written under the name in the spec. One under the name clients used before stays as
+//! it is, and what is written here counts in its place.
 
 use matrix_sdk::Room;
 use matrix_sdk::ruma::events::StateEventType;
@@ -93,10 +93,6 @@ pub async fn set_pack(
     if !same(was, now.map(|pack| &*pack.content)) {
         tracing::info!("the pack was changed by somebody else meanwhile");
         return Ok(false);
-    }
-    for pack in packs.iter().filter(|pack| pack.old && pack.id != *id) {
-        let kept = serde_json::from_str(&pack.content).map_err(PackChangeError::Content)?;
-        send(&room, &pack.id.key, kept).await?;
     }
     // An empty pack is none, as no state event can be taken away.
     let gone = Value::Object(serde_json::Map::new());

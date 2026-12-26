@@ -66,7 +66,8 @@ async fn packs_come_from_the_room_its_space_and_where_they_are_used() {
     })
     .await;
     ana.puts(&place(&room, "m.room.image_pack", ""), &pack("here"));
-    ana.puts(&place(&room, "im.ponies.room_emotes", ""), &pack("old"));
+    ana.puts(&place(&room, "im.ponies.room_emotes", ""), &pack("replaced"));
+    ana.puts(&place(&room, "im.ponies.room_emotes", "b"), &pack("old"));
     ana.puts(&place(&space, "im.ponies.room_emotes", "a"), &pack("space"));
     ana.puts(&place(&far, "m.room.image_pack", "on"), &pack("used"));
     ana.puts(&place(&far, "m.room.image_pack", "off"), &pack("unused"));
@@ -75,7 +76,7 @@ async fn packs_come_from_the_room_its_space_and_where_they_are_used() {
     ana.puts(&account, &used);
     let mut packs = ana.packs(&room).await;
     packs.sort();
-    assert_eq!(packs, ["here", "space", "used"]);
+    assert_eq!(packs, ["here", "old", "space", "used"]);
     // What was asked for did not end the room list.
     let new = ana.make("New", RoomPrivacy::Private, &[]).await;
     ana.joined(&new).await;
@@ -171,7 +172,7 @@ async fn a_pack_made_in_photon_is_used_by_the_other_and_goes_again() {
     let (ana, bo) = (Person::new("ana").await, Person::new("bo").await);
     let room = ana.make("Chat", RoomPrivacy::Private, &[&bo]).await;
     bo.accept(&room).await;
-    // One under the old name, which has to stay.
+    // One under the old name, as other apps make them.
     ana.puts(&place(&room, "im.ponies.room_emotes", "old"), &pack("old"));
     ana.core.open_room_packs(&ana.session, &room).await;
     ana.core.new_pack();

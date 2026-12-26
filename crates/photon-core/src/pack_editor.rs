@@ -588,7 +588,6 @@ mod tests {
                 key: "cats".to_owned(),
             },
             content: content.to_string(),
-            old: false,
         }
     }
 

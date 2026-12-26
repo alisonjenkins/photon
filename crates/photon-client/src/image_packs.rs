@@ -49,8 +49,6 @@ pub struct RawPack {
     pub id: PackId,
     /// Its event's content, as JSON.
     pub content: String,
-    /// It is kept under the name clients used before the spec had one.
-    pub old: bool,
 }
 
 // What a pack holds stays out of logs.
@@ -139,8 +137,8 @@ pub async fn image_packs(
     Ok(packs)
 }
 
-/// The packs among the state events `state` of `room`. The old name counts only in a room with
-/// no pack of the new one.
+/// The packs among the state events `state` of `room`. Of two with one key, the one by the old
+/// name does not count, as it was changed or taken away under the new one.
 fn packs_of(room: &RoomId, state: &[Raw<AnySyncStateEvent>]) -> Vec<RawPack> {
     let read = |name: &str| -> BTreeMap<String, String> {
         state
@@ -150,9 +148,8 @@ fn packs_of(room: &RoomId, state: &[Raw<AnySyncStateEvent>]) -> Vec<RawPack> {
             .map(|event| (event.state_key, event.content.get().to_owned()))
             .collect()
     };
-    let named = read(PACK);
-    let old = named.is_empty();
-    let packs = if old { read(OLD_PACK) } else { named };
+    let mut packs = read(OLD_PACK);
+    packs.extend(read(PACK));
     packs
         .into_iter()
         .map(|(key, content)| RawPack {
@@ -161,7 +158,6 @@ fn packs_of(room: &RoomId, state: &[Raw<AnySyncStateEvent>]) -> Vec<RawPack> {
                 key,
             },
             content,
-            old,
         })
         .collect()
 }
@@ -291,14 +287,20 @@ mod tests {
     }
 
     #[test]
-    fn the_old_name_counts_only_without_the_new_one() {
+    fn a_pack_by_the_old_name_counts_until_it_is_changed_under_the_new_one() {
         let room = room_id!("!cats:example.org");
         let old = json!({ "type": OLD_PACK, "state_key": "old", "content": { "images": {} } });
         let new = json!({ "type": PACK, "state_key": "", "content": { "images": {} } });
+        let gone = json!({ "type": PACK, "state_key": "old", "content": {} });
         let other = json!({ "type": "m.room.name", "state_key": "", "content": {} });
 
         let both = events(json!([old, new, other]));
-        assert_eq!(keys(&packs_of(room, &both)), [""]);
+        assert_eq!(keys(&packs_of(room, &both)), ["", "old"]);
+        for either_way in [json!([old, gone]), json!([gone, old])] {
+            let packs = packs_of(room, &events(either_way));
+            let held: Vec<_> = packs.iter().map(|pack| &*pack.content).collect();
+            assert_eq!(held, ["{}"]);
+        }
         let alone = events(json!([old, other]));
         assert_eq!(keys(&packs_of(room, &alone)), ["old"]);
         assert!(packs_of(room, &[]).is_empty());

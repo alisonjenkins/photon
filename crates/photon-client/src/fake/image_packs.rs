@@ -56,7 +56,6 @@ impl FakeClient {
                 .map(|(id, content)| RawPack {
                     id: id.clone(),
                     content: content.clone(),
-                    old: false,
                 })
                 .collect::<Vec<_>>()
         };
