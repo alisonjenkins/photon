@@ -220,7 +220,7 @@ impl ProfileArea {
         }
         let named = card.title.as_ref() != card.user.as_str();
         let address = if self.hidden && card.is_me {
-            HIDDEN
+            tr(HIDDEN)
         } else {
             card.user.as_str()
         };

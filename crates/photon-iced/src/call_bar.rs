@@ -397,7 +397,7 @@ fn ways_in<'a>(room: &RoomRow) -> Element<'a, Message> {
         way(tr!("Video call"), CallBarMsg::Start(CallKind::Video)).style(look::primary),
         way(tr!("Voice call"), CallBarMsg::Start(CallKind::Voice)),
         focusable_button(
-            text(PLAN).size(look::size::BODY),
+            text(tr(PLAN)).size(look::size::BODY),
             Message::PlannedCall(PlannedCallMsg::Open),
         )
         .padding([8, 16])

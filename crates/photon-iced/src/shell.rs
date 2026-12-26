@@ -2090,7 +2090,7 @@ impl<C: PhotonCore> Shell<C> {
                 let deleted = self.core.redact(session, &event, &cap, &reason);
                 return Task::perform(deleted, |result| Message::TimelineActed {
                     failed: if result == Err(TimelineError::EditsLeft) {
-                        EDITS_LEFT
+                        tr(EDITS_LEFT)
                     } else {
                         tr!("Deleting the message failed. The log has details.")
                     },
@@ -2654,7 +2654,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         lines = lines.push(self.gui.view());
         for area in self.gui.unbuilt() {
-            lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)).boxed());
+            lines = lines.push(text(format!("{area}: {}", tr(NotYetBuilt::WHY))).boxed());
         }
         self.over_background(lines.boxed())
     }

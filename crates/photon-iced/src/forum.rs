@@ -281,7 +281,7 @@ fn post(post: &ForumPost) -> Element<'_, Message> {
     }
     if post.unread {
         lines = lines.push(
-            text(NEW_REPLIES)
+            text(tr(NEW_REPLIES))
                 .size(look::size::SMALL)
                 .style(look::accent_text)
                 .boxed(),

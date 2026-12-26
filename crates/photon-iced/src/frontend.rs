@@ -871,7 +871,7 @@ impl IcedFrontend {
         let mut hint = composer_hint::hint(draft, room);
         let chat = matches!(draft, Some(photon_api::DraftId::Composer(_)));
         if chat && self.forum.shows_posts(self.open_room.as_ref()) {
-            START_A_POST.clone_into(&mut hint);
+            tr(START_A_POST).clone_into(&mut hint);
         }
         let offers = self.voice_recording.offers(draft) && !self.video_recording.is_for(draft);
         let composer = self.composer.view(self.suggesting(), offers, hint, wide);

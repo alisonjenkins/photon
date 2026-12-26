@@ -13,6 +13,7 @@ use photon_api::hidden_words::COVERED_QUOTE;
 use photon_api::timeline::Attachment;
 use photon_api::timeline::RowKind;
 use photon_api::timeline::TimelineRow;
+use photon_text::tr;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -102,11 +103,11 @@ impl Covers {
             let quote = quote.map(|quote| quote.split_once(": ").map_or(quote, |(_, said)| said));
             let quoted = quote.is_some_and(hides);
             if quoted && !row.quoted.as_ref().is_some_and(seen) {
-                row.quote = Some(COVERED_QUOTE.into());
+                row.quote = Some(tr(COVERED_QUOTE).into());
                 row.acts.uncover = true;
             }
             if row.acts.report && said(row).iter().any(|text| hides(text)) {
-                row.body = COVER.into();
+                row.body = tr(COVER).into();
                 row.mentions = Arc::default();
                 row.links = Arc::default();
                 row.formatted = None;

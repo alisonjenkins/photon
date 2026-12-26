@@ -293,7 +293,7 @@ impl ViewerArea {
             .push(control(tr(FIT), ViewerMsg::Fit))
             .push(control(tr(COPY), ViewerMsg::Copy))
             .push(control((self.say)(MessageId::SaveFile), ViewerMsg::Save))
-            .push(control(CLOSE, ViewerMsg::Close));
+            .push(control(tr(CLOSE), ViewerMsg::Close));
         let full = pictures.get(&viewed.key, viewed.size());
         let thumbnail = pictures.get(&viewed.key, PictureSize::Thumbnail);
         let body = match (full, thumbnail) {

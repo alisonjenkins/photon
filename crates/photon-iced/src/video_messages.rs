@@ -238,7 +238,7 @@ impl VideosArea {
         let mut row = self.sized(video, room, pictures)?;
         if let Some(event) = event.filter(|_| self.to_call) {
             let show = Message::Together(TogetherMsg::Show(event.clone()));
-            let button = focusable_button(text(SHOW).size(look::size::SMALL), show)
+            let button = focusable_button(text(tr(SHOW)).size(look::size::SMALL), show)
                 .padding([4, 10])
                 .style(look::secondary);
             row = column![row, button.boxed()].spacing(4).boxed();

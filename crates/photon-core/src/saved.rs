@@ -182,7 +182,7 @@ fn row(message: &SavedMessage) -> SavedRow {
         event: EventId::new(message.id.event_id.as_str()),
         from: from.into(),
         text: said.map_or_else(
-            || Arc::from(UNREADABLE_SAVED),
+            || Arc::from(tr(UNREADABLE_SAVED)),
             |said| Arc::from(preview(said.text.trim_start(), SAVED_CHARS)),
         ),
         trust: said.and_then(|said| doubt_about(&said.decryption)),

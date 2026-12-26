@@ -272,7 +272,7 @@ impl DialogsArea {
             .push(opener(tr!("Public rooms"), Message::Explore(ExploreMsg::Open)))
             .push(opener(tr!("Join room"), Message::Join(JoinMsg::Open)))
             .push(with_keys(start_chat, keys, Action::StartChat))
-            .push(line(Icon::Star, SAVED_MESSAGES, Message::Saved(SavedMsg::Open)))
+            .push(line(Icon::Star, tr(SAVED_MESSAGES), Message::Saved(SavedMsg::Open)))
             .spacing(2)
             .boxed()
     }

@@ -177,7 +177,7 @@ impl ThreadWindowArea {
             id: None,
             focused: false,
             room: String::new(),
-            hint: IN_THREAD.to_owned(),
+            hint: tr(IN_THREAD).to_owned(),
             timeline: TimelineArea::default(),
             composer: ComposerArea::default(),
             emoji: EmojiSuggester::default(),

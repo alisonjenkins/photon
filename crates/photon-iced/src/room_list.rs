@@ -395,7 +395,7 @@ impl RoomListArea {
         if self.state.loaded {
             list = list.push(dialogs::line(
                 Icon::AtSign,
-                MENTIONS,
+                tr(MENTIONS),
                 Message::Search(SearchMsg::Mentions),
             ));
             list = list.push(dialogs::line(
@@ -405,7 +405,7 @@ impl RoomListArea {
             ));
             list = list.push(dialogs::line(
                 Icon::Phone,
-                CALLS,
+                tr(CALLS),
                 Message::PastCalls(PastCallsMsg::Open),
             ));
         }
@@ -574,7 +574,7 @@ impl RowPieces {
             );
         }
         if self.invited {
-            line = line.push(word(tr_in("room list", tr(INVITE)), look::accent));
+            line = line.push(word(tr_in("room list", INVITE), look::accent));
         }
         if self.missed_call {
             line = line.push(word(tr!("Missed call"), look::alarm));

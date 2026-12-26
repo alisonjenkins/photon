@@ -210,7 +210,7 @@ impl SessionsArea {
             .push(header.boxed())
             .spacing(12);
         if self.page_failed {
-            card = card.push(failure(LINK_NOT_OPENED.to_owned()));
+            card = card.push(failure(tr(LINK_NOT_OPENED).to_owned()));
         } else if let Some(notice) = list.notice {
             card = card.push(if notice.is_failure() {
                 failure(notice.to_string())

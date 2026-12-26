@@ -610,11 +610,11 @@ impl ComposerArea {
         // Next to the field, which grows into its place: a second press then hits no other
         // button.
         let record =
-            records.then(|| tool(RECORD, Message::VoiceRecording(VoiceRecordingMsg::Record)));
+            records.then(|| tool(tr(RECORD), Message::VoiceRecording(VoiceRecordingMsg::Record)));
         // The last, so that no other button moves when it comes.
         let later = self
             .can_wait()
-            .then(|| tool(SEND_LATER, Message::SendLater(SendLaterMsg::Open)));
+            .then(|| tool(tr(SEND_LATER), Message::SendLater(SendLaterMsg::Open)));
         let buttons = record.into_iter().chain(tools()).chain(later);
         // The field is first in its row either way, so it keeps its caret when a side panel
         // opens.
@@ -641,7 +641,7 @@ fn waiting_line(waiting: &str) -> Element<'_, Message> {
     let see = Message::SendLater(SendLaterMsg::Open);
     row![
         text(waiting).size(look::size::SMALL).style(look::quiet_text),
-        focusable_button(text(SEE).size(look::size::SMALL), see).style(look::ghost)
+        focusable_button(text(tr(SEE)).size(look::size::SMALL), see).style(look::ghost)
     ]
     .spacing(8)
     .align_y(iced::Center)
@@ -653,7 +653,7 @@ fn tools<'a>() -> impl Iterator<Item = Element<'a, Message>> {
     let screenshot = photon_native::screenshot::AVAILABLE
         .then_some((tr(SCREENSHOT), Message::Composer(ComposerMsg::Screenshot)));
     let attach = (tr(ATTACH), Message::Composer(ComposerMsg::Attach));
-    let poll = (POLL, Message::Polls(PollsMsg::Open));
+    let poll = (tr(POLL), Message::Polls(PollsMsg::Open));
     iter::once(attach)
         .chain(screenshot)
         .chain(iter::once(poll))

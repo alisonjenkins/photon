@@ -4,6 +4,7 @@ use iced::Task;
 use iced::window;
 use photon_api::PhotonCore;
 use photon_api::links::LinkGo;
+use photon_text::tr;
 
 use super::Held;
 use super::LINK_REFUSED;
@@ -59,7 +60,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.open_link(link)
             }
             Some(LinkGo::Outside(_) | LinkGo::Write(_)) | None => {
-                self.notice = Some(LINK_REFUSED);
+                self.notice = Some(tr(LINK_REFUSED));
                 Task::none()
             }
         }

@@ -309,10 +309,10 @@ impl EncryptionArea {
         }
         let recovery = self.vm.status.as_ref().map(|status| status.recovery);
         if recovery == Some(RecoveryStatus::Incomplete) {
-            Some(opener(OPEN))
+            Some(opener(tr(OPEN)))
         } else {
             let alone = self.vm.needs_another_session();
-            alone.then(|| opener(START_OVER))
+            alone.then(|| opener(tr(START_OVER)))
         }
     }
 
@@ -348,7 +348,7 @@ impl EncryptionArea {
             panel = panel.push(text(line).boxed());
         }
         if let Some(key) = &self.new_key {
-            let shown = if self.hidden { HIDDEN } else { key.expose() };
+            let shown = if self.hidden { tr(HIDDEN) } else { key.expose() };
             panel = panel.push(text(shown).size(18).boxed());
         }
         if let Some(copied) = self.copied {

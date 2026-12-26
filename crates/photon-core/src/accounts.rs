@@ -142,10 +142,10 @@ impl AccountsShared {
                 return;
             }
             let (kind, body) = match news.kind {
-                NewsKind::Mention => (NotificationKind::Mention, MENTIONED),
-                NewsKind::Invite => (NotificationKind::Invite, INVITED),
-                NewsKind::Message => (NotificationKind::Messages(1), ONE_MESSAGE),
-                NewsKind::Call { .. } => (NotificationKind::Call, CALLED),
+                NewsKind::Mention => (NotificationKind::Mention, tr(MENTIONED)),
+                NewsKind::Invite => (NotificationKind::Invite, tr(INVITED)),
+                NewsKind::Message => (NotificationKind::Messages(1), tr(ONE_MESSAGE)),
+                NewsKind::Call { .. } => (NotificationKind::Call, tr(CALLED)),
             };
             let room = (account, news.room_id.clone());
             let told = state.told.get(&room).copied();

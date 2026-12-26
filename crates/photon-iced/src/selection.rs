@@ -147,7 +147,7 @@ impl SelectionArea {
             column![
                 text(title).size(18),
                 others,
-                text_input(DELETE_REASON_HINT, &asking.reason)
+                text_input(tr(DELETE_REASON_HINT), &asking.reason)
                     .on_input(|reason| Message::Selection(SelectionMsg::Reason(reason)))
                     .on_submit(Message::Selection(SelectionMsg::Delete)),
                 row![

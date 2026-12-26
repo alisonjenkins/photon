@@ -2240,6 +2240,16 @@ msgstr "Dieser Anruf hat eine Bühne, und du hörst zu. Hebe die Hand, um zu spr
 
 # ---- The room list and the spaces bar ----
 
+msgid "(edited)"
+msgstr "(bearbeitet)"
+
+msgid ", for {length}"
+msgstr ", {length} lang"
+
+msgctxt "a planned call"
+msgid "Call"
+msgstr "Anruf"
+
 msgctxt "room list"
 msgid "Invite"
 msgstr "Einladung"

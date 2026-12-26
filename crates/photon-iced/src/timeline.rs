@@ -1061,7 +1061,7 @@ impl TimelineArea {
         row![
             opener(tr!("Room info"), Message::RoomInfo(RoomInfoMsg::Toggle)),
             opener(tr!("Members"), Message::OpenMembers),
-            opener(FILES, Message::RoomFiles(RoomFilesMsg::Toggle)),
+            opener(tr(FILES), Message::RoomFiles(RoomFilesMsg::Toggle)),
             self.search_opener(),
             opener(tr!("Threads"), Message::ThreadList(ThreadListMsg::Toggle)),
         ]
@@ -2606,7 +2606,7 @@ impl RowParts for RowLines<'_> {
     }
 
     fn edited(&mut self) {
-        let mark = text(EDITED).size(look::size::SMALL).style(look::faint_text);
+        let mark = text(tr(EDITED)).size(look::size::SMALL).style(look::faint_text);
         let mark = if let Some(event) = self.event {
             let see = Message::Edits(EditsMsg::Open(event.clone()));
             focusable_button(mark, see).padding(0).style(look::ghost).boxed()
@@ -2722,7 +2722,7 @@ impl<'a> RowLines<'a> {
         if !may_be_long(body) {
             return self.push(words);
         }
-        let label = if self.open_long { SHOW_LESS } else { SHOW_ALL };
+        let label = if self.open_long { tr(SHOW_LESS) } else { tr(SHOW_ALL) };
         let toggle = TimelineMsg::ToggleLong(Arc::clone(self.id));
         let toggle = focusable_button(
             text(label).size(look::size::SMALL),
@@ -2792,14 +2792,14 @@ impl<'a> RowLines<'a> {
             room: None,
             event: event.clone(),
         };
-        menu = menu.push(menu_line(REMIND_ME, Message::Remind(remind)));
+        menu = menu.push(menu_line(tr(REMIND_ME), Message::Remind(remind)));
         if actions.acts.forward {
             let forward = Message::Forward(ForwardMsg::Open(event.clone()));
             menu = menu.push(menu_line(tr(FORWARD), forward));
         }
         if in_room {
             let select = Message::Selection(SelectionMsg::Start(event.clone()));
-            menu = menu.push(menu_line(SELECT, select));
+            menu = menu.push(menu_line(tr(SELECT), select));
         }
         // A spoiler, or a link in the text, is pressed with the pointer; these reach them from
         // the keyboard.
@@ -2831,7 +2831,7 @@ impl<'a> RowLines<'a> {
             menu = menu.push(menu_line(label, press));
         }
         if let Some(hide) = self.hide.take() {
-            menu = menu.push(menu_line(HIDE, hide));
+            menu = menu.push(menu_line(tr(HIDE), hide));
         }
         if actions.acts.report {
             let report = Message::Report(ReportMsg::Open(event.clone()));

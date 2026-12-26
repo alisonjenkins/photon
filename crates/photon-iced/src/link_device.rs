@@ -189,7 +189,7 @@ impl LinkDeviceArea {
 
     fn allowing<'a>(&'a self, card: Column<Element<'a, Message>>) -> Column<Element<'a, Message>> {
         let card = if self.page_failed {
-            card.push(failed(LINK_NOT_OPENED.to_owned()))
+            card.push(failed(tr(LINK_NOT_OPENED).to_owned()))
         } else {
             card.push(say(
                 tr!("Allow the new device in your browser, if the page and the device show the same code."),

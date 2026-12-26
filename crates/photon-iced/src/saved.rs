@@ -176,7 +176,7 @@ fn saved_row<'a>(saved: &'a SavedRow, reminder: Option<&'a ReminderRow>) -> Elem
     )
     .style(look::ghost);
     let remind = focusable_button(
-        text(REMIND_ME).size(look::size::SMALL),
+        text(tr(REMIND_ME)).size(look::size::SMALL),
         Message::Remind(RemindMsg::Open {
             room: Some(saved.room.clone()),
             event: saved.event.clone(),

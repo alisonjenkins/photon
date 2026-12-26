@@ -336,7 +336,7 @@ impl Stage {
         self.connection
             .as_ref()
             .filter(|connection| &connection.user == user)
-            .map_or_else(|| vec![MEASURING.to_owned()], ConnectionVm::lines)
+            .map_or_else(|| vec![tr(MEASURING).to_owned()], ConnectionVm::lines)
     }
 
     /// Lets go of the pin on `slot`, if that is what is pinned.
@@ -1053,7 +1053,7 @@ impl Stage {
         {
             let popped = windows.is_popped(target);
             let first = if popped {
-                focusable_button(text(BRING_BACK), StageMsg::PutBack(target.clone())).boxed()
+                focusable_button(text(tr(BRING_BACK)), StageMsg::PutBack(target.clone())).boxed()
             } else {
                 focusable_button(text(tr(POP_OUT)), StageMsg::PopOut(target.clone())).boxed()
             };
@@ -1208,7 +1208,7 @@ impl Stage {
             && target.track == VideoTrack::Camera
         {
             let (label, message) = if windows.is_popped(target) {
-                (BRING_BACK, StageMsg::PutBack(target.clone()))
+                (tr(BRING_BACK), StageMsg::PutBack(target.clone()))
             } else {
                 (tr(POP_OUT), StageMsg::PopOut(target.clone()))
             };
