@@ -93,19 +93,25 @@ impl Near {
 /// The emoji of `body`, each once, leaving out those in a spoiler that is not `open`.
 #[must_use]
 pub fn keys(body: &FormattedBody, open: impl Fn(u32) -> bool) -> Arc<[MediaKey]> {
-    let mut keys: Vec<MediaKey> = Vec::new();
+    named(body, open).into_iter().map(|(key, _)| key).collect()
+}
+
+/// As [`keys`], each with the words it is read as.
+#[must_use]
+pub fn named(body: &FormattedBody, open: impl Fn(u32) -> bool) -> Vec<(MediaKey, Arc<str>)> {
+    let mut found: Vec<(MediaKey, Arc<str>)> = Vec::new();
     body.for_each_run(&mut |run| {
         let shown = run
             .spoiler
             .as_ref()
             .is_none_or(|spoiler| open(spoiler.index));
         if let Some(emoji) = run.emoticon.as_ref().filter(|_| shown)
-            && !keys.contains(&emoji.picture)
+            && !found.iter().any(|(key, _)| *key == emoji.picture)
         {
-            keys.push(emoji.picture.clone());
+            found.push((emoji.picture.clone(), Arc::clone(&emoji.name)));
         }
     });
-    keys.into()
+    found
 }
 
 /// How many of `keys` have come: what the height of their message hangs on.

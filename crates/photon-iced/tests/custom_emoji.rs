@@ -5,6 +5,7 @@
 mod support;
 
 use std::io::Cursor;
+use std::sync::Arc;
 
 use iced::advanced::widget::Operation as _;
 use iced::advanced::widget::operation;
@@ -15,6 +16,7 @@ use photon_core::FakeCore;
 use photon_core::client_port::FakePort;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
+use photon_iced::timeline::TimelineMsg;
 use support::click;
 use support::client;
 use support::draw;
@@ -63,6 +65,11 @@ fn asked(port: &FakePort) -> usize {
         .iter()
         .filter(|name| **name == "fetch_media")
         .count()
+}
+
+fn open_menu(shell: &mut Shell<FakeCore>) {
+    let row = Arc::from("m1");
+    send(shell, Message::Timeline(TimelineMsg::ToggleMenu(row)));
 }
 
 /// What Ctrl+A and Ctrl+C take from the window.
@@ -121,4 +128,20 @@ fn an_emoji_in_a_closed_spoiler_is_not_asked_for_yet() {
     let html = format!("<span data-mx-spoiler>{}</span>", emoji(CAT));
     let (_, port) = opened(&client(), &html);
     assert_eq!(asked(&port), 0);
+}
+
+#[test]
+fn one_is_hidden_everywhere_from_the_menu_of_its_message() {
+    let client = client();
+    client.set_media(CAT, png(32));
+    let html = format!("<p>so {} there</p>", emoji(CAT));
+    let (mut shell, _) = opened(&client, &html);
+    assert!(!support::shows(&shell, "so a cat there"));
+
+    open_menu(&mut shell);
+    click(&mut shell, "Always hide cat");
+    send(&mut shell, Message::CoreChanged);
+    assert!(support::shows(&shell, "so a cat there"));
+    open_menu(&mut shell);
+    assert!(!support::shows(&shell, "Always hide cat"));
 }

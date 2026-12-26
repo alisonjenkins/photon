@@ -181,6 +181,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("GroupsApi", "groups", Gui(SHOWN)),
     ("GroupsApi", "open_groups", User(&[OpenProfile])),
     ("GroupsApi", "set_in_group", User(&[ChangeGroup])),
+    ("HiddenEmojiApi", "hide_emoji", User(&[HideEmoji])),
     ("HiddenWordsApi", "uncover", User(&[UncoverMessage])),
     ("IdentityResetApi", "ask_identity_reset", User(&[ResetIdentity])),
     ("IdentityResetApi", "cancel_identity_reset", Gui(CLOSES)),

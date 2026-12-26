@@ -16,6 +16,7 @@ use photon_text::tr;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::hidden_emoji::HiddenEmoji;
 use crate::hidden_words::HiddenWords;
 use crate::invite_block::InviteBlock;
 use crate::invite_block::InviteBlockShared;
@@ -72,6 +73,10 @@ pub const SHOW_MEDIA: &str = "show-media";
 /// The words that hide a message.
 pub const HIDDEN_WORDS: &str = "hidden-words";
 
+/// The custom emoji and stickers hidden one at a time, and the button that shows them again.
+pub const HIDDEN_EMOJI: &str = "hidden-emoji";
+pub const SHOW_EMOJI: &str = "show-emoji";
+
 /// What the rows past the page's own are built from, to show them again as any part changes.
 #[derive(Debug)]
 pub struct MoreRows {
@@ -90,6 +95,7 @@ impl MoreRows {
                 &self.invites.shown(),
                 &self.pictures.choice(),
                 &self.settings.value().unwrap_or_default(),
+                &self.settings.value().unwrap_or_default(),
             ),
         );
     }
@@ -105,9 +111,14 @@ pub fn picked(edit: &Edit) -> Option<ShowMedia> {
 }
 
 /// The choice of pictures as `pictures` stands, the switch that refuses invites as `invites`
-/// does, the `words` that hide a message, and the row of ignored people, for a GUI that has their
-/// card.
-fn more_rows(invites: &InviteBlock, pictures: &Choice, words: &HiddenWords) -> Vec<Row> {
+/// does, the `words` that hide a message, how many `emoji` are hidden, and the row of ignored
+/// people, for a GUI that has their card.
+fn more_rows(
+    invites: &InviteBlock,
+    pictures: &Choice,
+    words: &HiddenWords,
+    emoji: &HiddenEmoji,
+) -> Vec<Row> {
     vec![
         show_media(pictures),
         block_invites(invites),
@@ -122,6 +133,7 @@ fn more_rows(invites: &InviteBlock, pictures: &Choice, words: &HiddenWords) -> V
              press Show. Search and lists such as pinned messages still show it. The words stay \
              on this computer.",
         ),
+        hidden_emoji(emoji),
         Row::note("ignored", "Ignored people")
             .hint("You see none of their messages or invites. Ignore someone from their profile.")
             .action(OPEN_IGNORED, "Manage…"),
@@ -144,6 +156,8 @@ pub struct PrivacyPrefs {
     pub link_previews_encrypted: bool,
     /// Photos and videos go without the place, time and device they were made with.
     pub strip_photo_details: bool,
+    /// Custom emoji are pictures in encrypted rooms too, which tells the homeserver of them.
+    pub emoji_encrypted: bool,
 }
 
 impl Default for PrivacyPrefs {
@@ -153,6 +167,7 @@ impl Default for PrivacyPrefs {
             link_previews: true,
             link_previews_encrypted: false,
             strip_photo_details: true,
+            emoji_encrypted: true,
         }
     }
 }
@@ -189,6 +204,15 @@ impl SettingsPage for PrivacyPrefs {
                  links are in them.",
             ),
             Row::toggle(
+                "emoji_encrypted",
+                "Load custom emoji in encrypted rooms",
+                self.emoji_encrypted,
+            )
+            .hint(
+                "Your homeserver learns which ones a message has, but not its words. When off, \
+                 you see their names. This is about custom emoji only, not the usual ones.",
+            ),
+            Row::toggle(
                 "strip_photo_details",
                 "Remove location from photos and videos",
                 self.strip_photo_details,
@@ -210,11 +234,25 @@ impl SettingsPage for PrivacyPrefs {
             ("link_previews_encrypted", Edit::Toggle(on)) => {
                 Applied::of(&mut self.link_previews_encrypted, *on)
             }
+            ("emoji_encrypted", Edit::Toggle(on)) => Applied::of(&mut self.emoji_encrypted, *on),
             ("strip_photo_details", Edit::Toggle(on)) => {
                 Applied::of(&mut self.strip_photo_details, *on)
             }
             _ => Applied::NotMine,
         }
+    }
+}
+
+fn hidden_emoji(emoji: &HiddenEmoji) -> Row {
+    let hidden = emoji.len();
+    let label = "Hidden custom emoji and stickers";
+    let row = Row::value(HIDDEN_EMOJI, label, hidden.to_string()).hint(
+        "Their names show instead. To hide one, open the menu of a message that has it.",
+    );
+    if hidden == 0 {
+        row
+    } else {
+        row.action(SHOW_EMOJI, "Show all again")
     }
 }
 

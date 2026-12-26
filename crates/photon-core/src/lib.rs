@@ -49,6 +49,7 @@ mod forum;
 mod forward;
 mod friends;
 mod groups;
+mod hidden_emoji;
 mod hidden_words;
 mod ignore;
 mod space_rooms;
@@ -207,6 +208,7 @@ pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
 use events::Events;
+use hidden_emoji::HiddenEmoji;
 use hidden_words::HiddenWords;
 use mentions::MentionsShared;
 use photon_api::Observable;
@@ -589,6 +591,7 @@ impl<P> Core<P> {
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.kept_room.hide(appearance_page::hidden(&settings));
+        settings.keep::<HiddenEmoji>();
         settings.keep::<HiddenWords>();
         self.hide_words(&settings.value().unwrap_or_default());
         self.events.use_settings(Arc::clone(&settings));
@@ -609,6 +612,7 @@ impl<P> Core<P> {
         self.obs_page.use_settings(Arc::clone(&settings));
         let core = Self { settings, ..self };
         core.show_time_as_chosen();
+        core.cover_emoji_as_chosen();
         core
     }
 

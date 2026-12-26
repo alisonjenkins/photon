@@ -1028,6 +1028,7 @@ impl GuiHarness for Iced {
             | UserAction::ReadAloud
             | UserAction::TranslateMessage
             | UserAction::RevealSpoiler
+            | UserAction::HideEmoji
             | UserAction::UncoverMessage
             | UserAction::React
             | UserAction::OpenThread

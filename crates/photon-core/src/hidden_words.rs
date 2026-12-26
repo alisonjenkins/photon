@@ -13,10 +13,12 @@ use photon_api::hidden_words::COVERED_QUOTE;
 use photon_api::timeline::Attachment;
 use photon_api::timeline::RowKind;
 use photon_api::timeline::TimelineRow;
+use photon_client::TimelineItem;
 use photon_text::tr;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::hidden_emoji;
 use crate::settings::Setting;
 
 /// The words, as the settings keep them.
@@ -57,6 +59,8 @@ impl HiddenWords {
 #[derive(Debug, Default, Clone)]
 pub struct Covers {
     words: HiddenWords,
+    /// The custom emoji and stickers that show their name.
+    emoji: hidden_emoji::Covers,
     /// The messages the user asked to see.
     shown: HashSet<EventId>,
 }
@@ -71,14 +75,25 @@ impl Covers {
         changed
     }
 
+    /// Show the names of the emoji and stickers `emoji` says from now on, and say whether that is
+    /// a change.
+    pub fn cover_emoji(&mut self, emoji: &hidden_emoji::Covers) -> bool {
+        let changed = self.emoji != *emoji;
+        if changed {
+            self.emoji = emoji.clone();
+        }
+        changed
+    }
+
     /// Show the message `event`, and say whether that is a change.
     pub fn uncover(&mut self, event: &EventId) -> bool {
         self.shown.insert(event.clone())
     }
 
     /// Cover those of `rows` that someone else wrote with one of the words in it, and quotes of
-    /// such messages.
-    pub fn cover(&self, rows: &mut [TimelineRow]) {
+    /// such messages. `items` are what the rows were built from.
+    pub fn cover(&self, rows: &mut [TimelineRow], items: &[TimelineItem]) {
+        self.emoji.cover(rows, items);
         let words: Vec<String> = self.words.words.iter().map(|word| lower(word)).collect();
         if words.is_empty() {
             return;

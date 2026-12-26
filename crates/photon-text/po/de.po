@@ -1019,6 +1019,30 @@ msgstr "Nachrichten mit diesen Wörtern verbergen"
 msgid "Put commas between them. What others write with one of them is covered until you press Show. Search and lists such as pinned messages still show it. The words stay on this computer."
 msgstr "Trenne sie mit Kommas. Was andere mit einem dieser Wörter schreiben, ist verdeckt, bis du auf „Anzeigen“ drückst. Die Suche und Listen wie die angehefteten Nachrichten zeigen es trotzdem. Die Wörter bleiben auf diesem Computer."
 
+msgid "Custom emoji"
+msgstr "Benutzerdefiniertes Emoji"
+
+msgid "Hidden custom emoji and stickers"
+msgstr "Verborgene benutzerdefinierte Emojis und Sticker"
+
+msgid "Their names show instead. To hide one, open the menu of a message that has it."
+msgstr "Stattdessen erscheinen ihre Namen. Um eines zu verbergen, öffne das Menü einer Nachricht, die es enthält."
+
+msgid "Show all again"
+msgstr "Alle wieder anzeigen"
+
+msgid "Load custom emoji in encrypted rooms"
+msgstr "Benutzerdefinierte Emojis in verschlüsselten Räumen laden"
+
+msgid "Your homeserver learns which ones a message has, but not its words. When off, you see their names. This is about custom emoji only, not the usual ones."
+msgstr "Dein Homeserver erfährt, welche eine Nachricht enthält, aber nicht ihren Text. Ausgeschaltet siehst du ihre Namen. Das betrifft nur benutzerdefinierte Emojis, nicht die üblichen."
+
+msgid "Always hide this sticker"
+msgstr "Diesen Sticker immer verbergen"
+
+msgid "Always hide {name}"
+msgstr "{name} immer verbergen"
+
 msgid "Ignored people"
 msgstr "Ignorierte Personen"
 
