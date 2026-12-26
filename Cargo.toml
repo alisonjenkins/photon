@@ -215,3 +215,4 @@ ruma-html = { path = "vendor/ruma-html" }
 # iced is a git dependency (crates/photon-iced/Cargo.toml), so its patch names the git source.
 [patch."https://github.com/iced-rs/iced"]
 iced_wgpu = { path = "vendor/iced_wgpu" }
+iced_winit = { path = "vendor/iced_winit" }
