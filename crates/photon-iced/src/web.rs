@@ -45,7 +45,8 @@ fn main() {
         Arc::new(PlatformStorage),
         photon_core::paths::default_settings_dir(),
         photon_core::request_ui_wake,
-    );
+    )
+    .without(photon_core::settings::IN_A_BROWSER);
     // Before the core is made, which writes the names of the keys as it starts.
     let locale = web_sys::window().and_then(|window| window.navigator().language());
     speak_as_chosen(&settings, locale.as_deref());
