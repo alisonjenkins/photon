@@ -607,7 +607,7 @@ fn share_controls<'a>(share: &ShareVm, clip: &ClipVm) -> Vec<Element<'a, Message
     };
     let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
     let filmed = matches!(share.video, SharedVideo::Camera { .. } | SharedVideo::SoundOnly);
-    let follow = (!filmed).then_some(follow);
+    let follow = (!filmed && !IN_A_PAGE).then_some(follow);
     let pause = if share.flow == ShareFlow::Paused {
         control(Icon::Play, tr!("Resume share"), CallBarMsg::TogglePauseShare, Style::On)
     } else {
