@@ -179,10 +179,17 @@ impl ReconnectPolicy {
     }
 }
 
+/// A connection lost sooner than this after an attempt restored it was never of use: the SFU
+/// answered, but no sound or picture got through, as on a network that blocks them. A browser
+/// takes up to about half a minute to find that out.
+const HELD: Duration = Duration::from_secs(40);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallMachine {
     state: CallState,
     policy: ReconnectPolicy,
+    /// The attempt that restored the connection last, and when.
+    restored: Option<(Duration, u32)>,
 }
 
 impl Default for CallMachine {
@@ -197,6 +204,7 @@ impl CallMachine {
         Self {
             state: CallState::Idle,
             policy,
+            restored: None,
         }
     }
 
@@ -243,13 +251,7 @@ impl CallMachine {
                 }),
                 Vec::new(),
             )),
-            (CallState::Connected, CallEvent::SignallingLost) => Some((
-                CallState::Reconnecting {
-                    attempt: 1,
-                    phase: ReconnectPhase::InFlight,
-                },
-                vec![CallAction::Reconnect { attempt: 1 }],
-            )),
+            (CallState::Connected, CallEvent::SignallingLost) => Some(self.on_lost(now)),
             (CallState::Reconnecting { .. }, CallEvent::Restored | CallEvent::ReconnectFailed) => {
                 self.on_attempt_result(now, &event)
             }
@@ -348,7 +350,7 @@ impl CallMachine {
     }
 
     fn on_attempt_result(
-        &self,
+        &mut self,
         now: Duration,
         event: &CallEvent,
     ) -> Option<(CallState, Vec<CallAction>)> {
@@ -359,19 +361,43 @@ impl CallMachine {
         else {
             return None;
         };
-        let state = match event {
-            CallEvent::Restored => CallState::Connected,
-            _ if attempt >= self.policy.max_attempts => {
-                CallState::Failed(CallError::ReconnectGaveUp { attempts: attempt })
-            }
-            _ => CallState::Reconnecting {
-                attempt: attempt.saturating_add(1),
-                phase: ReconnectPhase::Waiting {
-                    retry_at: now.saturating_add(self.policy.delay_after(attempt)),
-                },
-            },
+        let state = if matches!(event, CallEvent::Restored) {
+            self.restored = Some((now, attempt));
+            CallState::Connected
+        } else {
+            self.after_failed(attempt, now)
         };
         Some((state, Vec::new()))
+    }
+
+    /// The connection dropped: try again at once, unless the last attempt gave one that did not
+    /// hold. That attempt then counts as failed.
+    fn on_lost(&mut self, now: Duration) -> (CallState, Vec<CallAction>) {
+        match self.restored.take() {
+            Some((at, attempt)) if now.saturating_sub(at) < HELD => {
+                (self.after_failed(attempt, now), Vec::new())
+            }
+            _ => (
+                CallState::Reconnecting {
+                    attempt: 1,
+                    phase: ReconnectPhase::InFlight,
+                },
+                vec![CallAction::Reconnect { attempt: 1 }],
+            ),
+        }
+    }
+
+    /// What follows once `attempt` failed: a wait before the next one, or giving up.
+    fn after_failed(&self, attempt: u32, now: Duration) -> CallState {
+        if attempt >= self.policy.max_attempts {
+            return CallState::Failed(CallError::ReconnectGaveUp { attempts: attempt });
+        }
+        CallState::Reconnecting {
+            attempt: attempt.saturating_add(1),
+            phase: ReconnectPhase::Waiting {
+                retry_at: now.saturating_add(self.policy.delay_after(attempt)),
+            },
+        }
     }
 
     const fn on_leave_step(
