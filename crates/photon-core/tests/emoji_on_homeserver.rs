@@ -66,8 +66,8 @@ async fn packs_come_from_the_room_its_space_and_where_they_are_used() {
     ana.puts(&place(&far, "m.room.image_pack", "on"), &pack("used"));
     ana.puts(&place(&far, "m.room.image_pack", "off"), &pack("unused"));
     let used = format!(r#"{{"rooms":{{"{far}":{{"on":{{}}}}}}}}"#);
-    let user = &ana.user;
-    ana.puts(&format!("user/{user}/account_data/m.image_pack.rooms"), &used);
+    let account = format!("user/{}/account_data/m.image_pack.rooms", ana.user);
+    ana.puts(&account, &used);
     let mut packs = ana.packs(&room).await;
     packs.sort();
     assert_eq!(packs, ["here", "space", "used"]);
@@ -92,8 +92,9 @@ async fn a_picked_emoji_reaches_the_other_as_its_picture() {
     written.expect("it is written");
     let offered = ana.core.suggest_emoji(&id, ":blob", 5).expect("a list");
     let picked = offered.pick(0).expect("the first");
-    let put = ana.core.pick_custom_emoji(&id, &picked);
-    put.expect("it goes in");
+    ana.core
+        .pick_custom_emoji(&id, &picked)
+        .expect("it goes in");
     let message = ana.core.outgoing(&id).and_then(|draft| draft.message);
     let sent = ana.core.send(&ana.session, message.expect("a message"));
     sent.await.expect("it is sent");
