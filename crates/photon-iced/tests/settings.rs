@@ -171,7 +171,7 @@ fn a_phone_shows_the_pages_and_then_the_chosen_one() {
             area.phone_view(),
         )
         .find(words)
-        .map(|found| found.bounds().width)
+        .map(|found| found.bounds().height)
         .ok()
     };
     assert!(ui(&area, "General").is_some() && ui(&area, "Network").is_some());
@@ -180,7 +180,7 @@ fn a_phone_shows_the_pages_and_then_the_chosen_one() {
     let _ = area.update(SettingsMsg::Page("general"));
     assert!(ui(&area, "Network").is_none());
     let words = ui(&area, "Server").expect("the page's rows");
-    assert!(words > 40.0, "{words} wide is too narrow to read");
+    assert!(words < 30.0, "{words} tall is more than one line of words");
 
     let _ = area.update(SettingsMsg::Pages);
     assert!(ui(&area, "Network").is_some(), "the way back");
