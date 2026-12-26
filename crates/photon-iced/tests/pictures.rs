@@ -503,6 +503,18 @@ fn a_folder_that_does_not_open_says_so_and_a_failed_save_offers_no_file() {
 }
 
 #[test]
+fn a_file_the_browser_took_is_not_offered_to_open_or_show() {
+    let mut shell = opened();
+    shell.core().use_hand_over(Arc::new(|_, _| Ok(())));
+    click(&mut shell, "cat.png");
+    click(&mut shell, "Save");
+    send(&mut shell, Message::Viewer(ViewerMsg::Close));
+    assert!(shows(&shell, "Saved cat.png to Downloads."));
+    assert!(!shows(&shell, OPEN) && !shows(&shell, SHOW));
+    assert!(shows(&shell, DISMISS), "the line cannot be put away");
+}
+
+#[test]
 fn saving_where_there_is_no_downloads_folder_says_so() {
     let mut shell = opened();
     click(&mut shell, "cat.png");
