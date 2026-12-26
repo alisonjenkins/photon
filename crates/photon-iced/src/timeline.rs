@@ -3632,14 +3632,11 @@ pub(crate) mod tests {
             moves: false,
         });
         let area = area_with(vec![sticker]);
-        assert_eq!(
-            area.wanted_pictures(),
-            [(
-                MediaKey::new(Arc::from("mxc://example.org/wave")),
-                PictureSize::Thumbnail
-            )]
-        );
-        assert!(shows(&area, tr(LOADING_PICTURE)));
+        assert_eq!(area.wanted_pictures(), [], "it is asked for once it is near the view");
+        let wave = MediaKey::new(Arc::from("mxc://example.org/wave"));
+        let near = area.timeline.rows.first().map(|row| area.emoji_of(row));
+        assert_eq!(near.as_deref(), Some(&[(wave, PictureSize::Sticker)][..]));
+        assert!(shows(&area, "wave"), "its name shows until it has come");
         assert!(!shows(&area, "Sticker: wave"), "its words show as a message");
     }
 
