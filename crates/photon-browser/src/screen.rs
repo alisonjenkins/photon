@@ -56,16 +56,31 @@ pub fn display_request(request: PickRequest) -> Result<StreamRequest, PickError>
 #[must_use]
 pub fn source_from_surface(id: &str, display_surface: Option<&str>, label: &str) -> ShareSource {
     let id = id.to_owned();
+    let named = |unnamed: &str| {
+        let label = if says_nothing(label) { unnamed } else { label };
+        label.to_owned()
+    };
     match display_surface {
-        Some("window" | "browser") => ShareSource::Window {
+        Some("window") => ShareSource::Window {
             id,
-            title: if label.is_empty() { "Window" } else { label }.to_owned(),
+            title: named("Window"),
+        },
+        Some("browser") => ShareSource::Window {
+            id,
+            title: named("Tab"),
         },
         _ => ShareSource::Monitor {
             id,
-            name: if label.is_empty() { "Screen" } else { label }.to_owned(),
+            name: named("Screen"),
         },
     }
+}
+
+/// Whether `label` is no name a person knows. Chromium gives its own id of the source, as
+/// `screen:1:0`.
+fn says_nothing(label: &str) -> bool {
+    let ids = ["screen:", "window:", "web-contents-media-stream:"];
+    label.is_empty() || ids.iter().any(|id| label.starts_with(id))
 }
 
 /// The pick error a failed `getDisplayMedia` stands for.

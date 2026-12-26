@@ -11,45 +11,26 @@ use futures_util::{Stream, StreamExt as _};
 use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::event_cache::SearchBackfillStrategy;
 use matrix_sdk::message_search::SearchError;
-use matrix_sdk::ruma::events::room::message::{
-    MessageType, OriginalSyncRoomMessageEvent, Relation, RoomMessageEventContentWithoutRelation,
-    SyncRoomMessageEvent,
-};
-use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent, Mentions};
-use matrix_sdk::ruma::{
-    EventId, MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedRoomId, RoomId, UserId,
-};
+use matrix_sdk::ruma::events::room::message::Relation;
+use matrix_sdk::ruma::{EventId, MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedRoomId, RoomId};
 use matrix_sdk::search_index::SearchIndexStoreKind;
 use matrix_sdk::{Client, Room};
 
+use super::check::BATCH;
+use super::check::PAGE_HITS;
+use super::check::PAGE_READS;
+use super::check::SearchMessagesError;
+use super::check::matches;
+use super::check::message_of;
+use super::check::name_in;
+use super::check::thread_root;
 use super::replies::answers;
 use super::words;
-use super::{Holds, SearchHit, SearchPage, SearchQuery, SearchScope};
+use super::{SearchHit, SearchPage, SearchQuery, SearchScope};
 use crate::origin::is_encrypted;
 use crate::origin::sent_as;
 use crate::valid_edit::is_valid_edit;
-use crate::{Sender, SignedIn};
-
-/// The hits one page aims for. A page holds a few more when its last batch has several.
-pub(super) const PAGE_HITS: usize = 20;
-
-/// How many messages are read at once to check them.
-pub(super) const BATCH: usize = 10;
-
-/// The most messages read for one page. A rare filter over a long history gives a page with
-/// few hits, and the rest on request, instead of a search without an end.
-pub(super) const PAGE_READS: usize = 400;
-
-/// Why a search gave nothing.
-#[derive(Debug, thiserror::Error)]
-pub enum SearchMessagesError {
-    #[error("the message index could not be read")]
-    Index(#[source] SearchError),
-    #[error("the direct messages could not be told from the other rooms")]
-    DirectMessages(#[source] matrix_sdk::Error),
-    #[error("the messages kept on this device could not be read")]
-    Events(#[source] Box<dyn std::error::Error + Send + Sync>),
-}
+use crate::SignedIn;
 
 /// Why the index was not deleted.
 #[derive(Debug, thiserror::Error)]
@@ -221,82 +202,12 @@ async fn hit(client: &Client, query: &SearchQuery, found: &Found) -> Option<Sear
     })
 }
 
-/// `user` by the name they set in `room`, as far as it is known here.
-pub(super) async fn name_in(room: &Room, user: &UserId) -> Sender {
-    let member = room.get_member_no_sync(user).await.ok().flatten();
-    Sender {
-        user_id: user.to_string(),
-        display_name: member
-            .as_ref()
-            .and_then(|member| member.display_name())
-            .map(ToOwned::to_owned),
-        avatar: None,
-    }
-}
-
 /// The event `event_id`, from the store or, when it is not there, from the server.
 async fn load(room: &Room, event_id: &EventId) -> Option<TimelineEvent> {
     room.load_or_fetch_event(event_id, None)
         .await
         .inspect_err(|error| tracing::debug!(%error, "a message that was found could not be read"))
         .ok()
-}
-
-/// The message `event` is, unless it is something else, deleted or cannot be decrypted.
-pub fn message_of(event: &TimelineEvent) -> Option<OriginalSyncRoomMessageEvent> {
-    match event.raw().deserialize().ok()? {
-        AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
-            SyncRoomMessageEvent::Original(message),
-        )) => Some(message),
-        _ => None,
-    }
-}
-
-pub(super) fn thread_root(message: &OriginalSyncRoomMessageEvent) -> Option<&EventId> {
-    match &message.content.relates_to {
-        Some(Relation::Thread(thread)) => Some(&thread.event_id),
-        _ => None,
-    }
-}
-
-/// The filters the index knows nothing about. `content` is what the message says now.
-pub(super) fn matches(
-    query: &SearchQuery,
-    original: &OriginalSyncRoomMessageEvent,
-    content: &RoomMessageEventContentWithoutRelation,
-) -> bool {
-    (!query.in_thread || thread_root(original).is_some())
-        && (query.mentions.is_empty() || mentions_any(content.mentions.as_ref(), &query.mentions))
-        && query.has.iter().all(|&held| holds(&content.msgtype, held))
-}
-
-fn mentions_any(mentions: Option<&Mentions>, users: &[String]) -> bool {
-    mentions.is_some_and(|mentions| {
-        mentions.room
-            || mentions
-                .user_ids
-                .iter()
-                .any(|mentioned| users.iter().any(|user| user == mentioned.as_str()))
-    })
-}
-
-fn holds(message: &MessageType, held: Holds) -> bool {
-    match held {
-        Holds::Link => {
-            let body = message.body();
-            body.contains("https://") || body.contains("http://")
-        }
-        Holds::File => matches!(
-            message,
-            MessageType::File(_)
-                | MessageType::Image(_)
-                | MessageType::Video(_)
-                | MessageType::Audio(_)
-        ),
-        Holds::Image => matches!(message, MessageType::Image(_)),
-        Holds::Video => matches!(message, MessageType::Video(_)),
-        Holds::Audio => matches!(message, MessageType::Audio(_)),
-    }
 }
 
 /// The directory of the index, inside the store's.
