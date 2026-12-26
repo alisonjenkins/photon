@@ -65,18 +65,21 @@ async fn packs_come_from_the_room_its_space_and_where_they_are_used() {
         matches!(&row.kind, RoomKind::Space { children } if children.contains(&room))
     })
     .await;
-    ana.puts(&place(&room, "m.room.image_pack", ""), &pack("here"));
     ana.puts(&place(&room, "im.ponies.room_emotes", ""), &pack("replaced"));
+    ana.puts(&place(&room, "m.room.image_pack", ""), &pack("here"));
     ana.puts(&place(&room, "im.ponies.room_emotes", "b"), &pack("old"));
     ana.puts(&place(&space, "im.ponies.room_emotes", "a"), &pack("space"));
     ana.puts(&place(&far, "m.room.image_pack", "on"), &pack("used"));
     ana.puts(&place(&far, "m.room.image_pack", "off"), &pack("unused"));
+    // Changed since by an app that knows the old name only.
+    ana.puts(&place(&room, "m.room.image_pack", "c"), &pack("before"));
+    ana.puts(&place(&room, "im.ponies.room_emotes", "c"), &pack("after"));
     let used = format!(r#"{{"rooms":{{"{far}":{{"on":{{}}}}}}}}"#);
     let account = format!("user/{}/account_data/m.image_pack.rooms", ana.user);
     ana.puts(&account, &used);
     let mut packs = ana.packs(&room).await;
     packs.sort();
-    assert_eq!(packs, ["here", "old", "space", "used"]);
+    assert_eq!(packs, ["after", "here", "old", "space", "used"]);
     // What was asked for did not end the room list.
     let new = ana.make("New", RoomPrivacy::Private, &[]).await;
     ana.joined(&new).await;
@@ -197,8 +200,12 @@ async fn a_pack_made_in_photon_is_used_by_the_other_and_goes_again() {
 
     let dots = vm.packs.iter().find(|pack| &*pack.name == "Dots");
     let key = &dots.expect("the new pack").key;
+    // Apps that know the old name only find it too.
+    let old_name = place(&room, "im.ponies.room_emotes", key);
+    assert!(ana.kept_at(&old_name).contains("Dots"));
     let gone = ana.core.delete_pack(&ana.session, key);
     gone.expect("it can go").await;
+    assert!(!ana.kept_at(&old_name).contains("Dots"));
     let vm = ana.core.room_packs().snapshot();
     let names = vm.as_ref().as_ref().map(|vm| vm.packs.len());
     assert_eq!(names, Some(1));
