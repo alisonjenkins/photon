@@ -90,10 +90,7 @@ fn main() {
     core.calls().watch_presence(Arc::new(presence));
     tracing::info!("starting Photon (iced) in the browser");
 
-    core.use_hand_over(Arc::new(|name, bytes| {
-        photon_browser::download::save_bytes(name, bytes)
-            .map_err(|error| std::io::Error::other(error.to_string()))
-    }));
+    fit_the_page(&core);
     let asked = Arc::clone(&core);
     if let Err(error) = photon_browser::leaving::ask_while(move || in_call(&*asked)) {
         tracing::warn!(?error, "the page will close during a call without asking");
@@ -126,6 +123,18 @@ fn main() {
     if let Err(error) = result {
         tracing::error!(%error, "the page's window failed");
     }
+}
+
+/// Tells `core` what this browser can do: whether it shares screens, and how it saves a file.
+#[cfg(target_arch = "wasm32")]
+fn fit_the_page<P>(core: &photon_core::Core<P>) {
+    if !photon_browser::screen::has_display_media() {
+        core.calls().show_no_screens();
+    }
+    core.use_hand_over(std::sync::Arc::new(|name, bytes| {
+        photon_browser::download::save_bytes(name, bytes)
+            .map_err(|error| std::io::Error::other(error.to_string()))
+    }));
 }
 
 /// Whether closing the page would end a call.

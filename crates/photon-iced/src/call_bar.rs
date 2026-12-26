@@ -467,7 +467,8 @@ pub fn view<'a>(
         open_card(BarMenu::Background),
     ));
     // One share at a time: each share button steps aside while the other is in use.
-    if !stream {
+    let nothing_to_share = call.cannot_share_screen && call.local_share.is_none();
+    if !stream && !nothing_to_share {
         let share = if call.local_share.is_some() {
             control(Icon::MonitorX, tr!("Stop sharing"), CallBarMsg::ToggleShare, Style::On)
         } else {

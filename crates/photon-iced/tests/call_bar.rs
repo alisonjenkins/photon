@@ -73,6 +73,20 @@ fn a_call_is_started_as_the_kind_that_was_pressed() {
 }
 
 #[test]
+fn a_screen_is_not_offered_where_none_can_be_shared() {
+    let (mut shell, _port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "Share screen");
+
+    shell.core().calls().show_no_screens();
+    send(&mut shell, Message::CoreChanged);
+    assert!(!shows(&shell, "Share screen"));
+    assert!(shows(&shell, "Leave"), "the rest of the bar stays");
+}
+
+#[test]
 fn a_running_call_is_joined_as_what_it_is_for() {
     for (call_intent, kind) in [
         (CallIntent::Audio, CallKind::Voice),
