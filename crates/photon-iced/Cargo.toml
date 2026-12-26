@@ -50,6 +50,7 @@ web = [
     "dep:photon-core",
     "dep:photon-web",
     "dep:photon-browser",
+    "dep:wasm-bindgen-futures",
     "dep:web-sys",
     # The browser has no system fonts to fall back to.
     "iced/fira-sans",
@@ -71,6 +72,8 @@ required-features = ["web"]
 # The browser's client, secret store and vault (photon-web), its console log (photon-browser).
 photon-web = { workspace = true, optional = true }
 photon-browser = { path = "../photon-browser", optional = true }
+# Runs each call on the page's event loop.
+wasm-bindgen-futures = { version = "0.4", optional = true }
 web-sys = { version = "0.3.107", optional = true, features = ["console", "Navigator", "Window"] }
 
 [dev-dependencies]
