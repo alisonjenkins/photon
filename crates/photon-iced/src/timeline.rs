@@ -243,6 +243,8 @@ pub const DELETE_REASON_HINT: &str = "Why? (optional, others can read it)";
 /// What the timeline asks of the rest of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimelineRequest {
+    /// Fetch these custom emoji: a message with them came near the view.
+    Emoji(Arc<[MediaKey]>),
     /// Fetch the pictures shown now, and let go of the others.
     Pictures,
     /// Toggle this account's `key` reaction on `event`, in the core.
@@ -349,8 +351,6 @@ pub struct TimelineArea {
     thread: ThreadVm,
     /// The pictures hidden one at a time.
     hidden_pictures: HiddenPictures,
-    /// The custom emoji of the messages that came into view.
-    emoji: emoticon::Near,
     /// The row whose picture has its menu open.
     pub picture_menu: Option<Arc<str>>,
     /// The messages pinned in the open room.
@@ -769,7 +769,7 @@ impl TimelineArea {
             | TimelineMsg::ToggleActions(_)
             | TimelineMsg::ToggleMenu(_)
             | TimelineMsg::CloseMenu(_) => self.open_or_close(message),
-            TimelineMsg::EmojiNear(keys) => self.emoji.came(&keys),
+            TimelineMsg::EmojiNear(keys) => return Some(TimelineRequest::Emoji(keys)),
             TimelineMsg::React { event, key } => {
                 return Some(TimelineRequest::React { event, key });
             }
@@ -1052,7 +1052,6 @@ impl TimelineArea {
                     .chain(readers)
                     .chain(page)
             })
-            .chain(self.emoji.wanted())
             // A sender's picture is wanted once, however many of their messages show.
             .filter(|wanted| seen.insert(wanted.clone()))
             .collect()

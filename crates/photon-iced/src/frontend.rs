@@ -55,6 +55,7 @@ use crate::drag::Dragged;
 use crate::emoji_picker::EmojiPickerArea;
 use crate::commands::CommandArea;
 use crate::emoji_suggestions::EmojiSuggester;
+use crate::emoticon;
 use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
 use crate::explore::ExploreArea;
@@ -171,6 +172,8 @@ pub struct IcedFrontend {
     pub(crate) panels: PanelsArea,
     /// The card of past calls.
     pub(crate) past_calls: PastCallsArea,
+    /// The custom emoji of the messages that came into view, in any window.
+    pub(crate) near_emoji: emoticon::Near,
     /// The pictures the timeline and the viewer show.
     pub(crate) picture_edit: PictureEditArea,
     pub(crate) pictures: Pictures,
@@ -275,6 +278,7 @@ impl IcedFrontend {
             picture_edit: PictureEditArea::default(),
             planned_calls: PlannedCallsArea::default(),
             polls: PollsArea::default(),
+            near_emoji: emoticon::Near::default(),
             pictures: Pictures::default(),
             profile: ProfileArea::default(),
             rail: RailArea::default(),
@@ -716,6 +720,7 @@ impl IcedFrontend {
         let mut wanted = self.timeline.wanted_pictures();
         wanted.extend(self.room_window.timeline.wanted_pictures());
         wanted.extend(self.thread_window.timeline.wanted_pictures());
+        wanted.extend(self.near_emoji.wanted());
         wanted.extend(self.switcher.wanted_pictures());
         wanted.extend(self.viewer.wanted());
         wanted.extend(self.rail.wanted_pictures());
