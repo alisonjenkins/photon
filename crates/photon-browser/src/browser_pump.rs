@@ -109,6 +109,9 @@ pub fn pump_video(track: &MediaStreamTrack, sink: VideoFrameSink) -> Result<Stop
     let tick: TickSlot = Rc::new(RefCell::new(None));
     let tick_again = Rc::clone(&tick);
     let still_running = Rc::clone(&running);
+    // The frame asked for last, so that stopping can take it back.
+    let asked: Rc<Cell<Option<i32>>> = Rc::default();
+    let ask_again = Rc::clone(&asked);
     let tick_video = video.clone();
     let tick_window = window.clone();
     *tick.borrow_mut() = Some(Closure::new(move || {
@@ -138,15 +141,25 @@ pub fn pump_video(track: &MediaStreamTrack, sink: VideoFrameSink) -> Result<Stop
         }
         if let Some(next) = tick_again.borrow().as_ref() {
             // A refused request ends the pump; there is nothing to retry with.
-            let _ = tick_window.request_animation_frame(next.as_ref().unchecked_ref());
+            ask_again.set(
+                tick_window
+                    .request_animation_frame(next.as_ref().unchecked_ref())
+                    .ok(),
+            );
         }
     }));
     if let Some(first) = tick.borrow().as_ref() {
-        window.request_animation_frame(first.as_ref().unchecked_ref())?;
+        asked.set(Some(
+            window.request_animation_frame(first.as_ref().unchecked_ref())?,
+        ));
     }
 
     Ok(Box::new(move || {
         running.set(false);
+        // The closure goes away below, and calling it after that is an error in the page.
+        if let Some(frame) = asked.take() {
+            window.cancel_animation_frame(frame).ok();
+        }
         video.pause().ok();
         video.set_src_object(None);
         // Breaks the closure's reference to itself.
