@@ -264,8 +264,10 @@ web-build-iced:
     wasm-bindgen --target web --no-typescript --out-dir target/web-iced --out-name photon-iced-web \
         target/wasm32-unknown-unknown/web/photon-iced-web.wasm
     wasm-opt -Os --all-features target/web-iced/photon-iced-web_bg.wasm -o target/web-iced/photon-iced-web_bg.wasm
-    sed 's|\./photon-bevy\.js|./photon-iced-web.js|' web/index.html > target/web-iced/index.html
+    sed -e 's|\./photon-bevy\.js|./photon-iced-web.js|' \
+        -e 's|webGl2WillDo = false|webGl2WillDo = true|' web/index.html > target/web-iced/index.html
     grep -q 'photon-iced-web.js' target/web-iced/index.html
+    grep -q 'webGl2WillDo = true' target/web-iced/index.html
     cp web/sso-callback.html target/web-iced/
     # Every font but Noto Sans, which Fira Sans stands in for here.
     cp "$PHOTON_WEB_FONTS"/* target/web-iced/assets/fonts/

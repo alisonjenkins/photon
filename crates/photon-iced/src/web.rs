@@ -35,6 +35,8 @@ fn main() {
     if photon_browser::e2ee_worker::in_worker() {
         return;
     }
+    // Without this the console says "unreachable executed" and no more.
+    std::panic::set_hook(Box::new(|why| web_log(&format!("photon-iced: {why}"))));
     let filter = "info,wgpu=warn,naga=warn";
     let _tracing = photon_browser::tracing_layer::init(filter, 2_000)
         .map_err(|error| web_log(&format!("photon-iced: logging is off: {error}")));
