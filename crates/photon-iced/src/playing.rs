@@ -99,7 +99,7 @@ pub enum Clock {
     Shared,
     /// It stays at the frame it is at.
     Paused,
-    /// Its first frame alone shows.
+    /// Its first frame alone shows, except while it is pointed at.
     Still,
 }
 
@@ -160,6 +160,40 @@ struct State {
     started: Option<Instant>,
     /// The frame on show.
     at: usize,
+    /// The pointer is on it.
+    pointed: bool,
+}
+
+impl State {
+    /// Put the frame of `now` on show for a picture that goes by `clock`, and is in the part in
+    /// `view` or not. How long until the next frame, if there is one to wait for.
+    fn show(
+        &mut self,
+        frames: &Frames,
+        clock: Clock,
+        view: bool,
+        now: Instant,
+    ) -> Option<Duration> {
+        let started = match clock {
+            Clock::Own => *self.started.get_or_insert(now),
+            Clock::Still if self.pointed && view => *self.started.get_or_insert(now),
+            Clock::Shared if view => *START,
+            Clock::Shared | Clock::Paused => return None,
+            Clock::Still => {
+                self.started = None;
+                self.at = 0;
+                return None;
+            }
+        };
+        let since = now.saturating_duration_since(started);
+        let (at, left) = frames.at(since);
+        self.at = at;
+        Some(if clock == Clock::Shared {
+            until_tick(since, left)
+        } else {
+            left
+        })
+    }
 }
 
 impl Meta for Playing {}
@@ -186,33 +220,24 @@ impl<Message> Widget<Message, Theme, Renderer> for Playing {
         tree: &mut Tree,
         event: &Event,
         layout: Layout,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
         _renderer: &Renderer,
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        let state = tree.state.downcast_mut::<State>();
+        // What stands still wakes nothing until the pointer comes or goes.
+        let pointed = self.clock == Clock::Still && cursor.is_over(layout.bounds());
+        let changed = std::mem::replace(&mut state.pointed, pointed) != pointed;
         let Event::Window(window::Event::RedrawRequested(now)) = event else {
+            if changed {
+                shell.request_redraw();
+            }
             return;
         };
-        let state = tree.state.downcast_mut::<State>();
-        let started = match self.clock {
-            Clock::Own => *state.started.get_or_insert(*now),
-            Clock::Shared if layout.bounds().intersects(viewport) => *START,
-            Clock::Shared | Clock::Paused => return,
-            Clock::Still => {
-                state.at = 0;
-                return;
-            }
-        };
-        let since = now.saturating_duration_since(started);
-        let (at, left) = self.frames.at(since);
-        state.at = at;
-        let left = if self.clock == Clock::Shared {
-            until_tick(since, left)
-        } else {
-            left
-        };
-        if let Some(next) = now.checked_add(left) {
+        let view = layout.bounds().intersects(viewport);
+        let left = state.show(&self.frames, self.clock, view, *now);
+        if let Some(next) = left.and_then(|left| now.checked_add(left)) {
             shell.request_redraw_at(next);
         }
     }
@@ -290,6 +315,25 @@ mod tests {
             assert!(wait >= left && wait < left + TICK, "{since:?} {left:?} {wait:?}");
             assert_eq!((since + wait).as_nanos() % TICK.as_nanos(), 0);
         }
+    }
+
+    #[test]
+    fn one_that_stands_still_plays_from_its_start_while_it_is_pointed_at() {
+        let frames = frames(&[100, 50]);
+        let start = Instant::now();
+        let mut state = State::default();
+        let show = |state: &mut State, ms| {
+            let left = state.show(&frames, Clock::Still, true, start + Duration::from_millis(ms));
+            (state.at, left.map(|left| left.as_millis()))
+        };
+        assert_eq!(show(&mut state, 0), (0, None));
+        state.pointed = true;
+        assert_eq!(show(&mut state, 70), (0, Some(100)));
+        assert_eq!(show(&mut state, 180), (1, Some(40)));
+        state.pointed = false;
+        assert_eq!(show(&mut state, 190), (0, None));
+        state.pointed = true;
+        assert_eq!(show(&mut state, 500), (0, Some(100)));
     }
 
     #[test]

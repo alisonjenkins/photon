@@ -93,6 +93,7 @@ mod ogg_vorbis;
 pub mod outside_keys;
 mod online_waits;
 mod own_reactions;
+mod pack_editor;
 pub mod passphrase;
 pub mod paths;
 mod people;
@@ -301,6 +302,7 @@ pub struct Core<P> {
     image_packs: Arc<image_packs::ImagePacksShared>,
     people: Arc<people::PeopleShared>,
     phone_sign_in: Arc<phone_sign_in::PhoneShared>,
+    pack_editor: Arc<pack_editor::PackEditorShared>,
     pins: Arc<pins::PinsShared>,
     saved: Arc<saved::SavedShared>,
     playing: Arc<playing::Playing>,
@@ -491,6 +493,7 @@ impl<P> Core<P> {
             people: Arc::new(people::PeopleShared::new()),
             phone_sign_in: Arc::new(phone_sign_in::PhoneShared::new()),
             playing,
+            pack_editor: Arc::new(pack_editor::PackEditorShared::new()),
             pins: Arc::new(pins::PinsShared::new()),
             saved: Arc::new(saved::SavedShared::new()),
             profiles: Arc::new(profiles::ProfilesShared::new()),

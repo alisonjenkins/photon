@@ -59,6 +59,7 @@ mod members;
 mod moderation;
 mod mute_ask;
 mod notice_reply;
+mod pack_editor;
 mod people;
 mod picture_edit;
 mod phone_sign_in;

@@ -252,7 +252,7 @@ impl SettingsPage for AppearancePrefs {
                 self.show_profile_changes,
             ),
             Row::toggle(MOVING_EMOJI, "Play moving emoji and stickers", self.moving_emoji)
-                .hint("Only while you use the window, to save power. When off, they stand still."),
+                .hint("Only while you use the window, to save power. When off, they move only while you point at them."),
             Row::choice(
                 SKIN_TONE,
                 "Emoji skin tone",

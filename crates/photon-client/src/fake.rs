@@ -224,6 +224,7 @@ pub enum Operation {
     SearchMessages,
     Timeouts,
     Forum,
+    SetPack,
     SetForum,
     Groups,
     ImagePacks,

@@ -472,6 +472,8 @@ impl Frontend for BevyFrontend {
             | UserAction::AnswerJoinRequest
             | UserAction::ModeratePerson
             | UserAction::ChangeGroup
+            | UserAction::OpenRoomPacks
+            | UserAction::ChangePack
             | UserAction::IgnorePerson
             | UserAction::SetFriend
             | UserAction::OpenFriends

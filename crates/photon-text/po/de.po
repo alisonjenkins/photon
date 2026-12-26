@@ -177,8 +177,8 @@ msgstr "Hinterlegt sie leicht mit der Akzentfarbe."
 msgid "Play moving emoji and stickers"
 msgstr "Bewegte Emojis und Sticker abspielen"
 
-msgid "Only while you use the window, to save power. When off, they stand still."
-msgstr "Nur während du das Fenster benutzt, um Strom zu sparen. Wenn aus, stehen sie still."
+msgid "Only while you use the window, to save power. When off, they move only while you point at them."
+msgstr "Nur während du das Fenster benutzt, um Strom zu sparen. Wenn aus, bewegen sie sich nur, solange du auf sie zeigst."
 
 msgid "Enter sends the message"
 msgstr "Eingabetaste sendet die Nachricht"
@@ -7619,6 +7619,83 @@ msgstr "Das wurde nicht gespeichert. Versuche es noch einmal."
 
 msgid "Keeping the packs you use"
 msgstr "Das Speichern der genutzten Pakete"
+
+msgid "Emoji and stickers of this room"
+msgstr "Emojis und Sticker dieses Raums"
+
+msgid "New pack"
+msgstr "Neues Paket"
+
+msgid "Add pictures"
+msgstr "Bilder hinzufügen"
+
+msgid "Name of the pack"
+msgstr "Name des Pakets"
+
+msgid "Everybody in the room can write with these, and use a pack in their other rooms."
+msgstr "Alle im Raum können damit schreiben und ein Paket auch in ihren anderen Räumen nutzen."
+
+msgid "The pictures are uploaded when you add them, and are not encrypted."
+msgstr "Die Bilder werden beim Hinzufügen hochgeladen und sind nicht verschlüsselt."
+
+msgid "This room has no packs yet."
+msgstr "Dieser Raum hat noch keine Pakete."
+
+msgid "You may not change the packs of this room."
+msgstr "Du darfst die Pakete dieses Raums nicht ändern."
+
+msgid "Take {pack} out of the room for everybody? Messages keep its pictures."
+msgstr "{pack} für alle aus dem Raum nehmen? Nachrichten behalten die Bilder."
+
+msgid "Take it out"
+msgstr "Herausnehmen"
+
+msgid "Change"
+msgstr "Ändern"
+
+msgid "Change {pack}"
+msgstr "{pack} ändern"
+
+msgid "Delete {pack}"
+msgstr "{pack} löschen"
+
+msgid "Back without saving"
+msgstr "Zurück, ohne zu speichern"
+
+msgid "Name of picture {number}"
+msgstr "Name von Bild {number}"
+
+msgid "{name} is used as {kind}"
+msgstr "{name} wird als {kind} genutzt"
+
+msgid "Use {name} as {kind}"
+msgstr "{name} als {kind} nutzen"
+
+msgid "Sticker"
+msgstr "Sticker"
+
+msgid "Remove {name}"
+msgstr "{name} entfernen"
+
+msgid "Somebody else changed this pack in the meantime. Go back and open it again."
+msgstr "Jemand anderes hat dieses Paket inzwischen geändert. Geh zurück und öffne es noch einmal."
+
+msgid "This pack is full. Take some pictures out, or start another pack."
+msgstr "Dieses Paket ist voll. Nimm Bilder heraus oder beginne ein weiteres Paket."
+
+msgid "Each picture needs a name of its own."
+msgstr "Jedes Bild braucht einen eigenen Namen."
+
+msgid "Not added: {files}. A picture is a PNG, JPEG, GIF or WebP file of up to 2 MiB, no larger than 2,048 by 2,048."
+msgstr "Nicht hinzugefügt: {files}. Ein Bild ist eine PNG-, JPEG-, GIF- oder WebP-Datei bis 2 MiB und höchstens 2.048 mal 2.048 groß."
+
+msgid "Changing the pack"
+msgstr "Das Ändern des Pakets"
+
+msgid "{n} picture"
+msgid_plural "{n} pictures"
+msgstr[0] "{n} Bild"
+msgstr[1] "{n} Bilder"
 
 msgid "Emoji and stickers"
 msgstr "Emojis und Sticker"

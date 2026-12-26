@@ -1022,6 +1022,8 @@ impl GuiHarness for Iced {
             | UserAction::SendSticker
             | UserAction::UsePack
             | UserAction::HidePack
+            | UserAction::OpenRoomPacks
+            | UserAction::ChangePack
             | UserAction::EditPicture
             | UserAction::PickMention
             | UserAction::Send

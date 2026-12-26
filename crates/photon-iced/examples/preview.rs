@@ -15,6 +15,7 @@
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
 //! `PREVIEW_STICKERS=1` opens the stickers of General's pack, and `=emoji` its custom emoji.
+//! `PREVIEW_PACKS=1` opens General's pack to change it, and `=list` the list of its packs.
 //! `PREVIEW_FORUM=1` makes General a forum, and lets this account change that.
 //! `PREVIEW_DELETE=1` asks before old messages of General are deleted.
 //! `PREVIEW_OFFLINE=1` loses the homeserver.
@@ -86,6 +87,7 @@ use photon_iced::groups::GroupsMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::accounts::AccountsMsg;
 use photon_iced::link_device::LinkMsg;
+use photon_iced::pack_editor::PackEditorMsg;
 use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::sessions::SessionsMsg;
 use photon_iced::moderation::ModerationMsg;
@@ -698,7 +700,9 @@ fn client() -> FakeClient {
         // An encrypted room's links get no previews.
         encrypted: std::env::var_os("PREVIEW_LINK").is_none(),
         powers: photon_client::RoomPowers {
-            edit_room: std::env::var_os("PREVIEW_DELETE").is_some() || forum,
+            edit_room: std::env::var_os("PREVIEW_DELETE").is_some()
+                || std::env::var_os("PREVIEW_PACKS").is_some()
+                || forum,
             moderate: groups,
             ..photon_client::RoomPowers::default()
         },
@@ -1162,6 +1166,19 @@ fn run() -> iced::Result {
                         let wait = tokio::time::sleep(Duration::from_secs(3));
                         Task::perform(wait, |()| Message::Composer(ComposerMsg::Emoji))
                             .chain(Task::done(page))
+                    },
+                ),
+            )
+            .chain(
+                std::env::var("PREVIEW_PACKS").map_or_else(
+                    |_| Task::none(),
+                    |which| {
+                        let send = |message| Task::done(Message::PackEditor(message));
+                        let open = send(PackEditorMsg::Open(RoomId::new("!general:example.org")));
+                        let edit = PackEditorMsg::Edit(Arc::from(""));
+                        let wait = tokio::time::sleep(Duration::from_secs(3));
+                        let edit = Task::perform(wait, move |()| Message::PackEditor(edit.clone()));
+                        if which == "list" { open } else { open.chain(edit) }
                     },
                 ),
             )

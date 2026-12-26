@@ -81,6 +81,7 @@ use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
+use crate::pack_editor::PackEditorArea;
 use crate::panels::PanelsArea;
 use crate::picture_edit::PictureEditArea;
 use crate::planned_calls::PlannedCallsArea;
@@ -171,6 +172,7 @@ pub struct IcedFrontend {
     pub(crate) notifications: NoticesArea,
     /// The room on screen, whose call presence and Join button the call area shows.
     pub(crate) open_room: Option<RoomId>,
+    pub(crate) pack_editor: PackEditorArea,
     pub(crate) panels: PanelsArea,
     /// The card of past calls.
     pub(crate) past_calls: PastCallsArea,
@@ -275,6 +277,7 @@ impl IcedFrontend {
             new_sessions: std::sync::Arc::default(),
             notifications: NoticesArea,
             open_room: None,
+            pack_editor: PackEditorArea::default(),
             panels: PanelsArea::default(),
             picture_edit: PictureEditArea::default(),
             planned_calls: PlannedCallsArea::default(),
@@ -624,6 +627,7 @@ impl IcedFrontend {
         let next = self.link_warning.card();
         let next = next.or_else(|| self.report.card());
         let next = next.or_else(|| self.planned_calls.card());
+        let next = next.or_else(|| self.pack_editor.card(self.emoji_source()));
         let next = next.or_else(|| self.polls.card());
         if let Some(card) = next.or_else(|| self.remind.card()) {
             return Some(card);
@@ -1414,6 +1418,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // A step on the profile card of someone in the room, then the question's yes.
         UserAction::ModeratePerson => control("moderation.confirm"),
         UserAction::ChangeGroup => control("groups.change"),
+        UserAction::OpenRoomPacks => control("pack_editor.open"),
+        UserAction::ChangePack => control("pack_editor.change"),
         // On someone's profile card, and on the card the privacy settings open.
         UserAction::IgnorePerson => control("profile.ignore"),
         UserAction::SetFriend => control("profile.friend"),

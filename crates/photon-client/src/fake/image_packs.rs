@@ -10,6 +10,7 @@ use crate::Media;
 use crate::OutgoingSticker;
 use crate::PackId;
 use crate::RawPack;
+use crate::RoomPacks;
 
 impl FakeClient {
     /// Put the pack `key`, whose content is `content`, in `room_id`.
@@ -55,6 +56,7 @@ impl FakeClient {
                 .map(|(id, content)| RawPack {
                     id: id.clone(),
                     content: content.clone(),
+                    old: false,
                 })
                 .collect::<Vec<_>>()
         };
@@ -108,5 +110,61 @@ impl FakeClient {
             state.used_packs.remove(&id);
         }
         Ok(())
+    }
+
+    /// The packs of `room_id`, which the account may change where it may edit the room.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::ImagePacks`]; [`FakeError::UnknownRoom`] for a
+    /// room that was not added.
+    pub async fn room_packs(&self, room_id: &str) -> Result<RoomPacks, FakeError> {
+        let packs = self.image_packs(&[room_id.to_owned()]).await?;
+        let state = self.state();
+        let room = state.rooms.iter().find(|room| room.room_id == room_id);
+        let room = room.ok_or_else(|| FakeError::UnknownRoom {
+            room_id: room_id.to_owned(),
+        })?;
+        Ok(RoomPacks {
+            packs,
+            may_change: room.powers.edit_room,
+        })
+    }
+
+    /// Make the pack `id` be `content`, or take it away, if it is `was` still.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::SetPack`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn set_pack(
+        &self,
+        id: PackId,
+        was: Option<String>,
+        content: Option<String>,
+    ) -> Result<bool, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetPack)?;
+        Self::signed_in(&state, Operation::SetPack)?;
+        if state.image_packs.get(&id) != was.as_ref() {
+            return Ok(false);
+        }
+        state
+            .image_packs
+            .insert(id, content.unwrap_or_else(|| "{}".to_owned()));
+        Ok(true)
+    }
+
+    /// Upload `bytes`, a picture for a pack, and return its address.
+    ///
+    /// # Errors
+    /// The failure scripted for [`Operation::SetPack`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn upload_emoji(&self, bytes: Vec<u8>) -> Result<String, FakeError> {
+        let mut state = self.state();
+        Self::check(&mut state, Operation::SetPack)?;
+        Self::signed_in(&state, Operation::SetPack)?;
+        let address = format!("mxc://fake.invalid/emoji-{}", state.uploads.len());
+        state.uploads.push(bytes.clone());
+        state.media.insert(address.clone(), bytes);
+        Ok(address)
     }
 }
