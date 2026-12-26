@@ -16,6 +16,10 @@ impl<C: PhotonCore> Shell<C> {
     /// the main window.
     #[must_use]
     pub fn view_of(&self, id: window::Id) -> Element<'_, Message> {
+        self.named_window(id, self.shown_in(id))
+    }
+
+    fn shown_in(&self, id: window::Id) -> Element<'_, Message> {
         if self.is_covered() {
             return self.view();
         }

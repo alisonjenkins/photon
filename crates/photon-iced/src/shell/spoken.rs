@@ -1,22 +1,32 @@
 //! Keeping the screen reader told of what the windows show, while one listens.
 
+use std::hash::DefaultHasher;
+use std::hash::Hash;
+use std::hash::Hasher;
 use std::sync::Arc;
 
+use iced::Element;
 use iced::Subscription;
 use iced::Task;
+use iced::advanced::Widget;
 use iced::advanced::widget::operate;
 use iced::window;
 use photon_api::PhotonCore;
+use photon_api::read_aloud::InFront;
 use photon_platform::screen_reader::Asked;
 use photon_platform::screen_reader::Screen;
 use photon_platform::screen_reader::ScreenReader;
+use photon_platform::screen_reader::WindowId;
 
 use super::Message;
 use super::Shell;
 use super::receipts;
+use crate::marked::Marked;
 use crate::spoken;
 use crate::spoken::ReaderAsks;
 use crate::spoken::SpokenMsg;
+use crate::spoken::WindowMark;
+use crate::thread_window::OwnWindow;
 
 /// The way to the screen reader, and what it was told.
 #[derive(Default)]
@@ -33,9 +43,9 @@ enum Told {
     #[default]
     Nothing,
     /// It has this.
-    Screen(Screen),
+    Screen(Vec<Screen>),
     /// The windows are being read, after it had this. `true` when they changed since.
-    Reading(Screen, bool),
+    Reading(Vec<Screen>, bool),
 }
 
 impl<C: PhotonCore> Shell<C> {
@@ -64,30 +74,36 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn spoken(&mut self, message: SpokenMsg) -> Task<Message> {
         match message {
             SpokenMsg::Read(screen) => self.screen_read(screen),
-            SpokenMsg::Window(_, focused) => {
+            SpokenMsg::Window(id, focused) => {
+                if self.gui.own_window_of(id) == Some(OwnWindow::Thread) {
+                    self.gui.thread_window.focused = focused;
+                }
                 if let Some(way) = &self.reader.way {
-                    way.window_focused(focused);
+                    way.window_focused(self.window_named(id), focused);
                 }
                 Task::none()
             }
         }
     }
 
-    fn screen_read(&mut self, screen: Screen) -> Task<Message> {
-        let Told::Reading(before, changed) = std::mem::take(&mut self.reader.told) else {
+    fn screen_read(&mut self, screens: Vec<Screen>) -> Task<Message> {
+        let (before, changed) = match std::mem::take(&mut self.reader.told) {
+            Told::Reading(before, changed) => (before, changed),
+            // The windows were read twice, as it asked for all of them again meanwhile.
+            Told::Screen(before) => (before, false),
             // It stopped listening meanwhile.
-            return Task::none();
+            Told::Nothing => return Task::none(),
         };
-        if screen != before
+        if screens != before
             && let Some(way) = &self.reader.way
         {
-            way.show(&screen);
+            way.show(&screens);
         }
         if changed {
-            self.reader.told = Told::Reading(screen, false);
+            self.reader.told = Told::Reading(screens, false);
             read()
         } else {
-            self.reader.told = Told::Screen(screen);
+            self.reader.told = Told::Screen(screens);
             Task::none()
         }
     }
@@ -98,11 +114,16 @@ impl<C: PhotonCore> Shell<C> {
             Asked::Started => {
                 tracing::info!("a screen reader listens");
                 if let Some(way) = &self.reader.way {
-                    way.window_focused(self.focused);
+                    way.window_focused(WindowId::MAIN, self.focused);
+                    for own in [&self.gui.room_window, &self.gui.thread_window] {
+                        if let Some(id) = own.id() {
+                            way.window_focused(self.window_named(id), own.focused);
+                        }
+                    }
                 }
-                self.reader.told = Told::Screen(Screen::default());
+                self.reader.told = Told::Screen(Vec::new());
                 // What came in before it listened is not new to it.
-                drop(self.core.newly_said());
+                drop(self.core.newly_said(None));
                 Task::none()
             }
             Asked::Stopped => {
@@ -122,13 +143,59 @@ impl<C: PhotonCore> Shell<C> {
         if matches!(self.reader.told, Told::Nothing) {
             return;
         }
-        let said = self.core.newly_said();
+        let front = self.in_front();
+        let said = self.core.newly_said(front.map(|(front, _)| front));
         if !said.is_empty()
-            && self.is_read()
+            && let Some((_, window)) = front
             && let Some(way) = &self.reader.way
         {
-            way.say(&said.join("\n"));
+            way.say(window, &said.join("\n"));
         }
+    }
+
+    /// The window that is being read, if it is one that shows messages.
+    fn in_front(&self) -> Option<(InFront, WindowId)> {
+        if self.gui.app_lock.is_locked() {
+            return None;
+        }
+        if self.focused {
+            return Some((InFront::Main, WindowId::MAIN));
+        }
+        let own = [
+            (InFront::Room, &self.gui.room_window),
+            (InFront::Thread, &self.gui.thread_window),
+        ];
+        own.into_iter()
+            .filter(|(_, window)| window.focused)
+            .find_map(|(front, window)| Some((front, self.window_named(window.id()?))))
+    }
+
+    /// What window `id` is to the screen reader.
+    fn window_named(&self, id: window::Id) -> WindowId {
+        let call = self.gui.call.windows().call() == Some(id);
+        if !call && self.gui.own_window_of(id).is_none() && self.gui.call.window_title(id).is_none() {
+            return WindowId::MAIN;
+        }
+        let mut hasher = DefaultHasher::new();
+        id.hash(&mut hasher);
+        WindowId(hasher.finish().max(1))
+    }
+
+    /// `view`, what window `id` shows, with the window's name for the screen reader.
+    pub(super) fn named_window<'a>(
+        &self,
+        id: window::Id,
+        view: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        let says = WindowMark {
+            window: self.window_named(id),
+            title: self.title(id),
+        };
+        Marked {
+            content: view,
+            says,
+        }
+        ._boxed()
     }
 
     /// Which window has the keyboard, for the screen reader.

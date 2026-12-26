@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::MutexGuard;
 use std::sync::PoisonError;
 
 use accesskit::Action;
@@ -28,6 +29,7 @@ use photon_platform::screen_reader::PartId;
 use photon_platform::screen_reader::Role;
 use photon_platform::screen_reader::Screen;
 use photon_platform::screen_reader::ScreenReader;
+use photon_platform::screen_reader::WindowId;
 
 /// The window that holds every part. No [`PartId`] is 0.
 const WINDOW: NodeId = NodeId(0);
@@ -38,20 +40,21 @@ const RUN: usize = 255;
 /// The way to the desktop's screen reader. `hear` gets what it asks, from another thread.
 #[must_use]
 pub fn connect(hear: HearReader) -> Arc<dyn ScreenReader> {
-    let adapter = Adapter::new(
-        Hearing(Arc::clone(&hear)),
-        Hearing(Arc::clone(&hear)),
-        Hearing(hear),
-    );
-    Arc::new(DesktopReader(Mutex::new(Way {
-        adapter,
-        screen: Screen::default(),
-        said: 0,
-    })))
+    // The main window's is there from the start: it is told when a screen reader runs.
+    let main = Way::new(Screen::default(), &hear);
+    Arc::new(DesktopReader {
+        ways: Mutex::new(vec![main]),
+        hear,
+    })
 }
 
-struct DesktopReader(Mutex<Way>);
+struct DesktopReader {
+    /// One for each window, the main one first.
+    ways: Mutex<Vec<Way>>,
+    hear: HearReader,
+}
 
+/// One window, as the desktop knows it.
 struct Way {
     adapter: Adapter,
     /// What was shown last: words to say are put in the window beside it.
@@ -61,6 +64,22 @@ struct Way {
 }
 
 impl Way {
+    /// A window that shows `screen` once the screen reader asked for it: that is an
+    /// [`Asked::Started`] too.
+    fn new(screen: Screen, hear: &HearReader) -> Self {
+        let hearing = || Hearing(Arc::clone(hear));
+        Self {
+            adapter: Adapter::new(hearing(), hearing(), hearing()),
+            screen,
+            said: 0,
+        }
+    }
+
+    fn show(&mut self, screen: Screen) {
+        self.adapter.update_if_active(|| tree(&screen, None));
+        self.screen = screen;
+    }
+
     fn say(&mut self, words: &str) {
         self.said = self.said.wrapping_add(1);
         let (screen, id) = (&self.screen, news(self.said));
@@ -69,24 +88,46 @@ impl Way {
     }
 }
 
+impl DesktopReader {
+    fn ways(&self) -> MutexGuard<'_, Vec<Way>> {
+        self.ways.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Does `act` with `window`, if it is open.
+    fn with(&self, window: WindowId, act: impl FnOnce(&mut Way)) {
+        if let Some(way) = self.ways().iter_mut().find(|way| way.screen.window == window) {
+            act(way);
+        }
+    }
+}
+
 impl ScreenReader for DesktopReader {
-    fn show(&self, screen: &Screen) {
-        let mut way = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        way.adapter.update_if_active(|| tree(screen, None));
-        way.screen = screen.clone();
+    fn show(&self, screens: &[Screen]) {
+        let mut ways = self.ways();
+        ways.retain_mut(|way| {
+            let window = way.screen.window;
+            let screen = screens.iter().find(|screen| screen.window == window);
+            if let Some(screen) = screen {
+                way.show(screen.clone());
+            } else if window == WindowId::MAIN {
+                // It is kept to hear when a screen reader comes, but shows nothing.
+                way.show(Screen::default());
+            }
+            screen.is_some() || window == WindowId::MAIN
+        });
+        for screen in screens {
+            if !ways.iter().any(|way| way.screen.window == screen.window) {
+                ways.push(Way::new(screen.clone(), &self.hear));
+            }
+        }
     }
 
-    fn say(&self, words: &str) {
-        let mut way = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        way.say(words);
+    fn say(&self, window: WindowId, words: &str) {
+        self.with(window, |way| way.say(words));
     }
 
-    fn window_focused(&self, focused: bool) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .adapter
-            .update_window_focus_state(focused);
+    fn window_focused(&self, window: WindowId, focused: bool) {
+        self.with(window, |way| way.adapter.update_window_focus_state(focused));
     }
 }
 
@@ -138,7 +179,7 @@ const fn news(nth: u64) -> NodeId {
 /// say, which are gone from it when the screen is shown next.
 fn tree(screen: &Screen, say: Option<(NodeId, &str)>) -> TreeUpdate {
     let mut window = Node::new(accesskit::Role::Window);
-    window.set_label("Photon");
+    window.set_label(screen.title.as_str());
     window.set_children(
         screen
             .parts
@@ -289,6 +330,7 @@ mod tests {
         let screen = Screen {
             parts: vec![part(7, Role::Words, "Hello"), part(3, Role::Button, "Reply")],
             focus: Some(PartId(3)),
+            ..Screen::default()
         };
 
         let update = tree(&screen, None);
@@ -305,6 +347,7 @@ mod tests {
         let screen = Screen {
             parts: vec![part(7, Role::Words, "Hello")],
             focus: None,
+            ..Screen::default()
         };
 
         let update = tree(&screen, Some((news(1), "Bob: yes")));
@@ -322,6 +365,7 @@ mod tests {
         let screen = Screen {
             parts: vec![part(7, Role::Words, "Hello")],
             focus: Some(PartId(3)),
+            ..Screen::default()
         };
         assert_eq!(tree(&screen, None).focus, WINDOW);
     }

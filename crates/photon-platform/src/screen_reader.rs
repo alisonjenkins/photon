@@ -3,11 +3,20 @@
 //! A person who does not see the window hears it through a screen reader, such as Orca. It
 //! reads a [`Screen`]: the words, buttons and fields on show, in reading order. It can also
 //! move the keyboard focus and press a button. Nothing is read from the windows while no
-//! screen reader runs: [`Asked::Started`] says when to begin.
+//! screen reader runs: [`Asked::Started`] says when to begin. Each window is a [`Screen`].
 
 use std::sync::Arc;
 
-/// Names one part of a [`Screen`]. It stays the same for as long as the part is on show.
+/// Names one of Photon's windows, for as long as it is open.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct WindowId(pub u64);
+
+impl WindowId {
+    /// The main window, which can be closed and come back.
+    pub const MAIN: Self = Self(0);
+}
+
+/// Names one part of a [`Screen`], and no other part in any window. It stays the same for as long as the part is on show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PartId(pub u64);
 
@@ -52,18 +61,22 @@ pub struct Part {
     pub place: Place,
 }
 
-/// What the windows show, in reading order.
+/// What one window shows, in reading order.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Screen {
+    pub window: WindowId,
+    /// What the window is called.
+    pub title: String,
     pub parts: Vec<Part>,
-    /// The part that holds the keyboard focus.
+    /// The part that holds the keyboard focus while the window has it.
     pub focus: Option<PartId>,
 }
 
 /// What comes from the screen reader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Asked {
-    /// A screen reader listens now: show it the screen, and every change of it.
+    /// A screen reader listens now, or to one more window: show it all the windows, and every
+    /// change of them.
     Started,
     /// No screen reader listens any more.
     Stopped,
@@ -78,12 +91,13 @@ pub type HearReader = Arc<dyn Fn(Asked) + Send + Sync>;
 
 /// The way to the desktop's screen reader.
 pub trait ScreenReader: Send + Sync {
-    /// Show it `screen`, in place of what it had. It works out what changed.
-    fn show(&self, screen: &Screen);
+    /// Show it these windows, in place of what it had. It works out what changed.
+    fn show(&self, screens: &[Screen]);
 
-    /// Have it say `words` when it has said what it is at. They are not on the screen.
-    fn say(&self, words: &str);
+    /// Have it say `words` in `window` when it has said what it is at. They are not on the
+    /// screen.
+    fn say(&self, window: WindowId, words: &str);
 
-    /// Whether one of Photon's windows has the keyboard. Only then is the focus read out.
-    fn window_focused(&self, focused: bool);
+    /// Whether `window` has the keyboard. Only then is its focus read out.
+    fn window_focused(&self, window: WindowId, focused: bool);
 }

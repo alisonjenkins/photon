@@ -73,6 +73,7 @@ pub mod link_device;
 pub mod link_warning;
 pub mod long_message;
 pub mod look;
+pub mod marked;
 pub mod media;
 pub mod muted;
 #[cfg(all(feature = "bin", not(target_arch = "wasm32")))]

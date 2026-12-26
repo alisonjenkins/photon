@@ -8,9 +8,11 @@ use std::sync::{Arc, Mutex};
 
 use photon_api::app_lock::{AppLockApi, PinChange, PinEntry};
 use photon_api::{EventId, RoomId};
-use photon_api::read_aloud::{ReadAloudApi, ReadAloudFailure};
+use photon_api::read_aloud::{InFront, ReadAloudApi, ReadAloudFailure};
+use photon_api::room_window::RoomWindowApi;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::{Password, Session, SessionApi, SignedIn};
+use photon_api::thread_window::ThreadWindowApi;
 use photon_api::timeline::TimelineApi;
 use photon_client::{ItemBody, TimelineItem};
 use photon_core::FakeCore;
@@ -156,32 +158,90 @@ fn arrive(core: &FakeCore, items: impl IntoIterator<Item = TimelineItem>) {
 #[test]
 fn what_others_say_is_new_once() {
     let (core, _voice, _session) = in_general();
-    assert_eq!(core.newly_said(), [""; 0], "the room was just opened");
+    assert_eq!(core.newly_said(Some(InFront::Main)), [""; 0], "the room was just opened");
 
     arrive(&core, [message_from_other("four", "on my way"), message_from_other("five", "two minutes")]);
 
-    assert_eq!(core.newly_said(), ["Bob: on my way", "Bob: two minutes"]);
-    assert_eq!(core.newly_said(), [""; 0]);
+    assert_eq!(core.newly_said(Some(InFront::Main)), ["Bob: on my way", "Bob: two minutes"]);
+    assert_eq!(core.newly_said(Some(InFront::Main)), [""; 0]);
 }
 
 #[test]
 fn own_messages_are_not_new() {
     let (core, _voice, session) = in_general();
-    let _ = core.newly_said();
+    let _ = core.newly_said(Some(InFront::Main));
     let mut own = message_from_other("four", "coming");
     if let ItemBody::Event(event) = &mut own.body {
         let user = core.session().snapshot().user.clone().expect("signed in").user_id;
         event.sender.user_id = user.to_string();
     }
     arrive(&core, [own, message_from_other("five", "good")]);
-    assert_eq!(core.newly_said(), ["Bob: good"]);
+    assert_eq!(core.newly_said(Some(InFront::Main)), ["Bob: good"]);
     drop(session);
 }
 
 #[test]
 fn many_new_messages_are_only_counted() {
     let (core, _voice, _session) = in_general();
-    let _ = core.newly_said();
+    let _ = core.newly_said(Some(InFront::Main));
     arrive(&core, (0..4).map(|n| message_from_other(&format!("more{n}"), "so much")));
-    assert_eq!(core.newly_said(), ["4 new messages"]);
+    assert_eq!(core.newly_said(Some(InFront::Main)), ["4 new messages"]);
+}
+
+#[test]
+fn what_comes_in_behind_is_not_said_later() {
+    let (core, _voice, _session) = in_general();
+    let _ = core.newly_said(None);
+    arrive(&core, [message_from_other("four", "on my way")]);
+    assert_eq!(core.newly_said(Some(InFront::Room)), [""; 0], "it is not in that window");
+    assert_eq!(core.newly_said(Some(InFront::Main)), [""; 0]);
+}
+
+/// "lunch?" of [`in_general`] has its thread open, with nobody's reply in it yet.
+fn in_its_thread(core: &FakeCore, session: &Session<SignedIn>) {
+    block_on(core.open_thread(session, &EventId::new("$one"))).expect("the thread opens");
+    core.pump();
+}
+
+fn reply(core: &FakeCore, id: &str, body: &str) {
+    core.port().deliver_reply(GENERAL, "$one", message_from_other(id, body));
+    core.pump();
+}
+
+#[test]
+fn a_reply_in_the_open_thread_is_new_and_not_what_the_room_behind_it_says() {
+    let (core, _voice, session) = in_general();
+    in_its_thread(&core, &session);
+    assert_eq!(core.newly_said(Some(InFront::Main)), [""; 0], "the thread was just opened");
+
+    arrive(&core, [message_from_other("four", "elsewhere")]);
+    reply(&core, "r1", "noon is fine");
+
+    assert_eq!(core.newly_said(Some(InFront::Main)), ["Bob: noon is fine"]);
+    core.close_thread();
+    core.pump();
+    assert_eq!(core.newly_said(Some(InFront::Main)), [""; 0]);
+}
+
+#[test]
+fn a_thread_in_its_own_window_is_said_there() {
+    let (core, _voice, session) = in_general();
+    in_its_thread(&core, &session);
+    assert!(core.keep_thread());
+    let _ = core.newly_said(None);
+
+    reply(&core, "r1", "noon is fine");
+
+    assert_eq!(core.newly_said(Some(InFront::Thread)), ["Bob: noon is fine"]);
+}
+
+#[test]
+fn a_room_in_its_own_window_is_said_there() {
+    let (core, _voice, _session) = in_general();
+    assert!(core.keep_open_room());
+    let _ = core.newly_said(None);
+
+    arrive(&core, [message_from_other("four", "on my way")]);
+
+    assert_eq!(core.newly_said(Some(InFront::Room)), ["Bob: on my way"]);
 }

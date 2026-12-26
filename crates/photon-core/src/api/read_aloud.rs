@@ -4,11 +4,13 @@ use std::sync::Arc;
 
 use photon_api::EventId;
 use photon_api::Observable;
+use photon_api::read_aloud::InFront;
 use photon_api::read_aloud::ReadAloudApi;
 use photon_api::read_aloud::ReadAloudVm;
 use photon_platform::speech::Speech;
 
 use crate::Core;
+use crate::newly_said::OnShow;
 
 impl<P> Core<P> {
     /// Offer to read messages aloud with `speech`.
@@ -32,10 +34,16 @@ impl<P> ReadAloudApi for Core<P> {
         self.read_aloud.read(event.clone(), &row);
     }
 
-    fn newly_said(&self) -> Vec<String> {
+    fn newly_said(&self, front: Option<InFront>) -> Vec<String> {
         let session = self.session.vm().snapshot();
         let me = session.user.as_ref().map(|user| &user.user_id);
-        self.newly_said.take(&self.timeline.vm().snapshot(), me)
+        let now = OnShow {
+            room: &self.timeline.vm().snapshot(),
+            thread: &self.thread.vm().snapshot(),
+            own_room: &self.kept_room.vm().snapshot(),
+            own_thread: &self.kept_thread.vm().snapshot(),
+        };
+        self.newly_said.take(front, &now, me)
     }
 
     fn stop_reading(&self) {

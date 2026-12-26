@@ -126,7 +126,7 @@ impl Keyboard {
     }
 
     /// What a screen reader is told of `view`.
-    pub fn read<M>(&mut self, view: Element<'_, M, Theme, Renderer>) -> Screen {
+    pub fn read<M>(&mut self, view: Element<'_, M, Theme, Renderer>) -> Vec<Screen> {
         let mut ui = UserInterface::build(
             view,
             Size::new(1024.0, 768.0),
@@ -134,10 +134,10 @@ impl Keyboard {
             &mut self.renderer,
         );
         let mut read = spoken::read();
-        ui.operate(&self.renderer, &mut black_box::<Screen, ()>(&mut read));
+        ui.operate(&self.renderer, &mut black_box::<Vec<Screen>, ()>(&mut read));
         match read.finish() {
-            Outcome::Some(screen) => screen,
-            Outcome::None | Outcome::Chain(_) => Screen::default(),
+            Outcome::Some(screens) => screens,
+            Outcome::None | Outcome::Chain(_) => Vec::new(),
         }
     }
 
