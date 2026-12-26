@@ -167,7 +167,6 @@ fn named(blocks: &[Block], hides: &impl Fn(&Emoticon) -> bool) -> Arc<[Block]> {
                 .iter()
                 .map(|row| row.iter().map(|cell| runs(cell)).collect())
                 .collect(),
-            ..table.clone()
         }),
         Block::Code(_) | Block::Rule => block.clone(),
     };
