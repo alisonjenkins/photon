@@ -1,4 +1,5 @@
-//! Searching messages, over the index `photon-client` keeps in the store's directory.
+//! Searching messages, over the index `photon-client` keeps in the store's directory, or in a
+//! browser over the messages it keeps.
 
 #![allow(
     clippy::wildcard_imports,
@@ -8,10 +9,31 @@
 use super::*;
 use crate::client_port::SearchPort;
 
-/// The browser's store has no room for the index yet, so it says that searching is not
-/// available there.
+/// A browser has no index, so a search reads the messages it keeps. There is no index to fill,
+/// measure or clear either.
 #[cfg(target_arch = "wasm32")]
-impl SearchPort for RealPort {}
+impl SearchPort for RealPort {
+    fn search_messages(
+        &self,
+        query: photon_client::SearchQuery,
+        skip: usize,
+    ) -> BoxFuture<'static, Result<photon_client::SearchPage, ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            photon_client::search_kept(&signed_in, &query, skip)
+                .await
+                .map_err(|error| failed("Searching messages", &error))
+        })
+    }
+}
+
+fn failed(operation: &'static str, error: &(dyn std::error::Error + 'static)) -> ClientPortError {
+    ClientPortError::Failed {
+        operation,
+        source: cause(error),
+    }
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
@@ -101,16 +123,6 @@ mod native {
                     .await
                     .map_err(|error| failed("Clearing the search index", &error))
             })
-        }
-    }
-
-    fn failed(
-        operation: &'static str,
-        error: &(dyn std::error::Error + 'static),
-    ) -> ClientPortError {
-        ClientPortError::Failed {
-            operation,
-            source: cause(error),
         }
     }
 }
