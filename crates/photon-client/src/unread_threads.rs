@@ -31,10 +31,10 @@ use matrix_sdk::ruma::OwnedRoomId;
 use matrix_sdk::ruma::RoomId;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType as SendReceiptType;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
+use matrix_sdk::ruma::events::SyncEphemeralRoomEvent;
 use matrix_sdk::ruma::events::receipt::ReceiptEventContent;
 use matrix_sdk::ruma::events::receipt::ReceiptThread;
 use matrix_sdk::ruma::events::receipt::ReceiptType;
-use matrix_sdk::ruma::events::SyncEphemeralRoomEvent;
 use matrix_sdk::ruma::serde::Raw;
 use photon_platform::ui_wake;
 use serde::Deserialize;
@@ -73,21 +73,37 @@ struct State {
 }
 
 impl State {
-    fn mark(&mut self, room: OwnedRoomId, root: OwnedEventId, reply: Reply) {
-        let threads = self.marks.entry(room).or_default();
-        self.changed |= !threads.contains_key(&root);
-        threads.insert(root, reply);
+    /// The unread threads, when they changed since the last call.
+    fn told(&mut self) -> Option<UnreadThreads> {
+        std::mem::take(&mut self.changed).then(|| {
+            let told = self.marks.iter().map(|(room, threads)| {
+                let threads = threads.keys().map(ToString::to_string).collect();
+                (room.to_string(), threads)
+            });
+            told.collect()
+        })
     }
 
-    /// Take the mark off the thread of `root`, if `read` says that its newest reply was read.
-    fn clear(&mut self, room: &RoomId, root: &EventId, read: impl FnOnce(&Reply) -> bool) -> bool {
+    fn mark(&mut self, room: OwnedRoomId, thread: OwnedEventId, reply: Reply) {
+        let threads = self.marks.entry(room).or_default();
+        self.changed |= !threads.contains_key(&thread);
+        threads.insert(thread, reply);
+    }
+
+    /// Take the mark off the thread `thread`, if `read` says that its newest reply was read.
+    fn clear(
+        &mut self,
+        room: &RoomId,
+        thread: &EventId,
+        read: impl FnOnce(&Reply) -> bool,
+    ) -> bool {
         let Some(threads) = self.marks.get_mut(room) else {
             return false;
         };
-        if !threads.get(root).is_some_and(read) {
+        if !threads.get(thread).is_some_and(read) {
             return false;
         }
-        threads.remove(root);
+        threads.remove(thread);
         if threads.is_empty() {
             self.marks.remove(room);
         }
@@ -100,14 +116,14 @@ impl State {
 enum Heard {
     Reply {
         room: Room,
-        root: OwnedEventId,
+        thread: OwnedEventId,
         reply: Reply,
         own: bool,
     },
     /// This account read a thread up to an event, at a time.
     Read {
         room: OwnedRoomId,
-        root: OwnedEventId,
+        thread: OwnedEventId,
         event: OwnedEventId,
         at: Option<MilliSecondsSinceUnixEpoch>,
     },
@@ -139,15 +155,16 @@ impl UnreadThreadsWatch {
     #[must_use]
     pub fn start(client: &Client) -> Self {
         let state = Arc::new(Mutex::new(State::default()));
-        let (heard, hears) = unbounded();
+        let (heard, inbox) = unbounded();
         let replies = heard.clone();
-        let replies = client.add_event_handler(move |raw: Raw<AnySyncTimelineEvent>, room: Room| {
-            // Sync waits for its handlers, so what takes long is left to the task.
-            if let Some(reply) = reply_in(&raw, room) {
-                let _ = replies.unbounded_send(reply);
-            }
-            std::future::ready(())
-        });
+        let replies =
+            client.add_event_handler(move |raw: Raw<AnySyncTimelineEvent>, room: Room| {
+                // Sync waits for its handlers, so what takes long is left to the task.
+                if let Some(reply) = reply_in(&raw, room) {
+                    let _ = replies.unbounded_send(reply);
+                }
+                std::future::ready(())
+            });
         let reads = heard.clone();
         let reads = client.add_event_handler(
             move |event: SyncEphemeralRoomEvent<ReceiptEventContent>, room: Room| {
@@ -162,7 +179,7 @@ impl UnreadThreadsWatch {
                 client.event_handler_drop_guard(replies),
                 client.event_handler_drop_guard(reads),
             ],
-            _task: spawn_guarded(follow(client.clone(), Arc::clone(&state), hears)),
+            _task: spawn_guarded(follow(client.clone(), Arc::clone(&state), inbox)),
             client: client.clone(),
             state,
             heard,
@@ -172,30 +189,26 @@ impl UnreadThreadsWatch {
     /// The unread threads, when they changed since the last call. Never blocks.
     #[must_use]
     pub fn try_next(&self) -> Option<UnreadThreads> {
-        let mut state = lock(&self.state);
-        if !std::mem::take(&mut state.changed) {
-            return None;
-        }
-        let told = state.marks.iter().map(|(room, threads)| {
-            let roots = threads.keys().map(ToString::to_string).collect();
-            (room.to_string(), roots)
-        });
-        Some(told.collect())
+        lock(&self.state).told()
     }
 
-    /// The thread of `root` in `room_id` was opened here: its mark goes without waiting for the
+    /// The thread `thread` in `room_id` was opened here: its mark goes without waiting for the
     /// homeserver to say so.
-    pub fn opened(&self, room_id: &str, root: &str) {
-        let (Ok(room), Ok(root)) = (RoomId::parse(room_id), EventId::parse(root)) else {
+    pub fn opened(&self, room_id: &str, thread: &str) {
+        let (Ok(room), Ok(thread)) = (RoomId::parse(room_id), EventId::parse(thread)) else {
             return;
         };
-        if lock(&self.state).clear(&room, &root, |_| true) {
+        if lock(&self.state).clear(&room, &thread, |_| true) {
             let _ = self.heard.unbounded_send(Heard::Keep);
         }
     }
 
     /// Mark every thread of `room_id` read, up to its newest reply. The receipts are `private`
     /// when nobody is to see them.
+    ///
+    /// # Errors
+    ///
+    /// When a receipt does not go out; those before it did.
     pub fn read_all(
         &self,
         room_id: &str,
@@ -216,13 +229,13 @@ impl UnreadThreadsWatch {
             let Some(room) = room else {
                 return Ok(());
             };
-            for (root, reply) in read.unwrap_or_default() {
+            for (thread, reply) in read.unwrap_or_default() {
                 let kind = if private {
                     SendReceiptType::ReadPrivate
                 } else {
                     SendReceiptType::Read
                 };
-                room.send_single_receipt(kind, ReceiptThread::Thread(root), reply.event_id)
+                room.send_single_receipt(kind, ReceiptThread::Thread(thread), reply.event_id)
                     .await?;
             }
             Ok(())
@@ -234,7 +247,7 @@ impl UnreadThreadsWatch {
 /// cannot be decrypted counts too: the relation is never encrypted.
 fn reply_in(raw: &Raw<AnySyncTimelineEvent>, room: Room) -> Option<Heard> {
     #[derive(Deserialize)]
-    struct Event {
+    struct Message {
         #[serde(rename = "type")]
         kind: String,
         event_id: OwnedEventId,
@@ -252,12 +265,12 @@ fn reply_in(raw: &Raw<AnySyncTimelineEvent>, room: Room) -> Option<Heard> {
         rel_type: String,
         event_id: OwnedEventId,
     }
-    let event = raw.deserialize_as_unchecked::<Event>().ok()?;
+    let event = raw.deserialize_as_unchecked::<Message>().ok()?;
     let Relation { rel_type, event_id } = event.content.relation;
     (rel_type == "m.thread" && MESSAGE_TYPES.contains(&event.kind.as_str())).then(|| Heard::Reply {
         own: event.sender == room.own_user_id().as_str(),
         room,
-        root: event_id,
+        thread: event_id,
         reply: Reply {
             event_id: event.event_id,
             sent: event.origin_server_ts,
@@ -270,13 +283,15 @@ fn reads_in(receipts: &ReceiptEventContent, room: &Room) -> Vec<Heard> {
     let mut reads = Vec::new();
     for (event, kinds) in &receipts.0 {
         for kind in [ReceiptType::Read, ReceiptType::ReadPrivate] {
-            let own = kinds.get(&kind).and_then(|users| users.get(room.own_user_id()));
+            let own = kinds
+                .get(&kind)
+                .and_then(|users| users.get(room.own_user_id()));
             if let Some(receipt) = own
-                && let ReceiptThread::Thread(root) = &receipt.thread
+                && let ReceiptThread::Thread(thread) = &receipt.thread
             {
                 reads.push(Heard::Read {
                     room: room.room_id().to_owned(),
-                    root: root.clone(),
+                    thread: thread.clone(),
                     event: event.clone(),
                     at: receipt.ts,
                 });
@@ -293,38 +308,41 @@ fn reads_in(receipts: &ReceiptEventContent, room: &Room) -> Vec<Heard> {
         reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
     )
 )]
-async fn follow(client: Client, state: Arc<Mutex<State>>, mut hears: UnboundedReceiver<Heard>) {
+async fn follow(client: Client, state: Arc<Mutex<State>>, mut inbox: UnboundedReceiver<Heard>) {
     bring_back(&client, &state).await;
     // Whether this account took part in a thread.
     let mut known = HashMap::new();
-    while let Some(heard) = hears.next().await {
+    while let Some(heard) = inbox.next().await {
         let changed = match heard {
             Heard::Keep => true,
             Heard::Read {
                 room,
-                root,
+                thread,
                 event,
                 at,
-            } => lock(&state).clear(&room, &root, |reply| {
+            } => lock(&state).clear(&room, &thread, |reply| {
                 reply.event_id == event || at.is_some_and(|at| at >= reply.sent)
             }),
             Heard::Reply {
                 room,
-                root,
+                thread,
                 own: true,
                 ..
             } => {
-                let read = lock(&state).clear(room.room_id(), &root, |_| true);
-                remember(&mut known, root, true);
+                let read = lock(&state).clear(room.room_id(), &thread, |_| true);
+                remember(&mut known, thread, true);
                 read
             }
             Heard::Reply {
-                room, root, reply, ..
+                room,
+                thread,
+                reply,
+                ..
             } => {
-                let news = is_mine(&room, &root, &mut known).await
-                    && is_unread(&room, &root, &reply).await;
+                let news = is_mine(&room, &thread, &mut known).await
+                    && is_unread(&room, &thread, &reply).await;
                 if news {
-                    lock(&state).mark(room.room_id().to_owned(), root, reply);
+                    lock(&state).mark(room.room_id().to_owned(), thread, reply);
                 }
                 news
             }
@@ -337,14 +355,14 @@ async fn follow(client: Client, state: Arc<Mutex<State>>, mut hears: UnboundedRe
     }
 }
 
-fn remember(known: &mut HashMap<OwnedEventId, bool>, root: OwnedEventId, mine: bool) {
+fn remember(known: &mut HashMap<OwnedEventId, bool>, thread: OwnedEventId, mine: bool) {
     if known.len() >= MOST_KNOWN {
         known.clear();
     }
-    known.insert(root, mine);
+    known.insert(thread, mine);
 }
 
-/// Whether this account started the thread of `root` or answered in it. The homeserver is asked
+/// Whether this account started the thread `thread` or answered in it. The homeserver is asked
 /// once: later answers of its own are heard.
 #[cfg_attr(
     target_arch = "wasm32",
@@ -355,17 +373,17 @@ fn remember(known: &mut HashMap<OwnedEventId, bool>, root: OwnedEventId, mine: b
 )]
 async fn is_mine(
     room: &Room,
-    root: &OwnedEventId,
+    thread: &OwnedEventId,
     known: &mut HashMap<OwnedEventId, bool>,
 ) -> bool {
-    if let Some(mine) = known.get(root) {
+    if let Some(mine) = known.get(thread) {
         return *mine;
     }
-    match room.event(root, None).await {
+    match room.event(thread, None).await {
         Ok(first) => {
             let started = first.sender().is_some_and(|by| by == room.own_user_id());
             let mine = started || took_part(&first);
-            remember(known, root.clone(), mine);
+            remember(known, thread.clone(), mine);
             mine
         }
         Err(error) => {
@@ -385,13 +403,13 @@ async fn is_mine(
         reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
     )
 )]
-async fn is_unread(room: &Room, root: &EventId, reply: &Reply) -> bool {
+async fn is_unread(room: &Room, thread: &EventId, reply: &Reply) -> bool {
     let newest = Newest {
         own: false,
         id: Some(reply.event_id.to_string()),
         at: Some(reply.sent),
     };
-    newest.is_unread(&last_read(room, root).await)
+    newest.is_unread(&last_read(room, thread).await)
 }
 
 /// The marks kept by the start before, of the rooms this account is still in.

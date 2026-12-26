@@ -149,16 +149,11 @@ impl ThreadsPort for RealPort {
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
-            let sender = {
-                let live = inner.live();
-                let live = live.as_ref().ok_or(ClientPortError::NotSignedIn)?;
-                live.unread_threads.opened(&room_id, &root);
-                [&live.thread, &live.kept_thread]
-                    .into_iter()
-                    .flatten()
-                    .find(|open| open.room_id == room_id && open.root == root)
-                    .map(|open| open.sender.clone())
-            };
+            let sender = inner
+                .live()
+                .as_ref()
+                .ok_or(ClientPortError::NotSignedIn)?
+                .read_thread(&room_id, &root);
             let Some(sender) = sender else {
                 // Closed since: it is read when it is opened again.
                 return Ok(());

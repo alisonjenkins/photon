@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use matrix_sdk::Client;
+use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk::ruma::RoomId;
 use matrix_sdk::ruma::event_id;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
@@ -13,7 +14,6 @@ use matrix_sdk::ruma::events::receipt::ReceiptType;
 use matrix_sdk::ruma::room_id;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
-use matrix_sdk::deserialized_responses::TimelineEvent;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use photon_client::UnreadThreadsWatch;
@@ -32,17 +32,14 @@ fn raw(event: &Value) -> Raw<AnySyncTimelineEvent> {
 
 /// A message of `sender`, sent at `at`: in the thread of `root`, or else in the room.
 fn message(id: &str, sender: &str, root: Option<&str>, at: u64) -> Raw<AnySyncTimelineEvent> {
-    let mut event = json!({
+    let relation = root.map(|root| json!({"rel_type": "m.thread", "event_id": root}));
+    raw(&json!({
         "type": "m.room.message",
         "sender": sender,
         "event_id": id,
         "origin_server_ts": at,
-        "content": {"msgtype": "m.text", "body": "hello"},
-    });
-    if let Some(root) = root {
-        event["content"]["m.relates_to"] = json!({"rel_type": "m.thread", "event_id": root});
-    }
-    raw(&event)
+        "content": {"msgtype": "m.text", "body": "hello", "m.relates_to": relation},
+    }))
 }
 
 struct Listening {
@@ -138,8 +135,8 @@ fn thread() -> ReceiptThread {
     ReceiptThread::Thread(event_id!("$root").to_owned())
 }
 
-fn unread() -> Option<Vec<String>> {
-    Some(vec!["$root".to_owned()])
+fn unread() -> Vec<String> {
+    vec!["$root".to_owned()]
 }
 
 #[tokio::test]
@@ -148,7 +145,7 @@ async fn a_reply_in_a_thread_of_this_account_marks_it() {
     listening.has_root(&listening.me(), false, 1).await;
 
     listening.hear_reply("$r1", 100).await;
-    assert_eq!(listening.told().await, unread());
+    assert_eq!(listening.told().await, Some(unread()));
 
     // The next one changes nothing, and the homeserver is not asked again.
     listening.hear_reply("$r2", 200).await;
@@ -160,7 +157,7 @@ async fn a_thread_this_account_answered_in_counts_and_others_do_not() {
     let listening = Listening::start().await;
     listening.has_root(ANA, true, 1).await;
     listening.hear_reply("$r1", 100).await;
-    assert_eq!(listening.told().await, unread());
+    assert_eq!(listening.told().await, Some(unread()));
 
     let listening = Listening::start().await;
     listening.has_root(ANA, false, 1).await;
@@ -172,7 +169,7 @@ async fn a_thread_this_account_answered_in_counts_and_others_do_not() {
     let own = message("$own", &listening.me(), Some("$root"), 200);
     listening.hear(vec![own]).await;
     listening.hear_reply("$r2", 300).await;
-    assert_eq!(listening.told().await, unread());
+    assert_eq!(listening.told().await, Some(unread()));
 }
 
 #[tokio::test]
@@ -180,7 +177,7 @@ async fn reading_the_thread_elsewhere_or_answering_clears_it() {
     let listening = Listening::start().await;
     listening.has_root(ANA, true, 1).await;
     listening.hear_reply("$r1", 100).await;
-    assert_eq!(listening.told().await, unread());
+    assert_eq!(listening.told().await, Some(unread()));
 
     listening.read(ReceiptThread::Unthreaded, 150).await;
     assert_eq!(listening.told().await, None, "only the room was read");
@@ -188,7 +185,7 @@ async fn reading_the_thread_elsewhere_or_answering_clears_it() {
     assert_eq!(listening.told().await, Some(vec![]));
 
     listening.hear_reply("$r2", 200).await;
-    assert_eq!(listening.told().await, unread());
+    assert_eq!(listening.told().await, Some(unread()));
     let own = message("$own", &listening.me(), Some("$root"), 300);
     listening.hear(vec![own]).await;
     assert_eq!(listening.told().await, Some(vec![]));
@@ -208,12 +205,12 @@ async fn opening_it_here_clears_it_and_a_new_start_brings_back_the_rest() {
     let mut listening = Listening::start().await;
     listening.has_root(ANA, true, 1).await;
     listening.hear_reply("$r1", 100).await;
-    assert_eq!(listening.told().await, unread());
+    assert_eq!(listening.told().await, Some(unread()));
 
     // The marks are written after they are told.
     tokio::time::sleep(Duration::from_millis(100)).await;
     listening.watch = UnreadThreadsWatch::start(&listening.client);
-    assert_eq!(listening.told().await, unread());
+    assert_eq!(listening.told().await, Some(unread()));
 
     listening.watch.opened(talk().as_str(), "$root");
     assert_eq!(listening.told().await, Some(vec![]));
@@ -227,10 +224,12 @@ async fn marking_a_room_read_sends_a_receipt_for_each_thread() {
     let listening = Listening::start().await;
     listening.has_root(ANA, true, 1).await;
     listening.hear_reply("$r1", 100).await;
-    assert_eq!(listening.told().await, unread());
+    assert_eq!(listening.told().await, Some(unread()));
     listening
         .server
-        .mock_send_receipt(matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType::ReadPrivate)
+        .mock_send_receipt(
+            matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType::ReadPrivate,
+        )
         .match_thread(thread())
         .match_event_id(event_id!("$r1"))
         .ok()
@@ -238,7 +237,11 @@ async fn marking_a_room_read_sends_a_receipt_for_each_thread() {
         .mount()
         .await;
 
-    listening.watch.read_all(talk().as_str(), true).await.expect("sent");
+    listening
+        .watch
+        .read_all(talk().as_str(), true)
+        .await
+        .expect("sent");
 
     assert_eq!(listening.told().await, Some(vec![]));
 }

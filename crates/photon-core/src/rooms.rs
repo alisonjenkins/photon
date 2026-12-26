@@ -149,6 +149,7 @@ impl RoomsShared {
             state.unread_threads = threads;
             self.publish_rooms(&mut state);
         }
+        drop(state);
     }
 
     /// The rooms the account is in that a message can link to, and their names: no direct

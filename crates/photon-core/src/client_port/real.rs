@@ -185,6 +185,17 @@ impl Live {
         thread.into_iter().chain(room).cloned().collect()
     }
 
+    /// The thread at `root` in `room_id` is being read: its mark goes, and this says what sends
+    /// its receipt. `None` when the thread is closed.
+    fn read_thread(&self, room_id: &str, root: &str) -> Option<TimelineSender> {
+        self.unread_threads.opened(room_id, root);
+        [&self.thread, &self.kept_thread]
+            .into_iter()
+            .flatten()
+            .find(|open| open.room_id == room_id && open.root == root)
+            .map(|open| open.sender.clone())
+    }
+
     /// Whether a timeline of `room_id`, or of one of its threads, hears of what is new there.
     fn follows(&self, room_id: &str) -> bool {
         let mut threads = [&self.thread, &self.kept_thread].into_iter().flatten();
