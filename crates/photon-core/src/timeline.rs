@@ -41,6 +41,7 @@ use crate::client_port::{
     ClientPortError, MessagesPort, OutgoingFile, OutgoingText, ReceiptsPort, ThreadsPort,
     TimelineUpdate, TypingPort, TypingUpdate,
 };
+use crate::hidden_emoji;
 use crate::hidden_words::Covers;
 use crate::hidden_words::HiddenWords;
 use crate::present::HiddenNotices;
@@ -266,6 +267,14 @@ impl TimelineShared {
         }
     }
 
+    /// Show names for the emoji `covers` says from now on, among the rows shown already too.
+    pub fn cover_emoji(&self, covers: &hidden_emoji::Covers) {
+        let mut state = self.lock();
+        if state.covers.cover_emoji(covers) {
+            self.publish(&mut state);
+        }
+    }
+
     /// Show the message `event`.
     pub fn uncover(&self, event: &EventId) {
         let mut state = self.lock();
@@ -280,7 +289,7 @@ impl TimelineShared {
         state.rows.hide(state.hidden);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
         state.names.tell(&mut rows);
-        state.covers.cover(&mut rows);
+        state.covers.cover(&mut rows, &state.items);
         crate::call_story::tell(&mut rows, &state.items, state.direct, state.around.is_none());
         // An older part of the room says nothing about what is new, unless the user marked the
         // room unread from a message in it.

@@ -373,6 +373,8 @@ user_actions! {
     ViewSource,
     /// Ask again for the key of a message that will not decrypt.
     AskForKey,
+    /// Show the name of a custom emoji or a sticker in its place, everywhere.
+    HideEmoji,
     /// Show a message that is hidden for a word in it.
     UncoverMessage,
     /// Change the open room's name, topic or picture.

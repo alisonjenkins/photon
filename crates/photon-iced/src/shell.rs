@@ -39,6 +39,7 @@ use photon_api::frontend::ComposerView;
 use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::Reason;
 use photon_api::links::PermalinkFailed;
+use photon_api::media::MediaKey;
 use photon_api::media::SavedFile;
 use photon_api::navigation::RailEntry;
 use photon_api::navigation::RoomStep;
@@ -202,6 +203,7 @@ mod find_server;
 mod forum;
 mod forward;
 mod fullscreen;
+mod hidden_emoji;
 mod identity_reset;
 mod idle;
 use idle::IdleNews;
@@ -421,6 +423,8 @@ pub enum Message {
     Gate(GateMsg),
     /// Someone's groups in a room.
     Groups(GroupsMsg),
+    /// Show the name of a custom emoji or a sticker in its place, everywhere.
+    HideEmoji(MediaKey),
     /// Resetting the account's identity.
     IdentityReset(IdentityResetMsg),
     /// Something about who is ignored.
@@ -1034,6 +1038,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Fullscreen(id) => self.fullscreen_key(id),
             Message::Gate(message) => self.gate_message(message),
             Message::Groups(message) => self.groups(message),
+            Message::HideEmoji(picture) => self.hide_emoji(&picture),
             Message::IdentityReset(message) => self.identity_reset(message),
             Message::Ignore(message) => self.ignore(message),
             Message::Input(id, at) => self.input(id, at),

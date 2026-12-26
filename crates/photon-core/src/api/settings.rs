@@ -3,6 +3,7 @@
 use crate::Core;
 use crate::app_lock::LockAfter;
 use crate::background::BackgroundShared;
+use crate::hidden_emoji::HiddenEmoji;
 use crate::hidden_words::HiddenWords;
 use crate::settings::Applied;
 use crate::settings::sections::account as account_page;
@@ -68,6 +69,9 @@ impl<P> Core<P> {
             }
             Edit::Toggle(block) if row == privacy_page::BLOCK_INVITES => {
                 self.events.push(Event::BlockInvites(*block));
+            }
+            Edit::Action(privacy_page::SHOW_EMOJI) => {
+                self.keep_hidden_emoji(&HiddenEmoji::default());
             }
             Edit::Action(action) => {
                 let Some(surface) = privacy_page::surface_of(action) else {
@@ -254,6 +258,10 @@ impl<P> SettingsApi for Core<P> {
         if page == streamer_page::PAGE.id {
             // Also when the choice could not be kept: it holds until the next start.
             self.events.streamer().refresh();
+        }
+        if page == privacy_page::PAGE.id {
+            // Also when the choice could not be kept: it holds until the next start.
+            self.cover_emoji_as_chosen();
         }
         if page == time_page::PAGE.id {
             // Also when the choice could not be kept: it holds until the next start.

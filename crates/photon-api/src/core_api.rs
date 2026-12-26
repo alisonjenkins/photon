@@ -31,6 +31,7 @@ use crate::explore::ExploreApi;
 use crate::export::ExportApi;
 use crate::breakout::BreakoutApi;
 use crate::identity_reset::IdentityResetApi;
+use crate::hidden_emoji::HiddenEmojiApi;
 use crate::hidden_words::HiddenWordsApi;
 use crate::ignore::IgnoreApi;
 use crate::invite::InviteApi;
@@ -198,6 +199,7 @@ pub trait PhotonCore:
     + ProfilesApi
     + MembersApi
     + MuteAskApi
+    + HiddenEmojiApi
     + HiddenWordsApi
     + IgnoreApi
     + InviteBlockApi
@@ -319,6 +321,7 @@ impl<T> PhotonCore for T where
         + ProfilesApi
         + MembersApi
         + MuteAskApi
+        + HiddenEmojiApi
         + HiddenWordsApi
         + IgnoreApi
         + InviteBlockApi

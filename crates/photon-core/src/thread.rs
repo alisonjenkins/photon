@@ -15,6 +15,7 @@ use photon_api::timeline::{ThreadFailed, ThreadVm};
 use photon_api::{EventId, Observable, RoomId};
 
 use crate::client_port::{ClientPortError, ThreadUpdate, ThreadsPort};
+use crate::hidden_emoji;
 use crate::hidden_words::Covers;
 use crate::hidden_words::HiddenWords;
 use crate::link_names::LinkNames;
@@ -107,6 +108,14 @@ impl ThreadShared {
         }
     }
 
+    /// Show names for the emoji `covers` says from now on, among the rows shown already too.
+    pub fn cover_emoji(&self, covers: &hidden_emoji::Covers) {
+        let mut state = self.lock();
+        if state.covers.cover_emoji(covers) {
+            self.publish(&mut state);
+        }
+    }
+
     /// Show the message `event`.
     pub fn uncover(&self, event: &EventId) {
         let mut state = self.lock();
@@ -120,7 +129,7 @@ impl ThreadShared {
         state.rows.set_clock(clock);
         let mut rows = present::rows_reusing(&state.items, &mut state.rows);
         state.names.tell(&mut rows);
-        state.covers.cover(&mut rows);
+        state.covers.cover(&mut rows, &state.items);
         // Every row is in the thread already.
         for row in &mut rows {
             row.thread = None;

@@ -1373,6 +1373,28 @@ impl TimelineArea {
         })
     }
 
+    /// The custom emoji and the sticker that the menu of `row` can hide everywhere, and the line
+    /// for each. The rest of many can be hidden once these are.
+    fn hideable(&self, row: &TimelineRow) -> Vec<(String, MediaKey)> {
+        if !self.menu_open(&row.id) || self.covers_sender(row) {
+            return Vec::new();
+        }
+        let sticker = match &row.attachment {
+            Some(Attachment::Sticker { key, .. }) if !self.covered(row) => {
+                Some((tr!("Always hide this sticker").to_owned(), MediaKey::new(Arc::clone(key))))
+            }
+            _ => None,
+        };
+        let open = |index| self.open_spoilers.contains(&(Arc::clone(&row.id), index));
+        let emoji = row
+            .formatted
+            .iter()
+            .flat_map(|body| emoticon::named(body, open))
+            .take(HIDE_LINES)
+            .map(|(key, name)| (always_hide(&name), key));
+        sticker.into_iter().chain(emoji).collect()
+    }
+
     /// What shows the picture of `row`, if it is covered.
     fn uncover(&self, row: &TimelineRow) -> Option<Message> {
         let Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) = &row.attachment
@@ -1509,6 +1531,7 @@ impl TimelineArea {
             copy: None,
             avatar: None,
             uncover: self.uncover(message),
+            hideable: self.hideable(message),
             emoji: (!self.covers_sender(message)).then_some(look.pictures),
             look,
             links: Vec::new(),
@@ -2056,8 +2079,20 @@ pub const OPEN_IN_STEAM: &str = "Open in Steam";
 pub const SHOW_SPOILER: &str = "Show spoiler";
 /// How many of a message's links its bar offers to open.
 const LINK_BUTTONS: usize = 3;
+/// How many of its custom emoji a menu offers to hide at once.
+const HIDE_LINES: usize = 5;
 /// How much of a link its bar button shows, in characters.
 const LINK_LABEL_CHARS: usize = 32;
+
+/// The menu line that hides the custom emoji `name` everywhere, its name cut short.
+#[must_use]
+pub fn always_hide(name: &str) -> String {
+    let mut short: String = name.chars().take(LINK_LABEL_CHARS).collect();
+    if name.chars().nth(LINK_LABEL_CHARS).is_some() {
+        short.push('…');
+    }
+    tr!("Always hide {name}", name = short)
+}
 
 /// The bar button that opens `href`: the link without its scheme, cut short.
 #[must_use]
@@ -2184,6 +2219,8 @@ struct RowLines<'a> {
     avatar: Option<MediaKey>,
     /// What shows the row's picture, while it is covered.
     uncover: Option<Message>,
+    /// What the menu can hide everywhere: its line, and the picture.
+    hideable: Vec<(String, MediaKey)>,
     /// Where the custom emoji come from. `None` while pictures from the sender are covered.
     emoji: Option<&'a Pictures>,
     look: Look<'a>,
@@ -2875,6 +2912,9 @@ impl<'a> RowLines<'a> {
         }
         if let Some(hide) = self.hide.take() {
             menu = menu.push(menu_line(tr(HIDE), hide));
+        }
+        for (label, picture) in self.hideable.drain(..) {
+            menu = menu.push(menu_line(label, Message::HideEmoji(picture)));
         }
         if actions.acts.report {
             let report = Message::Report(ReportMsg::Open(event.clone()));

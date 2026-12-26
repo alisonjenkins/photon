@@ -49,6 +49,7 @@ mod forum;
 mod forward;
 mod friends;
 mod groups;
+mod hidden_emoji;
 mod hidden_words;
 mod ignore;
 mod space_rooms;
@@ -207,6 +208,7 @@ pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
 use encryption::EncryptionShared;
 use events::Events;
+use hidden_emoji::HiddenEmoji;
 use hidden_words::HiddenWords;
 use mentions::MentionsShared;
 use photon_api::Observable;
@@ -237,6 +239,7 @@ fn register_core_pages(settings: &SettingsService) {
     settings.keep::<settings::sections::search::KeepHistory>();
     settings.show(telemetry_page::page(None));
     settings.keep::<room_habits::RoomHabits>();
+    settings.keep::<HiddenEmoji>();
 }
 
 /// Ask the UI for a frame. The `fn()` every `Observable` of the core is built with:
@@ -609,6 +612,7 @@ impl<P> Core<P> {
         self.obs_page.use_settings(Arc::clone(&settings));
         let core = Self { settings, ..self };
         core.show_time_as_chosen();
+        core.cover_emoji_as_chosen();
         core
     }
 
