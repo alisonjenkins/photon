@@ -128,6 +128,18 @@ fn main() {
     }
 }
 
+/// Whether closing the page would end a call.
+#[cfg(target_arch = "wasm32")]
+fn in_call(core: &impl photon_api::PhotonCore) -> bool {
+    use photon_api::calls::CallStatus;
+
+    let status = core.call().snapshot().status.clone();
+    matches!(
+        status,
+        CallStatus::Joining | CallStatus::Connected | CallStatus::Reconnecting { .. }
+    )
+}
+
 /// Runs the shell, and keeps what is unread on the page's tab.
 #[cfg(target_arch = "wasm32")]
 fn update<P>(
@@ -140,18 +152,6 @@ where
     let next = shell.update(message);
     photon_browser::tab::name(&shell.core().window_title());
     next
-}
-
-/// Whether closing the page would end a call.
-#[cfg(target_arch = "wasm32")]
-fn in_call(core: &impl photon_api::PhotonCore) -> bool {
-    use photon_api::calls::CallStatus;
-
-    let status = core.call().snapshot().status.clone();
-    matches!(
-        status,
-        CallStatus::Joining | CallStatus::Connected | CallStatus::Reconnecting { .. }
-    )
 }
 
 /// What the app asks its page as it starts.
