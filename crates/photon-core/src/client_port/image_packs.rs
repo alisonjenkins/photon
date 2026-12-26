@@ -12,6 +12,7 @@ use super::ClientPortError;
 /// What a failed request was doing, for the words on screen.
 pub(super) const OPERATION: &str = "Reading custom emoji";
 pub(super) const STICKER: &str = "Sending the sticker";
+pub(super) const USE: &str = "Keeping the packs you use";
 
 /// Packs of custom emoji and stickers.
 /// Part of [`ClientPort`](super::ClientPort).
@@ -42,6 +43,12 @@ pub trait ImagePacksPort {
         })
     }
 
+    /// Use the pack `id` in every room, or stop that.
+    fn use_pack(&self, id: PackId, on: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let _ = (id, on);
+        Box::pin(async { Err(ClientPortError::Unsupported { operation: USE }) })
+    }
+
     /// The packs the account uses in every room.
     fn used_packs(&self) -> BoxFuture<'static, Result<BTreeSet<PackId>, ClientPortError>> {
         Box::pin(async {
@@ -65,6 +72,10 @@ impl<T: ImagePacksPort + ?Sized> ImagePacksPort for std::sync::Arc<T> {
         sticker: OutgoingSticker,
     ) -> BoxFuture<'static, Result<(), ClientPortError>> {
         (**self).send_sticker(sticker)
+    }
+
+    fn use_pack(&self, id: PackId, on: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        (**self).use_pack(id, on)
     }
 
     fn used_packs(&self) -> BoxFuture<'static, Result<BTreeSet<PackId>, ClientPortError>> {

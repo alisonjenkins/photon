@@ -11,12 +11,14 @@ use photon_client::OutgoingSticker;
 use photon_client::PackId;
 use photon_client::RawPack;
 use photon_client::image_packs;
+use photon_client::use_pack;
 use photon_client::used_packs;
 
 use super::*;
 use crate::client_port::ImagePacksPort;
 use crate::client_port::image_packs::OPERATION;
 use crate::client_port::image_packs::STICKER;
+use crate::client_port::image_packs::USE;
 
 impl ImagePacksPort for RealPort {
     fn image_packs(
@@ -47,6 +49,19 @@ impl ImagePacksPort for RealPort {
                 .send_sticker(&sticker)
                 .await
                 .map_err(|error| map_timeline(STICKER, room, &error))
+        })
+    }
+
+    fn use_pack(&self, id: PackId, on: bool) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let signed_in = inner.signed_in()?;
+            use_pack(&signed_in, &id, on)
+                .await
+                .map_err(|error| ClientPortError::Failed {
+                    operation: USE,
+                    source: cause(&error),
+                })
         })
     }
 

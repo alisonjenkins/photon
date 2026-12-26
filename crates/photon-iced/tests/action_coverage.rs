@@ -1020,6 +1020,8 @@ impl GuiHarness for Iced {
             | UserAction::OpenEmojiCard
             | UserAction::PickEmoji
             | UserAction::SendSticker
+            | UserAction::UsePack
+            | UserAction::HidePack
             | UserAction::EditPicture
             | UserAction::PickMention
             | UserAction::Send

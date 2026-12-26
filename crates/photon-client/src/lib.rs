@@ -204,6 +204,7 @@ pub use image_packs::ImagePacksError;
 pub use image_packs::PackId;
 pub use image_packs::RawPack;
 pub use image_packs::image_packs;
+pub use image_packs::use_pack;
 pub use image_packs::used_packs;
 pub use invite_block::{InviteBlockError, block_invites, invites_blocked};
 pub use invite_user::{InviteUserError, Invited, invite_user};

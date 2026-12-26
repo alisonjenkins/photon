@@ -1183,6 +1183,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         UserAction::PickEmoji => control("composer.emoji"),
         UserAction::OpenEmojiCard => control("composer.emoji_card"),
         UserAction::SendSticker => control("emoji_picker.sticker"),
+        UserAction::UsePack => control("emoji_picker.use_pack"),
+        UserAction::HidePack => control("emoji_picker.hide_pack"),
         // A row of the list a right-click or the Menu key opens on a misspelled word.
         UserAction::FixSpelling | UserAction::LearnWord => control("composer.spelling"),
         // A row of the @mention list that opens above the composer on `@`.

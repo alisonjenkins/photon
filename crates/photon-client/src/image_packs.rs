@@ -20,6 +20,8 @@ use matrix_sdk::ruma::events::GlobalAccountDataEventType;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::serde::Raw;
 use serde::Deserialize;
+use serde_json::Map;
+use serde_json::Value;
 use serde_json::value::RawValue;
 
 use crate::SignedIn;
@@ -63,6 +65,10 @@ pub enum ImagePacksError {
     Request(#[source] matrix_sdk::HttpError),
     #[error("the account's own list of packs was not read")]
     Used(#[source] matrix_sdk::Error),
+    #[error("the account's own list of packs was not kept")]
+    Keep(#[source] matrix_sdk::Error),
+    #[error("the account's own list of packs was not written")]
+    Write(#[source] serde_json::Error),
 }
 
 #[derive(Deserialize)]
@@ -173,6 +179,20 @@ fn packs_of(room: &RoomId, state: &[Raw<AnySyncStateEvent>]) -> Vec<RawPack> {
 )]
 #[tracing::instrument(name = "image_packs.used", skip_all, fields(session_id = %signed_in.session_id))]
 pub async fn used_packs(signed_in: &SignedIn) -> Result<BTreeSet<PackId>, ImagePacksError> {
+    let list = used_list(signed_in).await?;
+    Ok(list.as_deref().map(used_in).unwrap_or_default())
+}
+
+/// The list of packs the account uses in every room, as it is kept, by its new name or else by
+/// the old one.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+async fn used_list(signed_in: &SignedIn) -> Result<Option<String>, ImagePacksError> {
     let account = signed_in.client.account();
     for name in [USED, OLD_USED] {
         let kept = account
@@ -180,10 +200,64 @@ pub async fn used_packs(signed_in: &SignedIn) -> Result<BTreeSet<PackId>, ImageP
             .await
             .map_err(ImagePacksError::Used)?;
         if let Some(kept) = kept {
-            return Ok(used_in(kept.json().get()));
+            return Ok(Some(kept.json().get().to_owned()));
         }
     }
-    Ok(BTreeSet::new())
+    Ok(None)
+}
+
+/// Use the pack `id` in every room, or stop that. It is kept for the account's other devices.
+///
+/// # Errors
+/// [`ImagePacksError::Used`] or [`ImagePacksError::Keep`] when the homeserver does not answer.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are !Send on wasm32, where everything runs on the one browser thread"
+    )
+)]
+#[tracing::instrument(name = "image_packs.use", skip_all, fields(session_id = %signed_in.session_id, on))]
+pub async fn use_pack(signed_in: &SignedIn, id: &PackId, on: bool) -> Result<(), ImagePacksError> {
+    let list = used_list(signed_in).await?;
+    let Some(changed) = with_used(list.as_deref(), id, on) else {
+        return Ok(());
+    };
+    let content = Raw::new(&changed).map_err(ImagePacksError::Write)?.cast_unchecked();
+    let account = signed_in.client.account();
+    account
+        .set_account_data_raw(GlobalAccountDataEventType::from(USED), content)
+        .await
+        .map_err(ImagePacksError::Keep)?;
+    Ok(())
+}
+
+/// `list` with the pack `id` in it or not, and all else in it as it was. `None` when it says so
+/// already.
+fn with_used(list: Option<&str>, id: &PackId, on: bool) -> Option<Map<String, Value>> {
+    let object = |value: &mut Value| match value.take() {
+        Value::Object(object) => object,
+        _ => Map::new(),
+    };
+    let mut list = list.and_then(|list| serde_json::from_str(list).ok());
+    let mut list = list.as_mut().map(object).unwrap_or_default();
+    let mut rooms = list.get_mut("rooms").map(object).unwrap_or_default();
+    let mut room = rooms.get_mut(&id.room_id).map(object).unwrap_or_default();
+    if room.contains_key(&id.key) == on {
+        return None;
+    }
+    if on {
+        room.insert(id.key.clone(), Value::Object(Map::new()));
+    } else {
+        room.remove(&id.key);
+    }
+    if room.is_empty() {
+        rooms.remove(&id.room_id);
+    } else {
+        rooms.insert(id.room_id.clone(), Value::Object(room));
+    }
+    list.insert("rooms".to_owned(), Value::Object(rooms));
+    Some(list)
 }
 
 /// The packs in the list `content`; none when another client wrote something else there.
@@ -204,7 +278,6 @@ fn used_in(content: &str) -> BTreeSet<PackId> {
 #[allow(clippy::expect_used)]
 mod tests {
     use matrix_sdk::ruma::room_id;
-    use serde_json::Value;
     use serde_json::json;
 
     use super::*;
@@ -244,5 +317,31 @@ mod tests {
         assert_eq!(used, [("!a:x", ""), ("!a:x", "cats")]);
         assert!(used_in("{\"rooms\": 3}").is_empty());
         assert!(used_in("[]").is_empty());
+    }
+
+    #[test]
+    fn a_pack_goes_in_and_out_of_the_list_and_the_rest_stays() {
+        let id = |room: &str, key: &str| PackId {
+            room_id: room.to_owned(),
+            key: key.to_owned(),
+        };
+        let list = json!({ "rooms": { "!a:x": { "cats": { "later": 1 } } }, "more": 2 }).to_string();
+        let with = |list: Option<&str>, id: &PackId, on: bool| {
+            with_used(list, id, on).map(Value::Object)
+        };
+        assert_eq!(
+            with(Some(&list), &id("!a:x", ""), true),
+            Some(json!({ "rooms": { "!a:x": { "": {}, "cats": { "later": 1 } } }, "more": 2 }))
+        );
+        assert_eq!(
+            with(Some(&list), &id("!a:x", "cats"), false),
+            Some(json!({ "rooms": {}, "more": 2 }))
+        );
+        assert_eq!(with(Some(&list), &id("!a:x", "cats"), true), None);
+        assert_eq!(with(None, &id("!a:x", "cats"), false), None);
+        let first = Some(json!({ "rooms": { "!a:x": { "cats": {} } } }));
+        for odd in [None, Some("[]"), Some("{\"rooms\": 3}")] {
+            assert_eq!(with(odd, &id("!a:x", "cats"), true), first);
+        }
     }
 }

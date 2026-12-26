@@ -22,6 +22,7 @@ use photon_core::FakeCore;
 use photon_core::client_port::FakePort;
 use photon_iced::composer::ComposerMsg;
 use photon_iced::emoji_picker::EmojiPickerMsg;
+use photon_iced::emoji_picker::NO_PACKS;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
 use photon_iced::timeline::TimelineMsg;
@@ -168,6 +169,19 @@ fn a_sticker_of_the_card_is_sent_by_a_press() {
     let sent = sent.iter().filter(|name| **name == "send_sticker");
     assert_eq!(sent.count(), 1);
     assert_eq!(text(&shell), "");
+}
+
+#[test]
+fn a_pack_of_the_card_is_used_everywhere_and_hidden() {
+    let (mut shell, port) = with_pack();
+    click(&mut shell, "Emoji");
+    click(&mut shell, "Custom");
+    click(&mut shell, "Use everywhere");
+    assert!(port.requests().contains(&"use_pack"));
+    assert!(support::shows(&shell, "Stop using everywhere"));
+    click(&mut shell, "Hide");
+    assert!(!support::shows(&shell, "Pets"));
+    assert!(support::shows(&shell, NO_PACKS));
 }
 
 fn open_menu(shell: &mut Shell<FakeCore>) {

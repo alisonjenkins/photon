@@ -15,6 +15,7 @@ use std::sync::PoisonError;
 
 use photon_api::RoomId;
 use photon_api::emoji::PickedEmoji;
+use photon_api::image_packs::PackRef;
 use photon_api::image_packs::PackUse;
 use photon_api::image_packs::PackVm;
 use photon_client::PackId;
@@ -52,8 +53,10 @@ const KEPT_ROOMS: usize = 16;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offered {
     pub emoji: PickedEmoji,
-    /// What its pack is called.
+    /// Its pack, what that is called, and whether it is used in every room.
+    pub from: PackId,
     pub pack: Arc<str>,
+    pub everywhere: bool,
     pub uses: Uses,
     /// What its pack says of the picture.
     pub info: StickerInfo,
@@ -80,23 +83,27 @@ impl Uses {
 pub fn found(offered: &[Offered], kind: PackUse, query: &str) -> Vec<PackVm> {
     let query = query.trim().trim_matches(':').to_lowercase();
     let holds = |words: &str| words.to_lowercase().contains(&query);
-    let mut packs: Vec<(Arc<str>, Vec<PickedEmoji>)> = Vec::new();
+    let mut packs: Vec<(&Offered, Vec<PickedEmoji>)> = Vec::new();
     for one in offered.iter().filter(|one| one.uses.has(kind)) {
         if !holds(&one.emoji.name) && !holds(&one.emoji.says) {
             continue;
         }
         match packs.last_mut() {
-            // Each pack has a name of its own in memory, also when two are called the same.
-            Some((pack, pictures)) if Arc::ptr_eq(pack, &one.pack) => {
+            Some((first, pictures)) if first.from == one.from => {
                 pictures.push(one.emoji.clone());
             }
-            _ => packs.push((Arc::clone(&one.pack), vec![one.emoji.clone()])),
+            _ => packs.push((one, vec![one.emoji.clone()])),
         }
     }
     packs
         .into_iter()
-        .map(|(name, pictures)| PackVm {
-            name,
+        .map(|(first, pictures)| PackVm {
+            id: PackRef {
+                room: RoomId::new(&*first.from.room_id),
+                key: first.from.key.as_str().into(),
+            },
+            everywhere: first.everywhere,
+            name: Arc::clone(&first.pack),
             pictures: pictures.into(),
         })
         .collect()
@@ -197,8 +204,9 @@ fn info(info: Option<&Value>) -> StickerInfo {
     }
 }
 
-/// The pictures of the pack `content` is. One with no name is called `fallback`.
-fn read_pack(content: &str, fallback: &str) -> Vec<Offered> {
+/// The pictures of `raw`. One with no name is called `fallback`.
+fn read_pack(raw: &RawPack, fallback: &str, everywhere: bool) -> Vec<Offered> {
+    let content = &*raw.content;
     if content.len() > MOST_BYTES {
         tracing::debug!(bytes = content.len(), "a pack of emoji is too large");
         return Vec::new();
@@ -219,7 +227,9 @@ fn read_pack(content: &str, fallback: &str) -> Vec<Offered> {
     images
         .map(|image| Offered {
             emoji: image.emoji,
+            from: raw.id.clone(),
             pack: Arc::clone(&pack),
+            everywhere,
             uses: image.uses.unwrap_or(whole),
             info: image.info,
         })
@@ -249,7 +259,7 @@ pub fn offered(
         if !read.insert(&pack.id) {
             continue;
         }
-        let emoji = read_pack(&pack.content, &name_of(&pack.id.room_id));
+        let emoji = read_pack(pack, &name_of(&pack.id.room_id), used.contains(&pack.id));
         offered.extend(emoji.into_iter().filter(|offered| {
             seen.insert((offered.emoji.name.clone(), offered.emoji.picture.clone()))
         }));
@@ -322,6 +332,14 @@ impl ImagePacksShared {
         }
     }
 
+    /// Read every room anew the next time, as which packs are used has changed. Until then
+    /// each offers what it did.
+    pub fn read_anew(&self) {
+        for kept in self.rooms().values_mut() {
+            kept.again = 0;
+        }
+    }
+
     pub fn clear(&self) {
         self.rooms().clear();
     }
@@ -345,9 +363,13 @@ mod tests {
         }
     }
 
+    fn read(room: &str, content: &Value) -> Vec<Offered> {
+        read_pack(&pack(room, "", content), "Room", false)
+    }
+
     fn names(content: &Value) -> Vec<String> {
-        let read = read_pack(&content.to_string(), "Room");
-        read.iter().map(|one| one.emoji.name.to_string()).collect()
+        let found = read("!r:x", content);
+        found.iter().map(|one| one.emoji.name.to_string()).collect()
     }
 
     fn with(name: &str) -> Value {
@@ -360,13 +382,13 @@ mod tests {
             "images": { "cat": { "url": "mxc://x.org/cat", "body": "a  happy\u{202e}\ncat" } },
             "pack": { "display_name": "Pets" },
         });
-        let read = read_pack(&content.to_string(), "Room");
-        let cat = read.first().expect("one");
+        let found = read("!r:x", &content);
+        let cat = found.first().expect("one");
         assert_eq!(&*cat.pack, "Pets");
         assert_eq!(&*cat.emoji.says, "a  happy cat");
         assert_eq!(cat.emoji.picture.as_str(), "mxc://x.org/cat");
-        let read = read_pack(&with("cat").to_string(), "Room");
-        let cat = read.first().expect("one");
+        let found = read("!r:x", &with("cat"));
+        let cat = found.first().expect("one");
         assert_eq!((&*cat.pack, &*cat.emoji.says), ("Room", "cat"));
     }
 
@@ -385,7 +407,11 @@ mod tests {
         ] {
             assert!(names(&odd).is_empty());
         }
-        assert!(read_pack("{", "Room").is_empty());
+        let broken = RawPack {
+            content: "{".to_owned(),
+            ..pack("!r:x", "", &json!({}))
+        };
+        assert!(read_pack(&broken, "Room", false).is_empty());
     }
 
     #[test]
@@ -406,8 +432,8 @@ mod tests {
             })
         };
         let uses = |of_pack: Value, of_image: Value| {
-            let read = read_pack(&content(of_pack, of_image).to_string(), "Room");
-            read.first().map(|one| (one.uses.emoji, one.uses.sticker))
+            let found = read("!r:x", &content(of_pack, of_image));
+            found.first().map(|one| (one.uses.emoji, one.uses.sticker))
         };
         let (none, sticker) = (|| json!([]), || json!(["sticker"]));
         assert_eq!(uses(sticker(), none()), Some((false, true)));
@@ -496,6 +522,10 @@ mod tests {
         let offered = offered(&packs, &used, &rooms, |room| room.into());
         let names: Vec<&str> = offered.iter().map(|one| &*one.emoji.name).collect();
         assert_eq!(names, ["here", "used", "space"]);
+        let packs = found(&offered, PackUse::Emoji, "");
+        let everywhere = packs.iter().map(|pack| (pack.id.room.as_str(), pack.everywhere));
+        let everywhere: Vec<_> = everywhere.collect();
+        assert_eq!(everywhere, [("!a:x", true), ("!far:x", true), ("!space:x", false)]);
     }
 
     #[test]
@@ -509,6 +539,9 @@ mod tests {
         assert!(shared.take(&room, 1000 + RETRY_MS));
         shared.came(&room, 1000 + RETRY_MS, Vec::new());
         assert!(!shared.take(&room, 1000 + RETRY_MS + FRESH_MS - 1));
+        assert!(shared.take(&room, 1000 + RETRY_MS + FRESH_MS));
+        assert!(!shared.take(&room, 1000 + RETRY_MS + FRESH_MS));
+        shared.read_anew();
         assert!(shared.take(&room, 1000 + RETRY_MS + FRESH_MS));
         // The clock was set back.
         assert!(shared.take(&room, 10));
