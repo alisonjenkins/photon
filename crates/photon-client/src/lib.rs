@@ -52,6 +52,7 @@ mod forum;
 mod forward;
 mod friends;
 mod groups;
+mod expired;
 mod find_server;
 mod http;
 mod identity_changes;
@@ -179,6 +180,8 @@ pub use dm::{StartDmError, dm_target, start_dm, start_group_dm};
 pub use photon_types::CorrelationId;
 pub use edit_room::{EditRoomError, RoomEdit, RoomEditPowers, edit_room, picture_type};
 pub use edits::MessageVersion;
+pub use expired::ForgetExpired;
+pub use expired::forget_expired;
 pub use find_server::{FindServerError, FoundServer, find_server, find_server_through};
 pub use error::{
     ClientError, ListDiffError, OAuthSignInError, OpenBrowserError, PasswordSignInError,
