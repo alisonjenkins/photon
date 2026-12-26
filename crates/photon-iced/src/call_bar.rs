@@ -259,6 +259,10 @@ pub fn profile_label(profile: InputProfile, current: InputProfile) -> String {
     }
 }
 
+/// A browser sends the microphone and the camera itself. So a key held to talk and a changed
+/// picture would do nothing there, and are not offered.
+const IN_A_PAGE: bool = cfg!(target_arch = "wasm32");
+
 /// The microphone menu: the profiles to pick from, the one in use ticked, then push to talk.
 /// Stages changed one by one read as Custom, which is not a button.
 fn profiles<'a>(voice: &VoiceVm) -> Element<'a, Message> {
@@ -275,11 +279,13 @@ fn profiles<'a>(voice: &VoiceVm) -> Element<'a, Message> {
         .collect();
     let talk = voice.prefs.push_to_talk.on;
     let tick = if talk { "\u{2713} " } else { "" };
-    items.push((
-        format!("{tick}{}", tr!("Push to talk")),
-        CallBarMsg::PushToTalk(!talk),
-        talk,
-    ));
+    if !IN_A_PAGE {
+        items.push((
+            format!("{tick}{}", tr!("Push to talk")),
+            CallBarMsg::PushToTalk(!talk),
+            talk,
+        ));
+    }
     let custom = (current == InputProfile::Custom).then(|| profile_label(current, current));
     let menu = menu_card(tr!("Microphone"), std::mem::take(&mut items));
     match custom {
@@ -441,6 +447,7 @@ pub fn view<'a>(
     if !up {
         return bar.boxed();
     }
+    let camera = camera.filter(|_| !IN_A_PAGE);
     let stream = sharing_stream(call);
     let open_card = |which: BarMenu| open_card(which, menu, voice, camera);
     let mut controls = row![with_menu(

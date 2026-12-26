@@ -36,6 +36,7 @@ use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::jump::JumpMsg;
 use crate::look;
+use crate::own_windows;
 use crate::media::Pictures;
 use crate::mentions::MentionMsg;
 use crate::mentions::MentionPicker;
@@ -126,11 +127,10 @@ pub fn settings() -> window::Settings {
     }
 }
 
-/// The button over the open thread or room that moves it to a window. A page in a browser has
-/// one window.
+/// The button over the open thread or room that moves it to a window, where there can be one.
 #[must_use]
 pub fn opener<'a>(which: OwnWindow) -> Option<Element<'a, Message>> {
-    (!cfg!(target_arch = "wasm32")).then(|| {
+    own_windows::POSSIBLE.then(|| {
         focusable_button(
             text(tr(OPEN)).size(look::size::SMALL),
             which.message(ThreadWindowMsg::Open),
