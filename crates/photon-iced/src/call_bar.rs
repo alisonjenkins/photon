@@ -482,7 +482,7 @@ pub fn view<'a>(
     controls = controls
         .push(crate::call_reactions::hand(reactions))
         .push(crate::call_reactions::react(menu == Some(BarMenu::Reactions)))
-        .push(crate::soundboard::board(
+        .extend(crate::soundboard::board(
             menu == Some(BarMenu::Soundboard),
             call.mute.microphone_muted,
             &call.own_sounds,
