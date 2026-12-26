@@ -271,10 +271,10 @@ impl ThreadWindowArea {
     }
 
     /// The card that is open over the field.
-    fn card(&self) -> Option<Element<'_, Message>> {
+    fn card(&self, source: Source<'_>) -> Option<Element<'_, Message>> {
         self.timeline
             .delete_card()
-            .or_else(|| self.reactions.card())
+            .or_else(|| self.reactions.card(source))
             .or_else(|| self.files.card())
     }
 
@@ -293,7 +293,11 @@ impl ThreadWindowArea {
             OwnWindow::Thread => self.timeline.alone(main.look(pictures, say).awake(self.focused)),
         };
         // The card takes the field's place, so the messages stay in sight and keeps its scroll.
-        let field = self.card().map_or_else(
+        let source = Source {
+            pictures,
+            clock: main.emoji_clock.awake(self.focused),
+        };
+        let field = self.card(source).map_or_else(
             || self.composer.bare_view(which.field_id(), self.suggesting(), self.hint.clone()),
             |card| {
                 let card = container(card).style(look::raised);
@@ -303,10 +307,7 @@ impl ThreadWindowArea {
         let content = column![
             // One column whether a list is open or not, or the field would lose the caret.
             column![container(messages).height(Fill)]
-                .extend(self.list(Source {
-                    pictures,
-                    clock: main.emoji_clock.awake(self.focused),
-                }))
+                .extend(self.list(source))
                 .spacing(8)
                 .height(Fill),
             field

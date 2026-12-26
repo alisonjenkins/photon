@@ -38,6 +38,7 @@ use photon_api::events::Surface;
 use photon_api::frontend::ComposerView;
 use photon_api::frontend::NotYetBuilt;
 use photon_api::frontend::Reason;
+use photon_api::image_packs::StickerNotSent;
 use photon_api::links::PermalinkFailed;
 use photon_api::media::MediaKey;
 use photon_api::media::SavedFile;
@@ -590,6 +591,8 @@ pub enum Message {
     Stage(StageMsg),
     /// Open the room a step away from the open one, among the rooms the rail shows.
     StepRoom(RoomStep),
+    /// A sticker sent from this window, where this draft goes, is on its way or is not.
+    StickerSent(At, DraftId, Result<(), StickerNotSent>),
     /// Send the sign-in form to the core.
     SubmitSignIn,
     /// Sign in through the homeserver's single sign-on, in the user's browser.
@@ -1127,6 +1130,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Spoken(message) => return self.spoken(message),
             Message::Stage(message) => self.stage(message),
             Message::StepRoom(step) => self.step_room(step),
+            Message::StickerSent(at, draft, sent) => self.sticker_sent(at, &draft, sent),
             Message::SubmitSignIn => self.submit_sign_in(),
             Message::SubmitSso => self.submit_sso(false),
             Message::Suggestion(key) => self.suggestion(key),
@@ -1919,6 +1923,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.typing()
             }
             ComposerMsg::Attach => self.choose_file(At::Main),
+            ComposerMsg::Emoji => self.open_emoji_card(At::Main),
             ComposerMsg::Paste => self.paste(At::Main),
             ComposerMsg::Pasted(pasted) => self.pasted(At::Main, pasted),
             ComposerMsg::EditPicture(message) => self.edit_picture(message),

@@ -150,6 +150,7 @@ impl<C: PhotonCore> Shell<C> {
                 self.after_writing(which)
             }
             ComposerMsg::Attach => self.choose_file(At::Window(which)),
+            ComposerMsg::Emoji => self.open_emoji_card(At::Window(which)),
             ComposerMsg::Paste => self.paste(At::Window(which)),
             ComposerMsg::Pasted(pasted) => self.pasted(At::Window(which), pasted),
             ComposerMsg::PasteAsText => self.paste_as_text(At::Window(which)),

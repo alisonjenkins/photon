@@ -8,6 +8,10 @@
 //! close it without reacting. A search can be reacted with as it is, a text in place of an
 //! emoji; that takes its own button, so a misspelt name and Enter send nothing. Every tab and emoji is a focusable button, so Tab reaches them.
 //!
+//! The Emoji button beside the composer opens the same card to write with: a pick goes in the
+//! message at the caret. It then has two more pages, the custom emoji and the stickers of the
+//! packs that can be used in the room. A press on a sticker sends it.
+//!
 //! What the grid lists comes from the core ([`EmojiApi`](photon_api::emoji::EmojiApi)); this
 //! area only lays it out. Showing one category at a time keeps the card to a few hundred
 //! buttons at most, where Bevy instead draws only the rows in view.
@@ -19,10 +23,18 @@ use iced::alignment::Horizontal::Center;
 use iced::widget::{Column, Row, Space, Text, button, container, row, scrollable, text};
 use iced::Element;
 use iced::Fill;
+use photon_api::DraftId;
 use photon_api::EventId;
+use photon_api::emoji::PickedEmoji;
+use photon_api::image_packs::PackUse;
+use photon_api::image_packs::PacksVm;
+use photon_api::media::PictureSize;
 use photon_api::emoji::{EmojiCell, EmojiRun, EmojiSection, EmojiVm};
 use photon_text::tr;
 
+use crate::call_bar::tip;
+use crate::emoticon;
+use crate::emoticon::Source;
 use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -31,6 +43,20 @@ use crate::shell::Message;
 pub const SEARCH_ID: &str = "emoji_picker.search";
 /// The card's title.
 pub const PICKER_TITLE: &str = "React with an emoji";
+/// The card's title when it was opened to write with.
+pub const WRITE_TITLE: &str = "Emoji and stickers";
+/// What it says where no pack has anything.
+pub const NO_PACKS: &str = "This room and its spaces have no packs of these.";
+/// What it says under the pictures of packs in an encrypted room.
+pub const NOT_ENCRYPTED: &str = "The pictures of custom emoji are not encrypted.";
+/// The same under stickers.
+pub const STICKERS_NOT_ENCRYPTED: &str = "The pictures of stickers are not encrypted.";
+/// What it says when there are more pictures than it shows.
+pub const SEARCH_FOR_MORE: &str = "There are more. Search to find them.";
+/// The most pictures of packs shown at once.
+const MOST_PICTURES: usize = 400;
+/// What the search field says while empty, over stickers.
+pub const SEARCH_STICKERS: &str = "Search stickers";
 /// What the search field says while empty.
 pub const SEARCH_HINT: &str = "Search emoji";
 /// The button that closes the card without reacting.
@@ -56,8 +82,60 @@ pub enum EmojiPickerMsg {
     Pick(&'static str),
     /// React with the text searched for.
     PickText(Arc<str>),
+    /// Go to this page.
+    Page(Page),
+    /// Put this custom emoji in the message.
+    Custom(PickedEmoji),
+    /// Send this sticker.
+    Sticker(PickedEmoji),
     /// Close the card without reacting.
     Close,
+}
+
+/// What a card opened to write with shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    Usual,
+    Custom,
+    Stickers,
+}
+
+impl Page {
+    const ALL: [Self; 3] = [Self::Usual, Self::Custom, Self::Stickers];
+
+    /// What its tab says.
+    #[must_use]
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Usual => tr!("Emoji"),
+            Self::Custom => tr!("Custom"),
+            Self::Stickers => tr!("Stickers"),
+        }
+    }
+
+    const fn of_packs(self) -> Option<PackUse> {
+        match self {
+            Self::Usual => None,
+            Self::Custom => Some(PackUse::Emoji),
+            Self::Stickers => Some(PackUse::Sticker),
+        }
+    }
+
+    /// How many pictures go in a row, and how large each is.
+    const fn grid(self) -> (usize, f32) {
+        match self {
+            Self::Usual | Self::Custom => (COLUMNS, 28.0),
+            Self::Stickers => (4, 72.0),
+        }
+    }
+}
+
+/// What the card is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Purpose {
+    React(EventId),
+    Write(DraftId),
 }
 
 /// What the shell does for the picker.
@@ -67,12 +145,27 @@ pub enum PickerRequest {
     Search(String),
     /// React to `event` with `glyph`, which was picked; the card has closed.
     React { event: EventId, glyph: Arc<str> },
+    /// Put the emoji `glyph` in `draft`; the card has closed.
+    Insert { draft: DraftId, glyph: Arc<str> },
+    /// Put a custom emoji in `draft`; the card has closed.
+    InsertCustom { draft: DraftId, emoji: PickedEmoji },
+    /// Ask the core what the packs have for `draft`, and
+    /// [`show`](EmojiPickerArea::show_packs) it.
+    SearchPacks {
+        draft: DraftId,
+        kind: PackUse,
+        query: String,
+    },
+    /// Send a sticker to where `draft` goes; the card has closed.
+    Send { draft: DraftId, sticker: PickedEmoji },
 }
 
-/// The open card: the message it reacts to, what is typed, the tab, and what the core listed.
+/// The open card: what it is for, what is typed, the tab, and what the core listed.
 #[derive(Debug)]
 struct Open {
-    event: EventId,
+    purpose: Purpose,
+    page: Page,
+    packs: PacksVm,
     query: String,
     tab: EmojiSection,
     vm: EmojiVm,
@@ -87,9 +180,20 @@ pub struct EmojiPickerArea {
 impl EmojiPickerArea {
     /// Open the card to react to `event`, listing `vm`: what the core gives for no query.
     pub fn open(&mut self, event: EventId, vm: EmojiVm) {
+        self.open_for(Purpose::React(event), vm);
+    }
+
+    /// Open the card to write in `draft`, listing `vm` as [`Self::open`] does.
+    pub fn open_to_write(&mut self, draft: DraftId, vm: EmojiVm) {
+        self.open_for(Purpose::Write(draft), vm);
+    }
+
+    fn open_for(&mut self, purpose: Purpose, vm: EmojiVm) {
         let tab = first_tab(&vm);
         self.open = Some(Open {
-            event,
+            purpose,
+            page: Page::default(),
+            packs: PacksVm::default(),
             query: String::new(),
             tab,
             vm,
@@ -116,17 +220,48 @@ impl EmojiPickerArea {
         }
     }
 
+    /// Show what the packs have for the query typed.
+    pub fn show_packs(&mut self, packs: PacksVm) {
+        if let Some(open) = &mut self.open {
+            open.packs = packs;
+        }
+    }
+
+    /// The packs for `draft` were read: what to ask the core for again, if they are on show.
+    #[must_use]
+    pub fn packs_read(&self, draft: &DraftId) -> Option<PickerRequest> {
+        let open = self.open.as_ref()?;
+        (open.page != Page::Usual && open.purpose == Purpose::Write(draft.clone()))
+            .then(|| open.search())
+    }
+
     /// Act on a message of the card. A search or a pick is handed back for the shell.
     pub fn update(&mut self, message: EmojiPickerMsg) -> Option<PickerRequest> {
         let open = self.open.as_mut()?;
         match message {
             EmojiPickerMsg::Query(query) => {
-                open.query.clone_from(&query);
-                Some(PickerRequest::Search(query))
+                open.query = query;
+                Some(open.search())
+            }
+            EmojiPickerMsg::Page(page) => {
+                open.page = page;
+                Some(open.search())
+            }
+            EmojiPickerMsg::Custom(emoji) => self.pick_custom(emoji),
+            EmojiPickerMsg::Sticker(sticker) => {
+                let draft = self.close_for_draft()?;
+                Some(PickerRequest::Send { draft, sticker })
             }
             EmojiPickerMsg::Tab(tab) => {
                 open.tab = tab;
                 None
+            }
+            // Enter sends no sticker, which a press on one does.
+            EmojiPickerMsg::Submit if open.page == Page::Stickers => None,
+            EmojiPickerMsg::Submit if open.page == Page::Custom => {
+                let first = open.packs.packs.iter().flat_map(|pack| &*pack.pictures).next();
+                let first = first.cloned()?;
+                self.pick_custom(first)
             }
             EmojiPickerMsg::Submit => {
                 let glyph = shown(open).into_iter().flat_map(|(_, cells)| cells).next()?.glyph;
@@ -143,30 +278,86 @@ impl EmojiPickerArea {
 
     fn pick(&mut self, glyph: Arc<str>) -> Option<PickerRequest> {
         let open = self.open.take()?;
-        Some(PickerRequest::React {
-            event: open.event,
-            glyph,
+        Some(match open.purpose {
+            Purpose::React(event) => PickerRequest::React { event, glyph },
+            Purpose::Write(draft) => PickerRequest::Insert { draft, glyph },
         })
+    }
+
+    fn pick_custom(&mut self, emoji: PickedEmoji) -> Option<PickerRequest> {
+        let draft = self.close_for_draft()?;
+        Some(PickerRequest::InsertCustom { draft, emoji })
+    }
+
+    /// Close a card opened to write with, and say in what draft.
+    fn close_for_draft(&mut self) -> Option<DraftId> {
+        match self.open.take()?.purpose {
+            Purpose::React(_) => None,
+            Purpose::Write(draft) => Some(draft),
+        }
     }
 
     /// The card, while open.
     #[must_use]
-    pub fn card(&self) -> Option<Element<'_, Message>> {
+    pub fn card(&self, source: Source<'_>) -> Option<Element<'_, Message>> {
         let open = self.open.as_ref()?;
-        let search = text_input(tr(SEARCH_HINT), &open.query)
+        let writes = matches!(open.purpose, Purpose::Write(_));
+        let title = if writes { WRITE_TITLE } else { PICKER_TITLE };
+        let hint = if open.page == Page::Stickers {
+            SEARCH_STICKERS
+        } else {
+            SEARCH_HINT
+        };
+        let search = text_input(tr(hint), &open.query)
             .id(SEARCH_ID)
             .on_input(|query| Message::EmojiPicker(EmojiPickerMsg::Query(query)))
             .on_submit(Message::EmojiPicker(EmojiPickerMsg::Submit));
         let mut card = Column::<Element<'_, Message>>::new()
             .spacing(8)
             .width(360)
-            .push(text(tr(PICKER_TITLE)).size(18).boxed())
+            .push(text(tr(title)).size(18).boxed())
+            .extend(writes.then(|| pages(open.page).boxed()))
             .push(search.boxed());
-        if open.query.trim().is_empty() {
-            card = card.push(tabs(open.tab).boxed());
+        card = if open.page == Page::Usual {
+            open.usual(card)
+        } else {
+            open.of_packs(card, source)
+        };
+        let close = Message::EmojiPicker(EmojiPickerMsg::Close);
+        card = card.push(
+            focusable_button(text(tr(CLOSE)), close)
+                .style(crate::look::secondary)
+                .boxed(),
+        );
+        Some(
+            container(card)
+                .padding(16)
+                .style(container::rounded_box)
+                .boxed(),
+        )
+    }
+}
+
+impl Open {
+    /// What to ask the core for, as the card is now.
+    fn search(&self) -> PickerRequest {
+        match (&self.purpose, self.page.of_packs()) {
+            (Purpose::Write(draft), Some(kind)) => PickerRequest::SearchPacks {
+                draft: draft.clone(),
+                kind,
+                query: self.query.clone(),
+            },
+            _ => PickerRequest::Search(self.query.clone()),
+        }
+    }
+
+    /// `card` with the usual emoji.
+    fn usual<'a>(&'a self, mut card: Card<'a>) -> Card<'a> {
+        if self.query.trim().is_empty() {
+            card = card.push(tabs(self.tab).boxed());
         }
         let mut grid = Column::<Element<'_, Message>>::new().spacing(4);
-        let runs = shown(open);
+        let runs = shown(self);
         if runs.iter().all(|(_, cells)| cells.is_empty()) {
             grid = grid.push(text(tr(NO_MATCHES)).size(12).boxed());
         }
@@ -181,7 +372,8 @@ impl EmojiPickerArea {
                 grid = grid.push(emoji_row(chunk).boxed());
             }
         }
-        if let Some(words) = &open.vm.text {
+        let reacts = matches!(self.purpose, Purpose::React(_));
+        if let Some(words) = self.vm.text.as_ref().filter(|_| reacts) {
             let react = Message::EmojiPicker(EmojiPickerMsg::PickText(Arc::clone(words)));
             card = card.push(
                 focusable_button(text(react_with(words)), react)
@@ -189,20 +381,103 @@ impl EmojiPickerArea {
                     .boxed(),
             );
         }
-        card = card
-            .push(scrollable(grid).height(280).boxed())
-            .push(
-                focusable_button(text(tr(CLOSE)), Message::EmojiPicker(EmojiPickerMsg::Close))
-                    .style(crate::look::secondary)
-                    .boxed(),
-            );
-        Some(
-            container(card)
-                .padding(16)
-                .style(container::rounded_box)
+        card.push(scrollable(grid).spacing(4).height(GRID).boxed())
+    }
+
+    /// `card` with the pictures of the packs.
+    fn of_packs<'a>(&'a self, card: Card<'a>, source: Source<'_>) -> Card<'a> {
+        let small = |words: &'a str| text(words).size(12).boxed();
+        let mut grid = Column::<Element<'_, Message>>::new().spacing(4);
+        let mut left = MOST_PICTURES;
+        for pack in &*self.packs.packs {
+            let shown = pack.pictures.get(..left).unwrap_or(&pack.pictures);
+            left = left.saturating_sub(shown.len());
+            if shown.is_empty() {
+                break;
+            }
+            grid = grid.push(small(&pack.name));
+            for chunk in shown.chunks(self.page.grid().0) {
+                grid = grid.push(picture_row(chunk, self.page, source));
+            }
+        }
+        if left == 0 {
+            grid = grid.push(small(tr(SEARCH_FOR_MORE)));
+        }
+        if self.packs.packs.is_empty() {
+            let searched = !self.query.trim().is_empty();
+            grid = grid.push(small(tr(if searched { NO_MATCHES } else { NO_PACKS })));
+        }
+        let note = if self.page == Page::Stickers {
+            STICKERS_NOT_ENCRYPTED
+        } else {
+            NOT_ENCRYPTED
+        };
+        let unencrypted = self.packs.unencrypted && !self.packs.packs.is_empty();
+        card.push(scrollable(grid).spacing(4).height(GRID).width(Fill).boxed())
+            .extend(unencrypted.then(|| small(tr(note))))
+    }
+}
+
+/// The card while it is put together.
+type Card<'a> = Column<Element<'a, Message>>;
+
+/// How high the emoji are shown, whichever there are.
+const GRID: f32 = 280.0;
+
+/// A tab for each page, the open one marked.
+fn pages<'a>(open: Page) -> Row<Element<'a, Message>> {
+    Page::ALL.iter().fold(Row::new().spacing(2), |tabs, &page| {
+        let style = if page == open {
+            crate::look::selected_row
+        } else {
+            button::text
+        };
+        let go = Message::EmojiPicker(EmojiPickerMsg::Page(page));
+        tabs.push(
+            focusable_button(centred(text(page.title())), go)
+                .width(Fill)
+                .style(style)
                 .boxed(),
         )
-    }
+    })
+}
+
+/// One row of pictures of a pack, which are asked for once it is near the view.
+fn picture_row<'a>(
+    pictures: &'a [PickedEmoji],
+    page: Page,
+    source: Source<'_>,
+) -> Element<'a, Message> {
+    let (columns, edge) = page.grid();
+    let kept = if page == Page::Stickers {
+        PictureSize::Sticker
+    } else {
+        PictureSize::Emoticon
+    };
+    let line = pictures.iter().fold(row![].spacing(2), |line, emoji| {
+        let wanted = (emoji.picture.clone(), kept);
+        let size = edge / emoticon::HEIGHT;
+        let drawn = emoticon::picture(&wanted, source, size, 1.0).map(|(picture, _)| picture);
+        let drawn = drawn.unwrap_or_else(|| text(&*emoji.name).size(10).boxed());
+        let pick = if page == Page::Stickers {
+            EmojiPickerMsg::Sticker(emoji.clone())
+        } else {
+            EmojiPickerMsg::Custom(emoji.clone())
+        };
+        let cell = focusable_button(
+            container(drawn).center_x(Fill).center_y(edge).clip(true),
+            Message::EmojiPicker(pick),
+        )
+        .named(emoji.says.to_string())
+        .padding(CELL_PADDING)
+        .width(Fill)
+        .style(button::text);
+        line.push(tip(cell.boxed(), format!(":{}:", emoji.name)))
+    });
+    let line = (pictures.len()..columns)
+        .fold(line, |line, _| line.push(Space::new().width(Fill).boxed()));
+    let wanted = pictures.iter().map(|emoji| (emoji.picture.clone(), kept));
+    emoticon::asking(line.boxed(), wanted.collect())
 }
 
 /// The button that reacts with the text searched for, such as "React with “lgtm”".
@@ -305,6 +580,15 @@ mod tests {
     use iced_test::simulator;
 
     use super::*;
+    use crate::media::Pictures;
+    use crate::playing::Clock;
+
+    const fn source(pictures: &Pictures) -> Source<'_> {
+        Source {
+            pictures,
+            clock: Clock::Shared,
+        }
+    }
 
     fn cell(glyph: &'static str, category: EmojiSection) -> EmojiCell {
         EmojiCell {
@@ -372,11 +656,11 @@ mod tests {
     }
 
     fn shows(area: &EmojiPickerArea, label: &str) -> bool {
-        simulator(area.card().expect("open")).find(label).is_ok()
+        simulator(area.card(source(&Pictures::default())).expect("open")).find(label).is_ok()
     }
 
     fn click(area: &EmojiPickerArea, label: &str) -> Vec<Message> {
-        let mut ui = simulator(area.card().expect("open"));
+        let mut ui = simulator(area.card(source(&Pictures::default())).expect("open"));
         ui.click(label).expect("something to click");
         ui.into_messages().collect()
     }
@@ -385,7 +669,7 @@ mod tests {
     fn a_closed_picker_draws_nothing_and_ignores_messages() {
         let mut area = EmojiPickerArea::default();
         assert!(!area.is_open());
-        assert!(area.card().is_none());
+        assert!(area.card(source(&Pictures::default())).is_none());
         assert_eq!(area.update(EmojiPickerMsg::Pick("😀")), None);
     }
 
@@ -426,7 +710,7 @@ mod tests {
         let row = ["😃", "😄", "😁", "😆", "😅", "🤣", "🙂", "😉"];
         assert_eq!(row.len(), COLUMNS);
         let area = opened(&row);
-        let card = area.card().expect("open");
+        let card = area.card(source(&Pictures::default())).expect("open");
         let mut ui = simulator(card);
         let labels = EmojiSection::TABS
             .iter()
@@ -568,7 +852,7 @@ mod tests {
                 }]),
             },
         );
-        let mut ui = simulator(area.card().expect("open"));
+        let mut ui = simulator(area.card(source(&Pictures::default())).expect("open"));
         let first = ui.find("🙂").expect("first");
         let ninth = ui.find("😉").expect("ninth");
         assert!(

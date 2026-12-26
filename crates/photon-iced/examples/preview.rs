@@ -14,6 +14,7 @@
 //! list of both.
 //! `PREVIEW_SESSIONS=1` opens the list of the account's sessions.
 //! `PREVIEW_LINK=1` opens the card that signs another device in with a QR code.
+//! `PREVIEW_STICKERS=1` opens the stickers of General's pack, and `=emoji` its custom emoji.
 //! `PREVIEW_FORUM=1` makes General a forum, and lets this account change that.
 //! `PREVIEW_DELETE=1` asks before old messages of General are deleted.
 //! `PREVIEW_OFFLINE=1` loses the homeserver.
@@ -79,6 +80,8 @@ use photon_iced::translations::TranslationMsg;
 use photon_iced::app_lock::AppLockMsg;
 use photon_iced::call_bar::CallBarMsg;
 use photon_iced::composer::ComposerMsg;
+use photon_iced::emoji_picker::EmojiPickerMsg;
+use photon_iced::emoji_picker::Page;
 use photon_iced::groups::GroupsMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
 use photon_iced::accounts::AccountsMsg;
@@ -575,6 +578,18 @@ column</td></tr><tr><td>42</td><td>1 min</td><td><em>Nothing</em></td></tr></tbo
 <img data-mx-emoticon src=\"mxc://example.org/ball\" alt=\"a ball\" title=\"ball\"> and to \
 <img data-mx-emoticon src=\"mxc://example.org/gone\" alt=\":gone:\"> who tested it!</p>";
 
+/// General's pack of emoji and stickers: the ball and the avatars, a few times over.
+fn pack() -> String {
+    let pictures = AVATARS.iter().map(|(mxc, _)| *mxc).chain([GIF]);
+    let images: serde_json::Map<_, _> = pictures
+        .cycle()
+        .take(22)
+        .enumerate()
+        .map(|(at, url)| (format!("party_{at}"), serde_json::json!({ "url": url })))
+        .collect();
+    serde_json::json!({ "images": images, "pack": { "display_name": "Party" } }).to_string()
+}
+
 /// The extra rooms `PREVIEW_MANY_ROOMS` puts in the space, more than the list has room for.
 const MANY_ROOMS: [&str; 10] = [
     "Gaming",
@@ -696,6 +711,7 @@ fn client() -> FakeClient {
         .with_devices(devices())
         .with_directory(directory())
         .with_room(general, conversation())
+        .with_image_pack("!general:example.org", "", &pack())
         .with_members("!general:example.org", general_members())
         .with_groups("!general:example.org", if groups { general_groups() } else { Vec::new() })
         .with_profile("@ada:example.org", ada_profile())
@@ -1136,6 +1152,18 @@ fn run() -> iced::Result {
                     let wait = tokio::time::sleep(Duration::from_secs(3));
                     Task::perform(wait, move |()| open.clone()).chain(Task::done(show))
                 }),
+            )
+            .chain(
+                std::env::var("PREVIEW_STICKERS").map_or_else(
+                    |_| Task::none(),
+                    |which| {
+                        let page = if which == "emoji" { Page::Custom } else { Page::Stickers };
+                        let page = Message::EmojiPicker(EmojiPickerMsg::Page(page));
+                        let wait = tokio::time::sleep(Duration::from_secs(3));
+                        Task::perform(wait, |()| Message::Composer(ComposerMsg::Emoji))
+                            .chain(Task::done(page))
+                    },
+                ),
             )
             .chain(
                 std::env::var_os("PREVIEW_SESSIONS").map_or_else(Task::none, |_| {

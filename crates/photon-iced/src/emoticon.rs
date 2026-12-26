@@ -257,21 +257,21 @@ fn drawn<'a>(
     source: Source<'_>,
     size: f32,
 ) -> Option<(Element<'a, Message>, Size)> {
-    let (picture, room) = picture(&emoticon.picture, source, size, WIDEST)?;
+    let (picture, room) = picture(&(emoticon.picture.clone(), PictureSize::Emoticon), source, size, WIDEST)?;
     Some((tip(picture, emoticon.name.to_string()), room))
 }
 
-/// The emoji `key` as large as in words of `size`, at most `widest` times as wide as high, and
+/// The picture `wanted` as large as in words of `size`, at most `widest` times as wide as high, and
 /// the room it takes. `None` while it is not there.
 #[must_use]
 pub fn picture<'a, Message: 'a>(
-    key: &MediaKey,
+    (key, kept): &Wanted,
     source: Source<'_>,
     size: f32,
     widest: f32,
 ) -> Option<(Element<'a, Message>, Size)> {
     let (picture, room): (Element<'a, Message>, _) =
-        match source.pictures.get(key, PictureSize::Emoticon)? {
+        match source.pictures.get(key, *kept)? {
             Shown::Ready {
                 handle,
                 width,

@@ -7587,6 +7587,33 @@ msgstr "Das Lesen benutzerdefinierter Emojis"
 msgid "The pictures of custom emoji are not encrypted."
 msgstr "Die Bilder benutzerdefinierter Emojis sind nicht verschlüsselt."
 
+msgid "Emoji"
+msgstr "Emoji"
+
+msgid "Search stickers"
+msgstr "Sticker suchen"
+
+msgid "The pictures of stickers are not encrypted."
+msgstr "Die Bilder von Stickern sind nicht verschlüsselt."
+
+msgid "Stickers"
+msgstr "Sticker"
+
+msgid "Emoji and stickers"
+msgstr "Emojis und Sticker"
+
+msgid "This room and its spaces have no packs of these."
+msgstr "Dieser Raum und seine Spaces haben keine Pakete davon."
+
+msgid "There are more. Search to find them."
+msgstr "Es gibt noch mehr. Suche, um sie zu finden."
+
+msgid "The sticker was not sent."
+msgstr "Der Sticker wurde nicht gesendet."
+
+msgid "Sending the sticker"
+msgstr "Das Senden des Stickers"
+
 msgid "Asking for your server's account page"
 msgstr "Das Fragen nach der Kontoseite deines Servers"
 

@@ -15,8 +15,11 @@ use std::sync::PoisonError;
 
 use photon_api::RoomId;
 use photon_api::emoji::PickedEmoji;
+use photon_api::image_packs::PackUse;
+use photon_api::image_packs::PackVm;
 use photon_client::PackId;
 use photon_client::RawPack;
+use photon_client::StickerInfo;
 use serde::Deserialize;
 use serde::Deserializer;
 use serde::de::MapAccess;
@@ -45,12 +48,58 @@ const RETRY_MS: u64 = 60 * 1000;
 /// How many rooms' emoji are kept. The one read longest ago goes first.
 const KEPT_ROOMS: usize = 16;
 
-/// A custom emoji that can be typed by name.
+/// A picture of a pack that can be put in a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offered {
     pub emoji: PickedEmoji,
     /// What its pack is called.
     pub pack: Arc<str>,
+    pub uses: Uses,
+    /// What its pack says of the picture.
+    pub info: StickerInfo,
+}
+
+/// What a picture is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Uses {
+    pub emoji: bool,
+    pub sticker: bool,
+}
+
+impl Uses {
+    /// Whether it is for `kind`.
+    pub const fn has(self, kind: PackUse) -> bool {
+        match kind {
+            PackUse::Emoji => self.emoji,
+            PackUse::Sticker => self.sticker,
+        }
+    }
+}
+
+/// Pictures of packs whose name or words hold `query`, pack by pack in their order.
+pub fn found(offered: &[Offered], kind: PackUse, query: &str) -> Vec<PackVm> {
+    let query = query.trim().trim_matches(':').to_lowercase();
+    let holds = |words: &str| words.to_lowercase().contains(&query);
+    let mut packs: Vec<(Arc<str>, Vec<PickedEmoji>)> = Vec::new();
+    for one in offered.iter().filter(|one| one.uses.has(kind)) {
+        if !holds(&one.emoji.name) && !holds(&one.emoji.says) {
+            continue;
+        }
+        match packs.last_mut() {
+            // Each pack has a name of its own in memory, also when two are called the same.
+            Some((pack, pictures)) if Arc::ptr_eq(pack, &one.pack) => {
+                pictures.push(one.emoji.clone());
+            }
+            _ => packs.push((Arc::clone(&one.pack), vec![one.emoji.clone()])),
+        }
+    }
+    packs
+        .into_iter()
+        .map(|(name, pictures)| PackVm {
+            name,
+            pictures: pictures.into(),
+        })
+        .collect()
 }
 
 #[derive(Default, Deserialize)]
@@ -66,8 +115,9 @@ struct Images(BTreeMap<String, Image>);
 
 struct Image {
     emoji: PickedEmoji,
-    /// Whether it is an emoji. `None` leaves that to the pack.
-    is_emoji: Option<bool>,
+    /// What it is for. `None` leaves that to the pack.
+    uses: Option<Uses>,
+    info: StickerInfo,
 }
 
 impl<'de> Deserialize<'de> for Images {
@@ -111,17 +161,43 @@ fn read_image(name: &str, image: &Value) -> Option<Image> {
             name: name.into(),
             says: says.map_or_else(|| name.into(), Into::into),
         },
-        is_emoji: is_emoji(image),
+        uses: uses(image),
+        info: info(image.get("info")),
     })
 }
 
-/// Whether the `usage` of `of` names emoji. `None` when it says nothing.
-fn is_emoji(of: &Value) -> Option<bool> {
+/// The `usage` of `of`. `None` when it says nothing.
+fn uses(of: &Value) -> Option<Uses> {
     let usage = of.get("usage")?.as_array()?;
-    (!usage.is_empty()).then(|| usage.iter().any(|usage| usage == "emoticon"))
+    let names = |name: &str| usage.iter().any(|usage| usage == name);
+    (!usage.is_empty()).then(|| Uses {
+        emoji: names("emoticon"),
+        sticker: names("sticker"),
+    })
 }
 
-/// The emoji of the pack `content` is. One with no name is called `fallback`.
+/// What `info` says of a picture, as far as it can be passed on.
+fn info(info: Option<&Value>) -> StickerInfo {
+    let number = |name: &str| {
+        let number = info.and_then(|info| info.get(name)).and_then(Value::as_u64);
+        number.and_then(|number| u32::try_from(number).ok())
+    };
+    let kind = info.and_then(|info| info.get("mimetype"));
+    let kind = kind.and_then(Value::as_str).filter(|kind| {
+        matches!(
+            *kind,
+            "image/png" | "image/apng" | "image/jpeg" | "image/webp" | "image/gif"
+        )
+    });
+    StickerInfo {
+        width: number("w"),
+        height: number("h"),
+        bytes: number("size"),
+        mimetype: kind.map(ToOwned::to_owned),
+    }
+}
+
+/// The pictures of the pack `content` is. One with no name is called `fallback`.
 fn read_pack(content: &str, fallback: &str) -> Vec<Offered> {
     if content.len() > MOST_BYTES {
         tracing::debug!(bytes = content.len(), "a pack of emoji is too large");
@@ -135,14 +211,19 @@ fn read_pack(content: &str, fallback: &str) -> Vec<Offered> {
     let name = content.pack.get("display_name").and_then(Value::as_str);
     let name = name.and_then(emoticon::cleaned);
     let pack: Arc<str> = name.as_deref().unwrap_or(fallback).into();
-    let whole = is_emoji(&content.pack).unwrap_or(true);
+    let whole = uses(&content.pack).unwrap_or(Uses {
+        emoji: true,
+        sticker: true,
+    });
     let images = content.images.0.into_values();
     images
-        .filter(|image| image.is_emoji.unwrap_or(whole))
         .map(|image| Offered {
             emoji: image.emoji,
             pack: Arc::clone(&pack),
+            uses: image.uses.unwrap_or(whole),
+            info: image.info,
         })
+        .filter(|one| one.uses.emoji || one.uses.sticker)
         .collect()
 }
 
@@ -317,19 +398,60 @@ mod tests {
     }
 
     #[test]
-    fn stickers_are_not_offered_as_emoji() {
+    fn each_picture_is_for_what_it_or_its_pack_says() {
         let content = |of_pack: Value, of_image: Value| {
             json!({
                 "images": { "a": { "url": "mxc://x.org/a", "usage": of_image } },
                 "pack": { "usage": of_pack },
             })
         };
-        let sticker = || json!(["sticker"]);
-        assert!(names(&content(sticker(), json!([]))).is_empty());
-        assert!(names(&content(json!([]), sticker())).is_empty());
-        assert_eq!(names(&content(json!(["emoticon"]), json!([]))).len(), 1);
-        assert_eq!(names(&content(sticker(), json!(["emoticon"]))).len(), 1);
-        assert_eq!(names(&content(json!([]), json!([]))).len(), 1);
+        let uses = |of_pack: Value, of_image: Value| {
+            let read = read_pack(&content(of_pack, of_image).to_string(), "Room");
+            read.first().map(|one| (one.uses.emoji, one.uses.sticker))
+        };
+        let (none, sticker) = (|| json!([]), || json!(["sticker"]));
+        assert_eq!(uses(sticker(), none()), Some((false, true)));
+        assert_eq!(uses(none(), sticker()), Some((false, true)));
+        assert_eq!(uses(json!(["emoticon"]), none()), Some((true, false)));
+        assert_eq!(uses(sticker(), json!(["emoticon"])), Some((true, false)));
+        assert_eq!(uses(none(), none()), Some((true, true)));
+        assert_eq!(uses(none(), json!(["avatar"])), None);
+    }
+
+    #[test]
+    fn what_a_pack_says_of_a_picture_is_passed_on_when_it_can_be() {
+        let said = json!({ "w": 256, "h": -1, "size": 5_000_000_000_u64, "mimetype": "image/webp" });
+        let expected = StickerInfo {
+            width: Some(256),
+            mimetype: Some("image/webp".to_owned()),
+            ..StickerInfo::default()
+        };
+        assert_eq!(info(Some(&said)), expected);
+        let odd = json!({ "w": "256", "mimetype": "text/html" });
+        assert_eq!(info(Some(&odd)), StickerInfo::default());
+        assert_eq!(info(None), StickerInfo::default());
+    }
+
+    #[test]
+    fn a_search_keeps_the_packs_apart() {
+        let packs = [
+            pack("!a:x", "", &with("cat")),
+            pack("!a:x", "b", &with("Cat_two")),
+            pack("!a:x", "c", &with("dog")),
+        ];
+        let rooms = [RoomId::new("!a:x")];
+        let offered = offered(&packs, &BTreeSet::new(), &rooms, |_| "Room".into());
+        let names = |query: &str| -> Vec<Vec<String>> {
+            let packs = found(&offered, PackUse::Sticker, query);
+            let names = packs.iter().map(|pack| {
+                let pictures = pack.pictures.iter();
+                pictures.map(|picture| picture.name.to_string()).collect()
+            });
+            names.collect()
+        };
+        assert_eq!(names(" :CAT: "), [["cat"], ["Cat_two"]]);
+        assert_eq!(names("").len(), 3);
+        assert!(names("bird").is_empty());
     }
 
     #[test]

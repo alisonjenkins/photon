@@ -183,7 +183,8 @@ fn offered<'a>(
             .boxed(),
         Suggested::Custom { emoji, pack } => {
             let size = GLYPH_WIDTH / emoticon::HEIGHT;
-            let picture = emoticon::picture(&emoji.picture, source, size, 1.0);
+            let wanted = (emoji.picture.clone(), PictureSize::Emoticon);
+            let picture = emoticon::picture(&wanted, source, size, 1.0);
             let place = container(column![].extend(picture.map(|(picture, _)| picture)))
                 .width(GLYPH_WIDTH)
                 .height(GLYPH_WIDTH);

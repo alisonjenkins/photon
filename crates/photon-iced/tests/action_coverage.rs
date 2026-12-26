@@ -1017,7 +1017,9 @@ impl GuiHarness for Iced {
             | UserAction::PickCommand
             | UserAction::FixSpelling
             | UserAction::LearnWord
+            | UserAction::OpenEmojiCard
             | UserAction::PickEmoji
+            | UserAction::SendSticker
             | UserAction::EditPicture
             | UserAction::PickMention
             | UserAction::Send

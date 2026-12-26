@@ -2,7 +2,6 @@
 
 use crate::Core;
 use crate::emoji::toned;
-use crate::hidden_emoji::HiddenEmoji;
 use crate::settings::sections::appearance;
 use crate::mentions;
 use crate::shortcodes;
@@ -85,14 +84,7 @@ impl<P> EmojiApi for Core<P> {
         let Some(room) = mentions::room_of(id) else {
             return shortcodes::suggest(text, caret, tone, &[]);
         };
-        let mut offered = self.image_packs.offered(room);
-        if !offered.is_empty() {
-            let hidden: HiddenEmoji = self.settings.value().unwrap_or_default();
-            if hidden.len() > 0 {
-                let shown = offered.iter().filter(|one| !hidden.has(&one.emoji.picture));
-                offered = shown.cloned().collect();
-            }
-        }
+        let offered = self.offered_in(room);
         let mut found = shortcodes::suggest(text, caret, tone, &offered)?;
         found.unencrypted = self.rooms.is_encrypted(room.as_str())
             && found

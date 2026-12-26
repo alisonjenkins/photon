@@ -453,6 +453,8 @@ impl Frontend for BevyFrontend {
             | UserAction::ReadFile
             | UserAction::AskForKey
             | UserAction::HideEmoji
+            | UserAction::OpenEmojiCard
+            | UserAction::SendSticker
             | UserAction::UncoverMessage
             | UserAction::EditRoom
             | UserAction::SetForum
