@@ -1,0 +1,81 @@
+# iced_winit from iced's git master, commit 1778a675d3183f40c2e7cc2ab3234fe03cdba734
+# (2026-12-11), with the workspace inheritance written out by hand, as for iced_wgpu.
+# Cargo.toml.orig is the original.
+
+[package]
+name = "iced_winit"
+description = "A runtime for iced on top of winit"
+version = "0.15.0-dev"
+edition = "2024"
+rust-version = "1.93"
+authors = ["Héctor Ramón Jiménez <hector@hecrj.dev>"]
+license = "MIT"
+repository = "https://github.com/iced-rs/iced"
+homepage = "https://iced.rs"
+categories = ["gui"]
+keywords = ["gui", "ui", "graphics", "interface", "widgets"]
+readme = "README.md"
+
+[features]
+default = ["x11", "wayland"]
+debug = ["iced_debug/enable"]
+sysinfo = ["dep:sysinfo"]
+unconditional-rendering = []
+linux-theme-detection = ["dep:mundy", "mundy/async-io", "mundy/color-scheme"]
+image = ["iced_runtime/image", "arboard/image-data"]
+x11 = ["winit/x11"]
+wayland = ["winit/wayland", "arboard/wayland-data-control"]
+wayland-dlopen = ["winit/wayland-dlopen"]
+wayland-decorations = ["winit/wayland-csd-adwaita"]
+
+[dependencies]
+iced_debug = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734" }
+iced_program = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734" }
+iced_runtime = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734" }
+
+log = "0.4"
+rustc-hash = "2.0"
+thiserror = "2"
+tracing = "0.1"
+winit = { git = "https://github.com/iced-rs/winit.git", rev = "48116469f15d3bc52b5e56bb516694be8882870d", default-features = false, features = ["rwh_06"] }
+
+sysinfo = { version = "0.33", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+arboard = { version = "3.6", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { version = "0.3.104", features = ["Clipboard", "Document", "HtmlCanvasElement", "Navigator", "Window"] }
+wasm-bindgen-futures = "0.4"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+mundy = { version = "0.2", default-features = false, optional = true }
+
+# iced's workspace lints, copied so the vendored code builds under the same rules upstream.
+[lints.rust]
+rust_2018_idioms = { level = "deny", priority = -1 }
+missing_docs = "deny"
+unsafe_code = "deny"
+unused_results = "deny"
+
+[lints.clippy]
+type_complexity = "allow"
+map_entry = "allow"
+large_enum_variant = "allow"
+result_large_err = "allow"
+manual_filter = "allow"
+semicolon_if_nothing_returned = "deny"
+trivially_copy_pass_by_ref = "deny"
+default_trait_access = "deny"
+match_wildcard_for_single_variants = "deny"
+redundant_closure_for_method_calls = "deny"
+filter_map_next = "deny"
+manual_let_else = "deny"
+unused_async = "deny"
+from_over_into = "deny"
+needless_borrow = "deny"
+new_without_default = "deny"
+useless_conversion = "deny"
+
+[lints.rustdoc]
+broken_intra_doc_links = "forbid"
