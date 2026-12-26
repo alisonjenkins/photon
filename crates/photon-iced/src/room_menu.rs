@@ -25,6 +25,7 @@ use photon_api::room_menu::RoomMenuVm;
 use photon_api::room_menu::RoomMove;
 use photon_api::room_menu::RoomTag;
 use photon_api::room_menu::Snooze;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::leave::LeaveMsg;
@@ -102,7 +103,7 @@ pub const LEAVE: &str = "Leave room";
 /// The line that ends a snooze, naming when it ends by itself.
 #[must_use]
 pub fn unsnooze(until: &str) -> String {
-    format!("Unmute (until {until})")
+    tr!("Unmute (until {until})", until = until)
 }
 
 /// The line that opens the headings of the user's own.
@@ -167,35 +168,35 @@ pub(crate) fn under<'a>(
 
 fn card<'a>(menu: &RoomMenuVm, open: bool) -> Element<'a, Message> {
     let (mark, marked) = if menu.unread {
-        (MARK_READ, RoomMenuMsg::MarkRead)
+        (tr(MARK_READ), RoomMenuMsg::MarkRead)
     } else {
-        (MARK_UNREAD, RoomMenuMsg::MarkUnread)
+        (tr(MARK_UNREAD), RoomMenuMsg::MarkUnread)
     };
     let (favourite, to_favourite) = if menu.tag == RoomTag::Favourite {
-        (NOT_FAVOURITE, RoomTag::None)
+        (tr(NOT_FAVOURITE), RoomTag::None)
     } else {
-        (FAVOURITE, RoomTag::Favourite)
+        (tr(FAVOURITE), RoomTag::Favourite)
     };
     let (low, to_low) = if menu.tag == RoomTag::LowPriority {
-        (NOT_LOW_PRIORITY, RoomTag::None)
+        (tr(NOT_LOW_PRIORITY), RoomTag::None)
     } else {
-        (LOW_PRIORITY, RoomTag::LowPriority)
+        (tr(LOW_PRIORITY), RoomTag::LowPriority)
     };
-    let archive = if menu.archived { UNARCHIVE } else { ARCHIVE };
-    let mute = if menu.muted { UNMUTE } else { MUTE };
+    let archive = if menu.archived { tr(UNARCHIVE) } else { tr(ARCHIVE) };
+    let mute = if menu.muted { tr(UNMUTE) } else { tr(MUTE) };
     let mut lines = Column::new()
         .spacing(2)
         .push(line(mark, Message::RoomMenu(marked)).id(FIRST_LINE).boxed())
         .push(line(favourite, Message::RoomMenu(RoomMenuMsg::Tag(to_favourite))).boxed())
         .push(line(low, Message::RoomMenu(RoomMenuMsg::Tag(to_low))).boxed())
-        .push(line(OWN_SECTION, Message::RoomMenu(RoomMenuMsg::PickSection)).boxed())
+        .push(line(tr(OWN_SECTION), Message::RoomMenu(RoomMenuMsg::PickSection)).boxed())
         .push(line(archive, Message::RoomMenu(RoomMenuMsg::Archive(!menu.archived))).boxed());
     if menu.may_move_up {
-        lines = lines.push(line(MOVE_UP, Message::RoomMenu(RoomMenuMsg::Move(RoomMove::Up))).boxed());
+        lines = lines.push(line(tr(MOVE_UP), Message::RoomMenu(RoomMenuMsg::Move(RoomMove::Up))).boxed());
     }
     if menu.may_move_down {
         let down = RoomMenuMsg::Move(RoomMove::Down);
-        lines = lines.push(line(MOVE_DOWN, Message::RoomMenu(down)).boxed());
+        lines = lines.push(line(tr(MOVE_DOWN), Message::RoomMenu(down)).boxed());
     }
     // A room that is muted has nothing to hold back.
     if !menu.muted {
@@ -203,16 +204,16 @@ fn card<'a>(menu: &RoomMenuVm, open: bool) -> Element<'a, Message> {
         lines = match &menu.snoozed {
             Some(until) => lines.push(line(unsnooze(until), snooze(None)).boxed()),
             None => lines
-                .push(line(SNOOZE_HOUR, snooze(Some(Snooze::Hour))).boxed())
-                .push(line(SNOOZE_EIGHT_HOURS, snooze(Some(Snooze::EightHours))).boxed()),
+                .push(line(tr(SNOOZE_HOUR), snooze(Some(Snooze::Hour))).boxed())
+                .push(line(tr(SNOOZE_EIGHT_HOURS), snooze(Some(Snooze::EightHours))).boxed()),
         };
     }
     lines = lines
         .push(line(mute, Message::RoomMenu(RoomMenuMsg::Mute(!menu.muted))).boxed())
-        .push(line(COPY_LINK, Message::RoomMenu(RoomMenuMsg::CopyLink(menu.room.clone()))).boxed())
-        .push(line(SHOW_CODE, Message::RoomMenu(RoomMenuMsg::ShowCode(menu.room.clone()))).boxed())
-        .extend(open.then(|| line(CLOSE_ROOM, Message::RoomMenu(RoomMenuMsg::CloseRoom)).boxed()))
-        .push(line(LEAVE, Message::Leave(LeaveMsg::Ask(menu.room.clone()))).boxed());
+        .push(line(tr(COPY_LINK), Message::RoomMenu(RoomMenuMsg::CopyLink(menu.room.clone()))).boxed())
+        .push(line(tr(SHOW_CODE), Message::RoomMenu(RoomMenuMsg::ShowCode(menu.room.clone()))).boxed())
+        .extend(open.then(|| line(tr(CLOSE_ROOM), Message::RoomMenu(RoomMenuMsg::CloseRoom)).boxed()))
+        .push(line(tr(LEAVE), Message::Leave(LeaveMsg::Ask(menu.room.clone()))).boxed());
     raised(lines.boxed(), menu)
 }
 
@@ -225,12 +226,12 @@ fn code_page<'a>(menu: &RoomMenuVm, code: &RoomCode) -> Element<'a, Message> {
     };
     let lines = Column::new()
         .spacing(2)
-        .push(line(BACK, Message::RoomMenu(RoomMenuMsg::Back)).boxed());
+        .push(line(tr(BACK), Message::RoomMenu(RoomMenuMsg::Back)).boxed());
     let lines = match code {
-        RoomCode::Making => lines.push(say("Making the code…")),
+        RoomCode::Making => lines.push(say(tr!("Making the code…"))),
         RoomCode::Ready(picture) => lines
             .push(code_picture(picture, CODE_SIZE))
-            .push(say(SCAN)),
+            .push(say(tr(SCAN))),
     };
     raised(lines.boxed(), menu)
 }
@@ -261,10 +262,10 @@ fn sections<'a>(menu: &RoomMenuVm, typed: &'a str) -> Element<'a, Message> {
         );
     }
     if menu.own_section.is_some() {
-        names.push(line(NO_SECTION, pick(None)).boxed());
+        names.push(line(tr(NO_SECTION), pick(None)).boxed());
     }
     let add = pick(Some(typed.to_owned()));
-    let field = text_input("New heading", typed)
+    let field = text_input(tr!("New heading"), typed)
         .id(SECTION_FIELD)
         .on_input(|name| Message::RoomMenu(RoomMenuMsg::NewSection(name)))
         .on_submit(add.clone())
@@ -272,12 +273,12 @@ fn sections<'a>(menu: &RoomMenuVm, typed: &'a str) -> Element<'a, Message> {
         .style(look::field);
     let new = row![
         field,
-        focusable_button(text(ADD_SECTION).size(look::size::SMALL), add).padding([5, 10])
+        focusable_button(text(tr(ADD_SECTION)).size(look::size::SMALL), add).padding([5, 10])
     ]
     .spacing(4);
     let lines = Column::new()
         .spacing(2)
-        .push(line(BACK, Message::RoomMenu(RoomMenuMsg::Back)).boxed())
+        .push(line(tr(BACK), Message::RoomMenu(RoomMenuMsg::Back)).boxed())
         // The menu is no taller than the list, however many headings there are.
         .push(
             scrollable(Column::with_children(names).spacing(2))

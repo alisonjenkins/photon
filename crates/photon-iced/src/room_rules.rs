@@ -14,6 +14,7 @@ use photon_api::room_rules::Needs;
 use photon_api::room_rules::RoomAction;
 use photon_api::room_rules::RoomRule;
 use photon_api::room_rules::at_least;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -62,7 +63,7 @@ impl RulesArea {
     #[must_use]
     pub fn opener() -> Element<'static, Message> {
         focusable_button(
-            text("What each role may do").size(look::size::SMALL),
+            text(tr!("What each role may do")).size(look::size::SMALL),
             send(RulesMsg::Toggle),
         )
         .style(look::secondary)

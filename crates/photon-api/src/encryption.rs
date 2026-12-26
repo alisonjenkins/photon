@@ -6,6 +6,8 @@
 //! view-model: the one a setup makes comes back from [`EncryptionApi::setup_recovery`] and
 //! the caller shows it once.
 
+use photon_text::tr;
+use photon_text::thousands_mark;
 use std::fmt;
 use std::sync::Arc;
 
@@ -85,55 +87,53 @@ impl BackupStatus {
     pub fn words(&self) -> String {
         match *self {
             Self::Disabled => {
-                "Key backup: off. If you lose this device, you lose its older encrypted messages."
+                tr!("Key backup: off. If you lose this device, you lose its older encrypted messages.")
                     .to_owned()
             }
-            Self::Locked { saved } => format!(
-                "Key backup: your server holds {}, but this device needs your recovery key to open {}.",
-                keys(saved),
-                them(saved)
+            Self::Locked { saved: Some(1) } => tr!(
+                "Key backup: your server holds 1 message key, but this device needs your recovery key to open it."
+            )
+            .to_owned(),
+            Self::Locked { saved } => tr!(
+                "Key backup: your server holds {keys}, but this device needs your recovery key to open them.",
+                keys = keys(saved)
             ),
             Self::Enabled {
                 left: Some(left @ 1..),
                 ..
-            } => format!("Key backup: on, {} still to save.", keys(Some(left))),
-            Self::Enabled { saved, .. } => format!(
-                "Key backup: on. Your server holds {}, and only your recovery key opens {}.",
-                keys(saved),
-                them(saved)
+            } => tr!("Key backup: on, {keys} still to save.", keys = keys(Some(left))),
+            Self::Enabled { saved: Some(1), .. } => tr!(
+                "Key backup: on. Your server holds 1 message key, and only your recovery key opens it."
+            )
+            .to_owned(),
+            Self::Enabled { saved, .. } => tr!(
+                "Key backup: on. Your server holds {keys}, and only your recovery key opens them.",
+                keys = keys(saved)
             ),
-            Self::Restoring { total } => format!(
-                "Key backup: downloading {}. Older messages open once they are here.",
-                keys(total)
+            Self::Restoring { total } => tr!(
+                "Key backup: downloading {keys}. Older messages open once they are here.",
+                keys = keys(total)
             ),
         }
-    }
-}
-
-/// The word for `count` keys named before.
-const fn them(count: Option<u64>) -> &'static str {
-    match count {
-        Some(1) => "it",
-        _ => "them",
     }
 }
 
 /// "1 message key", "12,345 message keys", or just "your message keys" when nobody counted.
 fn keys(count: Option<u64>) -> String {
     match count {
-        None => "your message keys".to_owned(),
-        Some(1) => "1 message key".to_owned(),
-        Some(count) => format!("{} message keys", grouped(count)),
+        None => tr!("your message keys").to_owned(),
+        Some(1) => tr!("1 message key").to_owned(),
+        Some(count) => tr!("{count} message keys", count = grouped(count)),
     }
 }
 
-/// `number` with a comma between every three digits.
+/// `number` with a mark between every three digits.
 fn grouped(number: u64) -> String {
     let digits = number.to_string();
     let mut text = String::with_capacity(digits.len().saturating_add(digits.len() / 3));
     for (at, digit) in digits.chars().enumerate() {
         if at > 0 && digits.len().saturating_sub(at).is_multiple_of(3) {
-            text.push(',');
+            text.push(thousands_mark());
         }
         text.push(digit);
     }
@@ -315,12 +315,12 @@ impl ChangedIdentity {
     pub fn words(&self) -> String {
         let name = &self.name;
         if self.was_verified {
-            format!(
+            tr!(
                 "{name}'s identity has changed since you verified them. Messages to them wait \
-                 until you verify them again or withdraw that."
+                 until you verify them again or withdraw that.", name = name
             )
         } else {
-            format!("{name}'s identity has changed.")
+            tr!("{name}'s identity has changed.", name = name)
         }
     }
 }
@@ -393,28 +393,31 @@ pub enum EncryptionFailure {
 impl fmt::Display for EncryptionFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidRecoveryKey => f.write_str("The recovery key or passphrase is not valid."),
-            Self::EmptyRecoveryKey => f.write_str("Enter your recovery key or passphrase first."),
-            Self::NoRecovery => f.write_str("This account has no recovery key set up yet."),
+            Self::InvalidRecoveryKey => f.write_str(tr!("The recovery key or passphrase is not valid.")),
+            Self::EmptyRecoveryKey => f.write_str(tr!("Enter your recovery key or passphrase first.")),
+            Self::NoRecovery => f.write_str(tr!("This account has no recovery key set up yet.")),
             Self::BackupExists => f.write_str(
-                "A key backup already exists on your server. Restore from its recovery key instead.",
+                tr!("A key backup already exists on your server. Restore from its recovery key instead."),
             ),
-            Self::NoVerification => f.write_str("There is no verification to do that on."),
+            Self::NoVerification => f.write_str(tr!("There is no verification to do that on.")),
             Self::NotDirect { .. } => {
-                f.write_str("Only a direct message with one other person can verify them.")
+                f.write_str(tr!("Only a direct message with one other person can verify them."))
             }
             Self::InvalidUserId { user_id } => write!(
                 f,
-                "{user_id} is not a Matrix user id. It looks like @name:server."
+                "{}", tr!("{user_id} is not a Matrix user id. It looks like @name:server.", user_id = user_id)
             ),
             Self::OwnUserId => f.write_str(
-                "A direct message needs someone other than you. Enter their user id.",
+                tr!("A direct message needs someone other than you. Enter their user id."),
             ),
-            Self::UnknownRoom { room_id } => write!(f, "There is no room {room_id}."),
-            Self::NotSignedIn => f.write_str("Sign in first."),
-            Self::SessionEnded => f.write_str("Your session has ended. Sign in again."),
-            Self::Busy => f.write_str("Wait for the current step to finish."),
-            Self::Failed { operation } => write!(f, "{operation} failed. The log has details."),
+            Self::UnknownRoom { room_id } => write!(f, "{}", tr!("There is no room {room_id}.", room_id = room_id)),
+            Self::NotSignedIn => f.write_str(tr!("Sign in first.")),
+            Self::SessionEnded => f.write_str(tr!("Your session has ended. Sign in again.")),
+            Self::Busy => f.write_str(tr!("Wait for the current step to finish.")),
+            Self::Failed { operation } => f.write_str(&tr!(
+                "{operation} failed. The log has details.",
+                operation = tr(operation)
+            )),
         }
     }
 }

@@ -9,6 +9,7 @@ use iced::widget::{Column, Space, row, text};
 use photon_api::frontend::MembersView;
 use photon_api::members::MemberRow;
 use photon_api::members::MembersVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -95,10 +96,10 @@ impl MembersArea {
         let list = self.list.as_ref()?;
         let mut lines = Column::<Element<'_, Message>>::new().spacing(6);
         if list.loading {
-            lines = lines.push(text("Loading members…").size(12).boxed());
+            lines = lines.push(text(tr!("Loading members…")).size(12).boxed());
         }
         if list.failed {
-            lines = lines.push(text("The members could not be loaded.").size(12).boxed());
+            lines = lines.push(text(tr!("The members could not be loaded.")).size(12).boxed());
         }
         if !self.lines.is_empty() {
             let rows = self.lines.iter().map(|&(_, row)| row).collect();
@@ -106,8 +107,8 @@ impl MembersArea {
             lines = lines.push(NearRows::new(rows, build).boxed());
         }
         Some(side::page(
-            format!("Members — {}", list.count),
-            "Close members",
+            tr!("Members — {count}", count = list.count),
+            tr!("Close members"),
             Message::CloseMembers,
             lines.boxed(),
         ))

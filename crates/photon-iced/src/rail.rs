@@ -15,6 +15,7 @@ use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry, RailItem, RailUnread};
 use photon_api::space_folders::{FolderChange, RailPart, RailRow, SpaceFolder, folder_of, rail_rows};
+use photon_text::tr;
 
 use crate::dialogs::DialogMsg;
 use crate::drag::Dragged;
@@ -120,7 +121,7 @@ impl RailArea {
         if self.nav.rail.iter().filter(is_space).nth(1).is_some() {
             rail = rail.push(
                 focusable_button(
-                    text(FOLDERS).size(look::size::CAPTION),
+                    text(tr(FOLDERS)).size(look::size::CAPTION),
                     Message::SpaceFolders(SpaceFoldersMsg::Open),
                 )
                 .padding([4, 2])
@@ -208,7 +209,7 @@ fn new_space() -> Element<'static, Message> {
     )
     .padding(0)
     .style(|theme, status| icon_style(theme, status, false));
-    let words = container(text("Create a space").size(look::size::SMALL))
+    let words = container(text(tr!("Create a space")).size(look::size::SMALL))
         .padding([4, 8])
         .style(look::raised);
     container(tooltip(press, words).position(tooltip::Position::Right))

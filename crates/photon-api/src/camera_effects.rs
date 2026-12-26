@@ -7,6 +7,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::Observable;
 
 /// What the core offers for the camera's background.
@@ -84,14 +86,14 @@ impl CameraFilter {
 
     /// What it is called.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::None => "None",
-            Self::Warm => "Warm",
-            Self::Cool => "Cool",
-            Self::Vivid => "Vivid",
-            Self::BlackAndWhite => "Black and white",
-            Self::Sepia => "Sepia",
+            Self::None => tr!("None"),
+            Self::Warm => tr!("Warm"),
+            Self::Cool => tr!("Cool"),
+            Self::Vivid => tr!("Vivid"),
+            Self::BlackAndWhite => tr!("Black and white"),
+            Self::Sepia => tr!("Sepia"),
         }
     }
 

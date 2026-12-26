@@ -11,6 +11,9 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
+use photon_text::tr;
+use photon_text::trn;
+
 use photon_types::observability::CorrelationId;
 use zeroize::Zeroizing;
 
@@ -150,76 +153,84 @@ impl fmt::Display for SessionFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::AccountClosed => f.write_str(
-                "This account has been closed. It can no longer be signed in to.",
+                tr!("This account has been closed. It can no longer be signed in to."),
             ),
             Self::AccountLocked { homeserver } => write!(
                 f,
-                "This account is locked. Ask the people who run {homeserver} about it."
+                "{}", tr!("This account is locked. Ask the people who run {homeserver} about it.", homeserver = homeserver)
             ),
-            Self::BadCredentials => f.write_str("The username or password is wrong."),
+            Self::BadCredentials => f.write_str(tr!("The username or password is wrong.")),
             Self::Homeserver { homeserver } => write!(
                 f,
-                "Could not reach a Matrix server at {homeserver}. Check the address."
+                "{}", tr!("Could not reach a Matrix server at {homeserver}. Check the address.", homeserver = homeserver)
             ),
             Self::HomeserverCertificate {
                 homeserver,
                 problem,
             } => write!(
                 f,
-                "Photon did not connect to {homeserver}, because {problem}."
+                "{}", tr!("Photon did not connect to {homeserver}, because {problem}.", homeserver = homeserver, problem = problem)
             ),
             Self::Proxy { reason } => write!(
                 f,
-                "Photon did not connect, because {reason}. Check Settings, then Network."
+                "{}", tr!("Photon did not connect, because {reason}. Check Settings, then Network.", reason = reason)
             ),
             Self::HomeserverThroughProxy { homeserver, proxy } => write!(
                 f,
-                "Could not reach a Matrix server at {homeserver} through {proxy}. Check that the proxy is running, and both addresses."
+                "{}", tr!("Could not reach a Matrix server at {homeserver} through {proxy}. Check that the proxy is running, and both addresses.", homeserver = homeserver, proxy = proxy)
             ),
             Self::NoConnection { homeserver } => write!(
                 f,
-                "Could not connect to {homeserver}. Check your internet connection and the address."
+                "{}", tr!("Could not connect to {homeserver}. Check your internet connection and the address.", homeserver = homeserver)
             ),
             Self::PasswordNotOffered { homeserver } => write!(
                 f,
-                "{homeserver} does not take passwords. Use single sign-on instead."
+                "{}", tr!("{homeserver} does not take passwords. Use single sign-on instead.", homeserver = homeserver)
             ),
             Self::ServerTrouble { homeserver } => write!(
                 f,
-                "{homeserver} has a problem of its own right now. Your details may be right. Try again later."
+                "{}", tr!("{homeserver} has a problem of its own right now. Your details may be right. Try again later.", homeserver = homeserver)
             ),
             Self::Slow { homeserver } => write!(
                 f,
-                "{homeserver} did not finish the sign-in. It may be busy, or want you to wait after too many attempts. Try again in a few minutes."
+                "{}", tr!("{homeserver} did not finish the sign-in. It may be busy, or want you to wait after too many attempts. Try again in a few minutes.", homeserver = homeserver)
             ),
             Self::SsoNotOffered { homeserver } => write!(
                 f,
-                "{homeserver} has no single sign-on that Photon can use. Sign in with your password."
+                "{}", tr!("{homeserver} has no single sign-on that Photon can use. Sign in with your password.", homeserver = homeserver)
             ),
             Self::TooManyAttempts { homeserver, wait } => write!(
                 f,
-                "Too many attempts. {homeserver} asks you to wait {} before you try again.",
-                in_words(*wait)
+                "{}",
+                tr!(
+                    "Too many attempts. {homeserver} asks you to wait {time} before you try again.",
+                    homeserver = homeserver,
+                    time = in_words(*wait)
+                )
             ),
             Self::SsoUnavailable => f.write_str(
-                "Single sign-on is not available in this build. Sign in with your password.",
+                tr!("Single sign-on is not available in this build. Sign in with your password."),
             ),
             Self::BrowserNotOpened => f.write_str(
-                "Your web browser could not be opened. Open the sign-in page yourself and try again.",
+                tr!("Your web browser could not be opened. Open the sign-in page yourself and try again."),
             ),
             Self::SsoTimedOut => {
-                f.write_str("The sign-in in your browser did not finish in time. Try again.")
+                f.write_str(tr!("The sign-in in your browser did not finish in time. Try again."))
             }
             Self::Phone(failure) => failure.fmt(f),
             Self::NoSavedSession => {
-                f.write_str("There is no saved session. Sign in with your password.")
+                f.write_str(tr!("There is no saved session. Sign in with your password."))
             }
             Self::SecretStore => f.write_str(
-                "Photon could not use the system keyring for your saved session. Check that the keyring is unlocked, then try again.",
+                tr!("Photon could not use the system keyring for your saved session. Check that the keyring is unlocked, then try again."),
             ),
-            Self::SessionEnded => f.write_str("Your session has ended. Sign in again."),
-            Self::Cancelled => f.write_str("The sign-in was cancelled."),
-            Self::Failed { operation } => write!(f, "{operation} failed. The log has details."),
+            Self::SessionEnded => f.write_str(tr!("Your session has ended. Sign in again.")),
+            Self::Cancelled => f.write_str(tr!("The sign-in was cancelled.")),
+            Self::Failed { operation } => write!(
+                f,
+                "{}",
+                tr!("{operation} failed. The log has details.", operation = tr(operation))
+            ),
         }
     }
 }
@@ -231,11 +242,9 @@ fn in_words(wait: Option<Duration>) -> String {
             .saturating_add(u64::from(wait.subsec_nanos() > 0))
     });
     match seconds {
-        0 => "a while".to_owned(),
-        1 => "1 second".to_owned(),
-        2..=59 => format!("{seconds} seconds"),
-        60 => "1 minute".to_owned(),
-        _ => format!("{} minutes", seconds.div_ceil(60)),
+        0 => tr!("a while").to_owned(),
+        1..=59 => trn!(seconds, "1 second", "{n} seconds"),
+        _ => trn!(seconds.div_ceil(60), "1 minute", "{n} minutes"),
     }
 }
 

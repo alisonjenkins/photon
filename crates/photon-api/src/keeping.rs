@@ -1,5 +1,7 @@
 //! How long a room's messages last before the homeserver deletes them (MSC1763).
 
+use photon_text::tr;
+use photon_text::trn;
 use std::time::Duration;
 
 const HOUR: Duration = Duration::from_hours(1);
@@ -28,14 +30,14 @@ impl KeepFor {
     ];
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Always => "Keep them",
-            Self::Year => "After 1 year",
-            Self::Quarter => "After 90 days",
-            Self::Month => "After 30 days",
-            Self::Week => "After 7 days",
-            Self::Day => "After 1 day",
+            Self::Always => tr!("Keep them"),
+            Self::Year => tr!("After 1 year"),
+            Self::Quarter => tr!("After 90 days"),
+            Self::Month => tr!("After 30 days"),
+            Self::Week => tr!("After 7 days"),
+            Self::Day => tr!("After 1 day"),
         }
     }
 
@@ -68,31 +70,31 @@ impl Keeping {
     #[must_use]
     pub fn line(self) -> String {
         self.real.map_or_else(
-            || "Old messages: kept".to_owned(),
-            |age| format!("Old messages: deleted after {}", words(age)),
+            || tr!("Old messages: kept").to_owned(),
+            |age| tr!("Old messages: deleted after {age}", age = words(age)),
         )
     }
 
     /// Why the room does not get what it asked for.
     #[must_use]
     pub fn note(self) -> Option<&'static str> {
-        (self.asked != self.real).then_some("Your homeserver sets its own limits for this.")
+        (self.asked != self.real).then_some(tr!("Your homeserver sets its own limits for this."))
     }
 }
 
 /// `age` in days, or in hours when it is no whole number of days.
 fn words(age: Duration) -> String {
     let whole = |unit: Duration| age.as_secs().checked_div(unit.as_secs()).unwrap_or(0);
-    let (count, unit) = if age >= DAY && age.as_secs().is_multiple_of(DAY.as_secs()) {
-        (whole(DAY), "day")
+    if age >= DAY && age.as_secs().is_multiple_of(DAY.as_secs()) {
+        match whole(DAY) {
+            365 => tr!("1 year").to_owned(),
+            days => trn!(days, "1 day", "{n} days"),
+        }
     } else {
-        (whole(HOUR), "hour")
-    };
-    match count {
-        0 => "less than an hour".to_owned(),
-        1 => format!("1 {unit}"),
-        365 if unit == "day" => "1 year".to_owned(),
-        count => format!("{count} {unit}s"),
+        match whole(HOUR) {
+            0 => tr!("less than an hour").to_owned(),
+            hours => trn!(hours, "1 hour", "{n} hours"),
+        }
     }
 }
 

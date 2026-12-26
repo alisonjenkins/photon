@@ -7,6 +7,9 @@
 
 use std::sync::Arc;
 
+use photon_text::tr;
+use photon_text::trn;
+
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{Observable, RoomId};
 
@@ -31,10 +34,7 @@ impl ListedRoom {
     /// How many people are in the room, in words.
     #[must_use]
     pub fn people_line(&self) -> String {
-        match self.people {
-            1 => "1 person".to_owned(),
-            people => format!("{people} people"),
-        }
+        trn!(self.people, "1 person", "{n} people")
     }
 }
 
@@ -92,32 +92,32 @@ impl ExploreVm {
     pub fn join_line(&self) -> Option<String> {
         if let Some(run) = self.joining {
             let now = run.done.saturating_add(1).min(run.of);
-            return Some(format!("Joining {now} of {}…", run.of));
+            return Some(tr!("Joining {now} of {all}…", now = now, all = run.of));
         }
-        match self.refused {
-            0 => None,
-            1 => Some("One room could not be joined. It may need an invite.".to_owned()),
-            some => Some(format!(
-                "{some} rooms could not be joined. They may need an invite."
-            )),
-        }
+        (self.refused > 0).then(|| {
+            trn!(
+                self.refused,
+                "One room could not be joined. It may need an invite.",
+                "{n} rooms could not be joined. They may need an invite."
+            )
+        })
     }
 
     /// The line to show under the rooms, when there is something to say.
     #[must_use]
     pub fn status(&self) -> Option<&'static str> {
         if self.loading {
-            Some("Loading rooms…")
+            Some(tr!("Loading rooms…"))
         } else if self.failed {
-            Some("The rooms could not be loaded.")
+            Some(tr!("The rooms could not be loaded."))
         } else if !self.rooms.is_empty() {
             None
         } else if self.more {
-            Some("You are in all of the rooms so far.")
+            Some(tr!("You are in all of the rooms so far."))
         } else if self.space.is_some() {
-            Some("There are no other rooms in this space.")
+            Some(tr!("There are no other rooms in this space."))
         } else {
-            Some("No public rooms were found.")
+            Some(tr!("No public rooms were found."))
         }
     }
 }

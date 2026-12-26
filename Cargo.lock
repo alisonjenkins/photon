@@ -9292,6 +9292,7 @@ dependencies = [
 name = "photon-api"
 version = "0.1.0"
 dependencies = [
+ "photon-text",
  "photon-types",
  "proc-macro2",
  "syn 3.0.10",
@@ -9710,6 +9711,7 @@ dependencies = [
  "photon-platform",
  "photon-screen",
  "photon-speech",
+ "photon-text",
  "photon-translate",
  "photon-types",
  "photon-voice",

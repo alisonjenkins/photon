@@ -26,6 +26,7 @@ use photon_api::device_check::DeviceCheckVm;
 use photon_api::device_check::preview;
 use photon_api::frontend::DeviceCheckView;
 use photon_api::ringing::CallKind;
+use photon_text::tr;
 
 use crate::call_bar::CallBarMsg;
 use crate::call_bar::background_buttons;
@@ -100,14 +101,14 @@ impl DeviceCheckArea {
         let choose = |kind, id| send(DeviceCheckMsg::Choose(kind, id));
         let mut devices = column![
             section(
-                "Microphone",
+                tr!("Microphone"),
                 DeviceKind::Microphone,
                 &check.microphones,
                 check.microphone.as_deref(),
                 choose,
             ),
             section(
-                "Camera",
+                tr!("Camera"),
                 DeviceKind::Camera,
                 &check.cameras,
                 check.camera.as_deref(),
@@ -118,7 +119,7 @@ impl DeviceCheckArea {
         .width(Fill);
         if !call.devices.speakers.is_empty() {
             devices = devices.push(section(
-                "Speaker",
+                tr!("Speaker"),
                 DeviceKind::Speaker,
                 &call.devices.speakers,
                 call.devices.speaker.as_deref(),
@@ -149,7 +150,7 @@ impl DeviceCheckArea {
 
 /// What the card is for, and that the call rings `name`.
 fn title<'a>(rings: Option<&str>) -> Element<'a, Message> {
-    let title = text("Check your camera and microphone")
+    let title = text(tr!("Check your camera and microphone"))
         .size(look::size::TITLE)
         .style(look::main_text);
     let rings = rings.map(|name| {
@@ -172,7 +173,7 @@ fn backgrounds<'a>(effects: &CameraEffectVm) -> Element<'a, Message> {
         .boxed()
     });
     column![
-        text("Background").size(look::size::BODY),
+        text(tr!("Background")).size(look::size::BODY),
         Row::with_children(picks).spacing(4).wrap().vertical_spacing(4),
     ]
     .spacing(4)
@@ -191,8 +192,8 @@ fn picture<'a>(
         .filter(|_| check.camera_state == CheckedDevice::On);
     let why_none = || {
         let line = match check.camera_state {
-            CheckedDevice::Off => "Your camera is off",
-            CheckedDevice::Starting | CheckedDevice::On => "Starting your camera…",
+            CheckedDevice::Off => tr!("Your camera is off"),
+            CheckedDevice::Starting | CheckedDevice::On => tr!("Starting your camera…"),
             CheckedDevice::Failed(why) => say(why),
         };
         text(line)
@@ -244,10 +245,10 @@ fn microphone_line<'a>(check: &DeviceCheckVm, say: Words) -> Element<'a, Message
             .boxed()
     };
     match check.microphone_state {
-        CheckedDevice::Off => note("Your microphone is off"),
+        CheckedDevice::Off => note(tr!("Your microphone is off")),
         CheckedDevice::Failed(why) => note(say(why)),
         CheckedDevice::Starting | CheckedDevice::On => column![
-            note("Say something: the bar moves when your microphone hears you."),
+            note(tr!("Say something: the bar moves when your microphone hears you.")),
             progress_bar(0.0..=100.0, f32::from(check.level)).girth(8),
         ]
         .spacing(4)
@@ -261,12 +262,12 @@ fn answers<'a>(room: &RoomId, kind: CallKind) -> Element<'a, Message> {
     };
     column![
         row![
-            wide("Join now", DeviceCheckMsg::Join(room.clone(), kind)).style(look::primary),
-            wide("Cancel", DeviceCheckMsg::Cancel),
+            wide(tr!("Join now"), DeviceCheckMsg::Join(room.clone(), kind)).style(look::primary),
+            wide(tr!("Cancel"), DeviceCheckMsg::Cancel),
         ]
         .spacing(8),
         wide(
-            "Join, and skip this check from now on",
+            tr!("Join, and skip this check from now on"),
             DeviceCheckMsg::JoinAndSkip(room.clone(), kind)
         )
         .style(look::ghost),

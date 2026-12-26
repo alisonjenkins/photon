@@ -20,6 +20,8 @@ use iced::widget::{button, column, container, row, text};
 use iced::{Background, Border, Color, Element, Length};
 use photon_api::DraftId;
 use photon_api::drafts::{MentionCandidate, MentionPick, MentionQuery, MentionTarget, MentionsVm};
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::focusable_button::focusable_button;
 
@@ -196,14 +198,11 @@ fn row_content(candidate: &MentionCandidate) -> Element<'_, MentionMsg> {
         ]
         .spacing(8)
         .boxed(),
-        MentionTarget::Room => row![text(candidate.name.as_ref()), text(ROOM_HINT).size(12)]
+        MentionTarget::Room => row![text(candidate.name.as_ref()), text(tr(ROOM_HINT)).size(12)]
             .spacing(8)
             .boxed(),
         MentionTarget::Group(members) => {
-            let hint = match members.len() {
-                1 => "Notify 1 person".to_owned(),
-                many => format!("Notify {many} people"),
-            };
+            let hint = trn!(members.len(), "Notify 1 person", "Notify {n} people");
             row![text(candidate.name.as_ref()), text(hint).size(12)]
                 .spacing(8)
                 .boxed()

@@ -6,6 +6,7 @@ use iced::widget::text;
 use photon_api::EventId;
 use photon_api::unreadable::KeyAnswer;
 use photon_api::unreadable::Unlock;
+use photon_text::tr;
 
 use crate::encryption::EncryptionMsg;
 use crate::focusable_button::focusable_button;
@@ -29,8 +30,8 @@ pub enum UnreadableMsg {
 /// The button for `event`.
 pub fn button<'a>(unlock: Unlock, event: &EventId) -> Element<'a, Message> {
     let (label, press) = match unlock {
-        Unlock::AskForKey => (ASK, Message::Unreadable(UnreadableMsg::Ask(event.clone()))),
-        Unlock::OpenEncryption => (OPEN, Message::Encryption(EncryptionMsg::Toggle)),
+        Unlock::AskForKey => (tr(ASK), Message::Unreadable(UnreadableMsg::Ask(event.clone()))),
+        Unlock::OpenEncryption => (tr(OPEN), Message::Encryption(EncryptionMsg::Toggle)),
     };
     focusable_button(text(label).size(look::size::SMALL), press)
         .padding([2, 8])

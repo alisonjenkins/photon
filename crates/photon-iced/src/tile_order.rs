@@ -9,6 +9,7 @@ use iced::widget::{row, text};
 use iced::{Element, Widget as _};
 use photon_api::frames::VideoTrack;
 use photon_api::UserId;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -90,7 +91,7 @@ impl TileOrder {
 
     /// The tile card's buttons that move `slot`, each while there is somewhere to go.
     pub fn buttons<'a>(&self, slot: &Slot) -> Option<Element<'a, StageMsg>> {
-        let steps = [(EARLIER, Step::Earlier), (LATER, Step::Later)];
+        let steps = [(tr(EARLIER), Step::Earlier), (tr(LATER), Step::Later)];
         let mut buttons = steps
             .into_iter()
             .filter(|(_, step)| self.swap(slot, *step).is_some())

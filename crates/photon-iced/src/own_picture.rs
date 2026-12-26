@@ -9,6 +9,7 @@ use iced::widget::column;
 use iced::widget::row;
 use iced::widget::text;
 use photon_api::profiles::ProfileSaveFailure;
+use photon_text::tr;
 
 use crate::attach::Chosen;
 use crate::focusable_button::focusable_button;
@@ -62,11 +63,11 @@ impl OwnPictureArea {
     #[must_use]
     pub fn view(&self, has_picture: bool) -> Element<'_, Message> {
         if self.saving {
-            return text("Saving your picture…").size(look::size::SMALL).boxed();
+            return text(tr!("Saving your picture…")).size(look::size::SMALL).boxed();
         }
-        let mut buttons = row![small("Change picture", OwnPictureMsg::Choose)].spacing(4);
+        let mut buttons = row![small(tr!("Change picture"), OwnPictureMsg::Choose)].spacing(4);
         if has_picture {
-            buttons = buttons.push(small("Remove picture", OwnPictureMsg::Remove));
+            buttons = buttons.push(small(tr!("Remove picture"), OwnPictureMsg::Remove));
         }
         let failure = self.failure.as_deref();
         column![buttons]

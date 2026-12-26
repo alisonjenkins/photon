@@ -28,6 +28,7 @@ use photon_api::voice_messages::VoiceState;
 use photon_api::voice_messages::clock;
 use photon_api::voice_texts::VoiceText;
 use photon_api::voice_texts::VoiceTextsVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::icons::Icon;
@@ -171,7 +172,7 @@ impl VoiceMessagesArea {
             .padding(8)
             .style(look::secondary);
         let time = match (state, length) {
-            (Some(VoiceState::Loading), _) => LOADING.to_owned(),
+            (Some(VoiceState::Loading), _) => tr(LOADING).to_owned(),
             (Some(_), Some(length)) => format!("{} / {}", clock(at), clock(length)),
             (None, Some(length)) => clock(length),
             (_, None) => String::new(),
@@ -187,7 +188,7 @@ impl VoiceMessagesArea {
         .spacing(10)
         .align_y(Center);
         let failed = (state == Some(VoiceState::Failed))
-            .then(|| text(FAILED).size(12).style(look::alarm_text).boxed());
+            .then(|| text(tr(FAILED)).size(12).style(look::alarm_text).boxed());
         Column::new()
             .push(line.boxed())
             .extend(failed)
@@ -205,9 +206,9 @@ fn write_button<'a>(key: &MediaKey, written: Option<&VoiceText>) -> Element<'a, 
             key: key.clone(),
             fetch: false,
         };
-        ("Show as text", write)
+        (tr!("Show as text"), write)
     } else {
-        ("Hide text", VoiceMessageMsg::HideText(key.clone()))
+        (tr!("Hide text"), VoiceMessageMsg::HideText(key.clone()))
     };
     focusable_button(text(label).size(12), send(press))
         .padding([4, 8])
@@ -241,20 +242,20 @@ fn words<'a>(key: &MediaKey, written: &VoiceText) -> Element<'a, Message> {
                 key: key.clone(),
                 fetch: true,
             };
-            let label = format!("Fetch {} MB", bytes.div_ceil(1_000_000));
+            let label = tr!("Fetch {size} MB", size = bytes.div_ceil(1_000_000));
             let fetch = focusable_button(text(label).size(look::size::SMALL), send(fetch))
                 .padding([6, 12])
                 .style(look::primary);
-            iced::widget::column![small(EXPLAINED.to_owned()), fetch]
+            iced::widget::column![small(tr(EXPLAINED).to_owned()), fetch]
                 .spacing(8)
                 .boxed()
         }
-        VoiceText::Fetching { percent } => small(format!("Fetching the speech model: {percent} %")),
-        VoiceText::Writing(words) if words.is_empty() => small(WRITING.to_owned()),
+        VoiceText::Fetching { percent } => small(tr!("Fetching the speech model: {percent} %", percent = percent)),
+        VoiceText::Writing(words) if words.is_empty() => small(tr(WRITING).to_owned()),
         VoiceText::Writing(words) => body(format!("{words}…")),
-        VoiceText::Written(words) if words.is_empty() => small(NO_WORDS.to_owned()),
+        VoiceText::Written(words) if words.is_empty() => small(tr(NO_WORDS).to_owned()),
         VoiceText::Written(words) => body(words.to_string()),
-        VoiceText::Failed { reason } => text(format!("It could not be written out: {reason}."))
+        VoiceText::Failed { reason } => text(tr!("It could not be written out: {reason}.", reason = reason))
             .size(12)
             .style(look::alarm_text)
             .boxed(),

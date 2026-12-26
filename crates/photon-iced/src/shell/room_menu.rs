@@ -10,6 +10,7 @@ use photon_api::room_menu::OWN_SECTION_MAX_CHARS;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_text::tr;
 
 use super::Held;
 use super::Message;
@@ -107,7 +108,7 @@ impl<C: PhotonCore> Shell<C> {
             Ok(code) => Some(RoomCode::Ready(handle_of(&code))),
             Err(failure) => {
                 tracing::warn!(?failure, "the code of a room's link was not made");
-                self.notice = Some(PERMALINK_FAILED);
+                self.notice = Some(tr(PERMALINK_FAILED));
                 None
             }
         };

@@ -952,14 +952,16 @@ fn run() -> iced::Result {
     if std::env::var_os("PREVIEW_DIRECT_FILE").is_some() {
         port.deliver_direct_word(offered_file());
     }
+    // Before the core is made, as in the app: it writes the names of the keys as it starts.
+    let settings = std::env::var("PREVIEW_LANGUAGE").ok().map(|locale| {
+        let settings = SettingsService::in_memory(photon_core::request_ui_wake);
+        speak_as_chosen(&settings, Some(&locale));
+        settings
+    });
     let (core, signed_out) = Core::new(port);
-    let core = match std::env::var("PREVIEW_LANGUAGE") {
-        Ok(locale) => {
-            let settings = SettingsService::in_memory(photon_core::request_ui_wake);
-            speak_as_chosen(&settings, Some(&locale));
-            core.with_settings(settings)
-        }
-        Err(_) => core,
+    let core = match settings {
+        Some(settings) => core.with_settings(settings),
+        None => core,
     };
     // Languages fetched by the app are found; nothing is fetched here.
     if let Some(translator) = photon_native::translator::ModelTranslator::for_user() {

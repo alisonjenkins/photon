@@ -23,6 +23,7 @@ use photon_api::Millis;
 use photon_api::RoomId;
 use photon_api::UserId;
 use photon_api::timeline::{RowKind, TimelineRow, TimelineVm};
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -431,8 +432,8 @@ pub fn opacity(age: Duration) -> f32 {
 
 /// The pill's words: what pressing it does.
 #[must_use]
-pub const fn pill_label(folded: bool) -> &'static str {
-    if folded { "Show chat" } else { "Hide chat" }
+pub fn pill_label(folded: bool) -> &'static str {
+    if folded { tr!("Show chat") } else { tr!("Hide chat") }
 }
 
 #[cfg(test)]

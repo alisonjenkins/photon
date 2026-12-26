@@ -9,6 +9,7 @@ use iced::widget::popover;
 use iced::widget::row;
 use iced::widget::text;
 use photon_api::UserId;
+use photon_text::tr;
 
 use crate::call_bar::CallBarMsg;
 use crate::call_bar::MENU_GAP;
@@ -30,9 +31,9 @@ fn words(asking: &[UserId]) -> Option<String> {
     let (first, rest) = asking.split_first()?;
     let first = fallback_name(first);
     Some(match rest {
-        [] => format!("{first} asks you to mute."),
-        [second] => format!("{first} and {} ask you to mute.", fallback_name(second)),
-        more => format!("{first} and {} others ask you to mute.", more.len()),
+        [] => tr!("{first} asks you to mute.", first = first),
+        [second] => tr!("{first} and {second} ask you to mute.", first = first, second = fallback_name(second)),
+        more => tr!("{first} and {count} others ask you to mute.", first = first, count = more.len()),
     })
 }
 
@@ -45,8 +46,8 @@ fn card<'a>(words: String) -> Element<'a, Message> {
         .padding([4, 10])
     };
     let buttons = row![
-        press("Mute me", CallBarMsg::ToggleMicrophone).style(look::primary),
-        press("Not now", CallBarMsg::DismissMuteAsk).style(look::ghost),
+        press(tr!("Mute me"), CallBarMsg::ToggleMicrophone).style(look::primary),
+        press(tr!("Not now"), CallBarMsg::DismissMuteAsk).style(look::ghost),
     ]
     .spacing(8);
     container(column![text(words).size(look::size::BODY), buttons].spacing(8))

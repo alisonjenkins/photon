@@ -27,6 +27,7 @@ use photon_api::space_folders::UNNAMED;
 use photon_api::space_folders::folder_of;
 use photon_api::space_folders::moved;
 use photon_api::space_folders::rail_rows;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_checkbox;
@@ -132,14 +133,14 @@ impl SpaceFoldersArea {
                     .style(if lit { look::primary } else { look::secondary })
                     .boxed()
             })
-            .chain([focusable_button(text(NEW), send(SpaceFoldersMsg::Add))
+            .chain([focusable_button(text(tr(NEW)), send(SpaceFoldersMsg::Add))
                 .style(look::secondary)
                 .boxed()]);
         let mut lines =
-            column![text(TITLE).size(20), row![].extend(tabs).spacing(8).wrap(),].spacing(10);
+            column![text(tr(TITLE)).size(20), row![].extend(tabs).spacing(8).wrap(),].spacing(10);
         lines = match picked {
             Some(folder) => lines.push(name(folder, rail, folders)),
-            None => lines.push(text(NONE_YET).style(look::quiet_text).boxed()),
+            None => lines.push(text(tr(NONE_YET)).style(look::quiet_text).boxed()),
         };
         lines = lines.push(spaces(picked, rail, folders));
         if let Some(failure) = &self.failure {
@@ -148,13 +149,13 @@ impl SpaceFoldersArea {
         if let Some(folder) = picked {
             let remove = change(FolderChange::Remove(folder.id));
             lines = lines.push(
-                focusable_button(text(REMOVE), remove)
+                focusable_button(text(tr(REMOVE)), remove)
                     .style(look::danger)
                     .boxed(),
             );
         }
         lines = lines.push(
-            focusable_button(text("Done"), send(SpaceFoldersMsg::Close))
+            focusable_button(text(tr!("Done")), send(SpaceFoldersMsg::Close))
                 .style(look::ghost)
                 .boxed(),
         );
@@ -175,7 +176,7 @@ fn name<'a>(
     folders: &'a [SpaceFolder],
 ) -> Element<'a, Message> {
     let id = folder.id;
-    let name = text_input(UNNAMED, &*folder.name)
+    let name = text_input(tr(UNNAMED), &*folder.name)
         .id(NAME_FIELD)
         .on_input(move |name| change(FolderChange::Rename(id, name)))
         .width(Fill);
@@ -208,7 +209,7 @@ fn spaces<'a>(
                 let id = picked.id;
                 let held = home.is_some_and(|home| home.id == id);
                 let label = match home {
-                    Some(home) if !held => format!("{} (now in {})", item.title, home.title()),
+                    Some(home) if !held => tr!("{space} (now in {folder})", space = item.title, folder = home.title()),
                     _ => item.title.to_string(),
                 };
                 let space = space.clone();
@@ -241,7 +242,7 @@ fn moves<'a>(
     rail: &[RailItem],
     folders: &[SpaceFolder],
 ) -> Element<'a, Message> {
-    let button = |step, icon, way: &str| {
+    let button = |step, icon, words: String| {
         if moved(rail, folders, part, step).is_none() {
             return space().width(MOVE).boxed();
         }
@@ -251,7 +252,7 @@ fn moves<'a>(
         )
         .padding(0)
         .style(look::ghost);
-        let words = container(text(format!("Move {title} {way}")).size(look::size::SMALL))
+        let words = container(text(words).size(look::size::SMALL))
             .padding([4, 8])
             .style(look::raised);
         tooltip(press, words)
@@ -260,8 +261,8 @@ fn moves<'a>(
             .boxed()
     };
     row![
-        button(RoomMove::Up, Icon::ChevronUp, "up"),
-        button(RoomMove::Down, Icon::ChevronDown, "down"),
+        button(RoomMove::Up, Icon::ChevronUp, tr!("Move {title} up", title = title)),
+        button(RoomMove::Down, Icon::ChevronDown, tr!("Move {title} down", title = title)),
     ]
     .spacing(2)
     .boxed()

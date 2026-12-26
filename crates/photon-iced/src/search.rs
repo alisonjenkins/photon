@@ -24,6 +24,7 @@ use photon_api::search::REPLIES_TO_ME;
 use photon_api::search::SearchScope;
 use photon_api::search::SearchVm;
 use photon_api::search::Suggestion;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -103,7 +104,7 @@ impl SearchArea {
     #[must_use]
     pub fn view(&self) -> Option<Element<'_, Message>> {
         let search = self.search.as_ref()?;
-        let field = text_input("Search, or from: in: has:", &self.typed)
+        let field = text_input(tr!("Search, or from: in: has:"), &self.typed)
             .id(FIELD_ID)
             .on_input(|typed| send(SearchMsg::Typed(typed)))
             .on_submit(send(SearchMsg::Submit))
@@ -130,14 +131,14 @@ impl SearchArea {
         lines = lines.extend(search.hits.iter().map(|hit| hit_view(hit, search)));
         if search.more && !search.searching {
             let more = focusable_button(
-                text(MORE).size(look::size::SMALL),
+                text(tr(MORE)).size(look::size::SMALL),
                 send(SearchMsg::More),
             );
             lines = lines.push(more.style(look::ghost).boxed());
         }
         Some(side::page_under(
-            "Search".to_owned(),
-            CLOSE,
+            tr!("Search").to_owned(),
+            tr(CLOSE),
             send(SearchMsg::Close),
             Some(head.boxed()),
             lines.boxed(),
@@ -169,9 +170,9 @@ fn about_me<'a>(searched: &str) -> Option<Element<'a, Message>> {
         .boxed()
     };
     let kinds = [
-        (TO_ME, MENTIONS_ME),
-        (REPLIES, REPLIES_TO_ME),
-        (REACTIONS, REACTIONS_TO_ME),
+        (tr(TO_ME), MENTIONS_ME),
+        (tr(REPLIES), REPLIES_TO_ME),
+        (tr(REACTIONS), REACTIONS_TO_ME),
     ];
     let shown = kinds
         .iter()
@@ -198,13 +199,13 @@ fn scopes<'a>(chosen: SearchScope, room: &str) -> Element<'a, Message> {
     };
     column![
         row![
-            button(THIS_ROOM.to_owned(), SearchScope::Room),
-            button(ALL_ROOMS.to_owned(), SearchScope::Everywhere),
+            button(tr(THIS_ROOM).to_owned(), SearchScope::Room),
+            button(tr(ALL_ROOMS).to_owned(), SearchScope::Everywhere),
         ]
         .spacing(4),
         text(match chosen {
-            SearchScope::Room => format!("In {room}"),
-            SearchScope::Everywhere => "In every room you are in".to_owned(),
+            SearchScope::Room => tr!("In {room}", room = room),
+            SearchScope::Everywhere => tr!("In every room you are in").to_owned(),
         })
         .size(look::size::SMALL)
         .style(look::quiet_text),
@@ -233,14 +234,13 @@ fn suggestion(offered: &Suggestion) -> Element<'_, Message> {
 fn hit_view<'a>(hit: &'a HitRow, search: &SearchVm) -> Element<'a, Message> {
     // The room is named unless every result is in the one being searched.
     let elsewhere = search.scope == SearchScope::Everywhere || Some(&hit.room) != search.room.as_ref();
-    let mut place = String::new();
-    if elsewhere {
-        place.push_str("in ");
-        place.push_str(&hit.room_name);
-    }
-    if hit.in_thread {
-        place.push_str(if elsewhere { ", in a thread" } else { "in a thread" });
-    }
+    let room = &hit.room_name;
+    let place = match (elsewhere, hit.in_thread) {
+        (true, true) => tr!("in {room}, in a thread", room = room),
+        (true, false) => tr!("in {room}", room = room),
+        (false, true) => tr!("in a thread").to_owned(),
+        (false, false) => String::new(),
+    };
     let bold = iced::Font {
         weight: font::Weight::Bold,
         ..iced::Font::DEFAULT

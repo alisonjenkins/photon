@@ -1,6 +1,8 @@
 //! The accent colours to choose from: what marks the thing to press, the thing chosen and
 //! the thing that needs a look.
 
+use photon_text::tr;
+
 use crate::style;
 use crate::style::Rgba;
 
@@ -32,15 +34,15 @@ impl Accent {
 
     /// Its name on the settings page.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Blue => "Blue",
-            Self::Violet => "Violet",
-            Self::Pink => "Pink",
-            Self::Orange => "Orange",
-            Self::Green => "Green",
-            Self::Teal => "Teal",
-            Self::Grey => "Grey",
+            Self::Blue => tr!("Blue"),
+            Self::Violet => tr!("Violet"),
+            Self::Pink => tr!("Pink"),
+            Self::Orange => tr!("Orange"),
+            Self::Green => tr!("Green"),
+            Self::Teal => tr!("Teal"),
+            Self::Grey => tr!("Grey"),
         }
     }
 

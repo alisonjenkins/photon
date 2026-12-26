@@ -8,6 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, PoisonError};
 
 use photon_platform::awake::StayAwake;
+use photon_text::tr;
 use zbus::{Connection, block_on};
 
 const SERVICE: &str = "org.freedesktop.ScreenSaver";
@@ -52,7 +53,7 @@ impl StayAwake for DesktopAwake {
 /// Each call runs in its own [`block_on`]; the wait between them is outside both, so the thread
 /// sleeps on the channel, and zbus's runtime keeps the connection itself going.
 fn keep_on(desktop: &Connection, ended: &Receiver<()>) -> zbus::Result<()> {
-    let ask = ("Photon", "In a call");
+    let ask = ("Photon", tr!("In a call"));
     let reply = block_on(desktop.call_method(Some(SERVICE), PATH, Some(SERVICE), "Inhibit", &ask))?;
     let cookie: u32 = reply.body().deserialize()?;
     tracing::info!("the desktop keeps the screen on for the call");

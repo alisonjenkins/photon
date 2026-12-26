@@ -17,6 +17,7 @@ use iced::widget::text;
 use photon_api::EventId;
 use photon_api::source::SourceState;
 use photon_api::source::SourceVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -53,10 +54,10 @@ pub enum SourceMsg {
 impl std::fmt::Debug for SourceMsg {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Open(_) => "Open",
-            Self::Read => "Read",
-            Self::Copy(_) => "Copy",
-            Self::Close => "Close",
+            Self::Open(_) => tr!("Open"),
+            Self::Read => tr!("Read"),
+            Self::Copy(_) => tr!("Copy"),
+            Self::Close => tr!("Close"),
         })
     }
 }
@@ -88,12 +89,12 @@ impl SourceArea {
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let card = self.card.as_ref()?;
         let shown: Element<'_, Message> = match &card.state {
-            SourceState::Loading => text("Loading…").style(look::quiet_text).boxed(),
-            SourceState::Failed => text(FAILED).style(text::danger).boxed(),
+            SourceState::Loading => text(tr!("Loading…")).style(look::quiet_text).boxed(),
+            SourceState::Failed => text(tr(FAILED)).style(text::danger).boxed(),
             SourceState::Ready { original, edit } => {
                 let mut parts = Column::<Element<'_, Message>>::new().spacing(10).width(Fill);
                 if let Some(edit) = edit {
-                    parts = parts.push(json(EDITED, edit)).push(json(ORIGINAL, original));
+                    parts = parts.push(json(tr(EDITED), edit)).push(json(tr(ORIGINAL), original));
                 } else {
                     parts = parts.push(json("", original));
                 }
@@ -101,9 +102,9 @@ impl SourceArea {
             }
         };
         let lines = column![
-            text(TITLE).size(20),
+            text(tr(TITLE)).size(20),
             shown,
-            focusable_button(text("Done"), send(SourceMsg::Close)),
+            focusable_button(text(tr!("Done")), send(SourceMsg::Close)),
         ]
         .spacing(10);
         Some(
@@ -118,7 +119,7 @@ impl SourceArea {
 
 /// `source` under its `title`, and a button that copies it.
 fn json<'a>(title: &'a str, source: &Arc<str>) -> Element<'a, Message> {
-    let copy = focusable_button(text("Copy"), send(SourceMsg::Copy(Arc::clone(source))))
+    let copy = focusable_button(text(tr!("Copy")), send(SourceMsg::Copy(Arc::clone(source))))
         .style(look::secondary);
     column![
         row![

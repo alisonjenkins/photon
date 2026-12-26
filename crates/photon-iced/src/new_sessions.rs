@@ -10,6 +10,7 @@ use iced::widget::row;
 use iced::widget::text;
 use photon_api::new_sessions::NewSession;
 use photon_api::new_sessions::new_sessions_words;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -46,8 +47,8 @@ pub fn line<'a>(sessions: &[NewSession]) -> Element<'a, Message> {
                 .size(look::size::SMALL)
                 .style(look::main_text)
                 .width(Fill),
-            button(CHECK, SessionsMsg::Open),
-            button(MINE, SessionsMsg::Accept(shown)),
+            button(tr(CHECK), SessionsMsg::Open),
+            button(tr(MINE), SessionsMsg::Accept(shown)),
         ]
         .spacing(8)
         .align_y(Alignment::Center),

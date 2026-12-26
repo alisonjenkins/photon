@@ -24,6 +24,7 @@ use photon_api::forward::ForwardState;
 use photon_api::forward::ForwardVm;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -112,18 +113,18 @@ impl ForwardArea {
             rooms = rooms.push(room_row(room, pictures));
         }
         if card.rooms.is_empty() {
-            rooms = rooms.push(text(NO_ROOMS).style(look::quiet_text).boxed());
+            rooms = rooms.push(text(tr(NO_ROOMS)).style(look::quiet_text).boxed());
         }
         let lines = column![
-            text(TITLE).size(20),
+            text(tr(TITLE)).size(20),
             text(card.preview.to_string())
                 .size(look::size::BODY)
                 .style(look::quiet_text),
-            text_input("Find a room", &self.query)
+            text_input(tr!("Find a room"), &self.query)
                 .id(SEARCH_FIELD)
                 .on_input(|value| send(ForwardMsg::Query(value))),
             scrollable(rooms).height(Fit.max(LIST_HEIGHT)),
-            focusable_button(text("Done"), send(ForwardMsg::Close)),
+            focusable_button(text(tr!("Done")), send(ForwardMsg::Close)),
         ]
         .spacing(10);
         Some(
@@ -149,7 +150,7 @@ fn room_row<'a>(room: &'a ForwardRoom, pictures: &Pictures) -> Element<'a, Messa
         about = about.push(quiet(space.to_string()).boxed());
     }
     if room.loses_encryption {
-        about = about.push(quiet(NOT_ENCRYPTED.to_owned()).boxed());
+        about = about.push(quiet(tr(NOT_ENCRYPTED).to_owned()).boxed());
     }
     let ask = |label| {
         focusable_button(text(label), send(ForwardMsg::Send(room.room.clone())))
@@ -157,12 +158,12 @@ fn room_row<'a>(room: &'a ForwardRoom, pictures: &Pictures) -> Element<'a, Messa
             .boxed()
     };
     let end: Element<'_, Message> = match room.state {
-        ForwardState::NotAsked => ask("Send"),
+        ForwardState::NotAsked => ask(tr!("Send")),
         ForwardState::Sending => quiet("Sending…".to_owned()).boxed(),
-        ForwardState::Sent => quiet("Sent".to_owned()).boxed(),
+        ForwardState::Sent => quiet(tr!("Sent").to_owned()).boxed(),
         ForwardState::Failed => row![
-            text("Not sent").size(look::size::SMALL).style(text::danger),
-            ask("Try again")
+            text(tr!("Not sent")).size(look::size::SMALL).style(text::danger),
+            ask(tr!("Try again"))
         ]
         .spacing(8)
         .align_y(Center)

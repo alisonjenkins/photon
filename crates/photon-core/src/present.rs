@@ -22,16 +22,14 @@ use photon_api::timeline::{
     ThreadLink, TimelineRow, TrustIssue, Unsent,
 };
 use photon_api::voice_messages::Loudness;
+use photon_text::tr;
+use photon_text::trn;
 use crate::local_time::Clock;
 
 /// How many replies a thread has, in words.
 #[must_use]
 pub fn replies_label(count: u32) -> String {
-    if count == 1 {
-        "1 reply".to_owned()
-    } else {
-        format!("{count} replies")
-    }
+    trn!(count, "1 reply", "{n} replies")
 }
 
 fn sender_name(event: &EventItem) -> String {
@@ -113,7 +111,7 @@ pub fn content_text(content: &ItemContent, sender: &str) -> String {
     match content {
         ItemContent::Text { body } | ItemContent::Notice { body } => body.clone(),
         ItemContent::Emote { body } => format!("* {sender} {body}"),
-        ItemContent::Image { body, .. } => format!("Image: {body}"),
+        ItemContent::Image { body, .. } => tr!("Image: {body}", body = body),
         ItemContent::File {
             name,
             caption: Some(caption),
@@ -129,17 +127,20 @@ pub fn content_text(content: &ItemContent, sender: &str) -> String {
             caption: Some(caption),
             ..
         } => format!("{name}: {caption}"),
-        ItemContent::Sticker { body, .. } => format!("Sticker: {body}"),
-        ItemContent::Voice { .. } => "Voice message".to_owned(),
-        ItemContent::Audio { name, .. } => format!("Audio: {name}"),
-        ItemContent::Video { name, .. } => format!("Video: {name}"),
-        ItemContent::File { name, .. } => format!("File: {name}"),
+        ItemContent::Sticker { body, .. } => tr!("Sticker: {body}", body = body),
+        ItemContent::Voice { .. } => tr!("Voice message").to_owned(),
+        ItemContent::Audio { name, .. } => tr!("Audio: {name}", name = name),
+        ItemContent::Video { name, .. } => tr!("Video: {name}", name = name),
+        ItemContent::File { name, .. } => tr!("File: {name}", name = name),
         ItemContent::Poll(poll) => crate::polls::poll_text(poll),
         ItemContent::PlannedCall(plan) => {
-            format!("Planned call: {}", crate::planned_calls::title(&plan.title))
+            tr!(
+                "Planned call: {title}",
+                title = crate::planned_calls::title(&plan.title)
+            )
         }
         ItemContent::Unsupported { event_type } if event_type == "redacted" => {
-            "Message deleted.".to_owned()
+            tr!("Message deleted.").to_owned()
         }
         ItemContent::CallNotice { intent, .. } => call_text(*intent, sender),
         ItemContent::Member {
@@ -162,14 +163,14 @@ pub fn content_text(content: &ItemContent, sender: &str) -> String {
 /// quiet line. The event type goes nowhere near the reader.
 fn unsupported_text(event_type: &str, sender: &str) -> String {
     known_text(event_type, sender)
-        .unwrap_or_else(|| format!("{sender} sent something Photon can't show yet"))
+        .unwrap_or_else(|| tr!("{sender} sent something Photon can't show yet", sender = sender))
 }
 
 /// What an event this client cannot show is, when it knows that much.
 fn known_text(event_type: &str, sender: &str) -> Option<String> {
     match event_type {
-        "m.beacon_info" => Some(format!("{sender} shared their live location")),
-        "m.call.invite" => Some(format!("{sender} called")),
+        "m.beacon_info" => Some(tr!("{sender} shared their live location", sender = sender)),
+        "m.call.invite" => Some(tr!("{sender} called", sender = sender)),
         _ => None,
     }
 }
@@ -188,84 +189,92 @@ const TOPIC_CHARS: usize = 80;
 /// A room change as a sentence, said of `actor`.
 fn room_text(change: &RoomChange, actor: &str) -> String {
     match change {
-        RoomChange::Created { from: None } => format!("{actor} created the room"),
+        RoomChange::Created { from: None } => tr!("{actor} created the room", actor = actor),
         RoomChange::Created { from: Some(_) } => {
-            format!("{actor} created the room. {OPEN_OLD_ROOM}")
+            format!(
+                "{} {}",
+                tr!("{actor} created the room.", actor = actor),
+                tr(OPEN_OLD_ROOM)
+            )
         }
-        RoomChange::Name(Some(name)) => format!("{actor} changed the room name to {name}"),
-        RoomChange::Name(None) => format!("{actor} removed the room name"),
-        RoomChange::Topic(Some(topic)) => format!(
-            "{actor} changed the topic to \"{}\"",
-            preview(topic, TOPIC_CHARS)
+        RoomChange::Name(Some(name)) => tr!("{actor} changed the room name to {name}", actor = actor, name = name),
+        RoomChange::Name(None) => tr!("{actor} removed the room name", actor = actor),
+        RoomChange::Topic(Some(topic)) => tr!(
+            "{actor} changed the topic to \"{topic}\"",
+            actor = actor,
+            topic = preview(topic, TOPIC_CHARS)
         ),
-        RoomChange::Topic(None) => format!("{actor} removed the topic"),
-        RoomChange::Avatar { set: true } => format!("{actor} changed the room picture"),
-        RoomChange::Avatar { set: false } => format!("{actor} removed the room picture"),
-        RoomChange::Encryption => format!("{actor} turned on end-to-end encryption"),
+        RoomChange::Topic(None) => tr!("{actor} removed the topic", actor = actor),
+        RoomChange::Avatar { set: true } => tr!("{actor} changed the room picture", actor = actor),
+        RoomChange::Avatar { set: false } => tr!("{actor} removed the room picture", actor = actor),
+        RoomChange::Encryption => tr!("{actor} turned on end-to-end encryption", actor = actor),
         RoomChange::JoinRule(rule) => match rule {
-            JoinRule::Public => format!("{actor} made the room public"),
-            JoinRule::Invite => format!("{actor} made the room invite only"),
-            JoinRule::Knock => format!("{actor} let people ask to join"),
-            JoinRule::Restricted => format!("{actor} let members of a space join"),
-            JoinRule::Other => format!("{actor} changed who can join"),
+            JoinRule::Public => tr!("{actor} made the room public", actor = actor),
+            JoinRule::Invite => tr!("{actor} made the room invite only", actor = actor),
+            JoinRule::Knock => tr!("{actor} let people ask to join", actor = actor),
+            JoinRule::Restricted => tr!("{actor} let members of a space join", actor = actor),
+            JoinRule::Other => tr!("{actor} changed who can join", actor = actor),
         },
-        RoomChange::GuestAccess { allowed: true } => format!("{actor} let guests join"),
-        RoomChange::GuestAccess { allowed: false } => format!("{actor} stopped guests joining"),
+        RoomChange::GuestAccess { allowed: true } => tr!("{actor} let guests join", actor = actor),
+        RoomChange::GuestAccess { allowed: false } => tr!("{actor} stopped guests joining", actor = actor),
         RoomChange::HistoryVisibility(visibility) => {
             let who = match visibility {
-                HistoryVisibility::Shared => "all members",
-                HistoryVisibility::Invited => "members from when they were invited",
-                HistoryVisibility::Joined => "members from when they joined",
-                HistoryVisibility::WorldReadable => "anyone",
-                HistoryVisibility::Other => return format!("{actor} changed who can read history"),
+                HistoryVisibility::Shared => tr!("all members"),
+                HistoryVisibility::Invited => tr!("members from when they were invited"),
+                HistoryVisibility::Joined => tr!("members from when they joined"),
+                HistoryVisibility::WorldReadable => tr!("anyone"),
+                HistoryVisibility::Other => return tr!("{actor} changed who can read history", actor = actor),
             };
-            format!("{actor} made history visible to {who}")
+            tr!("{actor} made history visible to {who}", actor = actor, who = who)
         }
-        RoomChange::PowerLevels => format!("{actor} changed the permissions"),
-        RoomChange::PinnedEvents => format!("{actor} changed the pinned messages"),
+        RoomChange::PowerLevels => tr!("{actor} changed the permissions", actor = actor),
+        RoomChange::PinnedEvents => tr!("{actor} changed the pinned messages", actor = actor),
         RoomChange::Address(Some(address)) => {
-            format!("{actor} set the room address to {address}")
+            tr!("{actor} set the room address to {address}", actor = actor, address = address)
         }
-        RoomChange::Address(None) => format!("{actor} removed the room address"),
-        RoomChange::ServerAcl => format!("{actor} changed which servers can take part"),
-        RoomChange::Upgraded { to: None } => format!("{actor} upgraded this room"),
+        RoomChange::Address(None) => tr!("{actor} removed the room address", actor = actor),
+        RoomChange::ServerAcl => tr!("{actor} changed which servers can take part", actor = actor),
+        RoomChange::Upgraded { to: None } => tr!("{actor} upgraded this room", actor = actor),
         RoomChange::Upgraded { to: Some(_) } => {
-            format!("{actor} upgraded this room. {OPEN_NEW_ROOM}")
+            format!(
+                "{} {}",
+                tr!("{actor} upgraded this room.", actor = actor),
+                tr(OPEN_NEW_ROOM)
+            )
         }
-        RoomChange::SpaceChild => format!("{actor} changed the rooms in this space"),
-        RoomChange::SpaceParent => format!("{actor} changed the space this room is in"),
-        RoomChange::ThirdPartyInvite => format!("{actor} sent an invite"),
-        RoomChange::PolicyRule => format!("{actor} changed a moderation rule"),
-        RoomChange::Other { .. } => format!("{actor} changed the room settings"),
+        RoomChange::SpaceChild => tr!("{actor} changed the rooms in this space", actor = actor),
+        RoomChange::SpaceParent => tr!("{actor} changed the space this room is in", actor = actor),
+        RoomChange::ThirdPartyInvite => tr!("{actor} sent an invite", actor = actor),
+        RoomChange::PolicyRule => tr!("{actor} changed a moderation rule", actor = actor),
+        RoomChange::Other { .. } => tr!("{actor} changed the room settings", actor = actor),
     }
 }
 
 /// "Alison started a video call".
 fn call_text(intent: CallIntent, sender: &str) -> String {
-    let call = match intent {
-        CallIntent::Video => "a video call",
-        CallIntent::Audio => "a voice call",
-        CallIntent::Unspecified => "a call",
-    };
-    format!("{sender} started {call}")
+    match intent {
+        CallIntent::Video => tr!("{sender} started a video call", sender = sender),
+        CallIntent::Audio => tr!("{sender} started a voice call", sender = sender),
+        CallIntent::Unspecified => tr!("{sender} started a call", sender = sender),
+    }
 }
 
 /// A membership change as a sentence: `actor` is who sent the event, `whose` the name of the
 /// member it is about. `None` when there is nothing to say.
 fn member_text(change: &MemberChange, actor: &str, whose: &str, user_id: &str) -> Option<String> {
     Some(match change {
-        MemberChange::Joined | MemberChange::InviteAccepted => format!("{whose} joined"),
-        MemberChange::Left => format!("{whose} left"),
-        MemberChange::Invited => format!("{actor} invited {whose}"),
-        MemberChange::InviteRejected => format!("{whose} declined the invite"),
-        MemberChange::InviteRevoked => format!("{actor} withdrew {whose}'s invite"),
-        MemberChange::Kicked => format!("{actor} removed {whose}"),
-        MemberChange::Banned => format!("{actor} banned {whose}"),
-        MemberChange::Unbanned => format!("{actor} unbanned {whose}"),
-        MemberChange::Knocked => format!("{whose} asked to join"),
-        MemberChange::KnockAccepted => format!("{actor} let {whose} in"),
-        MemberChange::KnockRetracted => format!("{whose} no longer asks to join"),
-        MemberChange::KnockDenied => format!("{actor} turned down {whose}'s request to join"),
+        MemberChange::Joined | MemberChange::InviteAccepted => tr!("{whose} joined", whose = whose),
+        MemberChange::Left => tr!("{whose} left", whose = whose),
+        MemberChange::Invited => tr!("{actor} invited {whose}", actor = actor, whose = whose),
+        MemberChange::InviteRejected => tr!("{whose} declined the invite", whose = whose),
+        MemberChange::InviteRevoked => tr!("{actor} withdrew {whose}'s invite", actor = actor, whose = whose),
+        MemberChange::Kicked => tr!("{actor} removed {whose}", actor = actor, whose = whose),
+        MemberChange::Banned => tr!("{actor} banned {whose}", actor = actor, whose = whose),
+        MemberChange::Unbanned => tr!("{actor} unbanned {whose}", actor = actor, whose = whose),
+        MemberChange::Knocked => tr!("{whose} asked to join", whose = whose),
+        MemberChange::KnockAccepted => tr!("{actor} let {whose} in", actor = actor, whose = whose),
+        MemberChange::KnockRetracted => tr!("{whose} no longer asks to join", whose = whose),
+        MemberChange::KnockDenied => tr!("{actor} turned down {whose}'s request to join", actor = actor, whose = whose),
         MemberChange::Profile { name, avatar } => {
             profile_text(name.as_ref(), *avatar, whose, user_id)?
         }
@@ -280,13 +289,13 @@ fn profile_text(
     whose: &str,
     user_id: &str,
 ) -> Option<String> {
-    let picture = if avatar { " and their picture" } else { "" };
+    let picture = if avatar { tr!(" and their picture") } else { "" };
     let named = |name: &Option<String>| name.clone().filter(|name| !name.is_empty());
     match name.map(|name| (named(&name.old), named(&name.new))) {
-        Some((Some(old), Some(new))) => Some(format!("{old} changed their name to {new}{picture}")),
-        Some((None, Some(new))) => Some(format!("{user_id} set their name to {new}{picture}")),
-        Some((Some(old), None)) => Some(format!("{old} removed their name{picture}")),
-        Some((None, None)) | None => avatar.then(|| format!("{whose} changed their picture")),
+        Some((Some(old), Some(new))) => Some(tr!("{old} changed their name to {new}{picture}", old = old, new = new, picture = picture)),
+        Some((None, Some(new))) => Some(tr!("{user_id} set their name to {new}{picture}", user_id = user_id, new = new, picture = picture)),
+        Some((Some(old), None)) => Some(tr!("{old} removed their name{picture}", old = old, picture = picture)),
+        Some((None, None)) | None => avatar.then(|| tr!("{whose} changed their picture", whose = whose)),
     }
 }
 
@@ -382,15 +391,15 @@ pub fn preview(text: &str, max: usize) -> String {
 #[must_use]
 pub fn quote_text(quote: &ReplyQuote) -> String {
     quote.quoted.as_ref().map_or_else(
-        || "A message that is not loaded".to_owned(),
+        || tr!("A message that is not loaded").to_owned(),
         |quoted| {
             let name = display_name(&quoted.sender);
             let said = content_text(&quoted.content, &name);
             let said = preview(&said, QUOTE_CHARS);
             // The message has its own mark, but may be far above.
             match doubt_about(&quoted.decryption).filter(|_| !is_deleted(&quoted.content)) {
-                Some(TrustIssue::NotEncrypted) => format!("(not encrypted) {name}: {said}"),
-                Some(TrustIssue::WrongSender) => format!("(perhaps not from) {name}: {said}"),
+                Some(TrustIssue::NotEncrypted) => tr!("(not encrypted) {name}: {said}", name = name, said = said),
+                Some(TrustIssue::WrongSender) => tr!("(perhaps not from) {name}: {said}", name = name, said = said),
                 _ => format!("{name}: {said}"),
             }
         },
@@ -701,16 +710,21 @@ fn summary(run: &[TimelineRow]) -> String {
     {
         let count = run.len();
         return if run.iter().all(|row| row.sender_id == first.sender_id) {
-            format!("{count} messages from {} were deleted", first.sender)
+            trn!(
+                count,
+                "A message from {sender} was deleted",
+                "{n} messages from {sender} were deleted",
+                sender = first.sender
+            )
         } else {
-            format!("{count} messages were deleted")
+            trn!(count, "One message was deleted", "{n} messages were deleted")
         };
     }
     if let Some(first) = run.first()
         && first.kind == RowKind::Created
         && run.iter().all(|row| row.sender == first.sender)
     {
-        return format!("{} created and configured the room", first.sender);
+        return tr!("{sender} created and configured the room", sender = first.sender);
     }
     let mut said: Vec<(&str, usize)> = Vec::new();
     for row in run {
@@ -724,7 +738,7 @@ fn summary(run: &[TimelineRow]) -> String {
         .take(SUMMARY_NAMES)
         .map(|(body, times)| {
             if *times > 1 {
-                format!("{body} ({times} times)")
+                tr!("{body} ({times} times)", body = body, times = times)
             } else {
                 (*body).to_owned()
             }
@@ -738,7 +752,7 @@ fn summary(run: &[TimelineRow]) -> String {
     if more == 0 {
         named.join(", ")
     } else {
-        format!("{} and {more} more", named.join(", "))
+        tr!("{names} and {more} more", names = named.join(", "), more = more)
     }
 }
 
@@ -858,7 +872,12 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
     let kind = row_kind(event);
     let body = if kind == RowKind::Deleted {
         // Said without a header, so the line names whose it was.
-        format!("A message from {sender} was deleted")
+        trn!(
+            1_u32,
+            "A message from {sender} was deleted",
+            "{n} messages from {sender} were deleted",
+            sender = sender
+        )
     } else {
         body_text(event, &sender)
     };
@@ -931,8 +950,8 @@ fn other_room_link(event: &EventItem, body: &str) -> Option<LinkSpan> {
         return None;
     };
     let (room, words) = match change {
-        RoomChange::Upgraded { to: Some(room) } => (room, OPEN_NEW_ROOM),
-        RoomChange::Created { from: Some(room) } => (room, OPEN_OLD_ROOM),
+        RoomChange::Upgraded { to: Some(room) } => (room, tr(OPEN_NEW_ROOM)),
+        RoomChange::Created { from: Some(room) } => (room, tr(OPEN_OLD_ROOM)),
         _ => return None,
     };
     // Whoever upgraded the room was in both, so their server has the other one.

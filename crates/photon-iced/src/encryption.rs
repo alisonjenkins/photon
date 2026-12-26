@@ -23,6 +23,7 @@ use photon_api::frontend::EncryptionView;
 use photon_api::streamer::HIDDEN;
 use photon_api::strings::MessageId;
 use photon_api::verification_ended::cancelled_words;
+use photon_text::tr;
 
 /// The core's table of on-screen text: `C::text` of `photon_api::strings::StringsApi`.
 pub type Words = fn(MessageId) -> &'static str;
@@ -308,10 +309,10 @@ impl EncryptionArea {
         }
         let recovery = self.vm.status.as_ref().map(|status| status.recovery);
         if recovery == Some(RecoveryStatus::Incomplete) {
-            Some(opener(OPEN))
+            Some(opener(tr(OPEN)))
         } else {
             let alone = self.vm.needs_another_session();
-            alone.then(|| opener(START_OVER))
+            alone.then(|| opener(tr(START_OVER)))
         }
     }
 
@@ -319,7 +320,7 @@ impl EncryptionArea {
         let (lines, actions) = verification_view(&self.vm, self.person.as_ref());
         let mut panel = Column::new()
             .spacing(6)
-            .push(text("Verification").size(18).boxed());
+            .push(text(tr!("Verification")).size(18).boxed());
         for line in lines {
             panel = panel.push(text(line).boxed());
         }
@@ -347,11 +348,11 @@ impl EncryptionArea {
             panel = panel.push(text(line).boxed());
         }
         if let Some(key) = &self.new_key {
-            let shown = if self.hidden { HIDDEN } else { key.expose() };
+            let shown = if self.hidden { tr(HIDDEN) } else { key.expose() };
             panel = panel.push(text(shown).size(18).boxed());
         }
         if let Some(copied) = self.copied {
-            panel = panel.push(text(if copied { COPIED } else { NOT_COPIED }).boxed());
+            panel = panel.push(text(if copied { tr(COPIED) } else { tr(NOT_COPIED) }).boxed());
         }
         if let Some(error) = &self.vm.recovery.error {
             panel = panel.push(text(error.to_string()).boxed());
@@ -402,15 +403,15 @@ pub enum VerificationAction {
 
 impl VerificationAction {
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::VerifyPerson => "Verify this person",
-            Self::Start => "Start verification",
-            Self::Accept => "Accept",
+            Self::VerifyPerson => tr!("Verify this person"),
+            Self::Start => tr!("Start verification"),
+            Self::Accept => tr!("Accept"),
             Self::CompareEmoji => "Compare emoji",
-            Self::NoMatch => "They don't match",
-            Self::Match => "They match",
-            Self::Cancel => "Cancel verification",
+            Self::NoMatch => tr!("They don't match"),
+            Self::Match => tr!("They match"),
+            Self::Cancel => tr!("Cancel verification"),
         }
     }
 
@@ -429,7 +430,7 @@ impl VerificationAction {
 
 fn who(session: &VerificationSession) -> String {
     if session.is_self {
-        "your other session".to_owned()
+        tr!("your other session").to_owned()
     } else {
         session.other_user_id.clone()
     }
@@ -448,9 +449,9 @@ pub fn verification_view(
             verification.starting_room.as_deref() == Some(person.room_id.as_str())
         });
         let line = match (&verification.starting_room, asked) {
-            (Some(_), Some(person)) => format!("Waiting for {} to answer...", person.name),
-            (Some(_), None) => "Waiting for them to answer...".to_owned(),
-            (None, _) => "Waiting for your other sessions to answer...".to_owned(),
+            (Some(_), Some(person)) => tr!("Waiting for {name} to answer...", name = person.name),
+            (Some(_), None) => tr!("Waiting for them to answer...").to_owned(),
+            (None, _) => tr!("Waiting for your other sessions to answer...").to_owned(),
         };
         return (vec![line], Vec::new());
     }
@@ -461,7 +462,7 @@ pub fn verification_view(
         if verification.session.is_none() {
             lines.insert(
                 0,
-                format!("Verify {} to be sure who you are talking to.", person.name),
+                tr!("Verify {name} to be sure who you are talking to.", name = person.name),
             );
         }
         actions.insert(0, VerificationAction::VerifyPerson);
@@ -477,16 +478,16 @@ fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
         if vm.session_verified == Some(true) {
             return (
                 vec![
-                    VERIFIED.to_owned(),
-                    "To verify another of your sessions, start here and accept there.".to_owned(),
+                    tr(VERIFIED).to_owned(),
+                    tr!("To verify another of your sessions, start here and accept there.").to_owned(),
                 ],
                 vec![Start],
             );
         }
         return (
             vec![
-                "Verify this session so your other sessions trust it.".to_owned(),
-                "Accept the request in one of your other signed-in sessions.".to_owned(),
+                tr!("Verify this session so your other sessions trust it.").to_owned(),
+                tr!("Accept the request in one of your other signed-in sessions.").to_owned(),
             ],
             vec![Start],
         );
@@ -495,34 +496,35 @@ fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
     let (lines, actions) =
         match &session.state {
             VerificationState::Requested if session.we_started => {
-                (vec![format!("Waiting for {who} to accept.")], vec![Cancel])
+                (vec![tr!("Waiting for {who} to accept.", who = who)], vec![Cancel])
             }
             VerificationState::Requested => (
                 vec![if session.is_self {
-                    "Your other session wants to verify with you.".to_owned()
+                    tr!("Your other session wants to verify with you.").to_owned()
                 } else {
-                    format!("{who} wants to verify with you.")
+                    tr!("{who} wants to verify with you.", who = who)
                 }],
                 vec![Accept, Cancel],
             ),
             VerificationState::Ready { sas: true, .. } => (
-                vec![format!("Both sides are ready. Compare emoji with {who}.")],
+                vec![tr!("Both sides are ready. Compare emoji with {who}.", who = who)],
                 vec![CompareEmoji, Cancel],
             ),
             VerificationState::Ready { .. } => (
                 vec![
-                    format!("{who} cannot compare emoji, the one way Photon can verify."),
-                    "Cancel, update the app there or use another one, and start again.".to_owned(),
+                    tr!("{who} cannot compare emoji, the one way Photon can verify.", who = who),
+                    tr!("Cancel, update the app there or use another one, and start again.").to_owned(),
                 ],
                 vec![Cancel],
             ),
             VerificationState::Waiting => (
-                vec!["Setting up the comparison...".to_owned()],
+                vec![tr!("Setting up the comparison...").to_owned()],
                 vec![Cancel],
             ),
             VerificationState::ShowingEmoji(pairs) => {
-                let mut lines = vec![format!(
-                    "Check that {who} shows the same seven emoji, in this order."
+                let mut lines = vec![tr!(
+                    "Check that {who} shows the same seven emoji, in this order.",
+                    who = who
                 )];
                 lines.extend(pairs.iter().enumerate().map(|(n, (symbol, name))| {
                     format!("{}   {symbol}   {name}", n.saturating_add(1))
@@ -531,7 +533,7 @@ fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
             }
             VerificationState::ShowingDecimals(numbers) => (
                 vec![
-                    format!("Check that {who} shows the same three numbers."),
+                    tr!("Check that {who} shows the same three numbers.", who = who),
                     numbers
                         .iter()
                         .map(ToString::to_string)
@@ -541,23 +543,23 @@ fn flow_view(vm: &EncryptionVm) -> (Vec<String>, Vec<VerificationAction>) {
                 vec![NoMatch, Match, Cancel],
             ),
             VerificationState::ShowingQr(_) => (
-                vec![format!(
-                    "A QR code is ready for {who} to scan, but this build cannot draw it. \
-                 Cancel and compare emoji instead."
+                vec![tr!(
+                    "A QR code is ready for {who} to scan, but this build cannot draw it. Cancel and compare emoji instead.",
+                    who = who
                 )],
                 vec![Cancel],
             ),
             VerificationState::QrScanned => (
-                vec![format!("{who} scanned the code. Confirm to finish.")],
+                vec![tr!("{who} scanned the code. Confirm to finish.", who = who)],
                 vec![Cancel, Match],
             ),
             VerificationState::Confirmed => {
-                (vec![format!("Waiting for {who} to confirm.")], vec![Cancel])
+                (vec![tr!("Waiting for {who} to confirm.", who = who)], vec![Cancel])
             }
             VerificationState::Done if session.is_self => {
-                (vec![VERIFIED.to_owned()], vec![Start])
+                (vec![tr(VERIFIED).to_owned()], vec![Start])
             }
-            VerificationState::Done => (vec![format!("{who} is verified.")], vec![Start]),
+            VerificationState::Done => (vec![tr!("{who} is verified.", who = who)], vec![Start]),
             VerificationState::Cancelled { reason, by_us } => (
                 cancelled_words(session, *reason, *by_us).to_vec(),
                 vec![Start],

@@ -8,6 +8,7 @@ use iced::widget::column;
 use iced::widget::container;
 use iced::widget::row;
 use iced::widget::text;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -36,8 +37,8 @@ impl std::fmt::Debug for LinkWarningMsg {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Ask { .. } => "Ask(..)",
-            Self::Close => "Close",
-            Self::Open => "Open",
+            Self::Close => tr!("Close"),
+            Self::Open => tr!("Open"),
         })
     }
 }
@@ -79,12 +80,12 @@ impl LinkWarning {
         let (href, says) = self.link.as_ref()?;
         let button = |label, message| focusable_button(text(label), Message::LinkWarning(message));
         let card = column![
-            text(TITLE).size(18),
-            text(format!("It reads {says}, but it opens:")),
+            text(tr(TITLE)).size(18),
+            text(tr!("It reads {says}, but it opens:", says = says)),
             text(href.to_string()).style(look::accent_text),
             row![
-                button(LEAVE_IT, LinkWarningMsg::Close),
-                button(OPEN_ANYWAY, LinkWarningMsg::Open).style(look::danger),
+                button(tr(LEAVE_IT), LinkWarningMsg::Close),
+                button(tr(OPEN_ANYWAY), LinkWarningMsg::Open).style(look::danger),
             ]
             .spacing(8),
         ]

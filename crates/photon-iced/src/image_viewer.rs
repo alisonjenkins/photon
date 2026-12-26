@@ -18,6 +18,7 @@ use photon_api::room_files::RoomFile;
 use photon_api::room_files::RoomFilesVm;
 use photon_api::timeline::{Attachment, TimelineRow, TimelineVm};
 use photon_api::RoomId;
+use photon_text::tr;
 
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
@@ -262,7 +263,11 @@ impl ViewerArea {
         let viewed = self.viewed.as_ref()?;
         let say = |message: ViewerMsg| Message::Viewer(message);
         let place = self.index().map_or_else(String::new, |index| {
-            format!("{} of {}", index.saturating_add(1), self.steps().len())
+            tr!(
+                "{place} of {all}",
+                place = index.saturating_add(1),
+                all = self.steps().len()
+            )
         });
         let mut bar = row![text(viewed.name.to_string()).size(14), text(place).size(12)]
             .spacing(12)
@@ -285,10 +290,10 @@ impl ViewerArea {
             .push(control(ZOOM_OUT, ViewerMsg::ZoomOut))
             .push(text(percent_label(self.scale)).size(12).boxed())
             .push(control(ZOOM_IN, ViewerMsg::ZoomIn))
-            .push(control(FIT, ViewerMsg::Fit))
-            .push(control(COPY, ViewerMsg::Copy))
+            .push(control(tr(FIT), ViewerMsg::Fit))
+            .push(control(tr(COPY), ViewerMsg::Copy))
             .push(control((self.say)(MessageId::SaveFile), ViewerMsg::Save))
-            .push(control(CLOSE, ViewerMsg::Close));
+            .push(control(tr(CLOSE), ViewerMsg::Close));
         let full = pictures.get(&viewed.key, viewed.size());
         let thumbnail = pictures.get(&viewed.key, PictureSize::Thumbnail);
         let body = match (full, thumbnail) {
@@ -321,7 +326,7 @@ impl ViewerArea {
                 })
             }
             (Some(Shown::Failed(_)), _) => text((self.say)(MessageId::ImageUnavailable)).boxed(),
-            _ => text(LOADING).boxed(),
+            _ => text(tr(LOADING)).boxed(),
         };
         Some(
             container(column![bar, body].spacing(12))

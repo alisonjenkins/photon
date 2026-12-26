@@ -9,6 +9,7 @@ use iced::widget::row;
 use iced::widget::text;
 use photon_api::sounds::BoardSound;
 use photon_api::sounds::OwnSoundVm;
+use photon_text::tr;
 
 use crate::call_bar::BarMenu;
 use crate::call_bar::CallBarMsg;
@@ -34,7 +35,7 @@ pub fn board<'a>(open: bool, muted: bool, own: &[OwnSoundVm]) -> Element<'a, Mes
         CallBarMsg::Menu(BarMenu::Soundboard)
     };
     popover(
-        control(Icon::Music, "Soundboard", toggle, Style::Quiet),
+        control(Icon::Music, tr!("Soundboard"), toggle, Style::Quiet),
         open.then(|| if muted { unmute_first() } else { sounds(own) }),
     )
     .position(popover::Position::Top)
@@ -69,7 +70,7 @@ fn sounds<'a>(own: &[OwnSoundVm]) -> Element<'a, Message> {
 
 /// The sounds go out with the microphone, so with it off there is nothing to pick.
 fn unmute_first<'a>() -> Element<'a, Message> {
-    container(text("Unmute your microphone to play sounds.").size(look::size::BODY))
+    container(text(tr!("Unmute your microphone to play sounds.")).size(look::size::BODY))
         .padding(10)
         .style(look::raised)
         .boxed()

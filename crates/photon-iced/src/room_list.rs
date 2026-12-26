@@ -26,6 +26,7 @@ use photon_api::rooms::{
     CallPerson, Membership, RoomKind, RoomOpenState, RoomRow, RoomsVm, UnreadBadge,
 };
 use photon_api::strings::MessageId;
+use photon_text::{tr, tr_in};
 
 use crate::dialogs;
 use crate::dialogs::DialogsArea;
@@ -359,7 +360,7 @@ impl RoomListArea {
     #[must_use]
     pub fn view<'a>(&'a self, pictures: &'a Pictures) -> Element<'a, Message> {
         let heading = if self.nav.title.is_empty() {
-            "Rooms"
+            tr!("Rooms")
         } else {
             &self.nav.title
         };
@@ -394,17 +395,17 @@ impl RoomListArea {
         if self.state.loaded {
             list = list.push(dialogs::line(
                 Icon::AtSign,
-                MENTIONS,
+                tr(MENTIONS),
                 Message::Search(SearchMsg::Mentions),
             ));
             list = list.push(dialogs::line(
                 Icon::Smile,
-                friends::TITLE,
+                tr(friends::TITLE),
                 Message::Friends(FriendsMsg::Open),
             ));
             list = list.push(dialogs::line(
                 Icon::Phone,
-                CALLS,
+                tr(CALLS),
                 Message::PastCalls(PastCallsMsg::Open),
             ));
         }
@@ -451,7 +452,7 @@ fn space_settings(space: &RoomId) -> Element<'static, Message> {
     )
     .padding([6, 8])
     .style(look::ghost);
-    let words = container(text("Space settings").size(look::size::SMALL))
+    let words = container(text(tr!("Space settings")).size(look::size::SMALL))
         .padding([4, 8])
         .style(look::raised);
     container(tooltip(press, words).position(tooltip::Position::Bottom))
@@ -573,13 +574,13 @@ impl RowPieces {
             );
         }
         if self.invited {
-            line = line.push(word(INVITE, look::accent));
+            line = line.push(word(tr_in("room list", INVITE), look::accent));
         }
         if self.missed_call {
-            line = line.push(word("Missed call", look::alarm));
+            line = line.push(word(tr!("Missed call"), look::alarm));
         }
         if self.drafted {
-            line = line.push(word(DRAFT, look::faint));
+            line = line.push(word(tr(DRAFT), look::faint));
         }
         if self.tag == RoomTag::Favourite {
             line = line.push(icons::tinted(Icon::Star, STAR, look::faint).boxed());

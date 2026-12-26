@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use photon_api::call_log::PastCallVm;
 use photon_api::ringing::CallKind;
 use photon_api::{RoomId, UserId};
+use photon_text::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::call_story::length;
@@ -371,16 +372,16 @@ impl CallLog {
 /// What became of a call.
 fn words(video: bool, end: CallEnd, going_on: bool) -> String {
     let (call, start) = if video {
-        ("video call", "Video call")
+        (tr!("video call"), tr!("Video call"))
     } else {
-        ("voice call", "Voice call")
+        (tr!("voice call"), tr!("Voice call"))
     };
     match end {
-        _ if going_on => format!("{start}, going on now"),
-        CallEnd::Missed => format!("Missed {call}"),
-        CallEnd::Declined => format!("Declined {call}"),
-        CallEnd::Unheard => format!("{start} while Photon was closed or offline"),
-        CallEnd::Elsewhere => format!("{start}, taken on another device"),
+        _ if going_on => tr!("{start}, going on now", start = start),
+        CallEnd::Missed => tr!("Missed {call}", call = call),
+        CallEnd::Declined => tr!("Declined {call}", call = call),
+        CallEnd::Unheard => tr!("{start} while Photon was closed or offline", start = start),
+        CallEnd::Elsewhere => tr!("{start}, taken on another device", start = start),
         CallEnd::Joined {
             lasted_ms: None, ..
         } => start.to_owned(),
@@ -388,7 +389,7 @@ fn words(video: bool, end: CallEnd, going_on: bool) -> String {
             mine: true,
             taken: false,
             ..
-        } => format!("Your {call} was not answered"),
+        } => tr!("Your {call} was not answered", call = call),
         CallEnd::Joined {
             lasted_ms: Some(lasted),
             ..
@@ -402,9 +403,9 @@ fn when(clock: &Clock, at: u64, now: u64) -> String {
     if day == clock.day(now) {
         time
     } else if day == clock.day(now.saturating_sub(DAY_MS)) {
-        format!("Yesterday, {time}")
+        tr!("Yesterday, {time}", time = time)
     } else {
-        format!("{day}, {time}")
+        tr!("{day}, {time}", day = day, time = time)
     }
 }
 

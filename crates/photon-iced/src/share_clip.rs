@@ -6,6 +6,8 @@ use std::time::Duration;
 use iced::Element;
 use photon_api::share_clip::ClipState;
 use photon_api::share_clip::ClipVm;
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::call_bar::CallBarMsg;
 use crate::call_bar::Style;
@@ -19,13 +21,16 @@ pub fn button<'a>(clip: &ClipVm) -> Option<Element<'a, Message>> {
     let keeps = clip.keeps?;
     let (label, style, words) = match &clip.last {
         ClipState::Idle => (
-            "Save clip",
+            tr!("Save clip"),
             Style::Quiet,
-            format!("Save the last {} of your share to Downloads", spoken(keeps)),
+            tr!(
+                "Save the last {length} of your share to Downloads",
+                length = spoken(keeps)
+            ),
         ),
-        ClipState::Saving => ("Saving\u{2026}", Style::Quiet, "Writing the clip".to_owned()),
-        ClipState::Saved { file } => ("Clip saved", Style::On, format!("In Downloads: {file}")),
-        ClipState::Failed(why) => ("Not saved", Style::Off, why.to_string()),
+        ClipState::Saving => (tr!("Saving\u{2026}"), Style::Quiet, "Writing the clip".to_owned()),
+        ClipState::Saved { file } => (tr!("Clip saved"), Style::On, tr!("In Downloads: {file}", file = file)),
+        ClipState::Failed(why) => (tr!("Not saved"), Style::Off, why.to_string()),
     };
     let button = control(Icon::Scissors, label, CallBarMsg::SaveClip, style);
     Some(tip(button, words))
@@ -34,11 +39,11 @@ pub fn button<'a>(clip: &ClipVm) -> Option<Element<'a, Message>> {
 /// `length` in words.
 fn spoken(length: Duration) -> String {
     match length.as_secs() {
-        60 => "minute".to_owned(),
+        60 => tr!("minute").to_owned(),
         seconds if seconds > 60 && seconds.is_multiple_of(60) => {
-            format!("{} minutes", seconds.div_euclid(60))
+            trn!(seconds.div_euclid(60), "1 minute", "{n} minutes")
         }
-        seconds => format!("{seconds} seconds"),
+        seconds => trn!(seconds, "1 second", "{n} seconds"),
     }
 }
 

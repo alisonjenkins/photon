@@ -11,6 +11,7 @@ use photon_api::sounds::SoundId;
 use photon_api::timeline::NotificationKind;
 use photon_api::timeline::NotificationVm;
 use photon_platform::do_not_disturb::DoNotDisturb;
+use photon_text::tr;
 
 use crate::app_lock::AppLock;
 use crate::request_ui_wake;
@@ -199,7 +200,7 @@ impl Events {
     pub fn notify_new_session(&self, words: String) {
         if self.wants_notices() {
             self.push(Event::NewSession(if self.lock.is_locked() {
-                LOCKED_NEW_SESSION.to_owned()
+                tr(LOCKED_NEW_SESSION).to_owned()
             } else {
                 words
             }));
@@ -369,18 +370,18 @@ const LOCKED_NEW_SESSION: &str =
 /// `notice` with nothing of the account in it.
 fn wordless(notice: NotificationVm) -> NotificationVm {
     let body = match notice.kind {
-        NotificationKind::Mention => "Someone mentioned you",
-        NotificationKind::Invite => "You have an invite",
-        NotificationKind::Messages(_) => "You have new messages",
-        NotificationKind::Call => "Someone is calling",
-        NotificationKind::Online => "Someone came online",
-        NotificationKind::File => "Someone wants to send you a file",
-        NotificationKind::Reaction => "Someone reacted to your message",
-        NotificationKind::Reminder => "You asked to be reminded of a message",
-        NotificationKind::Removed => "You were removed from a room",
+        NotificationKind::Mention => tr!("Someone mentioned you"),
+        NotificationKind::Invite => tr!("You have an invite"),
+        NotificationKind::Messages(_) => tr!("You have new messages"),
+        NotificationKind::Call => tr!("Someone is calling"),
+        NotificationKind::Online => tr!("Someone came online"),
+        NotificationKind::File => tr!("Someone wants to send you a file"),
+        NotificationKind::Reaction => tr!("Someone reacted to your message"),
+        NotificationKind::Reminder => tr!("You asked to be reminded of a message"),
+        NotificationKind::Removed => tr!("You were removed from a room"),
     };
     NotificationVm {
-        title: "Photon is locked".to_owned(),
+        title: tr!("Photon is locked").to_owned(),
         body: body.to_owned(),
         ..notice
     }

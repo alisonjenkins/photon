@@ -5,6 +5,8 @@ use photon_api::readers::ReaderFace;
 use photon_api::readers::ReadersRow;
 use photon_api::readers::SHOWN_READERS;
 use photon_client::Reader;
+use photon_text::tr;
+use photon_text::trn;
 
 /// How many readers the label names before it counts the rest.
 const NAMED: usize = 10;
@@ -31,14 +33,13 @@ fn label(readers: &[Reader]) -> String {
         .collect();
     match readers.len().saturating_sub(NAMED) {
         0 => {}
-        1 => said.push("1 other".to_owned()),
-        others => said.push(format!("{others} others")),
+        others => said.push(trn!(others, "1 other", "{n} others")),
     }
     let last = said.pop().unwrap_or_default();
     if said.is_empty() {
-        format!("Read by {last}")
+        tr!("Read by {last}", last = last)
     } else {
-        format!("Read by {} and {last}", said.join(", "))
+        tr!("Read by {names} and {last}", names = said.join(", "), last = last)
     }
 }
 

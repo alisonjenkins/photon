@@ -13,6 +13,7 @@ use photon_api::EventId;
 use photon_api::edits::EditsState;
 use photon_api::edits::EditsVm;
 use photon_api::edits::MessageVersion;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -66,8 +67,8 @@ impl EditsArea {
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let card = self.card.as_ref()?;
         let shown: Element<'_, Message> = match &card.state {
-            EditsState::Loading => text("Loading…").style(look::quiet_text).boxed(),
-            EditsState::Failed => text(FAILED).style(text::danger).boxed(),
+            EditsState::Loading => text(tr!("Loading…")).style(look::quiet_text).boxed(),
+            EditsState::Failed => text(tr(FAILED)).style(text::danger).boxed(),
             EditsState::Ready(versions) => {
                 let first = versions.len().saturating_sub(1);
                 let mut parts = Column::<Element<'_, Message>>::new().spacing(12).width(Fill);
@@ -78,9 +79,9 @@ impl EditsArea {
             }
         };
         let lines = column![
-            text(TITLE).size(20),
+            text(tr(TITLE)).size(20),
             shown,
-            focusable_button(text("Done"), Message::Edits(EditsMsg::Close)),
+            focusable_button(text(tr!("Done")), Message::Edits(EditsMsg::Close)),
         ]
         .spacing(10);
         Some(
@@ -100,7 +101,7 @@ fn drawn(version: &MessageVersion, first: bool) -> Element<'_, Message> {
         when.push_str(FIRST);
     }
     let said = version.text.as_ref().map_or_else(
-        || text(UNREADABLE).style(look::faint_text),
+        || text(tr(UNREADABLE)).style(look::faint_text),
         |said| text(said.to_string()),
     );
     column![

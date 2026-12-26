@@ -1,5 +1,6 @@
 //! Reading a message aloud with the computer's own voice.
 
+use photon_text::tr;
 use std::fmt;
 
 use crate::EventId;
@@ -17,9 +18,9 @@ impl fmt::Display for ReadAloudFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::NoService => {
-                "Reading aloud needs Speech Dispatcher, which was not found on this computer."
+                tr!("Reading aloud needs Speech Dispatcher, which was not found on this computer.")
             }
-            Self::Failed => "The message could not be read aloud. The log has details.",
+            Self::Failed => tr!("The message could not be read aloud. The log has details."),
         })
     }
 }

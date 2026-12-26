@@ -3,6 +3,7 @@
 use iced::Task;
 use photon_api::EventId;
 use photon_api::PhotonCore;
+use photon_text::tr;
 
 use super::Held;
 use super::Message;
@@ -28,7 +29,7 @@ impl<C: PhotonCore> Shell<C> {
 
     pub(super) fn marked_unread(&mut self, taken: bool) -> Task<Message> {
         if !taken {
-            self.notice = Some(NOT_MARKED_UNREAD);
+            self.notice = Some(tr(NOT_MARKED_UNREAD));
         }
         self.refresh();
         self.place_line()

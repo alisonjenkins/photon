@@ -3,6 +3,7 @@
 //! A plan is a message in the room, and an answer to it is an ordinary reaction, ✅ or ❌, so
 //! people on other clients see both and can answer too.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -101,7 +102,7 @@ impl fmt::Display for NotPlanned {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Time(why) => why.fmt(f),
-            Self::NotSent => f.write_str("The call could not be planned. The log has details."),
+            Self::NotSent => f.write_str(tr!("The call could not be planned. The log has details.")),
         }
     }
 }

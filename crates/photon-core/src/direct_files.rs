@@ -29,6 +29,7 @@ use photon_client::DirectPeer;
 use photon_client::HeardDirectWord;
 use photon_matrixrtc::direct_word::DirectStep;
 use photon_platform::direct_link::DirectLinks;
+use photon_text::tr;
 
 use crate::download_name::safe_name;
 use crate::request_ui_wake;
@@ -238,7 +239,7 @@ impl DirectFilesShared {
             return Some(NotificationVm {
                 room,
                 title: title.to_string(),
-                body: OFFERED.to_owned(),
+                body: tr(OFFERED).to_owned(),
                 kind: NotificationKind::File,
             });
         }

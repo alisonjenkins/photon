@@ -21,6 +21,7 @@ use photon_api::app_lock::AppLockVm;
 use photon_api::app_lock::PinChange;
 use photon_api::app_lock::PinEntry;
 use photon_api::session::Password;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -56,12 +57,12 @@ impl PinField {
         }
     }
 
-    const fn label(self) -> &'static str {
+    fn label(self) -> &'static str {
         match self {
             Self::Unlock => "PIN",
-            Self::Current => "Current PIN",
-            Self::New => "New PIN",
-            Self::Repeat => "New PIN again",
+            Self::Current => tr!("Current PIN"),
+            Self::New => tr!("New PIN"),
+            Self::Repeat => tr!("New PIN again"),
         }
     }
 }
@@ -200,11 +201,11 @@ impl AppLockArea {
     fn ask(&self, called: bool) -> Element<'_, Message> {
         let problem = self.vm.problem.map(|problem| warning(problem.to_string()));
         let answer: Element<'_, Message> = if self.vm.busy {
-            quiet("Checking…")
+            quiet(tr!("Checking…"))
         } else {
             row![
                 self.field(PinField::Unlock, AppLockMsg::Unlock),
-                main_button(UNLOCK, AppLockMsg::Unlock),
+                main_button(tr(UNLOCK), AppLockMsg::Unlock),
             ]
             .spacing(8)
             .align_y(Center)
@@ -212,12 +213,12 @@ impl AppLockArea {
         };
         let mut lines = Column::<Element<'_, Message>>::new()
             .spacing(12)
-            .push(title(TITLE));
+            .push(title(tr(TITLE)));
         if called {
-            lines = lines.push(say("Someone is calling. Unlock Photon to answer."));
+            lines = lines.push(say(tr!("Someone is calling. Unlock Photon to answer.")));
         }
         lines = lines.push(answer).extend(problem);
-        container(lines.push(button(FORGOT, AppLockMsg::Forgot)))
+        container(lines.push(button(tr(FORGOT), AppLockMsg::Forgot)))
             .padding(16)
             .width(Fit.max(WIDTH))
             .boxed()
@@ -229,20 +230,20 @@ impl AppLockArea {
         let card = self.vm.card?;
         let (heading, about, action) = match card.change {
             PinChange::Set => (
-                "Set a PIN",
-                "Photon asks for it when it starts and after it locks. If you forget it, you can \
-                 only sign out and sign in again.",
-                "Set PIN",
+                tr!("Set a PIN"),
+                tr!("Photon asks for it when it starts and after it locks. If you forget it, you can \
+                 only sign out and sign in again."),
+                tr!("Set PIN"),
             ),
             PinChange::Replace => (
-                "Change your PIN",
-                "The old one stops working.",
-                "Change PIN",
+                tr!("Change your PIN"),
+                tr!("The old one stops working."),
+                tr!("Change PIN"),
             ),
             PinChange::TurnOff => (
-                "Turn the PIN off",
-                "Anyone at this computer can then open Photon.",
-                "Turn off",
+                tr!("Turn the PIN off"),
+                tr!("Anyone at this computer can then open Photon."),
+                tr!("Turn off"),
             ),
         };
         let mut lines = Column::<Element<'_, Message>>::new()
@@ -266,11 +267,11 @@ impl AppLockArea {
         }
         lines = lines.extend(card.problem.map(|problem| warning(problem.to_string())));
         let end = if self.vm.busy {
-            quiet("One moment…")
+            quiet(tr!("One moment…"))
         } else {
             row![
                 Space::new().width(Fill),
-                button("Cancel", AppLockMsg::Close),
+                button(tr!("Cancel"), AppLockMsg::Close),
                 main_button(action, AppLockMsg::Save),
             ]
             .spacing(8)

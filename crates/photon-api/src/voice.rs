@@ -8,6 +8,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::Observable;
 use crate::ids::{Millis, Volume};
 
@@ -57,12 +59,12 @@ impl InputProfile {
 
     /// The profile's name, as the Voice page and the microphone menu say it.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Voice => "Voice",
-            Self::VoiceIsolation => "Voice isolation",
-            Self::MusicAndTeaching => "Music and teaching",
-            Self::Custom => "Custom",
+            Self::Voice => tr!("Voice"),
+            Self::VoiceIsolation => tr!("Voice isolation"),
+            Self::MusicAndTeaching => tr!("Music and teaching"),
+            Self::Custom => tr!("Custom"),
         }
     }
 }
@@ -203,12 +205,12 @@ impl TalkKey {
 
     /// The key as its cap names it.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::RightCtrl => "Right Ctrl",
-            Self::RightAlt => "Right Alt",
-            Self::RightShift => "Right Shift",
-            Self::Pause => "Pause",
+            Self::RightCtrl => tr!("Right Ctrl"),
+            Self::RightAlt => tr!("Right Alt"),
+            Self::RightShift => tr!("Right Shift"),
+            Self::Pause => tr!("Pause"),
             Self::F8 => "F8",
             Self::F9 => "F9",
             Self::F10 => "F10",
@@ -441,7 +443,7 @@ impl fmt::Display for Upstream {
             Self::EasyEffects => f.write_str("Easy Effects"),
             Self::FilterChain { name } | Self::Named { name } => f.write_str(name),
             Self::NoiseTorch => f.write_str("NoiseTorch"),
-            Self::OsVoiceIsolation => f.write_str("the system's voice isolation"),
+            Self::OsVoiceIsolation => f.write_str(tr!("the system's voice isolation")),
             Self::OsVoiceFocus => f.write_str("Windows Voice Focus"),
         }
     }

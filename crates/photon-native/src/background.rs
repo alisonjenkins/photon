@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use photon_core::background::read;
 use photon_core::background::{BackgroundError, BackgroundFiles, OnChosen, OnLoaded};
 use photon_core::picture::DynamicImage;
+use photon_text::tr;
 
 /// The largest file read, in bytes.
 const MAX_FILE: u64 = 64 * 1024 * 1024;
@@ -43,7 +44,7 @@ fn ask() -> Result<Option<PathBuf>, BackgroundError> {
         .mimetype("image/jpeg")
         .mimetype("image/webp")
         .mimetype("image/gif");
-    let file = crate::files::ask_for_file("Choose a background", "Choose", Some(kinds));
+    let file = crate::files::ask_for_file(tr!("Choose a background"), "Choose", Some(kinds));
     futures_lite::future::block_on(file).map_err(|error| {
         tracing::warn!(%error, "could not ask for a background picture");
         BackgroundError::NoChooser

@@ -52,6 +52,18 @@ pub fn tr(text: &'static str) -> &'static str {
     find(text).unwrap_or(text)
 }
 
+/// The English `text` in the user's language, where `context` shows it.
+///
+/// For a text that is one word in English and two in others, such as "Invite" on a button and
+/// as the name of a thing.
+#[must_use]
+pub fn tr_in(context: &str, text: &'static str) -> &'static str {
+    SPOKEN
+        .get()
+        .and_then(|texts| texts.find_in(context, text))
+        .unwrap_or(text)
+}
+
 /// The text for `n` things: see [`trn!`]. The place `{n}` is still to be filled.
 #[must_use]
 pub fn plural(n: u64, one: &'static str, many: &'static str) -> &'static str {
@@ -83,6 +95,23 @@ pub fn fill(text: &str, values: &[(&str, &dyn Display)]) -> String {
     }
     filled.push_str(rest);
     filled
+}
+
+/// `number`, as Rust writes it, with the decimal mark of the language: "2.4 MB" is "2,4 MB" in
+/// German.
+#[must_use]
+pub fn decimal(number: &str) -> String {
+    let mark = SPOKEN.get().map_or('.', Catalogue::decimal_mark);
+    number.replace('.', mark.encode_utf8(&mut [0; 4]))
+}
+
+/// What stands between every three digits of a large number.
+#[must_use]
+pub fn thousands_mark() -> char {
+    match SPOKEN.get().map_or('.', Catalogue::decimal_mark) {
+        '.' => ',',
+        _ => '.',
+    }
 }
 
 /// A text in the user's language, from its English.
@@ -157,5 +186,7 @@ mod tests {
             ),
             "2 replies in Garden"
         );
+        assert_eq!(decimal("2.4 MB"), "2.4 MB");
+        assert_eq!(thousands_mark(), ',');
     }
 }

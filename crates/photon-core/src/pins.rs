@@ -18,6 +18,7 @@ use photon_api::pins::PinnedVm;
 use photon_api::pins::UNREADABLE_PIN;
 use photon_client::PinnedMessage;
 use photon_client::Pins;
+use photon_text::tr;
 
 use crate::client_port::ClientPortError;
 use crate::present::doubt_about;
@@ -163,7 +164,7 @@ fn row(message: &PinnedMessage) -> PinnedRow {
             Arc::from(sender.display_name.as_deref().unwrap_or(&sender.user_id))
         }),
         text: said.map_or_else(
-            || Arc::from(UNREADABLE_PIN),
+            || Arc::from(tr(UNREADABLE_PIN)),
             |said| Arc::from(preview(said.text.trim_start(), PIN_CHARS)),
         ),
         trust: said.and_then(|said| doubt_about(&said.decryption)),

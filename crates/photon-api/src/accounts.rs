@@ -3,6 +3,8 @@
 //! The account in use is the only one that syncs: the others keep their sign-in, their keys and
 //! their messages on this device, and get nothing new until they are used again.
 
+use photon_text::tr;
+
 use crate::observable::Observable;
 use crate::session::BoxFuture;
 use crate::session::Session;
@@ -55,7 +57,7 @@ pub enum SwitchRefused {
 impl std::fmt::Display for SwitchRefused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InCall => f.write_str("Leave your call before you switch to another account."),
+            Self::InCall => f.write_str(tr!("Leave your call before you switch to another account.")),
         }
     }
 }

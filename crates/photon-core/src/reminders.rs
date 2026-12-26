@@ -16,6 +16,7 @@ use photon_api::timeline::NotificationKind;
 use photon_api::timeline::NotificationVm;
 use photon_client::Reminder;
 use photon_client::SavedRef;
+use photon_text::tr;
 
 use crate::local_time::Clock;
 use crate::notifications::REMINDED;
@@ -142,10 +143,10 @@ impl RemindersShared {
         let notice = NotificationVm {
             room: RoomId::new(id.room_id.as_str()),
             title: room.map_or_else(
-                || "Reminder".to_owned(),
-                |room| format!("Reminder in {room}"),
+                || tr!("Reminder").to_owned(),
+                |room| tr!("Reminder in {room}", room = room),
             ),
-            body: REMINDED.to_owned(),
+            body: tr(REMINDED).to_owned(),
             kind: NotificationKind::Reminder,
         };
         self.state().newest.insert(id.room_id, id.event_id);
@@ -172,9 +173,9 @@ impl RemindersShared {
 fn row(reminder: &Reminder, clock: &Clock) -> ReminderRow {
     let when = times::when(reminder.at, clock);
     let line = if reminder.given {
-        format!("You were reminded on {when}")
+        tr!("You were reminded on {when}", when = when)
     } else {
-        format!("Reminder on {when}")
+        tr!("Reminder on {when}", when = when)
     };
     ReminderRow {
         event: EventId::new(reminder.id.event_id.as_str()),

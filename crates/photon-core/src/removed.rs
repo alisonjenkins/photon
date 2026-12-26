@@ -6,6 +6,7 @@ use photon_api::removed::RemovedVm;
 use photon_api::timeline::{NotificationKind, NotificationVm};
 use photon_api::{Observable, RoomId};
 use photon_client::Removed;
+use photon_text::tr;
 
 use crate::request_ui_wake;
 
@@ -51,12 +52,13 @@ impl RemovedShared {
         state.told.insert(0, removed.event_id);
         state.told.truncate(MOST);
         let room = RoomId::new(removed.room_id.as_str());
-        let (did, body) = if removed.banned {
-            ("banned", BANNED)
+        let (line, body) = if removed.banned {
+            let line = tr!("{by} banned you from {room}", by = removed.by, room = removed.room_name);
+            (line, tr(BANNED))
         } else {
-            ("removed", REMOVED)
+            let line = tr!("{by} removed you from {room}", by = removed.by, room = removed.room_name);
+            (line, tr(REMOVED))
         };
-        let line = format!("{} {did} you from {}", removed.by, removed.room_name);
         state.notices.retain(|notice| notice.room != room);
         state.notices.insert(
             0,

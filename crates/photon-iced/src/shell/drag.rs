@@ -3,6 +3,7 @@
 use iced::Task;
 use photon_api::PhotonCore;
 use photon_api::room_menu::DropAt;
+use photon_text::tr;
 
 use super::Held;
 use super::Message;
@@ -24,7 +25,7 @@ impl<C: PhotonCore> Shell<C> {
             }
             DragMsg::Moved(result) => {
                 if result.is_err() {
-                    self.notice = Some(NOT_MOVED);
+                    self.notice = Some(tr(NOT_MOVED));
                 }
                 self.drain();
                 self.refresh();

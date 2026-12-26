@@ -1,6 +1,7 @@
 //! The homeserver's own web page for the account (parity row A7), for what it keeps to itself:
 //! the password, the email address and closing the account.
 
+use photon_text::tr;
 use std::sync::Arc;
 
 use crate::session::BoxFuture;
@@ -28,13 +29,13 @@ pub enum ServerPageFailed {
 impl ServerPageFailed {
     /// What to tell the user.
     #[must_use]
-    pub const fn message(self) -> &'static str {
+    pub fn message(self) -> &'static str {
         match self {
             Self::NoPage => {
-                "Your server has no web page for this. Ask the people who run it for help."
+                tr!("Your server has no web page for this. Ask the people who run it for help.")
             }
             Self::Unreachable => {
-                "Your server could not be asked for its page. The log has details."
+                tr!("Your server could not be asked for its page. The log has details.")
             }
         }
     }

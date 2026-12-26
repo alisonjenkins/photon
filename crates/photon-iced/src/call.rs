@@ -26,6 +26,7 @@ use photon_api::ringing::OutgoingCallVm;
 use photon_api::breakout::BreakoutVm;
 use photon_api::stage::StageVm;
 use photon_api::voice::VoiceVm;
+use photon_text::tr;
 
 use crate::call_bar;
 use crate::call_bar::BarMenu;
@@ -479,7 +480,7 @@ impl CallArea {
     #[must_use]
     pub fn window_title(&self, id: window::Id) -> Option<String> {
         if self.windows.call() == Some(id) {
-            return Some(call_window::TITLE.to_owned());
+            return Some(tr(call_window::TITLE).to_owned());
         }
         let target = self.windows.target_of(id)?;
         let theirs = self
@@ -516,7 +517,7 @@ impl CallArea {
     /// The button that copies a link to the call, while the call is up.
     fn link_button(&self) -> Option<Element<'_, Message>> {
         call_bar::is_up(&self.call.status).then(|| {
-            focusable_button(text(COPY_LINK).size(crate::look::size::SMALL), Message::CopyCallLink)
+            focusable_button(text(tr(COPY_LINK)).size(crate::look::size::SMALL), Message::CopyCallLink)
                 .padding([2, 8])
                 .style(crate::look::ghost)
                 .boxed()
@@ -607,7 +608,7 @@ pub const COPY_LINK: &str = "Copy link";
 fn line_of(call: &CallVm) -> String {
     let status = with_length(status_line(&call.status), call.minutes);
     if call.cameras_held {
-        format!("{status} Low bandwidth is on, so other people's cameras are off.")
+        tr!("{status} Low bandwidth is on, so other people's cameras are off.", status = status)
     } else {
         status
     }
@@ -621,8 +622,8 @@ pub fn with_length(line: String, minutes: Option<u64>) -> String {
     };
     let rest = minutes.checked_rem(60).unwrap_or_default();
     match minutes.checked_div(60).unwrap_or_default() {
-        0 => format!("{line} {rest} min"),
-        hours => format!("{line} {hours} h {rest} min"),
+        0 => tr!("{line} {rest} min", line = line, rest = rest),
+        hours => tr!("{line} {hours} h {rest} min", line = line, hours = hours, rest = rest),
     }
 }
 
@@ -631,11 +632,11 @@ pub fn with_length(line: String, minutes: Option<u64>) -> String {
 #[must_use]
 pub fn status_line(status: &CallStatus) -> String {
     match status {
-        CallStatus::Idle => "Not in a call.".to_owned(),
-        CallStatus::Joining => "Joining the call…".to_owned(),
-        CallStatus::Connected => "In the call.".to_owned(),
-        CallStatus::Reconnecting { attempt } => format!("Reconnecting (try {attempt})…"),
+        CallStatus::Idle => tr!("Not in a call.").to_owned(),
+        CallStatus::Joining => tr!("Joining the call…").to_owned(),
+        CallStatus::Connected => tr!("In the call.").to_owned(),
+        CallStatus::Reconnecting { attempt } => tr!("Reconnecting (try {attempt})…", attempt = attempt),
         CallStatus::Failed(failure) => failure.to_string(),
-        CallStatus::Leaving => "Leaving the call…".to_owned(),
+        CallStatus::Leaving => tr!("Leaving the call…").to_owned(),
     }
 }

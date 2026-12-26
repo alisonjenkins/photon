@@ -10,6 +10,7 @@
 use photon_api::UserId;
 use photon_api::calls::{UnsupportedTrack, UnsupportedVm};
 use photon_platform::call_media::{ParticipantId, TrackKind};
+use photon_text::tr;
 
 /// The tracks of the held call that arrive and cannot be decrypted now.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -54,29 +55,29 @@ impl LockedMedia {
     }
 
     fn of_person(&self, user: &str) -> Option<UnsupportedVm> {
-        let (track, what) = match (
+        let (track, notice) = match (
             self.has(user, TrackKind::Camera),
             self.has(user, TrackKind::Microphone),
         ) {
-            (true, true) => (UnsupportedTrack::Camera, "Their video and sound are"),
-            (true, false) => (UnsupportedTrack::Camera, "Their video is"),
-            (false, true) => (UnsupportedTrack::Microphone, "Their sound is"),
+            (true, true) => (UnsupportedTrack::Camera, tr!("Their video and sound are encrypted, and the key has not arrived yet.")),
+            (true, false) => (UnsupportedTrack::Camera, tr!("Their video is encrypted, and the key has not arrived yet.")),
+            (false, true) => (UnsupportedTrack::Microphone, tr!("Their sound is encrypted, and the key has not arrived yet.")),
             (false, false) => return None,
         };
-        Some(waiting(user, track, what))
+        Some(waiting(user, track, notice))
     }
 
     fn of_screen(&self, user: &str) -> Option<UnsupportedVm> {
-        let (track, what) = match (
+        let (track, notice) = match (
             self.has(user, TrackKind::Screen),
             self.has(user, TrackKind::ScreenAudio),
         ) {
-            (true, true) => (UnsupportedTrack::Screen, "Their screen and its sound are"),
-            (true, false) => (UnsupportedTrack::Screen, "Their screen is"),
-            (false, true) => (UnsupportedTrack::ScreenAudio, "Their screen's sound is"),
+            (true, true) => (UnsupportedTrack::Screen, tr!("Their screen and its sound are encrypted, and the key has not arrived yet.")),
+            (true, false) => (UnsupportedTrack::Screen, tr!("Their screen is encrypted, and the key has not arrived yet.")),
+            (false, true) => (UnsupportedTrack::ScreenAudio, tr!("Their screen's sound is encrypted, and the key has not arrived yet.")),
             (false, false) => return None,
         };
-        Some(waiting(user, track, what))
+        Some(waiting(user, track, notice))
     }
 
     fn has(&self, user: &str, track: TrackKind) -> bool {
@@ -86,11 +87,11 @@ impl LockedMedia {
     }
 }
 
-fn waiting(user: &str, track: UnsupportedTrack, what: &str) -> UnsupportedVm {
+fn waiting(user: &str, track: UnsupportedTrack, notice: &str) -> UnsupportedVm {
     UnsupportedVm {
         user: UserId::new(user),
         track,
-        notice: format!("{what} encrypted, and the key has not arrived yet.").into(),
+        notice: notice.into(),
     }
 }
 

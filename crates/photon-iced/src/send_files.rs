@@ -30,6 +30,8 @@ use photon_api::smaller::may_shrink_video;
 use photon_native::files::ChosenFile;
 use photon_native::files::FoundFile;
 use photon_native::files::MAX_ATTACH_BYTES;
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::attach::Found;
 use crate::composer::ComposerMsg;
@@ -297,10 +299,9 @@ impl SendFilesArea {
     pub fn card(&self) -> Option<Element<'_, Message>> {
         self.place.as_ref()?;
         let title = match self.files.len() {
-            0 if !self.large.is_empty() => "Too large for the chat".to_owned(),
-            0 => "These files can't be sent".to_owned(),
-            1 => "Send this file?".to_owned(),
-            files => format!("Send these {files} files?"),
+            0 if !self.large.is_empty() => tr!("Too large for the chat").to_owned(),
+            0 => tr!("These files can't be sent").to_owned(),
+            files => trn!(files, "Send this file?", "Send these {n} files?"),
         };
         let mut lines = Column::<Element<'_, Message>>::new()
             .push(text(title).size(look::size::TITLE).boxed())
@@ -315,7 +316,11 @@ impl SendFilesArea {
             for (at, file) in self.large.iter().enumerate() {
                 lines = lines.push(large_file(at, file));
             }
-            let line = format!("They have to be online and accept it. {SEE_EACH_OTHER}");
+            let line = format!(
+                "{} {}",
+                tr!("They have to be online and accept it."),
+                tr(SEE_EACH_OTHER)
+            );
             let line = text(line).size(look::size::SMALL).style(look::quiet_text);
             lines = lines.push(line.boxed());
         }
@@ -323,14 +328,14 @@ impl SendFilesArea {
             lines = lines.push(text(why.as_str()).size(look::size::SMALL).boxed());
         }
         let cancel = focusable_button(
-            text(CANCEL_FILES),
+            text(tr(CANCEL_FILES)),
             Message::SendFiles(SendFilesMsg::Cancel),
         )
         .style(look::secondary);
         if self.sending {
             let doing = self.shrinking.map_or_else(
-                || "Sending…".to_owned(),
-                |done| format!("Making the video smaller: {done} %"),
+                || tr!("Sending…").to_owned(),
+                |done| tr!("Making the video smaller: {done} %", done = done),
             );
             lines = lines.push(text(doing).boxed()).push(cancel.boxed());
         } else if self.files.is_empty() {
@@ -338,14 +343,14 @@ impl SendFilesArea {
         } else {
             let shrinks = |file: &FoundFile| self.may_shrink(&file.filename, file.bytes).is_some();
             if self.files.iter().any(shrinks) {
-                lines = lines.push(focusable_checkbox(MAKE_SMALLER, self.smaller, |on| {
+                lines = lines.push(focusable_checkbox(tr(MAKE_SMALLER), self.smaller, |on| {
                     Message::SendFiles(SendFilesMsg::Smaller(on))
                 }));
             }
             let send = Message::SendFiles(SendFilesMsg::Send);
             lines = lines
                 .push(
-                    text_input(CAPTION, &self.caption)
+                    text_input(tr(CAPTION), &self.caption)
                         .on_input(|typed| Message::SendFiles(SendFilesMsg::Caption(typed)))
                         .on_submit(send.clone())
                         .style(look::field)
@@ -353,7 +358,7 @@ impl SendFilesArea {
                 )
                 .push(
                     row![
-                        focusable_button(text(SEND_FILES), send).style(look::primary),
+                        focusable_button(text(tr(SEND_FILES)), send).style(look::primary),
                         cancel,
                     ]
                     .spacing(8)
@@ -372,7 +377,7 @@ impl SendFilesArea {
         if !self.sending {
             line = line.push(
                 focusable_button(
-                    text(LEAVE_OUT).size(look::size::SMALL),
+                    text(tr(LEAVE_OUT)).size(look::size::SMALL),
                     Message::SendFiles(SendFilesMsg::Remove(at)),
                 )
                 .style(look::ghost)
@@ -393,7 +398,7 @@ fn large_file(at: usize, file: &FoundFile) -> Element<'_, Message> {
     Column::<Element<'_, Message>>::new()
         .spacing(6)
         .push(row![name, size].spacing(8).align_y(Alignment::Center).boxed())
-        .push(focusable_button(text(HAND_OVER), offer).style(look::primary).boxed())
+        .push(focusable_button(text(tr(HAND_OVER)), offer).style(look::primary).boxed())
         .boxed()
 }
 

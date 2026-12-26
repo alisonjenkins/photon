@@ -12,6 +12,7 @@ use photon_core::sounds::{SoundId, synth};
 use photon_media::audio_playback::resample_interleaved;
 use photon_platform::sound::SoundClip;
 use photon_platform::voice::STAGE_RATE;
+use photon_text::tr;
 use symphonia::core::audio::GenericAudioBufferRef;
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error;
@@ -71,12 +72,12 @@ fn on_a_thread(work: impl FnOnce() + Send + 'static) {
 fn ask() -> Result<Option<PathBuf>, SoundFileError> {
     use ashpd::desktop::file_chooser::FileFilter;
 
-    let kinds = FileFilter::new("Sounds")
+    let kinds = FileFilter::new(tr!("Sounds"))
         .mimetype("audio/x-wav")
         .mimetype("audio/ogg")
         .mimetype("audio/mpeg")
         .mimetype("audio/flac");
-    let file = crate::files::ask_for_file("Choose a sound", "Choose", Some(kinds));
+    let file = crate::files::ask_for_file(tr!("Choose a sound"), "Choose", Some(kinds));
     futures_lite::future::block_on(file).map_err(|error| {
         tracing::warn!(%error, "could not ask for a sound file");
         SoundFileError::NoChooser

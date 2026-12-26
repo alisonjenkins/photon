@@ -10,6 +10,7 @@ use jiff::Timestamp;
 use jiff::ZonedDateTime;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use photon_text::tr;
 
 /// A minute, in milliseconds.
 const MINUTE_MS: u64 = 60_000;
@@ -26,6 +27,11 @@ pub fn system_zone() -> TimeZone {
 pub struct Clock {
     zone: TimeZone,
     twelve_hour: bool,
+}
+
+/// The name of a month or a day of the week in the user's language.
+fn in_language(name: &str) -> &str {
+    photon_text::find(name).unwrap_or(name)
 }
 
 impl Default for Clock {
@@ -67,7 +73,15 @@ impl Clock {
     /// Unix epoch.
     #[must_use]
     pub fn day(&self, unix_ms: u64) -> String {
-        self.at(unix_ms).strftime("%A %-d %B %Y").to_string()
+        let day = self.at(unix_ms);
+        let (weekday, month) = (day.strftime("%A").to_string(), day.strftime("%B").to_string());
+        tr!(
+            "{weekday} {day} {month} {year}",
+            weekday = in_language(&weekday),
+            day = day.day(),
+            month = in_language(&month),
+            year = day.year()
+        )
     }
 
     /// The zone's name, such as `Europe/London`, or how far it is from UTC at `unix_ms`.

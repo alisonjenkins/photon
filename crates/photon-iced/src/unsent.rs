@@ -6,6 +6,7 @@ use iced::widget::text;
 use iced::{Alignment, Element, Widget as _};
 use photon_api::UnsentId;
 use photon_api::timeline::Unsent;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -22,7 +23,7 @@ pub const DELETE: &str = "Delete";
 /// What the line says about `unsent`.
 #[must_use]
 pub fn words(unsent: &Unsent) -> String {
-    format!("Not sent. {}", unsent.reason.why())
+    tr!("Not sent. {why}", why = unsent.reason.why())
 }
 
 /// `line`, which says a message is on its way, with Cancel after it.
@@ -30,7 +31,7 @@ pub fn words(unsent: &Unsent) -> String {
 /// Cancel is as tall as the words, so a message does not move when it has gone.
 pub fn on_its_way<'a>(line: Element<'a, Message>, message: &UnsentId) -> Element<'a, Message> {
     let cancel = focusable_button(
-        text(CANCEL).size(look::size::SMALL),
+        text(tr(CANCEL)).size(look::size::SMALL),
         Message::Timeline(TimelineMsg::CancelSend(message.clone())),
     )
     .padding([0, 4])
@@ -52,8 +53,8 @@ pub fn line<'a>(unsent: &Unsent) -> Element<'a, Message> {
         text(words(unsent))
             .size(look::size::SMALL)
             .style(text::danger),
-        button(RETRY, TimelineMsg::RetrySend(unsent.message.clone())),
-        button(DELETE, TimelineMsg::DeleteUnsent(unsent.message.clone())),
+        button(tr(RETRY), TimelineMsg::RetrySend(unsent.message.clone())),
+        button(tr(DELETE), TimelineMsg::DeleteUnsent(unsent.message.clone())),
     ]
     .spacing(8)
     .align_y(Alignment::Center)

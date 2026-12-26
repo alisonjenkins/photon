@@ -2,6 +2,8 @@
 //!
 //! The choice is a push rule on the homeserver, so every client of the account follows it.
 
+use photon_text::tr;
+
 use crate::RoomId;
 use crate::session::{BoxFuture, Session, SignedIn};
 
@@ -19,11 +21,11 @@ impl NotifyMode {
     pub const ALL: [Self; 3] = [Self::All, Self::Mentions, Self::Mute];
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::All => "All messages",
-            Self::Mentions => "Mentions and keywords",
-            Self::Mute => "Mute",
+            Self::All => tr!("All messages"),
+            Self::Mentions => tr!("Mentions and keywords"),
+            Self::Mute => tr!("Mute"),
         }
     }
 }
@@ -46,11 +48,11 @@ impl RoomNotify {
 
     /// The words for following the default, naming what that is.
     #[must_use]
-    pub const fn default_label(self) -> &'static str {
+    pub fn default_label(self) -> &'static str {
         match self.usual {
-            NotifyMode::All => "Default (all messages)",
-            NotifyMode::Mentions => "Default (mentions and keywords)",
-            NotifyMode::Mute => "Default (mute)",
+            NotifyMode::All => tr!("Default (all messages)"),
+            NotifyMode::Mentions => tr!("Default (mentions and keywords)"),
+            NotifyMode::Mute => tr!("Default (mute)"),
         }
     }
 }
@@ -71,11 +73,11 @@ impl AlertSound {
     pub const ALL: [Self; 3] = [Self::All, Self::Mentions, Self::Never];
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::All => "Every notification",
-            Self::Mentions => "Mentions",
-            Self::Never => "Never",
+            Self::All => tr!("Every notification"),
+            Self::Mentions => tr!("Mentions"),
+            Self::Never => tr!("Never"),
         }
     }
 }

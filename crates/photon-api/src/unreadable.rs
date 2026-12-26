@@ -1,5 +1,7 @@
 //! Messages that will not decrypt: what may open one, and asking again for its key.
 
+use photon_text::tr;
+
 use crate::ids::EventId;
 use crate::session::BoxFuture;
 use crate::session::Session;
@@ -28,13 +30,13 @@ pub enum KeyAnswer {
 impl KeyAnswer {
     /// What to tell the user; `None` when the message itself says it all.
     #[must_use]
-    pub const fn message(self) -> Option<&'static str> {
+    pub fn message(self) -> Option<&'static str> {
         match self {
             Self::Found => None,
             Self::Asked => Some(
-                "Your key backup does not have this message's key. Your other sessions were asked; the message opens if one of them sends it.",
+                tr!("Your key backup does not have this message's key. Your other sessions were asked; the message opens if one of them sends it."),
             ),
-            Self::Failed => Some("The key could not be asked for. The log has details."),
+            Self::Failed => Some(tr!("The key could not be asked for. The log has details.")),
         }
     }
 }

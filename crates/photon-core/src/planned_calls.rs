@@ -5,6 +5,9 @@ use photon_api::planned_calls::AttendanceRow;
 use photon_api::planned_calls::PlannedCallRow;
 use photon_client::PlannedCall;
 use photon_client::Reaction;
+use photon_text::tr;
+use photon_text::tr_in;
+use photon_text::trn;
 
 use crate::local_time::Clock;
 use crate::present::preview;
@@ -25,7 +28,7 @@ const LONGEST_MINUTES: u32 = 24 * 60;
 pub fn title(title: &str) -> String {
     let line = preview(title.trim(), TITLE_CHARS);
     if line.is_empty() {
-        UNTITLED.to_owned()
+        tr_in("a planned call", UNTITLED).to_owned()
     } else {
         line
     }
@@ -33,16 +36,15 @@ pub fn title(title: &str) -> String {
 
 /// ", for 30 minutes", or nothing for a length that is none.
 fn length(minutes: u32) -> String {
-    let count = |many: u32, one: &str| match many {
-        1 => format!(", for 1 {one}"),
-        _ => format!(", for {many} {one}s"),
+    let lasts = match minutes {
+        0 => return String::new(),
+        minutes if minutes > LONGEST_MINUTES => return String::new(),
+        minutes if minutes.is_multiple_of(60) => {
+            trn!(u64::from(minutes / 60), "1 hour", "{n} hours")
+        }
+        minutes => trn!(u64::from(minutes), "1 minute", "{n} minutes"),
     };
-    match minutes {
-        0 => String::new(),
-        minutes if minutes > LONGEST_MINUTES => String::new(),
-        minutes if minutes.is_multiple_of(60) => count(minutes / 60, "hour"),
-        minutes => count(minutes, "minute"),
-    }
+    tr!(", for {length}", length = lasts)
 }
 
 /// What clients that do not know plans show. It names the zone, as they cannot convert it.

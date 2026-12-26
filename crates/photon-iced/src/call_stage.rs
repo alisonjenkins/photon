@@ -7,6 +7,7 @@ use iced::widget::text;
 use photon_api::UserId;
 use photon_api::calls::CallVm;
 use photon_api::stage::StageVm;
+use photon_text::tr;
 
 use crate::call_bar;
 use crate::focusable_button::focusable_button;
@@ -33,7 +34,7 @@ pub(crate) fn beside_status<'a>(call: &CallVm, stage: &StageVm) -> Option<Elemen
         return None;
     }
     if stage.hosting {
-        let label = if stage.on { END } else { SET_UP };
+        let label = if stage.on { tr(END) } else { tr(SET_UP) };
         return (stage.on || would_silence(call, stage)).then(|| {
             focusable_button(
                 text(label).size(look::size::SMALL),
@@ -44,7 +45,7 @@ pub(crate) fn beside_status<'a>(call: &CallVm, stage: &StageVm) -> Option<Elemen
             .boxed()
         });
     }
-    let says = if stage.listening { LISTENING } else { SPEAKING };
+    let says = if stage.listening { tr(LISTENING) } else { tr(SPEAKING) };
     stage.on.then(|| {
         text(says)
             .size(look::size::SMALL)
@@ -66,7 +67,7 @@ fn would_silence(call: &CallVm, stage: &StageVm) -> bool {
 /// The button that lets `user` speak, or has them listen, as the stage offers.
 pub(crate) fn button<'a>(stage: &StageVm, user: &UserId) -> Option<Element<'a, StageMsg>> {
     let speak = stage.offer(user)?;
-    let label = if speak { LET_SPEAK } else { HAVE_LISTEN };
+    let label = if speak { tr(LET_SPEAK) } else { tr(HAVE_LISTEN) };
     let button = focusable_button(
         text(label).size(look::size::SMALL),
         StageMsg::LetSpeak(user.clone(), speak),

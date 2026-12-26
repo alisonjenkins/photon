@@ -176,6 +176,7 @@ use crate::vault_gate::GateMsg;
 use crate::watch::WatchMsg;
 use crate::watch_together::TogetherMsg;
 use photon_native::links::OpenExternal;
+use photon_text::tr;
 
 mod account_notify;
 mod accounts;
@@ -2089,9 +2090,9 @@ impl<C: PhotonCore> Shell<C> {
                 let deleted = self.core.redact(session, &event, &cap, &reason);
                 return Task::perform(deleted, |result| Message::TimelineActed {
                     failed: if result == Err(TimelineError::EditsLeft) {
-                        EDITS_LEFT
+                        tr(EDITS_LEFT)
                     } else {
-                        "Deleting the message failed. The log has details."
+                        tr!("Deleting the message failed. The log has details.")
                     },
                     result,
                 });
@@ -2147,7 +2148,7 @@ impl<C: PhotonCore> Shell<C> {
         tracing::info!(%event, "toggling a reaction");
         let reacted = Task::perform(self.core.react(session, &event, &key), |result| {
             Message::TimelineActed {
-                failed: "Reacting to the message failed. The log has details.",
+                failed: tr!("Reacting to the message failed. The log has details."),
                 result,
             }
         });
@@ -2653,7 +2654,7 @@ impl<C: PhotonCore> Shell<C> {
         }
         lines = lines.push(self.gui.view());
         for area in self.gui.unbuilt() {
-            lines = lines.push(text(format!("{area}: {}", NotYetBuilt::WHY)).boxed());
+            lines = lines.push(text(format!("{area}: {}", tr(NotYetBuilt::WHY))).boxed());
         }
         self.over_background(lines.boxed())
     }

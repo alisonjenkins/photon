@@ -25,6 +25,7 @@ use photon_api::polls::MIN_ANSWERS;
 use photon_api::polls::NewPoll;
 use photon_api::polls::PollAnswerRow;
 use photon_api::polls::PollRow;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_checkbox;
@@ -198,10 +199,10 @@ impl PollsArea {
                 failed,
             } => new_card(poll, *sending, *failed),
             Card::End(_) => column![
-                text(END_ASK),
+                text(tr(END_ASK)),
                 row![
-                    focusable_button(text(END_NOW), send(PollsMsg::End)),
-                    focusable_button(text("Keep it open"), send(PollsMsg::Close))
+                    focusable_button(text(tr(END_NOW)), send(PollsMsg::End)),
+                    focusable_button(text(tr!("Keep it open")), send(PollsMsg::Close))
                         .style(look::secondary),
                 ]
                 .spacing(8),
@@ -221,16 +222,16 @@ impl PollsArea {
 fn new_card(poll: &NewPoll, sending: bool, failed: bool) -> Element<'_, Message> {
     let mut lines = Column::<Element<'_, Message>>::new()
         .spacing(10)
-        .push(text(TITLE).size(20).boxed())
+        .push(text(tr(TITLE)).size(20).boxed())
         .push(
-            text_input("Question", &poll.question)
+            text_input(tr!("Question"), &poll.question)
                 .id(QUESTION_FIELD)
                 .on_input(|value| send(PollsMsg::Question(value)))
                 .on_submit(send(PollsMsg::Start))
                 .boxed(),
         );
     for (index, answer) in poll.answers.iter().enumerate() {
-        let label = format!("Answer {}", index.saturating_add(1));
+        let label = tr!("Answer {number}", number = index.saturating_add(1));
         lines = lines.push(
             text_input(label, answer)
                 .on_input(move |value| send(PollsMsg::Answer(index, value)))
@@ -240,44 +241,45 @@ fn new_card(poll: &NewPoll, sending: bool, failed: bool) -> Element<'_, Message>
     }
     if poll.answers.len() < MAX_ANSWERS {
         lines = lines.push(
-            focusable_button(text(ADD_ANSWER), send(PollsMsg::AddAnswer))
+            focusable_button(text(tr(ADD_ANSWER)), send(PollsMsg::AddAnswer))
                 .style(look::ghost)
                 .boxed(),
         );
     }
     lines = lines
         .push(focusable_checkbox(
-            "People can pick several answers",
+            tr!("People can pick several answers"),
             poll.several,
             |on| send(PollsMsg::Several(on)),
         ))
         .push(focusable_checkbox(
-            "Hide the votes until the poll ends",
+            tr!("Hide the votes until the poll ends"),
             poll.hidden,
             |on| send(PollsMsg::Hidden(on)),
         ));
     if failed {
         lines = lines.push(
-            text("The poll could not be started.")
+            text(tr!("The poll could not be started."))
                 .style(text::danger)
                 .boxed(),
         );
     }
     let mut buttons = Row::<Element<'_, Message>>::new().spacing(8).align_y(Center);
     if sending {
-        buttons = buttons.push(text("Starting…").style(look::quiet_text).boxed());
+        buttons = buttons.push(text(tr!("Starting…")).style(look::quiet_text).boxed());
     } else if poll.is_ready() {
-        buttons = buttons.push(focusable_button(text(START), send(PollsMsg::Start)).boxed());
+        buttons = buttons.push(focusable_button(text(tr(START)), send(PollsMsg::Start)).boxed());
     } else {
         buttons = buttons.push(
-            text("Ask something and give at least two answers.")
+            text(tr!("Ask something and give at least two answers."))
                 .size(look::size::SMALL)
                 .style(look::quiet_text)
                 .boxed(),
         );
     }
-    let cancel = focusable_button(text("Cancel"), send(PollsMsg::Close)).style(look::secondary);
-    lines.push(buttons.push(cancel.boxed()).boxed()).boxed()
+    let cancel = focusable_button(text(tr!("Cancel")), send(PollsMsg::Close)).style(look::secondary);
+    // The line beside it can be long, which would squeeze the button.
+    lines.push(buttons.push(cancel.boxed()).wrap().boxed()).boxed()
 }
 
 /// The poll of a message. `event` is the message's, where a press can act on it.
@@ -306,7 +308,7 @@ pub fn poll<'a>(poll: &PollRow, event: Option<&EventId>) -> Element<'a, Message>
     if let Some(event) = event.filter(|_| poll.can_end) {
         foot = foot.push(
             focusable_button(
-                text(END_POLL).size(look::size::SMALL),
+                text(tr(END_POLL)).size(look::size::SMALL),
                 send(PollsMsg::AskEnd(event.clone())),
             )
             .padding([2, 8])
@@ -329,12 +331,16 @@ fn answer_line<'a>(answer: &PollAnswerRow, event: Option<&EventId>) -> Element<'
                 .boxed(),
         );
     if answer.mine {
-        first = first.push(small("Your vote".to_owned()).boxed());
+        first = first.push(small(tr!("Your vote").to_owned()).boxed());
     }
     let mut lines = Column::<Element<'_, Message>>::new().spacing(4).width(Fill);
     if let Some(votes) = answer.votes {
-        let won = if votes.winner { "Most votes, " } else { "" };
-        first = first.push(small(format!("{won}{}%", votes.percent)).boxed());
+        let share = if votes.winner {
+            tr!("Most votes, {percent}%", percent = votes.percent)
+        } else {
+            tr!("{percent}%", percent = votes.percent)
+        };
+        first = first.push(small(share).boxed());
         lines = lines
             .push(first.boxed())
             .push(

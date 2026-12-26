@@ -7,6 +7,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::session::{BoxFuture, Session, SignedIn};
 use crate::{Observable, RoomId, UserId};
 
@@ -31,23 +33,23 @@ pub enum Presence {
 impl Presence {
     /// The presence's name.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Online => "Online",
-            Self::Away => "Away",
-            Self::DoNotDisturb => "Do not disturb",
-            Self::Offline => "Offline",
+            Self::Online => tr!("Online"),
+            Self::Away => tr!("Away"),
+            Self::DoNotDisturb => tr!("Do not disturb"),
+            Self::Offline => tr!("Offline"),
         }
     }
 
     /// The presence as a card shows it: a dot, then its name.
     #[must_use]
-    pub const fn line(self) -> &'static str {
+    pub fn line(self) -> &'static str {
         match self {
-            Self::Online => "● Online",
-            Self::Away => "● Away",
-            Self::DoNotDisturb => "● Do not disturb",
-            Self::Offline => "● Offline",
+            Self::Online => tr!("● Online"),
+            Self::Away => tr!("● Away"),
+            Self::DoNotDisturb => tr!("● Do not disturb"),
+            Self::Offline => tr!("● Offline"),
         }
     }
 }
@@ -146,8 +148,8 @@ impl ProfileCardVm {
     pub fn time_line(&self) -> Option<String> {
         let zone = self.time_zone.as_deref()?;
         Some(self.local_time.as_deref().map_or_else(
-            || format!("Time zone: {zone}"),
-            |time| format!("Local time: {time} ({zone})"),
+            || tr!("Time zone: {zone}", zone = zone),
+            |time| tr!("Local time: {time} ({zone})", time = time, zone = zone),
         ))
     }
 }
@@ -182,9 +184,9 @@ impl fmt::Debug for ProfileEdit {
             Self::TimeZone(_) => "TimeZone",
             Self::About(_) => "About",
             Self::GameAccounts(_) => "GameAccounts",
-            Self::Pronouns(_) => "Pronouns",
-            Self::Status { .. } => "Status",
-            Self::Picture(_) => "Picture",
+            Self::Pronouns(_) => tr!("Pronouns"),
+            Self::Status { .. } => tr!("Status"),
+            Self::Picture(_) => tr!("Picture"),
             Self::NoPicture => "NoPicture",
         })
     }
@@ -216,28 +218,28 @@ impl ProfileDraftField {
 
     /// The field's label.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Name => "Name",
-            Self::Pronouns => "Pronouns",
-            Self::StatusEmoji => "Status emoji",
-            Self::StatusText => "Status",
-            Self::About => "About me",
-            Self::GameAccounts => "Game accounts",
-            Self::TimeZone => "Time zone",
+            Self::Name => tr!("Name"),
+            Self::Pronouns => tr!("Pronouns"),
+            Self::StatusEmoji => tr!("Status emoji"),
+            Self::StatusText => tr!("Status"),
+            Self::About => tr!("About me"),
+            Self::GameAccounts => tr!("Game accounts"),
+            Self::TimeZone => tr!("Time zone"),
         }
     }
 
     /// The field's hint while it is empty.
     #[must_use]
-    pub const fn hint(self) -> &'static str {
+    pub fn hint(self) -> &'static str {
         match self {
-            Self::Name => "Your display name",
+            Self::Name => tr!("Your display name"),
             Self::Pronouns => "they/them",
             Self::StatusEmoji => "🌴",
-            Self::StatusText => "What are you up to?",
-            Self::About => "A little about you",
-            Self::GameAccounts => "Steam: Ada, Xbox: Ada99",
+            Self::StatusText => tr!("What are you up to?"),
+            Self::About => tr!("A little about you"),
+            Self::GameAccounts => tr!("Steam: Ada, Xbox: Ada99"),
             Self::TimeZone => "Europe/London",
         }
     }
@@ -383,19 +385,19 @@ pub enum ProfileSaveFailure {
 impl std::fmt::Display for ProfileSaveFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::TooLong { field, max } => write!(f, "{field} is longer than {max} allows"),
-            Self::NotATimeZone => f.write_str("That is not a time zone, such as Europe/London"),
+            Self::TooLong { field, max } => write!(f, "{}", tr!("{field} is longer than {max} allows", field = field, max = max)),
+            Self::NotATimeZone => f.write_str(tr!("That is not a time zone, such as Europe/London")),
             Self::NotGameAccounts => {
-                f.write_str("Write each game account as Steam: Ada, with a comma between them")
+                f.write_str(tr!("Write each game account as Steam: Ada, with a comma between them"))
             }
             Self::NotADayAhead => {
-                f.write_str("Write the day you are back as 2027-01-04, and after today")
+                f.write_str(tr!("Write the day you are back as 2027-01-04, and after today"))
             }
-            Self::NotAPicture => f.write_str("Choose a PNG, JPEG, GIF or WebP picture."),
+            Self::NotAPicture => f.write_str(tr!("Choose a PNG, JPEG, GIF or WebP picture.")),
             Self::DetailsNotRemoved => f.write_str(crate::timeline::DETAILS_NOT_REMOVED),
-            Self::NotSignedIn => f.write_str("Sign in to change your profile"),
-            Self::Unsupported => f.write_str("This version cannot change your profile"),
-            Self::Failed { reason } => write!(f, "Your profile was not saved: {reason}"),
+            Self::NotSignedIn => f.write_str(tr!("Sign in to change your profile")),
+            Self::Unsupported => f.write_str(tr!("This version cannot change your profile")),
+            Self::Failed { reason } => write!(f, "{}", tr!("Your profile was not saved: {reason}", reason = reason)),
         }
     }
 }
@@ -429,27 +431,27 @@ impl PresenceChoice {
 
     /// The choice's name.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Online => "Online",
-            Self::Away => "Away",
-            Self::DoNotDisturb => "Do not disturb",
-            Self::Invisible => "Invisible",
+            Self::Online => tr!("Online"),
+            Self::Away => tr!("Away"),
+            Self::DoNotDisturb => tr!("Do not disturb"),
+            Self::Invisible => tr!("Invisible"),
         }
     }
 
     /// The choice as a picker's button shows it: marked when it is the one chosen.
     #[must_use]
-    pub const fn picker_label(self, chosen: bool) -> &'static str {
+    pub fn picker_label(self, chosen: bool) -> &'static str {
         match (self, chosen) {
-            (Self::Online, false) => "Online",
-            (Self::Online, true) => "✓ Online",
-            (Self::Away, false) => "Away",
-            (Self::Away, true) => "✓ Away",
-            (Self::DoNotDisturb, false) => "Do not disturb",
-            (Self::DoNotDisturb, true) => "✓ Do not disturb",
-            (Self::Invisible, false) => "Invisible",
-            (Self::Invisible, true) => "✓ Invisible",
+            (Self::Online, false) => tr!("Online"),
+            (Self::Online, true) => tr!("✓ Online"),
+            (Self::Away, false) => tr!("Away"),
+            (Self::Away, true) => tr!("✓ Away"),
+            (Self::DoNotDisturb, false) => tr!("Do not disturb"),
+            (Self::DoNotDisturb, true) => tr!("✓ Do not disturb"),
+            (Self::Invisible, false) => tr!("Invisible"),
+            (Self::Invisible, true) => tr!("✓ Invisible"),
         }
     }
 }
@@ -480,13 +482,13 @@ impl MyPresenceVm {
     #[must_use]
     pub fn note(&self) -> Option<String> {
         if let Some(failure) = &self.failure {
-            return Some(format!("Your presence was not sent: {failure}"));
+            return Some(tr!("Your presence was not sent: {failure}", failure = failure));
         }
         if self.saving {
-            return Some("Sending your presence…".to_owned());
+            return Some(tr!("Sending your presence…").to_owned());
         }
         (self.busy_unsupported && self.do_not_disturb()).then(|| {
-            "Your server has no Do Not Disturb, so others see you online. Photon stays quiet."
+            tr!("Your server has no Do Not Disturb, so others see you online. Photon stays quiet.")
                 .to_owned()
         })
     }

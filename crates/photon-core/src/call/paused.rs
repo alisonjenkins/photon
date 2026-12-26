@@ -9,6 +9,7 @@ use photon_api::calls::PausedVm;
 use photon_api::calls::UnsupportedTrack;
 use photon_platform::call_media::PausedMedia;
 use photon_platform::call_media::TrackKind;
+use photon_text::tr;
 
 /// The paused streams as the view model shows them, each person's track once however many of
 /// their devices it is paused for.
@@ -55,13 +56,13 @@ pub const fn kind_of(track: UnsupportedTrack) -> TrackKind {
     }
 }
 
-const fn notice(track: UnsupportedTrack) -> &'static str {
+fn notice(track: UnsupportedTrack) -> &'static str {
     match track {
-        UnsupportedTrack::Camera => "Paused: this camera kept crashing the decoder",
-        UnsupportedTrack::Screen => "Paused: this screen share kept crashing the decoder",
-        UnsupportedTrack::Microphone => "Paused: this microphone kept crashing the decoder",
+        UnsupportedTrack::Camera => tr!("Paused: this camera kept crashing the decoder"),
+        UnsupportedTrack::Screen => tr!("Paused: this screen share kept crashing the decoder"),
+        UnsupportedTrack::Microphone => tr!("Paused: this microphone kept crashing the decoder"),
         UnsupportedTrack::ScreenAudio => {
-            "Paused: this screen share's sound kept crashing the decoder"
+            tr!("Paused: this screen share's sound kept crashing the decoder")
         }
     }
 }

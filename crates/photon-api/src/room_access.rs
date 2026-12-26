@@ -3,6 +3,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::RoomId;
 use crate::keeping::Keeping;
 
@@ -18,11 +20,11 @@ pub enum JoinChoice {
 
 impl JoinChoice {
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Invited => "Only people who are invited",
-            Self::Asking => "People who ask and are let in",
-            Self::Anyone => "Anyone",
+            Self::Invited => tr!("Only people who are invited"),
+            Self::Asking => tr!("People who ask and are let in"),
+            Self::Anyone => tr!("Anyone"),
         }
     }
 }
@@ -42,12 +44,12 @@ pub enum WhoJoins {
 
 impl WhoJoins {
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Chosen(choice) => choice.label(),
-            Self::SpaceMembers => "Members of chosen spaces",
-            Self::SpaceMembersOrAsking => "Members of chosen spaces, and people who ask",
-            Self::Unknown => "Not known",
+            Self::SpaceMembers => tr!("Members of chosen spaces"),
+            Self::SpaceMembersOrAsking => tr!("Members of chosen spaces, and people who ask"),
+            Self::Unknown => tr!("Not known"),
         }
     }
 
@@ -73,12 +75,12 @@ pub enum WhoReads {
 
 impl WhoReads {
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Anyone => "Anyone, without joining",
-            Self::Members => "Members, from the start",
-            Self::SinceInvited => "Members, from when they were invited",
-            Self::SinceJoined => "Members, from when they joined",
+            Self::Anyone => tr!("Anyone, without joining"),
+            Self::Members => tr!("Members, from the start"),
+            Self::SinceInvited => tr!("Members, from when they were invited"),
+            Self::SinceJoined => tr!("Members, from when they joined"),
         }
     }
 }

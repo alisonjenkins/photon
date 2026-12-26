@@ -6,6 +6,7 @@ use iced::Task;
 use photon_api::PhotonCore;
 use photon_api::server_page::ServerPage;
 use photon_api::server_page::ServerPageFailed;
+use photon_text::tr;
 
 use super::Held;
 use super::Message;
@@ -36,7 +37,7 @@ impl<C: PhotonCore> Shell<C> {
                 Ok(()) => return Task::none(),
                 Err(error) => {
                     tracing::warn!(%error, "account page not opened");
-                    LINK_NOT_OPENED
+                    tr(LINK_NOT_OPENED)
                 }
             },
             Err(failed) => failed.message(),

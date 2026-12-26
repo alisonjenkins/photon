@@ -25,6 +25,7 @@ use photon_api::join::Requests;
 use photon_api::join::RoomPreview;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
+use photon_text::{tr, trn};
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -127,15 +128,15 @@ impl JoinArea {
     pub fn card(&self, pictures: &Pictures) -> Option<Element<'_, Message>> {
         let card = self.card.as_ref()?;
         let mut lines = Column::<Element<'_, Message>>::new()
-            .push(text("Join a room").size(20).boxed())
-            .push(text("Room address or link").boxed())
+            .push(text(tr!("Join a room")).size(20).boxed())
+            .push(text(tr!("Room address or link")).boxed())
             .push(
                 row![
                     text_input("#name:example.org", &self.address)
                         .id(ADDRESS_FIELD)
                         .on_input(|value| send(JoinMsg::Address(value)))
                         .on_submit(send(JoinMsg::LookUp)),
-                    focusable_button(text("Look up"), send(JoinMsg::LookUp)),
+                    focusable_button(text(tr!("Look up")), send(JoinMsg::LookUp)),
                 ]
                 .spacing(8)
                 .align_y(Center)
@@ -143,7 +144,7 @@ impl JoinArea {
             )
             .spacing(10);
         if card.looking {
-            lines = lines.push(text("Looking the room up…").boxed());
+            lines = lines.push(text(tr!("Looking the room up…")).boxed());
         }
         if let Some(room) = &card.room {
             lines = lines.push(self.preview(room, pictures));
@@ -153,7 +154,7 @@ impl JoinArea {
         }
         if card.can_ask() {
             lines = lines.push(
-                text_input("Why you want to join (optional)", &self.reason)
+                text_input(tr!("Why you want to join (optional)"), &self.reason)
                     .on_input(|value| send(JoinMsg::Reason(value)))
                     .on_submit(send(JoinMsg::Ask))
                     .boxed(),
@@ -170,21 +171,21 @@ impl JoinArea {
             );
         }
         if card.asking {
-            lines = lines.push(text("Asking…").boxed());
+            lines = lines.push(text(tr!("Asking…")).boxed());
         } else if card.can_ask() {
             buttons = buttons.push(
-                focusable_button(text("Ask to join"), send(JoinMsg::Ask))
+                focusable_button(text(tr!("Ask to join")), send(JoinMsg::Ask))
                     .style(look::primary)
                     .boxed(),
             );
         } else if card.can_take_back() {
             buttons = buttons.push(
-                focusable_button(text("Take back the request"), send(JoinMsg::TakeBack))
+                focusable_button(text(tr!("Take back the request")), send(JoinMsg::TakeBack))
                     .style(look::secondary)
                     .boxed(),
             );
         }
-        let buttons = buttons.push(focusable_button(text("Cancel"), send(JoinMsg::Cancel)).boxed());
+        let buttons = buttons.push(focusable_button(text(tr!("Cancel")), send(JoinMsg::Cancel)).boxed());
         Some(
             container(lines.push(buttons.boxed()))
                 .padding(16)
@@ -226,38 +227,38 @@ impl JoinArea {
 }
 
 fn people(room: &RoomPreview) -> String {
-    let kind = if room.space { "Space" } else { "Room" };
-    match room.people {
-        1 => format!("{kind}, 1 person"),
-        people => format!("{kind}, {people} people"),
+    if room.space {
+        trn!(room.people, "Space, 1 person", "Space, {n} people")
+    } else {
+        trn!(room.people, "Room, 1 person", "Room, {n} people")
     }
 }
 
-const fn entry_line(room: &RoomPreview) -> Option<&'static str> {
+fn entry_line(room: &RoomPreview) -> Option<&'static str> {
     if room.joined {
-        return Some("You are already in it.");
+        return Some(tr!("You are already in it."));
     }
     match (room.requests, room.entry) {
         (Requests::Sent, _) => {
-            Some("You asked to join. If you are let in, an invite shows in your room list.")
+            Some(tr!("You asked to join. If you are let in, an invite shows in your room list."))
         }
         (Requests::Open, Entry::Members) => {
-            Some("Members of certain rooms or spaces can join it. Others can ask to.")
+            Some(tr!("Members of certain rooms or spaces can join it. Others can ask to."))
         }
-        (Requests::Open, _) => Some("You can ask to join it. Somebody in it has to let you in."),
+        (Requests::Open, _) => Some(tr!("You can ask to join it. Somebody in it has to let you in.")),
         (Requests::Closed, entry) => match entry {
-            Entry::InviteOnly => Some("You need an invite to join it."),
-            Entry::Members => Some("Only members of certain rooms or spaces can join it."),
+            Entry::InviteOnly => Some(tr!("You need an invite to join it.")),
+            Entry::Members => Some(tr!("Only members of certain rooms or spaces can join it.")),
             Entry::Open | Entry::Unknown => None,
         },
     }
 }
 
-const fn confirm_label(card: &JoinVm) -> &'static str {
+fn confirm_label(card: &JoinVm) -> &'static str {
     match (&card.room, card.failure) {
-        (Some(room), _) if room.joined => "Open",
-        (None, Some(JoinFailure::NotFound | JoinFailure::LookupFailed)) => "Join anyway",
-        _ => "Join",
+        (Some(room), _) if room.joined => tr!("Open"),
+        (None, Some(JoinFailure::NotFound | JoinFailure::LookupFailed)) => tr!("Join anyway"),
+        _ => tr!("Join"),
     }
 }
 

@@ -32,6 +32,7 @@ use photon_client::RoomThread;
 use photon_client::ThreadMessage;
 use photon_client::ThreadsPage;
 use photon_client::TimelineItem;
+use photon_text::tr;
 
 use crate::client_port::ClientPortError;
 use crate::local_time::Clock;
@@ -507,7 +508,7 @@ fn shown(post: &Post, clock: &Clock, known: &mut Tags) -> ForumPost {
         tags: Arc::from(spelled),
         text: text.map(Arc::from),
         replies: if thread.replies == 0 {
-            Arc::from("No replies yet")
+            Arc::from(tr!("No replies yet"))
         } else {
             Arc::from(replies_label(thread.replies))
         },

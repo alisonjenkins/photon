@@ -18,6 +18,7 @@ use photon_api::navigation::NavVm;
 use photon_api::navigation::RoomFilter;
 use photon_api::navigation::RoomSection;
 use photon_api::navigation::RoomSort;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::icons;
@@ -127,16 +128,16 @@ fn menu<'a>(nav: &NavVm, marking: &MarkAllReadVm) -> Element<'a, Message> {
         // Side by side, as the menu is no taller than the list it opens over.
         .push(row(orders).spacing(2).boxed())
         .push(choice(
-            FAVOURITES_EVERYWHERE,
+            tr(FAVOURITES_EVERYWHERE),
             nav.favourites_everywhere,
             FilterMsg::FavouritesEverywhere(!nav.favourites_everywhere),
         ))
         .spacing(2);
     if marking.busy {
-        lines = lines.push(note(MARKING.to_owned(), look::faint));
+        lines = lines.push(note(tr(MARKING).to_owned(), look::faint));
     } else if nav.unread {
         let mark = focusable_button(
-            text(MARK_ALL_READ).size(look::size::SMALL),
+            text(tr(MARK_ALL_READ)).size(look::size::SMALL),
             Message::RoomFilter(FilterMsg::MarkAllRead),
         )
         .width(Fill)
@@ -148,7 +149,7 @@ fn menu<'a>(nav: &NavVm, marking: &MarkAllReadVm) -> Element<'a, Message> {
         lines = lines.push(note(failure.to_string(), look::alarm));
     }
     let spaces = focusable_button(
-        text(if nav.rail_hidden { SHOW_SPACES } else { HIDE_SPACES }).size(look::size::SMALL),
+        text(if nav.rail_hidden { tr(SHOW_SPACES) } else { tr(HIDE_SPACES) }).size(look::size::SMALL),
         Message::RoomFilter(FilterMsg::HideSpaces(!nav.rail_hidden)),
     )
     .width(Fill)

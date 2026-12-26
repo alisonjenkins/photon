@@ -5,6 +5,7 @@
 //! goes one step further: the homeserver may want the account's password, or have the reset
 //! approved on a web page of its own. It ends with a new recovery key, shown once.
 
+use photon_text::tr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -42,14 +43,14 @@ pub enum ResetNotice {
 impl fmt::Display for ResetNotice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::WrongPassword => "That password is wrong.",
-            Self::NotApproved => "The reset was not approved in time. Nothing was changed.",
+            Self::WrongPassword => tr!("That password is wrong."),
+            Self::NotApproved => tr!("The reset was not approved in time. Nothing was changed."),
             Self::NotOffered => {
-                "Your server does not let Photon reset your identity. Nothing was changed."
+                tr!("Your server does not let Photon reset your identity. Nothing was changed.")
             }
-            Self::Failed => "Your identity could not be reset. The log has details.",
+            Self::Failed => tr!("Your identity could not be reset. The log has details."),
             Self::NoNewKey => {
-                "Your identity was reset, but a new recovery key could not be made. Set up the key backup to get one."
+                tr!("Your identity was reset, but a new recovery key could not be made. Set up the key backup to get one.")
             }
         })
     }

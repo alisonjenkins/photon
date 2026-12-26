@@ -10,6 +10,7 @@ use std::sync::Arc;
 use photon_api::UserId;
 use photon_api::calls::MissingServerVm;
 use photon_platform::call_media::{MissingSfu, MissingSfuReason};
+use photon_text::tr;
 
 /// How many people a notice names before it counts the rest.
 const NAMED: usize = 3;
@@ -39,14 +40,14 @@ pub fn vms(missing: &[MissingSfu]) -> Arc<[MissingServerVm]> {
 fn notice(sfu: &MissingSfu, people: &[UserId]) -> String {
     let (server, who) = (&sfu.server_name, listed(people));
     match sfu.reason {
-        MissingSfuReason::Unreachable => format!(
-            "Cannot reach the media server of {server}, so you cannot see or hear {who}. Trying again."
+        MissingSfuReason::Unreachable => tr!(
+            "Cannot reach the media server of {server}, so you cannot see or hear {who}. Trying again.", server = server, who = who
         ),
-        MissingSfuReason::Insecure => format!(
-            "The media server of {server} has no secure address, so you cannot see or hear {who}."
+        MissingSfuReason::Insecure => tr!(
+            "The media server of {server} has no secure address, so you cannot see or hear {who}.", server = server, who = who
         ),
-        MissingSfuReason::TooMany => format!(
-            "This call uses more media servers than Photon can join, so you cannot see or hear {who}."
+        MissingSfuReason::TooMany => tr!(
+            "This call uses more media servers than Photon can join, so you cannot see or hear {who}.", who = who
         ),
     }
 }
@@ -56,8 +57,8 @@ fn listed(people: &[UserId]) -> String {
     let named: Vec<&str> = people.iter().take(NAMED).map(UserId::as_str).collect();
     match (people.len().saturating_sub(named.len()), named.split_last()) {
         (0, Some((last, []))) => (*last).to_owned(),
-        (0, Some((last, first))) => format!("{} or {last}", first.join(", ")),
-        (more, _) => format!("{} or {more} more", named.join(", ")),
+        (0, Some((last, first))) => tr!("{names} or {last}", names = first.join(", "), last = last),
+        (more, _) => tr!("{names} or {more} more", names = named.join(", "), more = more),
     }
 }
 

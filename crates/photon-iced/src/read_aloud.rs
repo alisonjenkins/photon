@@ -9,6 +9,7 @@ use iced::widget::row;
 use iced::widget::text;
 use photon_api::EventId;
 use photon_api::read_aloud::ReadAloudVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -47,15 +48,15 @@ impl ReadAloudArea {
     #[must_use]
     pub fn offer(&self, event: &EventId) -> Option<(&'static str, Message)> {
         let read = Message::ReadAloud(ReadAloudMsg::Start(event.clone()));
-        self.vm.offered.then_some((READ_ALOUD, read))
+        self.vm.offered.then_some((tr(READ_ALOUD), read))
     }
 
     /// The bar; `None` while nothing is read and nothing went wrong.
     #[must_use]
     pub fn bar(&self) -> Option<Element<'_, Message>> {
         let (words, button) = match (&self.vm.reading, self.vm.failure) {
-            (Some(_), _) => (READING.to_owned(), STOP),
-            (None, Some(failure)) => (failure.to_string(), CLOSE),
+            (Some(_), _) => (tr(READING).to_owned(), tr(STOP)),
+            (None, Some(failure)) => (failure.to_string(), tr(CLOSE)),
             (None, None) => return None,
         };
         let button = focusable_button(

@@ -7,6 +7,7 @@
 //! The trait and the notice build everywhere, the browser included; only the desktop's
 //! notifier is native.
 
+use photon_text::tr;
 use std::sync::Arc;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -42,9 +43,9 @@ pub enum Pressed {
 impl std::fmt::Debug for Pressed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Open => "Open",
+            Self::Open => tr!("Open"),
             Self::MarkRead => "MarkRead",
-            Self::Reply(_) => "Reply",
+            Self::Reply(_) => tr!("Reply"),
         })
     }
 }

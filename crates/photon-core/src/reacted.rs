@@ -6,6 +6,7 @@ use std::sync::{Mutex, PoisonError};
 use photon_api::RoomId;
 use photon_api::timeline::{NotificationKind, NotificationVm};
 use photon_client::Reacted;
+use photon_text::tr;
 
 use crate::notifications::REACTED;
 
@@ -31,11 +32,11 @@ impl ReactedShared {
             title: if by == room {
                 by
             } else {
-                format!("{by} in {room}")
+                tr!("{by} in {room}", by = by, room = room)
             },
             body: emoji.map_or_else(
-                || REACTED.to_owned(),
-                |emoji| format!("Reacted {emoji} to your message"),
+                || tr(REACTED).to_owned(),
+                |emoji| tr!("Reacted {emoji} to your message", emoji = emoji),
             ),
             kind: NotificationKind::Reaction,
         };

@@ -153,9 +153,11 @@ impl SettingsArea {
                 Some((page, row, Edit::Number(value)))
             }
             _ => {
-                self.failure = Some(format!(
-                    "{}: enter a whole number from {min} to {max}",
-                    found.label
+                self.failure = Some(tr!(
+                    "{label}: enter a whole number from {min} to {max}",
+                    label = found.label,
+                    min = min,
+                    max = max
                 ));
                 None
             }

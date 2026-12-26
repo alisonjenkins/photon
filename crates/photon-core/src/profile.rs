@@ -6,6 +6,7 @@
 //! proposal sets. Frontends only ever see the checked [`Profile`].
 
 use photon_api::profiles::{ProfileEdit, ProfileSaveFailure};
+use photon_text::tr;
 use serde_json::{Map, Value, json};
 
 /// The profile field keys Photon reads and writes.
@@ -161,12 +162,12 @@ fn typed_game_accounts(typed: Option<String>) -> Result<Option<Value>, ProfileSa
             .filter(|_| !account.contains(char::is_control))
             .ok_or(ProfileSaveFailure::NotGameAccounts)?;
         if [service, name].iter().any(|part| part.chars().count() > GAME_NAME_MAX_CHARS) {
-            return too_long("A game account", GAME_NAME_MAX_CHARS);
+            return too_long(tr!("A game account"), GAME_NAME_MAX_CHARS);
         }
         accounts.push(json!({ "service": service, "name": name }));
     }
     if accounts.len() > GAME_ACCOUNTS_MAX {
-        return too_long("The list of game accounts", GAME_ACCOUNTS_MAX);
+        return too_long(tr!("The list of game accounts"), GAME_ACCOUNTS_MAX);
     }
     Ok((!accounts.is_empty()).then_some(Value::Array(accounts)))
 }
@@ -204,7 +205,7 @@ pub enum Save {
 pub fn save_for(edit: ProfileEdit) -> Result<Save, ProfileSaveFailure> {
     let (key, value) = match edit {
         ProfileEdit::DisplayName(name) => {
-            let name = within_chars(name, "Your name", DISPLAY_NAME_MAX_CHARS)?;
+            let name = within_chars(name, tr!("Your name"), DISPLAY_NAME_MAX_CHARS)?;
             (keys::DISPLAY_NAME, name.map(Value::String))
         }
         ProfileEdit::TimeZone(zone) => {
@@ -217,13 +218,13 @@ pub fn save_for(edit: ProfileEdit) -> Result<Save, ProfileSaveFailure> {
             (keys::TIME_ZONE, zone.map(Value::String))
         }
         ProfileEdit::About(about) => {
-            let about = within_chars(about, "About me", ABOUT_MAX_CHARS)?;
+            let about = within_chars(about, tr!("About me"), ABOUT_MAX_CHARS)?;
             (keys::ABOUT, about.map(Value::String))
         }
         ProfileEdit::GameAccounts(typed) => (keys::GAME_ACCOUNTS, typed_game_accounts(typed)?),
         ProfileEdit::Status { emoji, text } => {
-            let emoji = within_bytes(emoji, "The status emoji", STATUS_EMOJI_MAX_BYTES)?;
-            let text = within_bytes(text, "The status", STATUS_TEXT_MAX_BYTES)?;
+            let emoji = within_bytes(emoji, tr!("The status emoji"), STATUS_EMOJI_MAX_BYTES)?;
+            let text = within_bytes(text, tr!("The status"), STATUS_TEXT_MAX_BYTES)?;
             let value = (emoji.is_some() || text.is_some()).then(|| {
                 json!({
                     "emoji": emoji.unwrap_or_default(),
@@ -233,7 +234,7 @@ pub fn save_for(edit: ProfileEdit) -> Result<Save, ProfileSaveFailure> {
             (keys::STATUS, value)
         }
         ProfileEdit::Pronouns(pronouns) => {
-            let pronouns = within_chars(pronouns, "Pronouns", PRONOUNS_MAX_CHARS)?;
+            let pronouns = within_chars(pronouns, tr!("Pronouns"), PRONOUNS_MAX_CHARS)?;
             (
                 keys::PRONOUNS,
                 pronouns.map(|summary| json!({ "summary": summary })),

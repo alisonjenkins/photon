@@ -31,6 +31,7 @@ use photon_api::navigation::SwitcherRow;
 use photon_api::navigation::SwitcherVm;
 use photon_api::people::FoundPerson;
 use photon_api::rooms::Activity;
+use photon_text::tr;
 
 use crate::cards::CardsMsg;
 use crate::focusable_button::focusable_button;
@@ -280,7 +281,7 @@ impl SwitcherArea {
         pictures: &'a Pictures,
     ) -> Option<Element<'a, Message>> {
         let listed = self.listed.as_ref()?;
-        let field = text_input(HINT, &self.query)
+        let field = text_input(tr(HINT), &self.query)
             .id(SEARCH_ID)
             .style(look::field)
             .on_input(|query| Message::Switcher(SwitcherMsg::Query(query)))
@@ -300,7 +301,7 @@ impl SwitcherArea {
             rows = rows.push(address_row(&self.query, self.highlighted == Some(at)));
         }
         let nothing = listed.rows.is_empty() && listed.people.is_empty() && !listed.address;
-        if let Some(note) = listed.note.or_else(|| nothing.then_some(NO_MATCHES)) {
+        if let Some(note) = listed.note.or_else(|| nothing.then_some(tr(NO_MATCHES))) {
             rows = rows.push(
                 text(note)
                     .size(look::size::BODY)
@@ -309,16 +310,16 @@ impl SwitcherArea {
             );
         }
         let foot = if starting.busy {
-            text(STARTING).style(look::quiet_text)
+            text(tr(STARTING)).style(look::quiet_text)
         } else if let Some(failure) = &starting.failure {
             text(failure.to_string()).style(look::alarm_text)
         } else {
-            text("Up and Down move, Enter opens, Escape closes. A call stays where it is.")
+            text(tr!("Up and Down move, Enter opens, Escape closes. A call stays where it is."))
                 .style(look::faint_text)
         };
         Some(
             column![
-                text(TITLE).size(20),
+                text(tr(TITLE)).size(20),
                 field,
                 scrollable(rows)
                     .id(LIST_ID)
@@ -339,7 +340,7 @@ fn picture_key(avatar: Option<&Arc<str>>) -> Option<MediaKey> {
 
 /// The heading over the people.
 fn heading<'a>() -> Element<'a, Message> {
-    container(text(PEOPLE).size(look::size::SMALL).style(look::faint_text))
+    container(text(tr(PEOPLE)).size(look::size::SMALL).style(look::faint_text))
         .height(f32::from(ROW_HEIGHT))
         .padding([0, 10])
         .align_y(Center)
@@ -392,7 +393,7 @@ fn person_row<'a>(
 /// The row for the room at the address typed.
 fn address_row(address: &str, highlighted: bool) -> Element<'_, Message> {
     let line = row![
-        text(LOOK_UP).size(look::size::BODY),
+        text(tr(LOOK_UP)).size(look::size::BODY),
         text(address.trim())
             .size(look::size::SMALL)
             .style(look::faint_text)

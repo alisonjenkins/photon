@@ -7,6 +7,7 @@ use iced::widget::operation;
 use iced::window;
 use photon_api::EventId;
 use photon_api::PhotonCore;
+use photon_text::tr;
 use std::sync::Arc;
 
 use super::Held;
@@ -203,7 +204,7 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         if self.core.read_command(&draft).is_some() {
-            composer.fail(NO_COMMANDS.to_owned());
+            composer.fail(tr(NO_COMMANDS).to_owned());
             return Task::none();
         }
         let Some(outgoing) = self.core.outgoing(&draft) else {

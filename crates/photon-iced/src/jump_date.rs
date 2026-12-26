@@ -14,6 +14,7 @@ use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::jump_date::DayNotFound;
 use photon_api::jump_date::JumpDay;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -104,21 +105,21 @@ impl JumpDateArea {
         };
         let typed = || send(JumpDateMsg::Go(JumpDay::Typed(self.typed.clone())));
         let mut lines = column![
-            text(TITLE).size(20),
+            text(tr(TITLE)).size(20),
             row![
-                day("Yesterday", JumpDay::Yesterday),
-                day("Last week", JumpDay::LastWeek),
-                day("Last month", JumpDay::LastMonth),
-                day("The beginning", JumpDay::Beginning),
+                day(tr!("Yesterday"), JumpDay::Yesterday),
+                day(tr!("Last week"), JumpDay::LastWeek),
+                day(tr!("Last month"), JumpDay::LastMonth),
+                day(tr!("The beginning"), JumpDay::Beginning),
             ]
             .spacing(8),
             row![
-                text_input("A day, such as 2026-12-01", &self.typed)
+                text_input(tr!("A day, such as 2026-12-01"), &self.typed)
                     .id(DAY_FIELD)
                     .on_input(|day| send(JumpDateMsg::Typed(day)))
                     .on_submit(typed())
                     .width(Fill),
-                focusable_button(text("Go"), typed()),
+                focusable_button(text(tr!("Go")), typed()),
             ]
             .spacing(8)
             .align_y(Center),
@@ -126,13 +127,13 @@ impl JumpDateArea {
         .spacing(10);
         match card {
             Card::Asking => {}
-            Card::Finding => lines = lines.push(text(FINDING).style(look::quiet_text).boxed()),
+            Card::Finding => lines = lines.push(text(tr(FINDING)).style(look::quiet_text).boxed()),
             Card::Failed(why) => {
                 lines = lines.push(text(why.to_string()).style(text::danger).boxed());
             }
         }
         lines = lines.push(
-            focusable_button(text("Cancel"), send(JumpDateMsg::Close))
+            focusable_button(text(tr!("Cancel")), send(JumpDateMsg::Close))
                 .style(look::ghost)
                 .boxed(),
         );

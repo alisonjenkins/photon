@@ -4,6 +4,7 @@
 //! the list is drawn.
 
 use photon_api::rooms::{Membership, RoomRow, UnreadBadge};
+use photon_text::tr;
 
 /// The text of one row: the name, then the unread count when there is one, or "unread" for
 /// messages that do not notify.
@@ -12,14 +13,14 @@ pub fn row_label(room: &RoomRow) -> String {
     let unread = badge_count(room.unread).max(room.mentions);
     if unread == 0 {
         if is_unread(room) {
-            format!("{}  (unread)", room.name)
+            tr!("{name}  (unread)", name = room.name)
         } else {
             room.name.to_string()
         }
     } else if room.mentions > 0 {
-        format!("{}  ({unread} unread, mentioned)", room.name)
+        tr!("{name}  ({unread} unread, mentioned)", name = room.name, unread = unread)
     } else {
-        format!("{}  ({unread} unread)", room.name)
+        tr!("{name}  ({unread} unread)", name = room.name, unread = unread)
     }
 }
 

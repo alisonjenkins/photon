@@ -9,6 +9,7 @@ use iced::{Element, Fit};
 use photon_api::find_server::{FindServerVm, FoundServer};
 use photon_api::frontend::SignInView;
 use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm, SsoSignIn};
+use photon_text::tr;
 
 use crate::focusable_button::FocusableButton;
 use crate::focusable_button::focusable_button;
@@ -184,8 +185,8 @@ impl SignInArea {
         if self.sso_waiting {
             return Some(
                 column![
-                    text("Waiting for your browser…"),
-                    focusable_button("Cancel", Message::CancelSso),
+                    text(tr!("Waiting for your browser…")),
+                    focusable_button(tr!("Cancel"), Message::CancelSso),
                 ]
                 .spacing(6)
                 .boxed(),
@@ -193,8 +194,8 @@ impl SignInArea {
         }
         Some(match &self.session.state {
             SessionState::SignedIn => return None,
-            SessionState::SigningIn => waiting("Signing in…"),
-            SessionState::SigningOut => waiting("Signing out…"),
+            SessionState::SigningIn => waiting(tr!("Signing in…")),
+            SessionState::SigningOut => waiting(tr!("Signing out…")),
             SessionState::SignedOut => self.form(None, instead),
             SessionState::Failed(failure) => self.form(Some(failure.to_string()), instead),
         })
@@ -229,9 +230,9 @@ impl SignInArea {
     fn server_lines(&self) -> Vec<Element<'_, Message>> {
         let find = Message::FindServer(FindServerMsg::Submit);
         let mut lines = vec![
-            title("Sign in"),
-            label("User ID or server").boxed(),
-            text_input("@you:example.org or example.org", &self.homeserver)
+            title(tr!("Sign in")),
+            label(tr!("User ID or server")).boxed(),
+            text_input(tr!("@you:example.org or example.org"), &self.homeserver)
                 .id(SERVER_FIELD)
                 .on_input(|value| Message::SignIn(Field::Homeserver, value))
                 .on_submit(find.clone())
@@ -240,13 +241,13 @@ impl SignInArea {
                 .boxed(),
         ];
         match &self.server {
-            FindServerVm::Finding => lines.push(text("Looking for your server…").boxed()),
+            FindServerVm::Finding => lines.push(text(tr!("Looking for your server…")).boxed()),
             FindServerVm::Failed(why) => {
-                lines.push(wide("Continue", find).style(look::primary).boxed());
+                lines.push(wide(tr!("Continue"), find).style(look::primary).boxed());
                 lines.push(text(why.to_string()).style(look::alarm_text).boxed());
             }
             FindServerVm::Asking | FindServerVm::Found(_) => {
-                lines.push(wide("Continue", find).style(look::primary).boxed());
+                lines.push(wide(tr!("Continue"), find).style(look::primary).boxed());
             }
         }
         lines
@@ -254,17 +255,17 @@ impl SignInArea {
 
     /// Each way `found` offers to sign in, and the way back to another server.
     fn account_lines(&self, found: &FoundServer) -> Vec<Element<'_, Message>> {
-        let mut lines = vec![title(format!("Sign in to {}", found.name))];
+        let mut lines = vec![title(tr!("Sign in to {server}", server = found.name))];
         if found.password {
             lines.extend([
-                label("Username").boxed(),
+                label(tr!("Username")).boxed(),
                 text_input("@you:example.org", &self.username)
                     .id(USERNAME_FIELD)
                     .on_input(|value| Message::SignIn(Field::Username, value))
                     .padding(8)
                     .style(look::field)
                     .boxed(),
-                label("Password").boxed(),
+                label(tr!("Password")).boxed(),
                 text_input("", self.password.expose())
                     .id(PASSWORD_FIELD)
                     .secure(true)
@@ -273,13 +274,13 @@ impl SignInArea {
                     .padding(8)
                     .style(look::field)
                     .boxed(),
-                wide("Sign in", Message::SubmitSignIn)
+                wide(tr!("Sign in"), Message::SubmitSignIn)
                     .style(look::primary)
                     .boxed(),
             ]);
         }
         if found.sso {
-            let button = wide("Sign in with SSO", Message::SubmitSso);
+            let button = wide(tr!("Sign in with SSO"), Message::SubmitSso);
             lines.push(if found.password {
                 button.style(look::secondary).boxed()
             } else {
@@ -289,7 +290,7 @@ impl SignInArea {
         if found.phone {
             lines.push(
                 wide(
-                    "Sign in with a phone",
+                    tr!("Sign in with a phone"),
                     Message::PhoneSignIn(PhoneSignInMsg::Start),
                 )
                 .style(look::secondary)
@@ -298,14 +299,14 @@ impl SignInArea {
         }
         if found.sign_up {
             lines.push(
-                wide("Create an account", Message::CreateAccount)
+                wide(tr!("Create an account"), Message::CreateAccount)
                     .style(look::ghost)
                     .boxed(),
             );
         }
         lines.push(
             wide(
-                "Use another server",
+                tr!("Use another server"),
                 Message::FindServer(FindServerMsg::Change),
             )
             .style(look::ghost)

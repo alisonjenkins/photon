@@ -3,6 +3,7 @@
 use iced::Task;
 use photon_api::EventId;
 use photon_api::PhotonCore;
+use photon_text::tr;
 
 use super::Held;
 use super::Message;
@@ -50,7 +51,7 @@ impl<C: PhotonCore> Shell<C> {
         self.notice = None;
         tracing::info!(%event, "voting in a poll");
         Task::perform(voting, |result| Message::TimelineActed {
-            failed: "Your vote was not sent. The log has details.",
+            failed: tr!("Your vote was not sent. The log has details."),
             result,
         })
     }
@@ -68,7 +69,7 @@ impl<C: PhotonCore> Shell<C> {
         self.notice = None;
         tracing::info!(%event, "ending a poll");
         Task::perform(ending, |result| Message::TimelineActed {
-            failed: "The poll could not be ended. The log has details.",
+            failed: tr!("The poll could not be ended. The log has details."),
             result,
         })
     }

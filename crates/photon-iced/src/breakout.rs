@@ -14,6 +14,8 @@ use photon_api::breakout::FEWEST_GROUPS;
 use photon_api::breakout::BreakoutVm;
 use photon_api::breakout::MOST_GROUPS;
 use photon_api::breakout::group_name;
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::call_bar;
 use crate::focusable_button::focusable_button;
@@ -111,7 +113,7 @@ impl Breakout {
         } else if let Some(split) = self.choosing {
             choice(split)
         } else if self.groups.hosting && call.participants.len() > FEWEST_GROUPS {
-            press(OPEN.to_owned(), BreakoutMsg::Open)
+            press(tr(OPEN).to_owned(), BreakoutMsg::Open)
         } else {
             return None;
         };
@@ -123,7 +125,7 @@ impl Breakout {
         let left = self
             .groups
             .minutes_left
-            .map(|minutes| quiet(format!("{minutes} min left")));
+            .map(|minutes| quiet(tr!("{minutes} min left", minutes = minutes)));
         if !self.groups.hosting {
             let mine = quiet(group_name(self.groups.mine));
             return row![mine].extend(left).spacing(8).align_y(Center).boxed();
@@ -151,7 +153,7 @@ impl Breakout {
                 .boxed()
         }))
         .extend(left)
-        .push(press(END.to_owned(), BreakoutMsg::End))
+        .push(press(tr(END).to_owned(), BreakoutMsg::End))
         .spacing(4)
         .align_y(Center)
         // Eight rooms are more than fit in one line.
@@ -167,16 +169,16 @@ fn after(minutes: Option<u64>) -> Option<u64> {
 
 fn choice<'a>(split: Split) -> Element<'a, Message> {
     let time = split.minutes.map_or_else(
-        || "No time limit".to_owned(),
-        |minutes| format!("For {minutes} min"),
+        || tr!("No time limit").to_owned(),
+        |minutes| tr!("For {minutes} min", minutes = minutes),
     );
     row![
         press("\u{2212}".to_owned(), BreakoutMsg::Fewer),
-        text(format!("{} rooms", split.groups)).size(look::size::SMALL),
+        text(trn!(split.groups, "One room", "{n} rooms")).size(look::size::SMALL),
         press("+".to_owned(), BreakoutMsg::More),
         press(time, BreakoutMsg::NextTime),
-        press(SPLIT.to_owned(), BreakoutMsg::Split),
-        press("Cancel".to_owned(), BreakoutMsg::Cancel),
+        press(tr(SPLIT).to_owned(), BreakoutMsg::Split),
+        press(tr!("Cancel").to_owned(), BreakoutMsg::Cancel),
     ]
     .spacing(4)
     .align_y(Center)

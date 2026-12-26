@@ -21,6 +21,7 @@ use iced::Element;
 use iced::Fill;
 use photon_api::EventId;
 use photon_api::emoji::{EmojiCell, EmojiRun, EmojiSection, EmojiVm};
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -151,14 +152,14 @@ impl EmojiPickerArea {
     #[must_use]
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let open = self.open.as_ref()?;
-        let search = text_input(SEARCH_HINT, &open.query)
+        let search = text_input(tr(SEARCH_HINT), &open.query)
             .id(SEARCH_ID)
             .on_input(|query| Message::EmojiPicker(EmojiPickerMsg::Query(query)))
             .on_submit(Message::EmojiPicker(EmojiPickerMsg::Submit));
         let mut card = Column::<Element<'_, Message>>::new()
             .spacing(8)
             .width(360)
-            .push(text(PICKER_TITLE).size(18).boxed())
+            .push(text(tr(PICKER_TITLE)).size(18).boxed())
             .push(search.boxed());
         if open.query.trim().is_empty() {
             card = card.push(tabs(open.tab).boxed());
@@ -166,7 +167,7 @@ impl EmojiPickerArea {
         let mut grid = Column::<Element<'_, Message>>::new().spacing(4);
         let runs = shown(open);
         if runs.iter().all(|(_, cells)| cells.is_empty()) {
-            grid = grid.push(text(NO_MATCHES).size(12).boxed());
+            grid = grid.push(text(tr(NO_MATCHES)).size(12).boxed());
         }
         for (section, cells) in runs {
             if cells.is_empty() {
@@ -190,7 +191,7 @@ impl EmojiPickerArea {
         card = card
             .push(scrollable(grid).height(280).boxed())
             .push(
-                focusable_button(text(CLOSE), Message::EmojiPicker(EmojiPickerMsg::Close))
+                focusable_button(text(tr(CLOSE)), Message::EmojiPicker(EmojiPickerMsg::Close))
                     .style(crate::look::secondary)
                     .boxed(),
             );
@@ -206,7 +207,7 @@ impl EmojiPickerArea {
 /// The button that reacts with the text searched for, such as "React with “lgtm”".
 #[must_use]
 pub fn react_with(words: &str) -> String {
-    format!("React with “{words}”")
+    tr!("React with “{words}”", words = words)
 }
 
 /// The tab a card opens on: the recent emoji when there are any, otherwise the first category.

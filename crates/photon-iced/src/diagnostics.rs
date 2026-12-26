@@ -11,6 +11,7 @@ use std::time::SystemTime;
 
 use photon_native::diagnostics_buffer::DiagnosticsBuffer;
 use photon_native::diagnostics_export::{self, CallDiagnosticsLines};
+use photon_text::tr;
 
 /// What a save says when this run keeps no lines, such as the in-memory test runs.
 pub const NOTHING_KEPT: &str = "This run keeps no diagnostics to save";
@@ -50,11 +51,11 @@ impl Diagnostics {
     pub fn save(&self) -> String {
         let Some(kept) = &self.kept else {
             tracing::info!("diagnostics not saved: this run keeps none");
-            return NOTHING_KEPT.to_owned();
+            return tr(NOTHING_KEPT).to_owned();
         };
         let Some(dir) = &self.dir else {
             tracing::warn!("diagnostics not saved: no place to save them");
-            return NO_DIRECTORY.to_owned();
+            return tr(NO_DIRECTORY).to_owned();
         };
         match diagnostics_export::export_with_calls(
             &kept.log.lines(),
@@ -64,14 +65,14 @@ impl Diagnostics {
         ) {
             Ok(path) => {
                 tracing::info!(path = %path.display(), "diagnostics saved");
-                format!("Diagnostics saved to {}", path.display())
+                tr!("Diagnostics saved to {path}", path = path.display())
             }
             Err(error) => {
                 let cause = std::error::Error::source(&error)
                     .map(ToString::to_string)
                     .unwrap_or_default();
                 tracing::error!(%error, %cause, "diagnostics not saved");
-                format!("Could not save diagnostics: {error}: {cause}")
+                tr!("Could not save diagnostics: {error}: {cause}", error = error, cause = cause)
             }
         }
     }

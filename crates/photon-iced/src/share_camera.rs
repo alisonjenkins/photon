@@ -12,6 +12,7 @@ use iced::widget::text::Wrapping;
 use photon_api::calls::CallDevice;
 use photon_api::calls::CallVm;
 use photon_api::share::SharedVideo;
+use photon_text::tr;
 
 use crate::call_bar::CallBarMsg;
 use crate::focusable_button::focusable_button;
@@ -34,7 +35,7 @@ pub fn menu<'a>(call: &CallVm, pictures: Element<'a, Message>) -> Element<'a, Me
     if call.local_share.is_some() || call.share_cameras.is_empty() {
         return pictures;
     }
-    let title = text("Another camera")
+    let title = text(tr!("Another camera"))
         .size(look::size::CAPTION)
         .style(look::faint_text);
     let cameras = call

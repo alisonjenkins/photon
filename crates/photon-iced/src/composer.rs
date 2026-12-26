@@ -33,6 +33,7 @@ use photon_api::drafts::{DraftAttachment, DraftEdit, DraftVm, MentionPick, Reply
 use photon_api::frontend::ComposerView;
 use photon_api::timeline::EditFailed;
 use photon_api::{DraftId, EventId};
+use photon_text::tr;
 
 use crate::attach::Pasted;
 use crate::focusable_button::focusable_button;
@@ -352,7 +353,7 @@ impl ComposerArea {
             return self.cancel_edit();
         }
         self.editing = None;
-        self.notice = Some(EDITED_DELETED.to_owned());
+        self.notice = Some(tr(EDITED_DELETED).to_owned());
         Vec::new()
     }
 
@@ -528,10 +529,10 @@ impl ComposerArea {
         let cancel = Message::Composer(ComposerMsg::CancelEdit);
         Some(
             row![
-                text(format!("Editing: {}", editing.preview))
+                text(tr!("Editing: {message}", message = editing.preview))
                     .size(look::size::SMALL)
                     .style(look::quiet_text),
-                focusable_button(text("Cancel edit").size(look::size::SMALL), cancel)
+                focusable_button(text(tr!("Cancel edit")).size(look::size::SMALL), cancel)
                     .style(look::ghost)
             ]
             .spacing(8)
@@ -543,7 +544,7 @@ impl ComposerArea {
     fn how_it_went(&self) -> Option<Element<'_, Message>> {
         if self.sending {
             return Some(
-                text("Sending…")
+                text(tr!("Sending…"))
                     .size(look::size::SMALL)
                     .style(look::faint_text)
                     .boxed(),
@@ -565,7 +566,7 @@ impl ComposerArea {
             text(reply.label.to_string())
                 .size(look::size::SMALL)
                 .style(look::quiet_text),
-            focusable_button(text("Cancel reply").size(look::size::SMALL), cancel)
+            focusable_button(text(tr!("Cancel reply")).size(look::size::SMALL), cancel)
                 .style(look::ghost)
         ];
         Some(line.spacing(8).boxed())
@@ -575,7 +576,7 @@ impl ComposerArea {
     /// `suggesting` says a suggestion list is open above it and takes its keys.
     #[must_use]
     pub fn bare_view(&self, id: &'static str, suggesting: bool, hint: String) -> Element<'_, Message> {
-        let attach = tool(ATTACH, Message::Composer(ComposerMsg::Attach));
+        let attach = tool(tr(ATTACH), Message::Composer(ComposerMsg::Attach));
         let field = row![self.field(id, suggesting, hint), attach];
         Column::new()
             .extend(self.editing_line())
@@ -609,11 +610,11 @@ impl ComposerArea {
         // Next to the field, which grows into its place: a second press then hits no other
         // button.
         let record =
-            records.then(|| tool(RECORD, Message::VoiceRecording(VoiceRecordingMsg::Record)));
+            records.then(|| tool(tr(RECORD), Message::VoiceRecording(VoiceRecordingMsg::Record)));
         // The last, so that no other button moves when it comes.
         let later = self
             .can_wait()
-            .then(|| tool(SEND_LATER, Message::SendLater(SendLaterMsg::Open)));
+            .then(|| tool(tr(SEND_LATER), Message::SendLater(SendLaterMsg::Open)));
         let buttons = record.into_iter().chain(tools()).chain(later);
         // The field is first in its row either way, so it keeps its caret when a side panel
         // opens.
@@ -640,7 +641,7 @@ fn waiting_line(waiting: &str) -> Element<'_, Message> {
     let see = Message::SendLater(SendLaterMsg::Open);
     row![
         text(waiting).size(look::size::SMALL).style(look::quiet_text),
-        focusable_button(text(SEE).size(look::size::SMALL), see).style(look::ghost)
+        focusable_button(text(tr(SEE)).size(look::size::SMALL), see).style(look::ghost)
     ]
     .spacing(8)
     .align_y(iced::Center)
@@ -650,9 +651,9 @@ fn waiting_line(waiting: &str) -> Element<'_, Message> {
 /// The buttons beside the field.
 fn tools<'a>() -> impl Iterator<Item = Element<'a, Message>> {
     let screenshot = photon_native::screenshot::AVAILABLE
-        .then_some((SCREENSHOT, Message::Composer(ComposerMsg::Screenshot)));
-    let attach = (ATTACH, Message::Composer(ComposerMsg::Attach));
-    let poll = (POLL, Message::Polls(PollsMsg::Open));
+        .then_some((tr(SCREENSHOT), Message::Composer(ComposerMsg::Screenshot)));
+    let attach = (tr(ATTACH), Message::Composer(ComposerMsg::Attach));
+    let poll = (tr(POLL), Message::Polls(PollsMsg::Open));
     iter::once(attach)
         .chain(screenshot)
         .chain(iter::once(poll))
@@ -690,13 +691,13 @@ fn attachment_line(attachment: &DraftAttachment, in_main: bool) -> Element<'_, M
     if attachment.pasted_text().is_some() {
         let as_text = Message::Composer(ComposerMsg::PasteAsText);
         pill = pill.push(
-            focusable_button(text(PASTE_AS_TEXT).size(look::size::SMALL), as_text)
+            focusable_button(text(tr(PASTE_AS_TEXT)).size(look::size::SMALL), as_text)
                 .style(look::ghost)
                 .boxed(),
         );
     }
     pill.push(
-        focusable_button(text(REMOVE).size(look::size::SMALL), remove)
+        focusable_button(text(tr(REMOVE)).size(look::size::SMALL), remove)
             .style(look::ghost)
             .boxed(),
     )

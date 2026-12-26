@@ -22,6 +22,7 @@ use photon_api::profiles::{
 use photon_api::status_end::StatusEnd;
 use photon_api::status_end::StatusEndVm;
 use photon_api::streamer::HIDDEN;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::friends::FriendsArea;
@@ -219,7 +220,7 @@ impl ProfileArea {
         }
         let named = card.title.as_ref() != card.user.as_str();
         let address = if self.hidden && card.is_me {
-            HIDDEN
+            tr(HIDDEN)
         } else {
             card.user.as_str()
         };
@@ -252,10 +253,10 @@ impl ProfileArea {
             lines = lines.push(ring_in(card, ring));
         }
         if let Some(name) = &card.also_known_as {
-            lines = lines.push(text(format!("Also known as {name}")).size(12).boxed());
+            lines = lines.push(text(tr!("Also known as {name}", name = name)).size(12).boxed());
         }
         if card.is_me {
-            lines = lines.push(text("This is you").size(12).boxed());
+            lines = lines.push(text(tr!("This is you")).size(12).boxed());
         }
         if let Some(status) = card.status.as_ref().and_then(status_line) {
             lines = lines.push(text(status).boxed());
@@ -269,7 +270,7 @@ impl ProfileArea {
         }
         if !card.mutual_rooms.is_empty() {
             let rooms = card.mutual_rooms.iter().fold(
-                column![text("Rooms in common").size(14)].spacing(2),
+                column![text(tr!("Rooms in common")).size(14)].spacing(2),
                 |rooms, room| rooms.push(text(room.name.as_ref()).size(12).boxed()),
             );
             lines = lines.push(rooms.boxed());
@@ -288,15 +289,15 @@ impl ProfileArea {
             lines = lines.push(ignore);
         }
         if card.loading {
-            lines = lines.push(text("Loading profile…").size(12).boxed());
+            lines = lines.push(text(tr!("Loading profile…")).size(12).boxed());
         }
         if card.is_me {
             lines = lines.push(presence_picker(&self.mine));
         }
-        let close = focusable_button(text("Close profile"), Message::CloseProfile);
+        let close = focusable_button(text(tr!("Close profile")), Message::CloseProfile);
         let buttons = if card.is_me {
             row![
-                focusable_button(text("Edit profile"), Message::Profile(ProfileMsg::Edit)),
+                focusable_button(text(tr!("Edit profile")), Message::Profile(ProfileMsg::Edit)),
                 close
             ]
             .spacing(8)
@@ -310,7 +311,7 @@ impl ProfileArea {
 /// What `card`'s person says about themselves.
 fn about(card: &ProfileCardVm) -> Option<Element<'_, Message>> {
     let about = card.about.as_deref()?;
-    let lines = column![text("About me").size(14), text(about)];
+    let lines = column![text(tr!("About me")).size(14), text(about)];
     Some(lines.spacing(2).boxed())
 }
 
@@ -319,13 +320,13 @@ fn game_accounts(card: &ProfileCardVm) -> Option<Element<'_, Message>> {
     if card.game_accounts.is_empty() {
         return None;
     }
-    let heading = column![text("Game accounts").size(14)].spacing(2);
+    let heading = column![text(tr!("Game accounts")).size(14)].spacing(2);
     let accounts = card.game_accounts.iter().fold(heading, |accounts, account| {
         let copy = Message::CopyGameName(Arc::clone(&account.name));
         accounts.push(
             row![
                 text(account.line()).size(12),
-                focusable_button(text("Copy name").size(12), copy),
+                focusable_button(text(tr!("Copy name")).size(12), copy),
             ]
             .spacing(8)
             .align_y(iced::Center)
@@ -356,19 +357,19 @@ fn editor<'a>(draft: &'a Draft, clears: Option<&'a str>) -> Element<'a, Message>
             input.boxed()
         }
     });
-    let mut form = column![text("Edit profile").size(20)]
+    let mut form = column![text(tr!("Edit profile")).size(20)]
         .extend(fields)
         .push(
             row![
-                focusable_button(text("Save"), Message::Profile(ProfileMsg::Save)),
-                focusable_button(text("Cancel"), Message::Profile(ProfileMsg::Cancel)),
+                focusable_button(text(tr!("Save")), Message::Profile(ProfileMsg::Save)),
+                focusable_button(text(tr!("Cancel")), Message::Profile(ProfileMsg::Cancel)),
             ]
             .spacing(8)
             .boxed(),
         )
         .spacing(8);
     if draft.saving {
-        form = form.push(text("Saving…").size(12).boxed());
+        form = form.push(text(tr!("Saving…")).size(12).boxed());
     }
     if let Some(failure) = &draft.failure {
         form = form.push(text(failure.as_str()).size(12).boxed());
@@ -387,7 +388,7 @@ fn presence_picker(mine: &MyPresenceVm) -> Element<'_, Message> {
                 Message::SetPresence(choice),
             ))
         });
-    let mut picker = column![text("Your presence").size(14), buttons.wrap()].spacing(4);
+    let mut picker = column![text(tr!("Your presence")).size(14), buttons.wrap()].spacing(4);
     if let Some(note) = mine.note() {
         picker = picker.push(text(note).size(12).boxed());
     }
@@ -397,9 +398,9 @@ fn presence_picker(mine: &MyPresenceVm) -> Element<'_, Message> {
 /// The button that waits for `card`'s person to come online, or stops while `waiting`.
 fn tell_when_online(card: &ProfileCardVm, waiting: bool) -> Element<'_, Message> {
     let label = if waiting {
-        "Waiting for them to come online. Stop?"
+        tr!("Waiting for them to come online. Stop?")
     } else {
-        "Tell me when they come online"
+        tr!("Tell me when they come online")
     };
     let press = Message::TellWhenOnline {
         user: card.user.clone(),

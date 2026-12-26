@@ -51,6 +51,12 @@ and falls back to it, so a missing translation never breaks anything.
 
 - In a view or a message: `tr!("Leave room")`, `tr!("Leave {room}?", room = name)`, and for a
   number of things `trn!(count, "One reply", "{n} replies")`. For a constant: `tr(NOTHING_FOUND)`.
+- A constant from another file needs its `tr(…)` where it is shown, just as one of your own.
+- One English word with two meanings ("Space", the key and the group of rooms):
+  `tr_in("a room", "Space")`, with `msgctxt "a room"` in the `.po` file. A number with a decimal
+  point goes through `photon_text::decimal`.
+- What failed (`operation` in the errors of the client port) stays English in the code, so logs can
+  be searched. It is translated as it is shown, so a new one needs its German too.
 - A settings row's label, options, buttons and fixed hint need nothing: they are looked up as the
   page is published. A hint with a value in it is made with `tr!`.
 - Write whole sentences. One glued together from parts cannot be translated.

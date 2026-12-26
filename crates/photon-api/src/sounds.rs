@@ -1,5 +1,6 @@
 //! Sound effects (step 13), and the sounds a person plays into a call (spec 021 B3).
 
+use photon_text::tr;
 use std::sync::Arc;
 
 use crate::calls::{Call, Joined};
@@ -79,14 +80,14 @@ impl BoardSound {
 
     /// The sound's name, as a GUI says it.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::TaDa => "Ta-da",
-            Self::RightAnswer => "Right answer",
-            Self::Buzzer => "Buzzer",
-            Self::SadTrombone => "Sad trombone",
-            Self::AirHorn => "Air horn",
-            Self::Suspense => "Suspense",
+            Self::TaDa => tr!("Ta-da"),
+            Self::RightAnswer => tr!("Right answer"),
+            Self::Buzzer => tr!("Buzzer"),
+            Self::SadTrombone => tr!("Sad trombone"),
+            Self::AirHorn => tr!("Air horn"),
+            Self::Suspense => tr!("Suspense"),
             Self::Own(slot) => slot.label(),
         }
     }
@@ -107,12 +108,12 @@ impl OwnSlot {
 
     /// The place's name, for where the file's own does not say enough.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::First => "Your sound 1",
-            Self::Second => "Your sound 2",
-            Self::Third => "Your sound 3",
-            Self::Fourth => "Your sound 4",
+            Self::First => tr!("Your sound 1"),
+            Self::Second => tr!("Your sound 2"),
+            Self::Third => tr!("Your sound 3"),
+            Self::Fourth => tr!("Your sound 4"),
         }
     }
 }

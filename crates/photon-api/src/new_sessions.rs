@@ -5,6 +5,7 @@
 //!
 //! [`SessionsApi::open_sessions`]: crate::sessions::SessionsApi::open_sessions
 
+use photon_text::tr;
 use std::sync::Arc;
 
 use crate::DeviceId;
@@ -23,11 +24,16 @@ pub fn new_sessions_words(sessions: &[NewSession]) -> Option<String> {
     let (first, more) = sessions.split_first()?;
     let name = &first.name;
     Some(match more.len() {
-        0 => format!("New sign-in to your account: “{name}”. Was this you?"),
-        1 => format!("New sign-ins to your account: “{name}” and one more. Were both you?"),
-        more => {
-            format!("New sign-ins to your account: “{name}” and {more} more. Were they all you?")
-        }
+        0 => tr!("New sign-in to your account: “{name}”. Was this you?", name = name),
+        1 => tr!(
+            "New sign-ins to your account: “{name}” and one more. Were both you?",
+            name = name
+        ),
+        more => tr!(
+            "New sign-ins to your account: “{name}” and {more} more. Were they all you?",
+            name = name,
+            more = more
+        ),
     })
 }
 

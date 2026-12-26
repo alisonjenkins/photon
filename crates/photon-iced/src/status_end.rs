@@ -4,6 +4,7 @@ use iced::Element;
 use iced::Widget as _;
 use iced::widget::{column, row, text, text_input};
 use photon_api::status_end::StatusEnd;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::profile::ProfileMsg;
@@ -24,7 +25,7 @@ pub fn picker<'a>(picked: &'a StatusEnd, now: Option<&'a str>) -> Element<'a, Me
                 Message::Profile(ProfileMsg::StatusEnds(end)),
             ))
         });
-    let mut choice = column![text("Clear the status").size(14)].spacing(4);
+    let mut choice = column![text(tr!("Clear the status")).size(14)].spacing(4);
     if let (StatusEnd::Kept, Some(now)) = (picked, now) {
         choice = choice.push(text(line(now)).size(12).boxed());
     }
@@ -42,5 +43,5 @@ pub fn picker<'a>(picked: &'a StatusEnd, now: Option<&'a str>) -> Element<'a, Me
 
 /// What says when the status goes away.
 pub fn line(when: &str) -> String {
-    format!("Clears {when}")
+    tr!("Clears {when}", when = when)
 }

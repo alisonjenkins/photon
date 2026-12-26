@@ -10,6 +10,8 @@
 
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::ids::EventId;
 use crate::ids::RoomId;
 use crate::observable::Observable;
@@ -68,13 +70,13 @@ impl SearchVm {
     #[must_use]
     pub fn status(&self) -> Option<&'static str> {
         if self.searching {
-            Some("Searching…")
+            Some(tr!("Searching…"))
         } else if self.text.trim().is_empty() || !self.hits.is_empty() {
             None
         } else if self.more {
-            Some("Nothing found in the newest messages.")
+            Some(tr!("Nothing found in the newest messages."))
         } else {
-            Some("Nothing found.")
+            Some(tr!("Nothing found."))
         }
     }
 }
@@ -115,7 +117,7 @@ impl HitRow {
     pub fn who(&self) -> String {
         self.reaction.as_ref().map_or_else(
             || self.sender.to_string(),
-            |reaction| format!("{} reacted with {reaction}", self.sender),
+            |reaction| tr!("{name} reacted with {reaction}", name = self.sender, reaction = reaction),
         )
     }
 }

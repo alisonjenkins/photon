@@ -4,6 +4,7 @@
 //! user sees and edits them on the notifications page of the settings
 //! ([`crate::settings::SettingsApi`]).
 
+use photon_text::tr;
 use std::sync::Arc;
 
 use crate::UserId;
@@ -56,8 +57,8 @@ impl std::fmt::Debug for NotifyChange {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Direct(mode) => f.debug_tuple("Direct").field(mode).finish(),
-            Self::Groups(mode) => f.debug_tuple("Groups").field(mode).finish(),
-            Self::Everyone(on) => f.debug_tuple("Everyone").field(on).finish(),
+            Self::Groups(mode) => f.debug_tuple(tr!("Groups")).field(mode).finish(),
+            Self::Everyone(on) => f.debug_tuple(tr!("Everyone")).field(on).finish(),
             Self::AddKeyword(_) => f.write_str("AddKeyword"),
             Self::RemoveKeyword(_) => f.write_str("RemoveKeyword"),
             Self::Person { muted, .. } => f

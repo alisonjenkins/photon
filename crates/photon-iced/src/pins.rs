@@ -18,6 +18,7 @@ use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::pins::PinnedRow;
 use photon_api::pins::PinnedVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -88,7 +89,7 @@ impl PinsArea {
             event: event.clone(),
             pinned: !is_pinned,
         };
-        Some((if is_pinned { UNPIN } else { PIN }, Message::Pins(set)))
+        Some((if is_pinned { tr(UNPIN) } else { tr(PIN) }, Message::Pins(set)))
     }
 
     /// The pin on show and its place among how many; `None` while the banner is away.
@@ -112,10 +113,10 @@ impl PinsArea {
     pub fn banner(&self) -> Option<Element<'_, Message>> {
         let (pin, pins) = self.shown()?;
         let title = if pins == 1 {
-            "Pinned message".to_owned()
+            tr!("Pinned message").to_owned()
         } else {
             let at = self.at.saturating_add(1);
-            format!("Pinned message {at} of {pins}")
+            tr!("Pinned message {at} of {pins}", at = at, pins = pins)
         };
         let words = pin.sender.as_ref().map_or_else(
             || pin.text.to_string(),
@@ -137,7 +138,7 @@ impl PinsArea {
         .padding([4, 10])
         .style(look::plain_row);
         let hide = focusable_button(
-            text(HIDE_PINS).size(look::size::SMALL),
+            text(tr(HIDE_PINS)).size(look::size::SMALL),
             Message::Pins(PinsMsg::Hide),
         )
         .style(look::ghost);

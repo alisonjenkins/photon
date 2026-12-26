@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use photon_api::ringing::CallKind;
 use photon_api::timeline::{CallBack, RowKind, TimelineRow};
 use photon_client::{CallIntent, EventItem, ItemBody, ItemContent, RoomChange, TimelineItem};
+use photon_text::tr;
 
 /// The state a device joins and leaves a call with, under each name it has had.
 const MEMBER_TYPES: [&str; 4] = [
@@ -52,7 +53,7 @@ pub fn tell(rows: &mut [TimelineRow], items: &[TimelineItem], direct: bool, to_n
                 line.acts.call_back = Some(ending.call_back());
             }
         } else if let Some(minutes) = lasted(story).filter(|_| to_now || !last) {
-            line.body = format!("{} that lasted {}", line.body, length(minutes)).into();
+            line.body = tr!("{line} that lasted {length}", line = line.body, length = length(minutes)).into();
         }
         end = start;
         last = false;
@@ -86,10 +87,10 @@ impl Ending {
 
     fn words(self, caller: &str) -> String {
         match self {
-            Self::Declined(intent) => format!("You declined {caller}'s {}", kind(intent)),
-            Self::Missed(intent) => format!("Missed {} from {caller}", kind(intent)),
-            Self::TheyDeclined(intent) => format!("Your {} was declined", kind(intent)),
-            Self::NoAnswer(intent) => format!("Your {} was not answered", kind(intent)),
+            Self::Declined(intent) => tr!("You declined {caller}'s {call}", caller = caller, call = kind(intent)),
+            Self::Missed(intent) => tr!("Missed {call} from {caller}", call = kind(intent), caller = caller),
+            Self::TheyDeclined(intent) => tr!("Your {call} was declined", call = kind(intent)),
+            Self::NoAnswer(intent) => tr!("Your {call} was not answered", call = kind(intent)),
         }
     }
 }
@@ -102,11 +103,11 @@ const fn call_kind(intent: CallIntent) -> CallKind {
     }
 }
 
-const fn kind(intent: CallIntent) -> &'static str {
+fn kind(intent: CallIntent) -> &'static str {
     match intent {
-        CallIntent::Video => "video call",
-        CallIntent::Audio => "voice call",
-        CallIntent::Unspecified => "call",
+        CallIntent::Video => tr!("video call"),
+        CallIntent::Audio => tr!("voice call"),
+        CallIntent::Unspecified => tr!("call"),
     }
 }
 
@@ -183,10 +184,10 @@ fn lasted(items: &[TimelineItem]) -> Option<u64> {
 /// `minutes` in words: "12 min", or "1 h 5 min" from an hour on.
 pub fn length(minutes: u64) -> String {
     match (minutes / 60, minutes % 60) {
-        (0, 0) => "less than a minute".to_owned(),
-        (0, minutes) => format!("{minutes} min"),
-        (hours, 0) => format!("{hours} h"),
-        (hours, minutes) => format!("{hours} h {minutes} min"),
+        (0, 0) => tr!("less than a minute").to_owned(),
+        (0, minutes) => tr!("{minutes} min", minutes = minutes),
+        (hours, 0) => tr!("{hours} h", hours = hours),
+        (hours, minutes) => tr!("{hours} h {minutes} min", hours = hours, minutes = minutes),
     }
 }
 

@@ -1,7 +1,8 @@
 //! Inviting someone to a room, from its open panel (spec 021 T043).
 
 use std::collections::HashMap;
-use std::fmt;
+
+use photon_text::tr;
 
 use crate::UserId;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -26,18 +27,14 @@ impl InviteState {
     pub fn line(&self) -> Option<String> {
         match self {
             Self::Idle => None,
-            Self::Sending(user) => Some(format!("Inviting {user}…")),
-            Self::Sent(user) => Some(format!("{user} is invited.")),
-            Self::Failed(user, why) => Some(match why {
-                InviteFailure::NotAllowed => why.to_string(),
-                _ => format!("{user} {why}"),
-            }),
+            Self::Sending(user) => Some(tr!("Inviting {user}…", user = user)),
+            Self::Sent(user) => Some(tr!("{user} is invited.", user = user)),
+            Self::Failed(user, why) => Some(why.about(user)),
         }
     }
 }
 
-/// Why someone was not invited. Except for [`Self::NotAllowed`], the `Display` text follows
-/// their user id.
+/// Why someone was not invited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InviteFailure {
     /// This account does not have the power. Never sent to the homeserver.
@@ -48,18 +45,20 @@ pub enum InviteFailure {
     Failed,
 }
 
-impl fmt::Display for InviteFailure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::NotAllowed => "You are not allowed to invite people to this room.",
-            Self::AlreadyThere => "is already in this room or invited to it.",
-            Self::Banned => "is banned from this room.",
-            Self::Failed => "could not be invited. The log has details.",
-        })
+impl InviteFailure {
+    /// Why `user` was not invited, in words.
+    #[must_use]
+    pub fn about(self, user: &UserId) -> String {
+        match self {
+            Self::NotAllowed => tr!("You are not allowed to invite people to this room.").to_owned(),
+            Self::AlreadyThere => {
+                tr!("{user} is already in this room or invited to it.", user = user)
+            }
+            Self::Banned => tr!("{user} is banned from this room.", user = user),
+            Self::Failed => tr!("{user} could not be invited. The log has details.", user = user),
+        }
     }
 }
-
-impl std::error::Error for InviteFailure {}
 
 /// How somebody already stands with a room, so that an invite would do nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,10 +70,10 @@ pub enum AlreadyThere {
 impl AlreadyThere {
     /// What the search says beside them.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Joined => "In the room",
-            Self::Invited => "Invited",
+            Self::Joined => tr!("In the room"),
+            Self::Invited => tr!("Invited"),
         }
     }
 }

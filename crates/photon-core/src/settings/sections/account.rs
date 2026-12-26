@@ -66,7 +66,7 @@ pub fn server_page_of(action: &str) -> Option<ServerPage> {
 #[must_use]
 pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>, hidden: bool) -> Vec<Row> {
     let user = user
-        .map(|user| if hidden { HIDDEN.to_owned() } else { user.user_id.to_string() })
+        .map(|user| if hidden { tr(HIDDEN).to_owned() } else { user.user_id.to_string() })
         .unwrap_or_default();
     let recovery = match status.map(|status| status.recovery) {
         Some(RecoveryStatus::Enabled) => tr!("Set up"),

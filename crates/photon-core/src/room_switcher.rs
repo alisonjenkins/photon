@@ -4,6 +4,7 @@
 //! is in, so a screen reader hears the same words in both places.
 
 use photon_api::rooms::RoomRow;
+use photon_text::tr;
 
 use crate::room_label::row_label;
 
@@ -12,7 +13,7 @@ use crate::room_label::row_label;
 pub fn switcher_label(room: &RoomRow, call_room: Option<&str>) -> String {
     let label = row_label(room);
     if call_room == Some(room.id.as_str()) {
-        format!("{label}  (in call)")
+        tr!("{label}  (in call)", label = label)
     } else {
         label
     }

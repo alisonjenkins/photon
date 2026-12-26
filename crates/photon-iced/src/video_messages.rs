@@ -34,6 +34,7 @@ use photon_api::videos::VideoPlaying;
 use photon_api::videos::target;
 use photon_api::voice_messages::VoiceState;
 use photon_api::voice_messages::clock;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::icons;
@@ -237,7 +238,7 @@ impl VideosArea {
         let mut row = self.sized(video, room, pictures)?;
         if let Some(event) = event.filter(|_| self.to_call) {
             let show = Message::Together(TogetherMsg::Show(event.clone()));
-            let button = focusable_button(text(SHOW).size(look::size::SMALL), show)
+            let button = focusable_button(text(tr(SHOW)).size(look::size::SMALL), show)
                 .padding([4, 10])
                 .style(look::secondary);
             row = column![row, button.boxed()].spacing(4).boxed();
@@ -309,7 +310,7 @@ impl VideosArea {
         let state = self.of(key).map(|playing| playing.state);
         let key = MediaKey::new(Arc::clone(key));
         let said = width.zip(*height).unwrap_or(USUAL);
-        let close = focusable_button(text(CLOSE), send(VideoMsg::Close)).style(look::secondary);
+        let close = focusable_button(text(tr(CLOSE)), send(VideoMsg::Close)).style(look::secondary);
         let bar = row![text(name.to_string()).size(14).width(Fill), close]
             .spacing(12)
             .align_y(Center);
@@ -430,14 +431,14 @@ impl VideosArea {
             line = line.push(bar.boxed());
         }
         let time = match (state, length) {
-            (Some(VoiceState::Loading), _) => LOADING.to_owned(),
+            (Some(VoiceState::Loading), _) => tr(LOADING).to_owned(),
             (Some(_), Some(length)) => format!("{} / {}", clock(at), clock(length)),
             (None, Some(length)) => clock(length),
             (_, None) => String::new(),
         };
         line = line.push(text(time).size(12).style(look::quiet_text).boxed());
         if kind == Kind::Video {
-            let larger = focusable_button(text(LARGER).size(12), send(VideoMsg::Larger(key.clone())));
+            let larger = focusable_button(text(tr(LARGER)).size(12), send(VideoMsg::Larger(key.clone())));
             line = line.push(larger.padding([4, 6]).style(look::ghost).boxed());
         }
         line.boxed()
@@ -497,7 +498,7 @@ fn with_failure(
     if state != Some(VoiceState::Failed) {
         return lines;
     }
-    let failed = text(FAILED).size(12).style(look::alarm_text).width(width);
+    let failed = text(tr(FAILED)).size(12).style(look::alarm_text).width(width);
     column![lines, failed].spacing(4).boxed()
 }
 

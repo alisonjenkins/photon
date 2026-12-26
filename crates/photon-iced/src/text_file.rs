@@ -17,6 +17,7 @@ use photon_api::media::MediaKey;
 use photon_api::text_file::can_read;
 use photon_api::text_file::TextFileState;
 use photon_api::text_file::TextFileVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -58,11 +59,11 @@ pub enum TextFileMsg {
 impl std::fmt::Debug for TextFileMsg {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Open { .. } => "Open",
-            Self::Read => "Read",
-            Self::Copy(_) => "Copy",
-            Self::Save => "Save",
-            Self::Close => "Close",
+            Self::Open { .. } => tr!("Open"),
+            Self::Read => tr!("Read"),
+            Self::Copy(_) => tr!("Copy"),
+            Self::Save => tr!("Save"),
+            Self::Close => tr!("Close"),
         })
     }
 }
@@ -94,7 +95,7 @@ fn read_button<'a>(key: &MediaKey, name: &Arc<str>) -> Element<'a, Message> {
         key: key.clone(),
         name: Arc::clone(name),
     });
-    focusable_button(text(READ).size(look::size::SMALL), open)
+    focusable_button(text(tr(READ)).size(look::size::SMALL), open)
         .padding([2, 8])
         .style(look::secondary)
         .boxed()
@@ -125,13 +126,13 @@ impl TextFileArea {
         let card = self.card.as_ref()?;
         let quiet = |line: &'static str| text(line).style(look::quiet_text).boxed();
         let mut lines = column![text(card.name.to_string()).size(20).boxed()].spacing(10);
-        let mut buttons = row![focusable_button(text("Done"), send(TextFileMsg::Close)).boxed()].spacing(8);
+        let mut buttons = row![focusable_button(text(tr!("Done")), send(TextFileMsg::Close)).boxed()].spacing(8);
         lines = match &card.state {
-            TextFileState::Loading => lines.push(quiet("Loading…")),
-            TextFileState::NotText => lines.push(quiet(NOT_TEXT)),
-            TextFileState::Failed => lines.push(text(FAILED).style(text::danger).boxed()),
+            TextFileState::Loading => lines.push(quiet(tr!("Loading…"))),
+            TextFileState::NotText => lines.push(quiet(tr(NOT_TEXT))),
+            TextFileState::Failed => lines.push(text(tr(FAILED)).style(text::danger).boxed()),
             TextFileState::Ready { text: shown, .. } if shown.is_empty() => {
-                lines.push(quiet(EMPTY))
+                lines.push(quiet(tr(EMPTY)))
             }
             TextFileState::Ready { text: shown, more } => {
                 let written = text(shown.to_string())
@@ -142,16 +143,16 @@ impl TextFileArea {
                     .width(Fill)
                     .padding(iced::Padding::ZERO.right(14));
                 let copy = send(TextFileMsg::Copy(Arc::clone(shown)));
-                buttons = buttons.push(focusable_button(text("Copy"), copy).style(look::secondary).boxed());
+                buttons = buttons.push(focusable_button(text(tr!("Copy")), copy).style(look::secondary).boxed());
                 lines = lines.push(scrollable(written).height(Fit.max(HEIGHT)).boxed());
                 if *more {
-                    lines = lines.push(quiet(MORE));
+                    lines = lines.push(quiet(tr(MORE)));
                 }
                 lines
             }
         };
         let save = send(TextFileMsg::Save);
-        buttons = buttons.push(focusable_button(text("Save"), save).style(look::secondary).boxed());
+        buttons = buttons.push(focusable_button(text(tr!("Save")), save).style(look::secondary).boxed());
         Some(
             container(lines.push(buttons.boxed()))
                 .padding(16)

@@ -11,6 +11,7 @@ use iced::Element;
 use iced::Fill;
 use iced::widget::{column, scrollable, text};
 use photon_api::calls::{CallDevice, CallVm, DeviceKind};
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
@@ -51,14 +52,14 @@ impl DevicePickerArea {
         let choose = |kind, id| Message::DevicePicker(DevicePickerMsg::Choose(kind, id));
         let mut listed = column![
             section(
-                "Microphone",
+                tr!("Microphone"),
                 DeviceKind::Microphone,
                 &devices.microphones,
                 devices.microphone.as_deref(),
                 choose,
             ),
             section(
-                "Camera",
+                tr!("Camera"),
                 DeviceKind::Camera,
                 &devices.cameras,
                 devices.camera.as_deref(),
@@ -69,7 +70,7 @@ impl DevicePickerArea {
         .width(Fill);
         if !devices.speakers.is_empty() {
             listed = listed.push(section(
-                "Speaker",
+                tr!("Speaker"),
                 DeviceKind::Speaker,
                 &devices.speakers,
                 devices.speaker.as_deref(),
@@ -77,10 +78,10 @@ impl DevicePickerArea {
             ));
         }
         let card = column![
-            text("Devices").size(22),
+            text(tr!("Devices")).size(22),
             // Before the devices: a long list would leave it no room.
             focusable_button(
-                text("Close devices"),
+                text(tr!("Close devices")),
                 Message::DevicePicker(DevicePickerMsg::Close),
             ),
             scrollable(listed).height(iced::Shrink),
@@ -100,7 +101,7 @@ pub(crate) fn section<'a>(
     current: Option<&str>,
     choose: impl Fn(DeviceKind, Option<Arc<str>>) -> Message,
 ) -> Element<'a, Message> {
-    let default = row_for("System default", choose(kind, None), current.is_none());
+    let default = row_for(tr!("System default"), choose(kind, None), current.is_none());
     let rows = listed.iter().fold(column![default], |rows, device| {
         let chosen = current == Some(&*device.id);
         rows.push(row_for(

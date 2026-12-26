@@ -1,5 +1,6 @@
 //! Ringing one more person into the running call (spec 021 B19), from their profile card.
 
+use photon_text::tr;
 use std::sync::Arc;
 
 use crate::calls::{Call, CallStatus, CallVm, Joined};
@@ -21,11 +22,11 @@ pub enum RingIn {
 impl RingIn {
     /// The words for it on the card.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Offered => "Ring them into the call",
-            Self::Ringing => "Ringing them\u{2026}",
-            Self::Failed => "They were not rung. Try again?",
+            Self::Offered => tr!("Ring them into the call"),
+            Self::Ringing => tr!("Ringing them\u{2026}"),
+            Self::Failed => tr!("They were not rung. Try again?"),
         }
     }
 

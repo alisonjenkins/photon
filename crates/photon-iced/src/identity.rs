@@ -13,6 +13,8 @@ use iced::widget::text;
 use photon_api::RoomId;
 use photon_api::encryption::ChangedIdentities;
 use photon_api::encryption::ChangedIdentity;
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::encryption::EncryptionMsg;
 use crate::focusable_button::focusable_button;
@@ -35,7 +37,7 @@ pub fn line<'a>(changed: &ChangedIdentities, open: Option<&RoomId>) -> Element<'
         // Holds the line's place, so the composer under it keeps its focus when one comes.
         return Space::new().boxed();
     };
-    let accept = if person.was_verified { WITHDRAW } else { ACCEPT };
+    let accept = if person.was_verified { tr(WITHDRAW) } else { tr(ACCEPT) };
     let button = |label, message: fn(photon_api::UserId) -> EncryptionMsg| {
         focusable_button(
             text(label).size(look::size::SMALL),
@@ -62,7 +64,7 @@ pub fn line<'a>(changed: &ChangedIdentities, open: Option<&RoomId>) -> Element<'
     container(
         row![
             words.width(Fill),
-            button(VERIFY, EncryptionMsg::VerifyChanged),
+            button(tr(VERIFY), EncryptionMsg::VerifyChanged),
             button(accept, EncryptionMsg::AcceptIdentity),
         ]
         .spacing(8)
@@ -76,7 +78,13 @@ pub fn line<'a>(changed: &ChangedIdentities, open: Option<&RoomId>) -> Element<'
 fn words(person: &ChangedIdentity, people: usize) -> String {
     match people.saturating_sub(1) {
         0 => person.words(),
-        1 => format!("{} One other person's has changed too.", person.words()),
-        more => format!("{} {more} other people's have changed too.", person.words()),
+        more => {
+            let others = trn!(
+                more,
+                "One other person's has changed too.",
+                "{n} other people's have changed too."
+            );
+            format!("{} {others}", person.words())
+        }
     }
 }

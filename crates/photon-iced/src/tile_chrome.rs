@@ -18,6 +18,7 @@ use photon_api::calls::PausedVm;
 use photon_api::calls::SpeakingLook;
 use photon_api::ids::UserId;
 use photon_api::parts::{TileKind, TileParts, TileVm};
+use photon_text::tr;
 
 use crate::media::Shown;
 use crate::media::round_picture;
@@ -90,7 +91,7 @@ impl TileChrome {
     #[must_use]
     pub fn label(&self) -> String {
         if self.screen {
-            format!("{} \u{b7} screen", self.name)
+            tr!("{name} · screen", name = self.name)
         } else {
             self.name.clone()
         }
@@ -137,20 +138,20 @@ impl TileChrome {
         let mut pill = row![dot(self.speaking), text(self.label()).size(crate::look::size::SMALL)]
             .spacing(6)
             .align_y(iced::Alignment::Center);
-        let off = [(self.muted, MUTED_LABEL), (self.deafened, DEAFENED_LABEL)];
+        let off = [(self.muted, tr(MUTED_LABEL)), (self.deafened, tr(DEAFENED_LABEL))];
         for (_, label) in off.into_iter().filter(|(shown, _)| *shown) {
             pill = pill.push(text(label).size(crate::look::size::CAPTION).color(OFF).boxed());
         }
         if self.music {
-            pill = pill.push(text(MUSIC_LABEL).size(crate::look::size::CAPTION).color(MUSIC).boxed());
+            pill = pill.push(text(tr(MUSIC_LABEL)).size(crate::look::size::CAPTION).color(MUSIC).boxed());
         }
         if let Some(badge) = self.trust.clone() {
             pill = pill.push(text(badge).size(crate::look::size::CAPTION).color(OFF).boxed());
         }
         let connection = match self.connection {
             LinkQuality::Fine => None,
-            LinkQuality::Poor => Some((POOR_LABEL, POOR)),
-            LinkQuality::Lost => Some((LOST_LABEL, OFF)),
+            LinkQuality::Poor => Some((tr(POOR_LABEL), POOR)),
+            LinkQuality::Lost => Some((tr(LOST_LABEL), OFF)),
         };
         if let Some((label, color)) = connection {
             pill = pill.push(text(label).size(crate::look::size::CAPTION).color(color).boxed());

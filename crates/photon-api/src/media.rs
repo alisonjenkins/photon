@@ -4,6 +4,8 @@
 //! `Arc<[u8]>`; a GUI turns them into its own texture. Saving a file and opening it afterwards
 //! are the core's too, so every GUI saves under the same names and opens the same kinds.
 
+use photon_text::tr;
+use photon_text::decimal;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -167,13 +169,13 @@ impl SavedFile {
     /// "Saved notes.pdf to Downloads."
     #[must_use]
     pub fn saved_line(&self) -> String {
-        format!("Saved {} to Downloads.", self.name)
+        tr!("Saved {name} to Downloads.", name = self.name)
     }
 
     /// "Opened notes.pdf."
     #[must_use]
     pub fn opened_line(&self) -> String {
-        format!("Opened {}.", self.name)
+        tr!("Opened {name}.", name = self.name)
     }
 }
 
@@ -195,9 +197,14 @@ impl Download {
     pub fn line(&self) -> String {
         match (self.percent, self.size) {
             (Some(percent), Some(size)) => {
-                format!("Saving {}… {percent}% of {}", self.name, format_size(size))
+                tr!(
+                    "Saving {name}… {percent}% of {total}",
+                    name = self.name,
+                    percent = percent,
+                    total = format_size(size)
+                )
             }
-            _ => format!("Saving {}…", self.name),
+            _ => tr!("Saving {name}…", name = self.name),
         }
     }
 }
@@ -242,23 +249,27 @@ impl fmt::Display for MediaFailed {
             Self::Fetch { key, cause } => write!(f, "fetching {key}: {cause}"),
             Self::Decode { cause } => write!(f, "decoding the picture: {cause}"),
             Self::DecodeStopped => f.write_str("decoding the picture stopped early"),
-            Self::NoDownloads => f.write_str("Saving files isn't available here yet."),
-            Self::Download { name, cause } => write!(f, "Couldn't download {name}: {cause}"),
-            Self::Write { name, cause } => write!(f, "Couldn't save {name}: {cause}"),
-            Self::WontOpen { saved } => write!(
-                f,
-                "Saved {saved} to Downloads. Photon doesn't open this kind of file."
-            ),
-            Self::NotOpened { saved, cause } => {
-                write!(
-                    f,
-                    "Saved {saved} to Downloads, but couldn't open it: {cause}"
-                )
-            }
-            Self::NotShown { saved, cause } => write!(
-                f,
-                "{saved} is in Downloads, but the folder couldn't be opened: {cause}"
-            ),
+            Self::NoDownloads => f.write_str(tr!("Saving files isn't available here yet.")),
+            Self::Download { name, cause } => {
+                f.write_str(&tr!("Couldn't download {name}: {cause}", name = name, cause = cause))
+            },
+            Self::Write { name, cause } => {
+                f.write_str(&tr!("Couldn't save {name}: {cause}", name = name, cause = cause))
+            },
+            Self::WontOpen { saved } => f.write_str(&tr!(
+                "Saved {saved} to Downloads. Photon doesn't open this kind of file.",
+                saved = saved
+            )),
+            Self::NotOpened { saved, cause } => f.write_str(&tr!(
+                "Saved {saved} to Downloads, but couldn't open it: {cause}",
+                saved = saved,
+                cause = cause
+            )),
+            Self::NotShown { saved, cause } => f.write_str(&tr!(
+                "{saved} is in Downloads, but the folder couldn't be opened: {cause}",
+                saved = saved,
+                cause = cause
+            )),
         }
     }
 }
@@ -286,7 +297,7 @@ pub fn format_size(bytes: u64) -> String {
         unit = larger;
     }
     if value < 10.0 {
-        format!("{value:.1} {unit}")
+        decimal(&format!("{value:.1} {unit}"))
     } else {
         format!("{value:.0} {unit}")
     }

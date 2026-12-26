@@ -24,6 +24,7 @@ use std::sync::Arc;
 
 use iced::Size;
 use iced::window::Id;
+use photon_text::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::shell::Message;
@@ -333,12 +334,12 @@ pub fn dragged(
 
 /// The button that hides or shows the room list, or opens and closes the drawer.
 #[must_use]
-pub const fn toggle_label(rooms: Rooms) -> &'static str {
+pub fn toggle_label(rooms: Rooms) -> &'static str {
     match rooms {
-        Rooms::Column(_) | Rooms::Above => "Hide rooms",
-        Rooms::Hidden => "Show rooms",
-        Rooms::Away | Rooms::Rail => "Open rooms",
-        Rooms::Drawer => "Close rooms",
+        Rooms::Column(_) | Rooms::Above => tr!("Hide rooms"),
+        Rooms::Hidden => tr!("Show rooms"),
+        Rooms::Away | Rooms::Rail => tr!("Open rooms"),
+        Rooms::Drawer => tr!("Close rooms"),
     }
 }
 

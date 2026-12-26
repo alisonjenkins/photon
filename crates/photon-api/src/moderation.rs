@@ -9,6 +9,9 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use photon_text::tr;
+use photon_text::trn;
+
 use crate::observable::Observable;
 use crate::rooms::RoomsFailure;
 use crate::session::{BoxFuture, Session, SignedIn};
@@ -26,16 +29,6 @@ pub enum RoomRole {
 impl RoomRole {
     /// The roles from the most to the least powerful.
     pub const ALL: [Self; 3] = [Self::Admin, Self::Moderator, Self::Member];
-
-    /// The role, with its article: "an admin".
-    #[must_use]
-    pub const fn a_name(self) -> &'static str {
-        match self {
-            Self::Admin => "an admin",
-            Self::Moderator => "a moderator",
-            Self::Member => "an ordinary member",
-        }
-    }
 }
 
 /// How long to time someone out.
@@ -53,12 +46,12 @@ impl TimeoutLength {
 
     /// "10 minutes".
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::TenMinutes => "10 minutes",
-            Self::Hour => "1 hour",
-            Self::Day => "1 day",
-            Self::Week => "1 week",
+            Self::TenMinutes => tr!("10 minutes"),
+            Self::Hour => tr!("1 hour"),
+            Self::Day => tr!("1 day"),
+            Self::Week => tr!("1 week"),
         }
     }
 
@@ -100,35 +93,35 @@ pub enum ModerationStep {
 impl ModerationStep {
     /// What the button that asks for it says.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::SetRole(RoomRole::Admin) => "Make admin",
-            Self::SetRole(RoomRole::Moderator) => "Make moderator",
-            Self::SetRole(RoomRole::Member) => "Make ordinary member",
-            Self::TimeOut(_) => "Time out…",
-            Self::EndTimeout => "End timeout",
-            Self::Remove => "Remove from room",
-            Self::TakeBackInvite => "Take back invite",
-            Self::Ban => "Ban from room",
-            Self::BanEverywhere => "Ban from whole space",
-            Self::Unban => "Lift ban",
-            Self::UnbanEverywhere => "Lift ban in whole space",
-            Self::DeleteMessages => "Delete recent messages",
+            Self::SetRole(RoomRole::Admin) => tr!("Make admin"),
+            Self::SetRole(RoomRole::Moderator) => tr!("Make moderator"),
+            Self::SetRole(RoomRole::Member) => tr!("Make ordinary member"),
+            Self::TimeOut(_) => tr!("Time out…"),
+            Self::EndTimeout => tr!("End timeout"),
+            Self::Remove => tr!("Remove from room"),
+            Self::TakeBackInvite => tr!("Take back invite"),
+            Self::Ban => tr!("Ban from room"),
+            Self::BanEverywhere => tr!("Ban from whole space"),
+            Self::Unban => tr!("Lift ban"),
+            Self::UnbanEverywhere => tr!("Lift ban in whole space"),
+            Self::DeleteMessages => tr!("Delete recent messages"),
         }
     }
 
     /// What the button that confirms it says.
     #[must_use]
-    pub const fn yes(self) -> &'static str {
+    pub fn yes(self) -> &'static str {
         match self {
-            Self::SetRole(_) => "Change role",
-            Self::TimeOut(_) => "Time out",
-            Self::EndTimeout => "End timeout",
-            Self::Remove => "Remove",
-            Self::TakeBackInvite => "Take back",
-            Self::Ban | Self::BanEverywhere => "Ban",
-            Self::Unban | Self::UnbanEverywhere => "Unban",
-            Self::DeleteMessages => "Delete",
+            Self::SetRole(_) => tr!("Change role"),
+            Self::TimeOut(_) => tr!("Time out"),
+            Self::EndTimeout => tr!("End timeout"),
+            Self::Remove => tr!("Remove"),
+            Self::TakeBackInvite => tr!("Take back"),
+            Self::Ban | Self::BanEverywhere => tr!("Ban"),
+            Self::Unban | Self::UnbanEverywhere => tr!("Unban"),
+            Self::DeleteMessages => tr!("Delete"),
         }
     }
 
@@ -156,19 +149,19 @@ pub enum ModerationWarning {
 impl ModerationWarning {
     /// What the question says.
     #[must_use]
-    pub const fn text(self) -> &'static str {
+    pub fn text(self) -> &'static str {
         match self {
             Self::OwnRole => {
-                "You cannot undo this. Only someone with a higher role can give yours back, and if nobody has one, it is gone for good."
+                tr!("You cannot undo this. Only someone with a higher role can give yours back, and if nobody has one, it is gone for good.")
             }
             Self::Equals => {
-                "You cannot undo this. They will have the same role as you, so you cannot take it away again."
+                tr!("You cannot undo this. They will have the same role as you, so you cannot take it away again.")
             }
             Self::LoadedMessages => {
-                "You cannot undo this. It deletes the messages loaded here now. To reach older ones, scroll up in the room first."
+                tr!("You cannot undo this. It deletes the messages loaded here now. To reach older ones, scroll up in the room first.")
             }
             Self::EndsWithPhoton => {
-                "They can read, but not write or join calls. Photon ends it on any of your devices; if it runs on none then, it ends when you next open it."
+                tr!("They can read, but not write or join calls. Photon ends it on any of your devices; if it runs on none then, it ends when you next open it.")
             }
         }
     }
@@ -201,14 +194,14 @@ pub enum RoomStanding {
 impl fmt::Display for RoomStanding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Creator => f.write_str("Creator"),
-            Self::Role(RoomRole::Admin) => f.write_str("Admin"),
-            Self::Role(RoomRole::Moderator) => f.write_str("Moderator"),
-            Self::Role(RoomRole::Member) => f.write_str("Member"),
-            Self::Level(level) => write!(f, "Power level {level}"),
-            Self::Invited => f.write_str("Invited"),
-            Self::Banned => f.write_str("Banned"),
-            Self::Away => f.write_str("Not in the room"),
+            Self::Creator => f.write_str(tr!("Creator")),
+            Self::Role(RoomRole::Admin) => f.write_str(tr!("Admin")),
+            Self::Role(RoomRole::Moderator) => f.write_str(tr!("Moderator")),
+            Self::Role(RoomRole::Member) => f.write_str(tr!("Member")),
+            Self::Level(level) => write!(f, "{}", tr!("Power level {level}", level = level)),
+            Self::Invited => f.write_str(tr!("Invited")),
+            Self::Banned => f.write_str(tr!("Banned")),
+            Self::Away => f.write_str(tr!("Not in the room")),
         }
     }
 }
@@ -238,34 +231,56 @@ impl ModerationVm {
     #[must_use]
     pub fn question(&self, step: ModerationStep, name: &str) -> String {
         let room = &self.room_name;
-        let others = match self.elsewhere {
-            1 => "1 other room of the same space that you moderate".to_owned(),
-            others => format!("{others} other rooms of the same space that you moderate"),
-        };
         match step {
-            ModerationStep::SetRole(role) => {
-                format!("Make {name} {} of {room}?", role.a_name())
+            ModerationStep::SetRole(RoomRole::Admin) => {
+                tr!("Make {name} an admin of {room}?", name = name, room = room)
+            }
+            ModerationStep::SetRole(RoomRole::Moderator) => {
+                tr!("Make {name} a moderator of {room}?", name = name, room = room)
+            }
+            ModerationStep::SetRole(RoomRole::Member) => {
+                tr!("Make {name} an ordinary member of {room}?", name = name, room = room)
             }
             ModerationStep::TimeOut(length) => {
-                format!("Time {name} out of {room} for {}?", length.name())
+                tr!(
+                    "Time {name} out of {room} for {length}?",
+                    name = name,
+                    room = room,
+                    length = length.name()
+                )
             }
-            ModerationStep::EndTimeout => format!("Let {name} write in {room} again?"),
-            ModerationStep::Remove => format!("Remove {name} from {room}?"),
+            ModerationStep::EndTimeout => tr!("Let {name} write in {room} again?", name = name, room = room),
+            ModerationStep::Remove => tr!("Remove {name} from {room}?", name = name, room = room),
             ModerationStep::TakeBackInvite => {
-                format!("Take back {name}'s invite to {room}?")
+                tr!("Take back {name}'s invite to {room}?", name = name, room = room)
             }
-            ModerationStep::Ban => format!("Ban {name} from {room}?"),
+            ModerationStep::Ban => tr!("Ban {name} from {room}?", name = name, room = room),
             ModerationStep::BanEverywhere => {
-                format!("Ban {name} from {room} and from {others}?")
+                trn!(
+                    self.elsewhere,
+                    "Ban {name} from {room} and from 1 other room of the same space that you moderate?",
+                    "Ban {name} from {room} and from {n} other rooms of the same space that you moderate?",
+                    name = name,
+                    room = room
+                )
             }
             ModerationStep::UnbanEverywhere => {
-                format!("Let {name} join {room} and {others} again?")
+                trn!(
+                    self.elsewhere,
+                    "Let {name} join {room} and 1 other room of the same space that you moderate again?",
+                    "Let {name} join {room} and {n} other rooms of the same space that you moderate again?",
+                    name = name,
+                    room = room
+                )
             }
-            ModerationStep::Unban => format!("Let {name} join {room} again?"),
-            ModerationStep::DeleteMessages => match self.messages {
-                1 => format!("Delete {name}'s message in {room}?"),
-                messages => format!("Delete {messages} messages from {name} in {room}?"),
-            },
+            ModerationStep::Unban => tr!("Let {name} join {room} again?", name = name, room = room),
+            ModerationStep::DeleteMessages => trn!(
+                self.messages,
+                "Delete {name}'s message in {room}?",
+                "Delete {n} messages from {name} in {room}?",
+                name = name,
+                room = room
+            ),
         }
     }
 }

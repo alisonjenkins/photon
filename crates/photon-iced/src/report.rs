@@ -15,6 +15,7 @@ use iced::widget::text_input;
 use photon_api::EventId;
 use photon_api::report::ReportState;
 use photon_api::report::ReportVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -57,11 +58,11 @@ pub enum ReportMsg {
 impl std::fmt::Debug for ReportMsg {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Open(_) => "Open",
+            Self::Open(_) => tr!("Open"),
             Self::Reason(_) => "Reason",
-            Self::Send => "Send",
+            Self::Send => tr!("Send"),
             Self::Ended => "Ended",
-            Self::Close => "Close",
+            Self::Close => tr!("Close"),
         })
     }
 }
@@ -114,7 +115,7 @@ impl ReportArea {
         let card = self.card.as_ref()?;
         let quiet = |line: String| text(line).size(look::size::BODY).style(look::quiet_text);
         let mut lines = column![
-            text(TITLE).size(20),
+            text(tr(TITLE)).size(20),
             quiet(format!("{}: {}", card.sender, card.preview)),
         ]
         .spacing(10);
@@ -124,29 +125,29 @@ impl ReportArea {
                 .boxed()
         };
         if card.state == ReportState::Sent {
-            lines = lines.push(text(SENT).boxed()).push(close("Done"));
+            lines = lines.push(text(tr(SENT)).boxed()).push(close(tr!("Done")));
         } else {
-            lines = lines.push(quiet(WHO.to_owned()).boxed());
+            lines = lines.push(quiet(tr(WHO).to_owned()).boxed());
             if card.encrypted {
-                lines = lines.push(quiet(CANNOT_READ.to_owned()).boxed());
+                lines = lines.push(quiet(tr(CANNOT_READ).to_owned()).boxed());
             }
             lines = lines.push(
-                text_input("What is wrong with it? (optional)", &self.reason)
+                text_input(tr!("What is wrong with it? (optional)"), &self.reason)
                     .id(REASON_FIELD)
                     .on_input(|reason| send(ReportMsg::Reason(reason)))
                     .on_submit(send(ReportMsg::Send))
                     .boxed(),
             );
             if card.state == ReportState::Failed {
-                let failed = "Not sent. Check your connection and try again.";
+                let failed = tr!("Not sent. Check your connection and try again.");
                 lines = lines.push(text(failed).style(text::danger).boxed());
             }
             let asks: Element<'_, Message> = if card.state == ReportState::Sending {
-                quiet("Sending…".to_owned()).boxed()
+                quiet(tr!("Sending…").to_owned()).boxed()
             } else {
-                focusable_button(text(SEND), send(ReportMsg::Send)).boxed()
+                focusable_button(text(tr(SEND)), send(ReportMsg::Send)).boxed()
             };
-            lines = lines.push(row![close("Cancel"), asks].spacing(8).align_y(Center).boxed());
+            lines = lines.push(row![close(tr!("Cancel")), asks].spacing(8).align_y(Center).boxed());
         }
         Some(
             container(lines)

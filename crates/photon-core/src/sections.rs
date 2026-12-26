@@ -7,6 +7,7 @@ use photon_api::navigation::RoomFilter;
 use photon_api::navigation::RoomSection;
 use photon_api::navigation::SectionVm;
 use photon_api::rooms::RoomRow;
+use photon_text::tr;
 
 use crate::rail::Inside;
 use crate::rail::unread_over;
@@ -16,14 +17,14 @@ use crate::rooms::Arrangement;
 fn title(rows: &[RoomRow], section: &RoomSection) -> Arc<str> {
     match section {
         RoomSection::Invites => "Invites".into(),
-        RoomSection::Favourites => "Favourites".into(),
+        RoomSection::Favourites => tr!("Favourites").into(),
         RoomSection::Own(name) => Arc::clone(name),
-        RoomSection::Rooms => "Rooms".into(),
+        RoomSection::Rooms => tr!("Rooms").into(),
         RoomSection::Space(space) => rows
             .iter()
             .find(|room| room.id == *space)
             .map_or_else(|| space.as_str().into(), |room| Arc::clone(&room.name)),
-        RoomSection::LowPriority => "Low priority".into(),
+        RoomSection::LowPriority => tr!("Low priority").into(),
     }
 }
 

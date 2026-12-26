@@ -5,6 +5,8 @@
 //! keeps refusing is not hammered. The GUI runs each future [`SyncApi::poll_sync`] hands back
 //! and shows [`SyncVm::banner`]; it keeps no timer of its own.
 
+use photon_text::tr;
+
 use crate::Observable;
 use crate::session::{BoxFuture, Session, SignedIn};
 
@@ -34,9 +36,9 @@ impl SyncVm {
     pub fn banner(&self) -> Option<String> {
         match &self.connection {
             SyncConnection::Connected => None,
-            SyncConnection::Offline => Some("Can't reach the homeserver. Reconnecting…".to_owned()),
+            SyncConnection::Offline => Some(tr!("Can't reach the homeserver. Reconnecting…").to_owned()),
             SyncConnection::Failed { message } => {
-                Some(format!("Sync stopped: {message}. Retrying…"))
+                Some(tr!("Sync stopped: {message}. Retrying…", message = message))
             }
         }
     }

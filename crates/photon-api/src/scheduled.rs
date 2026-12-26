@@ -4,6 +4,8 @@
 //! while the app runs: the homeserver has no part in it, so nothing goes while the app is
 //! closed. One whose time passed unseen is held back rather than sent hours late.
 
+use photon_text::tr;
+use photon_text::trn;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -54,13 +56,13 @@ pub enum ScheduledState {
 impl ScheduledState {
     /// The words for one that needs the user; `None` while all is well.
     #[must_use]
-    pub const fn problem(self) -> Option<&'static str> {
+    pub fn problem(self) -> Option<&'static str> {
         match self {
             Self::Waiting | Self::Sending => None,
-            Self::Missed => Some("Photon was not running at this time, so it was not sent."),
-            Self::NotSent => Some("It could not be sent."),
+            Self::Missed => Some(tr!("Photon was not running at this time, so it was not sent.")),
+            Self::NotSent => Some(tr!("It could not be sent.")),
             Self::Unsure => {
-                Some("Photon closed while sending it. Look in the room to see if it was sent.")
+                Some(tr!("Photon closed while sending it. Look in the room to see if it was sent."))
             }
         }
     }
@@ -109,13 +111,19 @@ impl ScheduledVm {
         let waits = self.rows.len().saturating_sub(held);
         let waiting = match waits {
             0 => None,
-            1 => Some("1 message waits to be sent later.".to_owned()),
-            many => Some(format!("{many} messages wait to be sent later.")),
+            many => Some(trn!(
+                many,
+                "1 message waits to be sent later.",
+                "{n} messages wait to be sent later."
+            )),
         };
         let held = match held {
             0 => None,
-            1 => Some("1 message was not sent at its time.".to_owned()),
-            many => Some(format!("{many} messages were not sent at their time.")),
+            many => Some(trn!(
+                many,
+                "1 message was not sent at its time.",
+                "{n} messages were not sent at their time."
+            )),
         };
         match (held, waiting) {
             (Some(held), Some(waiting)) => Some(format!("{held} {waiting}")),
@@ -148,14 +156,14 @@ pub enum NotScheduled {
 impl std::fmt::Display for NotScheduled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Empty => "Write a message first.",
-            Self::HasFile => "A file cannot be sent later. Send it now, or remove it.",
-            Self::Command => "A command cannot be sent later.",
-            Self::NotATime => "Write a time such as 17:30, or a day and a time such as 2026-12-25 09:00.",
-            Self::Past => "That time has passed.",
-            Self::TooFar => "Pick a time within a year.",
-            Self::TooMany => "Too many messages wait already.",
-            Self::NotKept => "The message could not be kept, so it is back in the composer.",
+            Self::Empty => tr!("Write a message first."),
+            Self::HasFile => tr!("A file cannot be sent later. Send it now, or remove it."),
+            Self::Command => tr!("A command cannot be sent later."),
+            Self::NotATime => tr!("Write a time such as 17:30, or a day and a time such as 2026-12-25 09:00."),
+            Self::Past => tr!("That time has passed."),
+            Self::TooFar => tr!("Pick a time within a year."),
+            Self::TooMany => tr!("Too many messages wait already."),
+            Self::NotKept => tr!("The message could not be kept, so it is back in the composer."),
         })
     }
 }

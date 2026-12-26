@@ -3,6 +3,7 @@
 //! They stay hidden until they are asked for, or the app closes. Which pictures start out covered
 //! is the core's ([`photon_api::show_media`]). Neither kind is fetched.
 
+use photon_text::tr;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ pub const HIDE: &str = "Hide picture";
 /// The button in a covered picture's place.
 #[must_use]
 pub fn show_label(name: &str) -> String {
-    format!("Show {name}")
+    tr!("Show {name}", name = name)
 }
 
 /// The pictures hidden, by their row's id.

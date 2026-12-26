@@ -25,6 +25,8 @@ use photon_api::room_info::RoomInfoVm;
 use photon_api::room_notify::AlertSound;
 use photon_api::room_notify::NotifyMode;
 use photon_api::room_notify::RoomAlerts;
+use photon_text::tr;
+use photon_text::tr_in;
 
 use crate::addresses::AddressesArea;
 use crate::addresses::AddressesMsg;
@@ -352,9 +354,9 @@ impl RoomInfoArea {
             return Vec::new();
         }
         let label = if self.is_inviting() {
-            "Done inviting"
+            tr!("Done inviting")
         } else {
-            "Invite"
+            tr!("Invite")
         };
         let button = focusable_button(text(label).size(look::size::BODY), send(RoomInfoMsg::Invite))
             .style(look::secondary)
@@ -369,7 +371,7 @@ impl RoomInfoArea {
                 add: None,
             };
             lines.push(
-                text_input(INVITE_MESSAGE_HINT, &self.invite_message)
+                text_input(tr(INVITE_MESSAGE_HINT), &self.invite_message)
                     .id(INVITE_MESSAGE_FIELD)
                     .on_input(|typed| send(RoomInfoMsg::InviteMessage(typed)))
                     .style(look::field)
@@ -449,16 +451,16 @@ impl RoomInfoArea {
             .extend(forum.filter(|_| self.form.is_some()))
             .spacing(10);
         if panel.saving {
-            lines = lines.push(quiet("Saving…".to_owned()));
+            lines = lines.push(quiet(tr!("Saving…").to_owned()));
         }
         let failure = panel.save_failure.map(|failure| failure.to_string());
         if let Some(why) = self.choose_failure.clone().or(failure) {
             lines = lines.push(text(why).size(look::size::SMALL).width(Fill).boxed());
         }
         if panel.loading {
-            lines = lines.push(quiet("Loading the room…".to_owned()));
+            lines = lines.push(quiet(tr!("Loading the room…").to_owned()));
         } else if panel.failed {
-            lines = lines.push(quiet("The room's details could not be loaded.".to_owned()));
+            lines = lines.push(quiet(tr!("The room's details could not be loaded.").to_owned()));
         } else if !self.space {
             lines = lines.push(quiet(panel.encryption_line().to_owned()));
         }
@@ -490,9 +492,9 @@ impl RoomInfoArea {
             lines = lines.extend(alert_lines(panel, self.alerts));
         }
         let (title, close, leave) = if self.space {
-            ("Space settings", "Close", "Leave space")
+            (tr!("Space settings"), tr!("Close"), tr!("Leave space"))
         } else {
-            ("Room info", "Close room info", "Leave room")
+            (tr!("Room info"), tr!("Close room info"), tr!("Leave room"))
         };
         // Beside each other, so that leaving stays in view in a low window.
         let export = (!self.space).then(|| ExportArea::opener(panel.room.clone()));
@@ -532,7 +534,7 @@ fn space_lines<'a>(spaces: &'a [RailItem], shown: &RailEntry) -> Option<Element<
         })
         .boxed()
     });
-    let label = if spaces.len() == 1 { "Space" } else { "Spaces" };
+    let label = if spaces.len() == 1 { tr_in("a room", "Space") } else { tr!("Spaces") };
     let heading = text(label).size(look::size::SMALL).width(Fill).boxed();
     Some(
         Column::with_children(std::iter::once(heading).chain(rows))
@@ -548,9 +550,9 @@ fn notify_lines(panel: &RoomInfoVm) -> Vec<Element<'_, Message>> {
     };
     let words = |words| text(words).size(look::size::SMALL).width(Fill).boxed();
     // The button is beside the heading, so that leaving stays in view in a low window.
-    let mut heading = row![words("Notifications")].align_y(Center);
+    let mut heading = row![words(tr!("Notifications"))].align_y(Center);
     if notify.mode() != NotifyMode::Mute {
-        let words = text(ON_THIS_COMPUTER).size(look::size::SMALL);
+        let words = text(tr(ON_THIS_COMPUTER)).size(look::size::SMALL);
         heading = heading.push(
             focusable_button(words, send(RoomInfoMsg::ShowAlerts))
                 .padding([0, 6])
@@ -567,7 +569,7 @@ fn notify_lines(panel: &RoomInfoVm) -> Vec<Element<'_, Message>> {
     lines.push(Column::with_children(rows).spacing(2).boxed());
     if panel.notify_failed {
         lines.push(words(
-            "The notification choice could not be saved. The log has details.",
+            tr!("The notification choice could not be saved. The log has details."),
         ));
     }
     lines
@@ -581,7 +583,7 @@ fn alert_lines(panel: &RoomInfoVm, open: bool) -> Vec<Element<'_, Message>> {
     }
     let alerts = panel.alerts;
     let words = |words| text(words).size(look::size::SMALL).width(Fill).boxed();
-    let pop_ups = [(true, POP_UPS), (false, NO_POP_UPS)].map(|(pop_ups, label)| {
+    let pop_ups = [(true, tr(POP_UPS)), (false, tr(NO_POP_UPS))].map(|(pop_ups, label)| {
         let choice = RoomInfoMsg::Alerts(RoomAlerts { pop_ups, ..alerts });
         choice_row(label, alerts.pop_ups == pop_ups, choice)
     });
@@ -590,9 +592,9 @@ fn alert_lines(panel: &RoomInfoVm, open: bool) -> Vec<Element<'_, Message>> {
         choice_row(sound.label(), alerts.sound == sound, choice)
     });
     vec![
-        words("Pop-ups"),
+        words(tr!("Pop-ups")),
         Column::with_children(pop_ups).spacing(2).boxed(),
-        words("Sound"),
+        words(tr!("Sound")),
         Column::with_children(sounds).spacing(2).boxed(),
     ]
 }
@@ -615,9 +617,9 @@ fn picture_buttons(panel: &RoomInfoVm) -> Option<Element<'_, Message>> {
     if !panel.may.picture || panel.saving {
         return None;
     }
-    let mut buttons = row![small("Change picture", RoomInfoMsg::ChoosePicture)].spacing(4);
+    let mut buttons = row![small(tr!("Change picture"), RoomInfoMsg::ChoosePicture)].spacing(4);
     if panel.avatar.is_some() {
-        buttons = buttons.push(small("Remove picture", RoomInfoMsg::RemovePicture));
+        buttons = buttons.push(small(tr!("Remove picture"), RoomInfoMsg::RemovePicture));
     }
     Some(buttons.boxed())
 }
@@ -639,7 +641,7 @@ fn about_lines(panel: &RoomInfoVm) -> Vec<Element<'_, Message>> {
         );
     }
     if panel.may.name || panel.may.topic {
-        lines.push(small("Edit", RoomInfoMsg::Edit));
+        lines.push(small(tr!("Edit"), RoomInfoMsg::Edit));
     }
     lines
 }
@@ -649,9 +651,9 @@ fn form_lines<'a>(form: &'a Form, panel: &'a RoomInfoVm) -> Vec<Element<'a, Mess
     let label = |words| text(words).size(look::size::SMALL).boxed();
     let mut lines = Vec::new();
     if panel.may.name {
-        lines.push(label("Name"));
+        lines.push(label(tr!("Name")));
         lines.push(
-            text_input("Room name", &form.name)
+            text_input(tr!("Room name"), &form.name)
                 .id(NAME_FIELD)
                 .on_input(|name| send(RoomInfoMsg::Name(name)))
                 .on_submit(send(RoomInfoMsg::Save))
@@ -659,10 +661,10 @@ fn form_lines<'a>(form: &'a Form, panel: &'a RoomInfoVm) -> Vec<Element<'a, Mess
         );
     }
     if panel.may.topic {
-        lines.push(label("Topic"));
+        lines.push(label(tr!("Topic")));
         lines.push(
             text_editor(&form.topic)
-                .placeholder("What the room is about")
+                .placeholder(tr!("What the room is about"))
                 .on_action(|action| send(RoomInfoMsg::Topic(action)))
                 .boxed(),
         );
@@ -670,8 +672,8 @@ fn form_lines<'a>(form: &'a Form, panel: &'a RoomInfoVm) -> Vec<Element<'a, Mess
     if !panel.saving {
         lines.push(
             row![
-                focusable_button(text("Save"), send(RoomInfoMsg::Save)).style(look::primary),
-                small("Cancel", RoomInfoMsg::CancelEdit),
+                focusable_button(text(tr!("Save")), send(RoomInfoMsg::Save)).style(look::primary),
+                small(tr!("Cancel"), RoomInfoMsg::CancelEdit),
             ]
             .spacing(8)
             .boxed(),

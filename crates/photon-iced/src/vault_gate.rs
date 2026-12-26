@@ -12,6 +12,7 @@ use iced::widget::{Column, Row, column, text, text_input};
 use iced::{Element, Fit};
 use photon_api::session::Password;
 use photon_api::vault::{PromptFields, VaultSlot, VaultVm};
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::shell::{Handoff, Message};
@@ -99,7 +100,7 @@ impl GateArea {
             prompt.fields,
             PromptFields::Passphrase | PromptFields::PassphraseAndConfirm
         ) {
-            let mut field = text_input("Passphrase", self.passphrase.expose())
+            let mut field = text_input(tr!("Passphrase"), self.passphrase.expose())
                 .secure(true)
                 .on_input(|value| gate(GateMsg::Typed(GateField::Passphrase, value)));
             if submits && prompt.fields == PromptFields::Passphrase {
@@ -108,7 +109,7 @@ impl GateArea {
             card = card.push(field.boxed());
         }
         if prompt.fields == PromptFields::PassphraseAndConfirm {
-            let mut field = text_input("Repeat the passphrase", self.confirm.expose())
+            let mut field = text_input(tr!("Repeat the passphrase"), self.confirm.expose())
                 .secure(true)
                 .on_input(|value| gate(GateMsg::Typed(GateField::Confirm, value)));
             if submits {
@@ -121,11 +122,11 @@ impl GateArea {
             buttons = buttons.push(focusable_button(text(label), gate(GateMsg::Submit)));
         }
         if prompt.offers_retry {
-            buttons = buttons.push(focusable_button(text("Try again"), gate(GateMsg::Retry)));
+            buttons = buttons.push(focusable_button(text(tr!("Try again")), gate(GateMsg::Retry)));
         }
         if prompt.offers_forget {
             buttons = buttons.push(focusable_button(
-                text("Forget saved sign-in"),
+                text(tr!("Forget saved sign-in")),
                 gate(GateMsg::Forget),
             ));
         }

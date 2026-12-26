@@ -166,14 +166,15 @@ fn assemble(
     let sound_files = NativeSoundFiles::new(sounds.clone());
     let alerts = alerts.with_back_ends(Some(notifier), Some(sounds));
     let presence = ClientPresence::new(Arc::new(port.clone()));
-    let (core, signed_out) = Core::new(port);
     // The settings and recent emoji hold between starts, in the files Photon always kept.
     let recent_emoji = kept.as_ref().map(|dir| dir.join("recent_emoji.json"));
     // The page writes the choice where the port reads it.
     let proxy = ProxySettings::kept_in(Arc::new(FsStorage), kept.clone());
     let settings = SettingsService::new(Arc::new(FsStorage), kept, photon_core::request_ui_wake);
     let locale = photon_native::dictionaries::desktop_language();
+    // Before the core is made, which writes the names of the keys as it starts.
     speak_as_chosen(&settings, locale.as_deref());
+    let (core, signed_out) = Core::new(port);
     let core = core.with_settings(settings);
     let core = match recent_emoji {
         Some(file) => core.with_recent_emoji_file(file),

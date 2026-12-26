@@ -15,6 +15,7 @@ use photon_api::leave::Heir;
 use photon_api::leave::LeaveVm;
 use photon_api::moderation::ModerationWarning;
 use photon_api::rooms::RoomsFailure;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -92,41 +93,41 @@ impl LeaveArea {
     #[must_use]
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let card = self.card.as_ref()?;
-        let mut lines = column![text(format!("Leave {}?", card.name)).size(18)].spacing(12);
+        let mut lines = column![text(tr!("Leave {room}?", room = card.name)).size(18)].spacing(12);
         if card.checking {
-            lines = lines.push(text(CHECKING).boxed());
+            lines = lines.push(text(tr(CHECKING)).boxed());
         }
         if let Some(warning) = card.warning {
             lines = lines.push(text(warning.text()).boxed());
         }
         if let Some(admin) = &card.new_admin {
-            lines = lines.push(text(format!("{} is an admin now.", admin.name)).boxed());
+            lines = lines.push(text(tr!("{person} is an admin now.", person = admin.name)).boxed());
             lines = lines.push(user_id(admin));
         }
         if card.handing_over {
-            lines = lines.push(text(HANDING_OVER).boxed());
+            lines = lines.push(text(tr(HANDING_OVER)).boxed());
         } else if let Some(heir) = self.picked_heir().filter(|_| !card.busy) {
             lines = lines.push(question(heir));
         } else if !card.busy && !card.heirs.is_empty() {
             lines = lines.push(heirs(card));
         }
         if card.in_call {
-            lines = lines.push(text(ENDS_CALL).boxed());
+            lines = lines.push(text(tr(ENDS_CALL)).boxed());
         }
         if let Some(failure) = &card.failure {
             lines = lines.push(text(failure.to_string()).boxed());
         }
         if card.busy {
-            lines = lines.push(text(LEAVING).boxed());
+            lines = lines.push(text(tr(LEAVING)).boxed());
         } else {
             let mut buttons = row![].spacing(8);
             if card.can_confirm() {
                 buttons = buttons.push(
-                    focusable_button(text("Leave"), Message::Leave(LeaveMsg::Confirm)).boxed(),
+                    focusable_button(text(tr!("Leave")), Message::Leave(LeaveMsg::Confirm)).boxed(),
                 );
             }
             buttons = buttons
-                .push(focusable_button(text("Stay"), Message::Leave(LeaveMsg::Keep)).boxed());
+                .push(focusable_button(text(tr!("Stay")), Message::Leave(LeaveMsg::Keep)).boxed());
             lines = lines.push(buttons.boxed());
         }
         Some(container(lines).padding(16).width(Fit.max(420)).boxed())
@@ -135,7 +136,7 @@ impl LeaveArea {
 
 /// A button for each person who can be made an admin.
 fn heirs(card: &LeaveVm) -> Element<'_, Message> {
-    let mut names = column![text(HAND_OVER).size(look::size::SMALL)].spacing(4);
+    let mut names = column![text(tr(HAND_OVER)).size(look::size::SMALL)].spacing(4);
     for heir in card.heirs.iter() {
         let pick = Message::Leave(LeaveMsg::PickHeir(Some(heir.user.clone())));
         let who = column![text(&*heir.name).size(look::size::SMALL), user_id(heir)];
@@ -162,12 +163,12 @@ fn user_id(heir: &Heir) -> Element<'_, Message> {
 fn question(heir: &Heir) -> Element<'_, Message> {
     let yes = LeaveMsg::HandOver(heir.user.clone());
     column![
-        text(format!("Make {} an admin?", heir.name)),
+        text(tr!("Make {person} an admin?", person = heir.name)),
         user_id(heir),
         text(ModerationWarning::Equals.text()).size(look::size::SMALL),
         row![
-            focusable_button(text("Make admin"), Message::Leave(yes)),
-            focusable_button(text("Back"), Message::Leave(LeaveMsg::PickHeir(None))),
+            focusable_button(text(tr!("Make admin")), Message::Leave(yes)),
+            focusable_button(text(tr!("Back")), Message::Leave(LeaveMsg::PickHeir(None))),
         ]
         .spacing(8),
     ]

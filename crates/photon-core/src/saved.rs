@@ -16,6 +16,7 @@ use photon_api::saved::SavedVm;
 use photon_api::saved::UNREADABLE_SAVED;
 use photon_client::SavedMessage;
 use photon_client::SavedRef;
+use photon_text::tr;
 
 use crate::client_port::ClientPortError;
 use crate::present::doubt_about;
@@ -171,17 +172,17 @@ fn row(message: &SavedMessage) -> SavedRow {
         sender.display_name.as_deref().unwrap_or(&sender.user_id)
     });
     let from = match (sender, message.room_name.as_deref()) {
-        (Some(sender), Some(room)) => format!("{sender} in {room}"),
+        (Some(sender), Some(room)) => tr!("{sender} in {room}", sender = sender, room = room),
         (Some(sender), None) => sender.to_owned(),
-        (None, Some(room)) => format!("In {room}"),
-        (None, None) => "In a room you are not in now".to_owned(),
+        (None, Some(room)) => tr!("In {room}", room = room),
+        (None, None) => tr!("In a room you are not in now").to_owned(),
     };
     SavedRow {
         room: RoomId::new(message.id.room_id.as_str()),
         event: EventId::new(message.id.event_id.as_str()),
         from: from.into(),
         text: said.map_or_else(
-            || Arc::from(UNREADABLE_SAVED),
+            || Arc::from(tr(UNREADABLE_SAVED)),
             |said| Arc::from(preview(said.text.trim_start(), SAVED_CHARS)),
         ),
         trust: said.and_then(|said| doubt_about(&said.decryption)),

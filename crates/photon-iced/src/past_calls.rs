@@ -17,6 +17,7 @@ use iced::widget::text;
 use photon_api::RoomId;
 use photon_api::call_log::PastCallVm;
 use photon_api::ringing::CallKind;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -73,13 +74,13 @@ impl PastCallsArea {
     #[must_use]
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let list = self.list.as_ref()?;
-        let mut buttons = row![focusable_button(text("Close"), send(PastCallsMsg::Close))]
+        let mut buttons = row![focusable_button(text(tr!("Close")), send(PastCallsMsg::Close))]
             .spacing(8);
         let calls: Element<'_, Message> = if list.is_empty() {
-            text(NONE).style(look::quiet_text).boxed()
+            text(tr(NONE)).style(look::quiet_text).boxed()
         } else {
             buttons = buttons.push(
-                focusable_button(text(CLEAR), send(PastCallsMsg::Clear))
+                focusable_button(text(tr(CLEAR)), send(PastCallsMsg::Clear))
                     .style(look::ghost)
                     .boxed(),
             );
@@ -90,7 +91,7 @@ impl PastCallsArea {
                 });
             scrollable(rows).height(Fit.max(LIST_HEIGHT)).boxed()
         };
-        let card = column![text(CALLS).size(20), calls, buttons].spacing(10);
+        let card = column![text(tr(CALLS)).size(20), calls, buttons].spacing(10);
         Some(container(card).padding(16).width(Fit.max(560)).boxed())
     }
 }
@@ -116,7 +117,7 @@ fn call_row(call: &PastCallVm) -> Element<'_, Message> {
             .padding([4, 8])
             .style(look::ghost),
         focusable_button(
-            text("Call"),
+            text(tr!("Call")),
             send(PastCallsMsg::Call(call.room.clone(), call.kind)),
         )
         .style(look::secondary),

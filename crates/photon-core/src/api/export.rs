@@ -14,6 +14,8 @@ use photon_api::export::ExportVm;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_text::tr;
+use photon_text::trn;
 use tracing::Instrument;
 
 use crate::Core;
@@ -108,12 +110,17 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> ExportApi for Core<P> {
                 Some(Ok(path)) => {
                     tracing::info!(count, "chat exported");
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    let messages = if count == 1 { "message" } else { "messages" };
-                    let older = if full { " Older ones did not fit." } else { "" };
-                    ExportState::Done(
-                        format!("Saved {count} {messages} to {name} in Downloads.{older}")
-                            .into(),
-                    )
+                    let mut line = trn!(
+                        count,
+                        "Saved 1 message to {name} in Downloads.",
+                        "Saved {n} messages to {name} in Downloads.",
+                        name = name
+                    );
+                    if full {
+                        line.push(' ');
+                        line.push_str(tr!("Older ones did not fit."));
+                    }
+                    ExportState::Done(line.into())
                 }
                 failed => {
                     let cause = failed.and_then(Result::err);

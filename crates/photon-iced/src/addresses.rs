@@ -12,6 +12,7 @@ use iced::widget::text_input;
 use photon_api::addresses::AddressEdit;
 use photon_api::addresses::RoomAddresses;
 use photon_api::room_info::RoomInfoVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -71,7 +72,7 @@ impl AddressesArea {
     #[must_use]
     pub fn opener() -> Element<'static, Message> {
         focusable_button(
-            text("Addresses").size(look::size::SMALL),
+            text(tr!("Addresses")).size(look::size::SMALL),
             send(AddressesMsg::Toggle),
         )
         .style(look::secondary)
@@ -94,7 +95,7 @@ impl AddressesArea {
             }
             lines.push(listing(read, may));
         } else if now.busy {
-            lines.push(words("Loading the addresses…"));
+            lines.push(words(tr!("Loading the addresses…")));
         }
         if let Some(failure) = now.failure {
             lines.push(words(failure.to_string()));
@@ -106,14 +107,14 @@ impl AddressesArea {
 /// Each address, the main one first.
 fn addresses(read: &RoomAddresses, may: bool) -> Vec<Element<'_, Message>> {
     if read.main.is_none() && read.others.is_empty() {
-        return vec![words("This room has no address.")];
+        return vec![words(tr!("This room has no address."))];
     }
     let main = read.main.iter().map(|address| (address, true));
     let others = read.others.iter().map(|address| (address, false));
     main.chain(others)
         .map(|(address, is_main)| {
             let line = if is_main {
-                format!("{address} (main)")
+                tr!("{address} (main)", address = address)
             } else {
                 address.to_string()
             };
@@ -124,10 +125,10 @@ fn addresses(read: &RoomAddresses, may: bool) -> Vec<Element<'_, Message>> {
             let mut buttons = row![].spacing(4);
             if !is_main {
                 let edit = AddressEdit::MakeMain(address.clone());
-                buttons = buttons.push(small("Make main", edit));
+                buttons = buttons.push(small(tr!("Make main"), edit));
             }
             let edit = AddressEdit::Remove(address.clone());
-            buttons = buttons.push(small("Remove address", edit));
+            buttons = buttons.push(small(tr!("Remove address"), edit));
             Column::with_children([line, buttons.boxed()]).boxed()
         })
         .collect()
@@ -139,12 +140,12 @@ fn new_address<'a>(typed: &'a str, read: &'a RoomAddresses) -> Element<'a, Messa
         .on_input(|typed| send(AddressesMsg::Type(typed)))
         .on_submit(send(AddressesMsg::Add))
         .boxed();
-    let on = text(format!("On {}", read.server))
+    let on = text(tr!("On {server}", server = read.server))
         .size(look::size::SMALL)
         .style(look::quiet_text)
         .width(Fill);
     let add = focusable_button(
-        text("Add address").size(look::size::SMALL),
+        text(tr!("Add address")).size(look::size::SMALL),
         send(AddressesMsg::Add),
     )
     .style(look::secondary);
@@ -158,13 +159,13 @@ fn new_address<'a>(typed: &'a str, read: &'a RoomAddresses) -> Element<'a, Messa
 fn listing(read: &RoomAddresses, may: bool) -> Element<'_, Message> {
     let (now, change) = if read.listed {
         (
-            "Anyone can find this room in the public room list.",
-            "Take it out of the list",
+            tr!("Anyone can find this room in the public room list."),
+            tr!("Take it out of the list"),
         )
     } else {
         (
-            "This room is not in the public room list.",
-            "Put it in the list",
+            tr!("This room is not in the public room list."),
+            tr!("Put it in the list"),
         )
     };
     let mut lines = vec![words(now)];

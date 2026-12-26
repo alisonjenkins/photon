@@ -38,6 +38,7 @@ use photon_api::media::PictureSize;
 use photon_api::navigation::NavVm;
 use photon_api::strings::StringsApi;
 use photon_api::watch_together::TogetherVm;
+use photon_text::tr;
 
 use crate::alerts::NoticesArea;
 use crate::app_lock::AppLockArea;
@@ -318,11 +319,11 @@ impl IcedFrontend {
     pub fn unbuilt(&self) -> Vec<&'static str> {
         [
             (
-                "Sign in",
+                tr!("Sign in"),
                 <<Self as Frontend>::SignIn as SignInView>::SUPPORTED,
             ),
             (
-                "Rooms",
+                tr!("Rooms"),
                 <<Self as Frontend>::RoomList as RoomListView>::SUPPORTED,
             ),
             (
@@ -337,17 +338,17 @@ impl IcedFrontend {
                 "Encryption",
                 <<Self as Frontend>::Encryption as EncryptionView>::SUPPORTED,
             ),
-            ("Call", <<Self as Frontend>::Call as CallView>::SUPPORTED),
+            (tr!("Call"), <<Self as Frontend>::Call as CallView>::SUPPORTED),
             (
                 "Screen share",
                 <<Self as Frontend>::ScreenShare as ScreenShareView>::SUPPORTED,
             ),
             (
-                "Settings",
+                tr!("Settings"),
                 <<Self as Frontend>::Settings as SettingsView>::SUPPORTED,
             ),
             (
-                "Notifications",
+                tr!("Notifications"),
                 <<Self as Frontend>::Notifications as NotificationView>::SUPPORTED,
             ),
             (
@@ -359,10 +360,10 @@ impl IcedFrontend {
                 <<Self as Frontend>::Profile as ProfileView>::SUPPORTED,
             ),
             (
-                "Members",
+                tr!("Members"),
                 <<Self as Frontend>::Members as MembersView>::SUPPORTED,
             ),
-            ("Voice", <<Self as Frontend>::Voice as VoiceView>::SUPPORTED),
+            (tr!("Voice"), <<Self as Frontend>::Voice as VoiceView>::SUPPORTED),
             (
                 "Camera effects",
                 <<Self as Frontend>::CameraEffects as CameraEffectsView>::SUPPORTED,
@@ -870,7 +871,7 @@ impl IcedFrontend {
         let mut hint = composer_hint::hint(draft, room);
         let chat = matches!(draft, Some(photon_api::DraftId::Composer(_)));
         if chat && self.forum.shows_posts(self.open_room.as_ref()) {
-            START_A_POST.clone_into(&mut hint);
+            tr(START_A_POST).clone_into(&mut hint);
         }
         let offers = self.voice_recording.offers(draft) && !self.video_recording.is_for(draft);
         let composer = self.composer.view(self.suggesting(), offers, hint, wide);

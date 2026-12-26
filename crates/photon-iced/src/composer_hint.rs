@@ -4,6 +4,7 @@ use photon_api::DraftId;
 use photon_api::RoomId;
 use photon_api::rooms::RoomKind;
 use photon_api::rooms::RoomRow;
+use photon_text::tr;
 
 /// What it says while the room has no name to show.
 pub const NO_NAME: &str = "Write a message";
@@ -26,15 +27,15 @@ pub const fn room_of(draft: &DraftId) -> Option<&RoomId> {
 #[must_use]
 pub fn hint(draft: Option<&DraftId>, room: Option<&RoomRow>) -> String {
     if matches!(draft, Some(DraftId::Thread { .. })) {
-        return IN_THREAD.to_owned();
+        return tr(IN_THREAD).to_owned();
     }
     let Some(room) = room else {
-        return NO_NAME.to_owned();
+        return tr(NO_NAME).to_owned();
     };
     // A name with a line break in it would make the box taller.
     let name = room.name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() || *room.name == *room.id.as_str() {
-        return NO_NAME.to_owned();
+        return tr(NO_NAME).to_owned();
     }
     let mut shown: String = name.chars().take(NAME_LENGTH).collect();
     if shown.len() < name.len() {
@@ -42,9 +43,9 @@ pub fn hint(draft: Option<&DraftId>, room: Option<&RoomRow>) -> String {
         shown.push('\u{2026}');
     }
     match room.kind {
-        RoomKind::Direct => format!("Message {shown}"),
+        RoomKind::Direct => tr!("Message {shown}", shown = shown),
         RoomKind::Room | RoomKind::Space { .. } => {
-            format!("Message #{}", shown.trim_start_matches('#'))
+            tr!("Message {shown}", shown = format!("#{}", shown.trim_start_matches('#')))
         }
     }
 }

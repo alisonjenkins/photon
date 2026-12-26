@@ -18,6 +18,7 @@ use photon_api::translations::Translation;
 use photon_api::translations::TranslationAsk;
 use photon_api::translations::TranslationState;
 use photon_api::translations::TranslationsVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -96,10 +97,10 @@ impl TranslationsArea {
             return None;
         }
         Some(if self.vm.messages.contains_key(event) {
-            (HIDE_TRANSLATION, send(TranslationMsg::Hide(event.clone())))
+            (tr(HIDE_TRANSLATION), send(TranslationMsg::Hide(event.clone())))
         } else {
             let ask = TranslationMsg::Ask(event.clone(), TranslationAsk::default());
-            (TRANSLATE, send(ask))
+            (tr(TRANSLATE), send(ask))
         })
     }
 
@@ -114,11 +115,11 @@ impl TranslationsArea {
     pub fn view<'a>(&'a self, event: &EventId, scale: f32) -> Option<Element<'a, Message>> {
         let translation = self.of(event)?;
         let small = |words: String| text(words).size(12).style(look::quiet_text).boxed();
-        let hide = focusable_button(text("Hide").size(12), send(TranslationMsg::Hide(event.clone())))
+        let hide = focusable_button(text(tr!("Hide")).size(12), send(TranslationMsg::Hide(event.clone())))
             .padding([2, 6])
             .style(look::ghost);
         let head = Row::new()
-            .push(small("From".to_owned()))
+            .push(small(tr!("From").to_owned()))
             .push(self.side(event, Side::From, translation.from.as_deref()))
             .push(small("into".to_owned()))
             .push(self.side(event, Side::Into, Some(&translation.into)))
@@ -129,25 +130,25 @@ impl TranslationsArea {
         lines = match &translation.state {
             // The head asks for it.
             TranslationState::WhichLanguage => lines,
-            TranslationState::Same => lines.push(small(SAME.to_owned())),
+            TranslationState::Same => lines.push(small(tr(SAME).to_owned())),
             TranslationState::NeedsModel { bytes } => {
                 let ask = TranslationAsk {
                     fetch: true,
                     ..TranslationAsk::default()
                 };
-                let label = format!("Fetch {} MB", bytes.div_ceil(1_000_000));
+                let label = tr!("Fetch {size} MB", size = bytes.div_ceil(1_000_000));
                 let fetch = focusable_button(
                     text(label).size(look::size::SMALL),
                     send(TranslationMsg::Ask(event.clone(), ask)),
                 )
                 .padding([6, 12])
                 .style(look::primary);
-                lines.push(small(EXPLAINED.to_owned())).push(fetch.boxed())
+                lines.push(small(tr(EXPLAINED).to_owned())).push(fetch.boxed())
             }
             TranslationState::Fetching { percent } => {
-                lines.push(small(format!("Fetching the languages: {percent} %")))
+                lines.push(small(tr!("Fetching the languages: {percent} %", percent = percent)))
             }
-            TranslationState::Working => lines.push(small(TRANSLATING.to_owned())),
+            TranslationState::Working => lines.push(small(tr(TRANSLATING).to_owned())),
             TranslationState::Done(said) => lines.push(
                 text(said.to_string())
                     .size(look::size::BODY * scale)
@@ -156,7 +157,7 @@ impl TranslationsArea {
                     .boxed(),
             ),
             TranslationState::Failed { reason } => lines.push(
-                text(format!("It could not be translated: {reason}."))
+                text(tr!("It could not be translated: {reason}.", reason = reason))
                     .size(12)
                     .style(look::alarm_text)
                     .boxed(),
@@ -172,7 +173,7 @@ impl TranslationsArea {
             Side::Into => &self.vm.into,
         };
         let known = all.iter().find(|language| Some(&*language.code) == code);
-        let label = known.map_or(PICK_LANGUAGE, |language| &*language.name);
+        let label = known.map_or_else(|| tr(PICK_LANGUAGE), |language| &*language.name);
         let button = focusable_button(
             text(format!("{label} ▾")).size(12),
             send(TranslationMsg::Languages(event.clone(), side)),

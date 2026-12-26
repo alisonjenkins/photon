@@ -1,5 +1,6 @@
 //! [`DesktopNotifier`]: notices through the desktop's notification service (`notify-rust`).
 
+use photon_text::tr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -155,9 +156,9 @@ fn show_and_wait(notice: &Notice, on_click: &OnClick, replies: &Replies) {
     {
         let waits = WAITING.fetch_add(1, Ordering::AcqRel) < MAX_WAITING;
         if waits {
-            notification.action(OPEN, "Open");
+            notification.action(OPEN, tr!("Open"));
             if notice.can_mark_read {
-                notification.action(MARK_READ, "Mark as read");
+                notification.action(MARK_READ, tr!("Mark as read"));
             }
         }
         #[cfg(target_os = "linux")]
@@ -166,7 +167,7 @@ fn show_and_wait(notice: &Notice, on_click: &OnClick, replies: &Replies) {
             .flatten();
         #[cfg(target_os = "linux")]
         if service.is_some() {
-            notification.action(replies::REPLY, "Reply");
+            notification.action(replies::REPLY, tr!("Reply"));
         }
         #[cfg(not(target_os = "linux"))]
         let _ = replies;

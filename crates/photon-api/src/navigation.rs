@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use photon_text::tr;
+
 use crate::RoomId;
 use crate::UserId;
 use crate::observable::Observable;
@@ -62,10 +64,10 @@ impl RoomSort {
 
     /// What a picker calls it.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Newest => "Newest",
-            Self::Name => "A to Z",
+            Self::Newest => tr!("Newest"),
+            Self::Name => tr!("A to Z"),
         }
     }
 }
@@ -128,14 +130,14 @@ impl RoomFilter {
 
     /// What a picker calls it.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::All => "All rooms",
-            Self::Unread => "Unread",
-            Self::People => "People",
-            Self::Favourites => "Favourites",
-            Self::Mentions => "Mentions",
-            Self::Archived => "Archived",
+            Self::All => tr!("All rooms"),
+            Self::Unread => tr!("Unread"),
+            Self::People => tr!("People"),
+            Self::Favourites => tr!("Favourites"),
+            Self::Mentions => tr!("Mentions"),
+            Self::Archived => tr!("Archived"),
         }
     }
 }

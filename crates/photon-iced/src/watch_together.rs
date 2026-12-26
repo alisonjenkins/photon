@@ -19,6 +19,7 @@ use photon_api::EventId;
 use photon_api::timeline::Attachment;
 use photon_api::watch_together::SharedFile;
 use photon_api::watch_together::TogetherVm;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -70,13 +71,13 @@ pub fn over<'a>(
 fn line<'a>(shown: &TogetherVm) -> Element<'a, Message> {
     let name: Arc<str> = match &shown.file {
         SharedFile::Ready(Attachment::Video { name, .. }) => Arc::clone(name),
-        _ => Arc::from("a video"),
+        _ => Arc::from(tr!("a video")),
     };
     let host = fallback_name(&shown.host);
     let says = match (&shown.file, shown.hosting) {
-        (SharedFile::Unreadable, _) => format!("{host} shows a video that can't be read here."),
-        (_, true) => format!("You show {name}"),
-        (_, false) => format!("{host} shows {name}"),
+        (SharedFile::Unreadable, _) => tr!("{host} shows a video that can't be read here.", host = host),
+        (_, true) => tr!("You show {name}", name = name),
+        (_, false) => tr!("{host} shows {name}", host = host, name = name),
     };
     let button = |label: &'static str, on, style: fn(&iced::Theme, Status) -> Style| {
         focusable_button(
@@ -88,10 +89,10 @@ fn line<'a>(shown: &TogetherVm) -> Element<'a, Message> {
         .boxed()
     };
     let press = match (shown.joined, shown.hosting, &shown.file) {
-        (true, true, _) => Some(button("Stop for everyone", false, look::secondary)),
-        (true, false, _) => Some(button("Stop watching", false, look::secondary)),
+        (true, true, _) => Some(button(tr!("Stop for everyone"), false, look::secondary)),
+        (true, false, _) => Some(button(tr!("Stop watching"), false, look::secondary)),
         (false, _, SharedFile::Unreadable) => None,
-        (false, ..) => Some(button("Watch", true, look::primary)),
+        (false, ..) => Some(button(tr!("Watch"), true, look::primary)),
     };
     row![text(says).size(look::size::BODY).boxed()]
         .extend(press)

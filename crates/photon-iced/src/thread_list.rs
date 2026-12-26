@@ -9,6 +9,7 @@ use iced::widget::row;
 use iced::widget::text;
 use photon_api::thread_list::ThreadListVm;
 use photon_api::thread_list::ThreadRow;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -70,15 +71,15 @@ impl ThreadListArea {
             .spacing(6)
             .extend(list.threads.iter().map(thread));
         if list.loading {
-            lines = lines.push(quiet("Loading threads…"));
+            lines = lines.push(quiet(tr!("Loading threads…")));
         } else if list.failed {
             lines = lines
-                .push(quiet("The threads could not be loaded."))
-                .push(more(RETRY_THREADS));
+                .push(quiet(tr!("The threads could not be loaded.")))
+                .push(more(tr(RETRY_THREADS)));
         } else if list.more {
-            lines = lines.push(more(MORE_THREADS));
+            lines = lines.push(more(tr(MORE_THREADS)));
         } else if list.threads.is_empty() {
-            lines = lines.push(quiet(NO_THREADS));
+            lines = lines.push(quiet(tr(NO_THREADS)));
         }
         let which = |label: &'static str, mine: bool| {
             focusable_button(
@@ -88,10 +89,10 @@ impl ThreadListArea {
             .padding([3, 8])
             .style(look::row(mine == list.mine))
         };
-        let head = row![which(EVERYONES, false), which(MINE, true)].spacing(4);
+        let head = row![which(tr(EVERYONES), false), which(tr(MINE), true)].spacing(4);
         Some(side::page_under(
-            "Threads".to_owned(),
-            CLOSE_THREADS,
+            tr!("Threads").to_owned(),
+            tr(CLOSE_THREADS),
             Message::ThreadList(ThreadListMsg::Close),
             Some(head.boxed()),
             lines.boxed(),
@@ -150,7 +151,7 @@ fn thread(thread: &ThreadRow) -> Element<'_, Message> {
     lines = lines.push(small(format!("{}, {}", thread.replies, thread.when)));
     if thread.unread {
         lines = lines.push(
-            text(NEW_REPLIES)
+            text(tr(NEW_REPLIES))
                 .size(look::size::SMALL)
                 .style(look::accent_text)
                 .boxed(),

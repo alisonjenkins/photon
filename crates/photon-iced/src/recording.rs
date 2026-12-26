@@ -11,6 +11,7 @@ use iced::widget::row;
 use iced::widget::text;
 use photon_api::recording::Recording;
 use photon_api::recording::RecordingVm;
+use photon_text::tr;
 
 use crate::call_bar::BarMenu;
 use crate::call_bar::CallBarMsg;
@@ -34,8 +35,8 @@ pub fn record<'a>(recording: &RecordingVm, open: bool) -> Option<Element<'a, Mes
     }
     let stop = CallBarMsg::Record(false);
     Some(match recording.recording {
-        Recording::On => control(Icon::Record, "Stop recording", stop, Style::Off),
-        Recording::Starting => control(Icon::Record, "Starting\u{2026}", stop, Style::Quiet),
+        Recording::On => control(Icon::Record, tr!("Stop recording"), stop, Style::Off),
+        Recording::Starting => control(Icon::Record, tr!("Starting\u{2026}"), stop, Style::Quiet),
         Recording::Off | Recording::Saved { .. } | Recording::Failed(_) => {
             let toggle = if open {
                 // The click also counts as outside the card, so both close it.
@@ -44,7 +45,7 @@ pub fn record<'a>(recording: &RecordingVm, open: bool) -> Option<Element<'a, Mes
                 CallBarMsg::Menu(BarMenu::Recording)
             };
             popover(
-                control(Icon::Record, "Record", toggle, Style::Quiet),
+                control(Icon::Record, tr!("Record"), toggle, Style::Quiet),
                 open.then(card),
             )
             .position(iced::widget::popover::Position::Top)
@@ -57,12 +58,12 @@ pub fn record<'a>(recording: &RecordingVm, open: bool) -> Option<Element<'a, Mes
 
 fn card<'a>() -> Element<'a, Message> {
     let start = focusable_button(
-        text("Start recording").size(look::size::BODY),
+        text(tr!("Start recording")).size(look::size::BODY),
         Message::CallBar(CallBarMsg::Record(true)),
     )
     .padding([6, 12])
     .style(look::primary);
-    container(column![text(EXPLAINED).size(look::size::SMALL), start].spacing(8))
+    container(column![text(tr(EXPLAINED)).size(look::size::SMALL), start].spacing(8))
         .width(260)
         .padding(12)
         .style(look::raised)
@@ -78,7 +79,7 @@ pub fn outcome<'a>(recording: &RecordingVm) -> Option<Element<'a, Message>> {
         words
     };
     let away = focusable_button(
-        text("OK").size(look::size::SMALL),
+        text(tr!("OK")).size(look::size::SMALL),
         Message::CallBar(CallBarMsg::ForgetRecording),
     )
     .padding([2, 8])

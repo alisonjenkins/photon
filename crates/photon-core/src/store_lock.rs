@@ -15,16 +15,20 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
 use std::path::PathBuf;
 
+use photon_text::tr;
+
 /// Why the store could not be locked for this process.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreLockError {
     #[error(
-        "Another Photon is already running with this account's data (locked at {}). Close it \
-         and start Photon again.",
-        path.display()
+        "{}",
+        tr!(
+            "Another Photon is already running with this account's data (locked at {path}). Close it and start Photon again.",
+            path = path.display()
+        )
     )]
     AlreadyRunning { path: PathBuf },
-    #[error("Photon could not lock its data at {}", path.display())]
+    #[error("{}", tr!("Photon could not lock its data at {path}", path = path.display()))]
     Lock {
         path: PathBuf,
         #[source]

@@ -23,6 +23,7 @@ use photon_api::session::SignedIn;
 use photon_api::timeline::NotificationKind;
 use photon_api::timeline::NotificationVm;
 use photon_client::SeenPresence;
+use photon_text::tr;
 use std::sync::Arc;
 use tracing::Instrument;
 
@@ -189,7 +190,7 @@ impl<P: ProfilesPort + Clone + Send + 'static> ProfilesApi for Core<P> {
                     events.notify(NotificationVm {
                         room: wait.room,
                         title: wait.name,
-                        body: CAME_ONLINE.to_owned(),
+                        body: tr(CAME_ONLINE).to_owned(),
                         kind: NotificationKind::Online,
                     });
                 }

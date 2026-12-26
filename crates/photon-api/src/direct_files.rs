@@ -1,6 +1,7 @@
 //! Handing a file straight to somebody, from one computer to the other (spec 021 B78). No
 //! server keeps it, so it may be of any size, but both people have to be there.
 
+use photon_text::tr;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -55,15 +56,15 @@ pub enum DirectFileFailed {
 impl fmt::Display for DirectFileFailed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::NoDevice => "Photon knows no device of theirs that it can send this to.",
-            Self::Refused => "They cancelled it.",
-            Self::Away => "They don't answer. They may have closed Photon.",
+            Self::NoDevice => tr!("Photon knows no device of theirs that it can send this to."),
+            Self::Refused => tr!("They cancelled it."),
+            Self::Away => tr!("They don't answer. They may have closed Photon."),
             Self::NoConnection => {
-                "The two computers couldn't connect to each other. A router or firewall may be in the way."
+                tr!("The two computers couldn't connect to each other. A router or firewall may be in the way.")
             }
-            Self::NotRead => "The file couldn't be read.",
-            Self::DetailsNotRemoved => crate::timeline::DETAILS_NOT_REMOVED,
-            Self::NotWritten => "The file couldn't be saved. The disk may be full.",
+            Self::NotRead => tr!("The file couldn't be read."),
+            Self::DetailsNotRemoved => tr(crate::timeline::DETAILS_NOT_REMOVED),
+            Self::NotWritten => tr!("The file couldn't be saved. The disk may be full."),
         })
     }
 }
@@ -116,21 +117,25 @@ impl DirectFileVm {
         let file = &self.file;
         match (&self.state, &self.from) {
             (DirectFileState::Offered, from) => {
-                let who = from.as_deref().unwrap_or("Somebody");
-                format!("{who} wants to send you {file} ({size})")
+                let who = from.as_deref().unwrap_or_else(|| tr!("Somebody"));
+                tr!("{who} wants to send you {file} ({size})", who = who, file = file, size = size)
             }
             (DirectFileState::Waiting, _) => {
-                format!("Waiting for them to accept {file} ({size})")
+                tr!("Waiting for them to accept {file} ({size})", file = file, size = size)
             }
-            (DirectFileState::Connecting, _) => format!("Connecting for {file} ({size})…"),
+            (DirectFileState::Connecting, _) => tr!("Connecting for {file} ({size})…", file = file, size = size),
             (DirectFileState::Moving(there), from) => {
-                let doing = if from.is_some() { "Receiving" } else { "Sending" };
-                format!("{doing} {file}: {} of {size}", format_size(*there))
+                let there = format_size(*there);
+                if from.is_some() {
+                    tr!("Receiving {file}: {there} of {size}", file = file, there = there, size = size)
+                } else {
+                    tr!("Sending {file}: {there} of {size}", file = file, there = there, size = size)
+                }
             }
             (DirectFileState::Done(Some(saved)), _) => saved.saved_line(),
-            (DirectFileState::Done(None), _) => format!("{file} arrived."),
-            (DirectFileState::Failed(why), Some(_)) => format!("{file} did not arrive. {why}"),
-            (DirectFileState::Failed(why), None) => format!("{file} was not sent. {why}"),
+            (DirectFileState::Done(None), _) => tr!("{file} arrived.", file = file),
+            (DirectFileState::Failed(why), Some(_)) => tr!("{file} did not arrive. {why}", file = file, why = why),
+            (DirectFileState::Failed(why), None) => tr!("{file} was not sent. {why}", file = file, why = why),
         }
     }
 

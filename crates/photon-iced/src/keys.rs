@@ -16,6 +16,7 @@ use iced::widget::text_input;
 use photon_api::RoomId;
 use photon_api::encryption::RecoveryKey;
 use photon_api::keys::KeysVm;
+use photon_text::tr;
 
 use crate::attach::Found;
 use crate::focusable_button::focusable_button;
@@ -206,15 +207,15 @@ impl KeysArea {
             Form::Closed => {}
             Form::Change => {
                 part = part
-                    .push(text(CHANGE_LINE).boxed())
-                    .push(self.field("Passphrase (optional)", KeysMsg::Change));
+                    .push(text(tr(CHANGE_LINE)).boxed())
+                    .push(self.field(tr!("Passphrase (optional)"), KeysMsg::Change));
             }
             Form::Export => {
                 part = part
                     .push(self.whose())
-                    .push(self.field("Passphrase for the file", KeysMsg::Export))
+                    .push(self.field(tr!("Passphrase for the file"), KeysMsg::Export))
                     .push(
-                        text_input("The passphrase again", self.again.expose())
+                        text_input(tr!("The passphrase again"), self.again.expose())
                             .secure(true)
                             .on_input(|typed| keys(KeysMsg::Again(secret(typed))))
                             .on_submit(keys(KeysMsg::Export))
@@ -224,9 +225,9 @@ impl KeysArea {
             Form::Import => {
                 let name = self.file.file_name().unwrap_or_default();
                 part = part
-                    .push(text(IMPORT_LINE).boxed())
-                    .push(text(format!("File: {}", name.to_string_lossy())).boxed())
-                    .push(self.field("The passphrase of the file", KeysMsg::Import));
+                    .push(text(tr(IMPORT_LINE)).boxed())
+                    .push(text(tr!("File: {name}", name = name.to_string_lossy())).boxed())
+                    .push(self.field(tr!("The passphrase of the file"), KeysMsg::Import));
             }
         }
         if let Some(busy) = self.vm.busy {
@@ -237,17 +238,17 @@ impl KeysArea {
         }
         let buttons: &[(&str, KeysMsg)] = match self.form {
             Form::Closed if can_change => &[
-                (ASK_CHANGE, KeysMsg::AskChange),
-                (ASK_EXPORT, KeysMsg::AskExport),
-                (ASK_IMPORT, KeysMsg::AskImport),
+                (tr(ASK_CHANGE), KeysMsg::AskChange),
+                (tr(ASK_EXPORT), KeysMsg::AskExport),
+                (tr(ASK_IMPORT), KeysMsg::AskImport),
             ],
             Form::Closed => &[
-                (ASK_EXPORT, KeysMsg::AskExport),
-                (ASK_IMPORT, KeysMsg::AskImport),
+                (tr(ASK_EXPORT), KeysMsg::AskExport),
+                (tr(ASK_IMPORT), KeysMsg::AskImport),
             ],
-            Form::Change => &[(CANCEL, KeysMsg::Cancel), (CHANGE, KeysMsg::Change)],
-            Form::Export => &[(CANCEL, KeysMsg::Cancel), (EXPORT, KeysMsg::Export)],
-            Form::Import => &[(CANCEL, KeysMsg::Cancel), (IMPORT, KeysMsg::Import)],
+            Form::Change => &[(tr(CANCEL), KeysMsg::Cancel), (tr(CHANGE), KeysMsg::Change)],
+            Form::Export => &[(tr(CANCEL), KeysMsg::Cancel), (tr(EXPORT), KeysMsg::Export)],
+            Form::Import => &[(tr(CANCEL), KeysMsg::Cancel), (tr(IMPORT), KeysMsg::Import)],
         };
         let row = buttons
             .iter()
@@ -260,15 +261,15 @@ impl KeysArea {
     /// Whose keys the export form saves, and the button that changes that.
     fn whose(&self) -> Element<'_, Message> {
         let line = match &self.room {
-            Some((_, name)) if self.only_room => format!("Saves the keys to the encrypted messages in “{name}” in a file that Element and other Matrix apps can import. Anyone with the file and its passphrase can read those messages."),
-            _ => EXPORT_LINE.to_owned(),
+            Some((_, name)) if self.only_room => tr!("Saves the keys to the encrypted messages in “{name}” in a file that Element and other Matrix apps can import. Anyone with the file and its passphrase can read those messages.", name = name),
+            _ => tr(EXPORT_LINE).to_owned(),
         };
         let part = Column::new().spacing(6).push(text(line).boxed());
         let Some((_, name)) = &self.room else {
             return part.boxed();
         };
         let label = if self.only_room {
-            ALL_ROOMS.to_owned()
+            tr(ALL_ROOMS).to_owned()
         } else {
             only_label(name)
         };
@@ -290,7 +291,7 @@ impl KeysArea {
 /// The button that exports the keys of the room called `name` alone.
 #[must_use]
 pub fn only_label(name: &str) -> String {
-    format!("Only the keys of “{name}”")
+    tr!("Only the keys of “{name}”", name = name)
 }
 
 /// Others chose the name, and a long one would push the buttons out of sight.

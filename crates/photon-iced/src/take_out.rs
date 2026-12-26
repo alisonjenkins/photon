@@ -4,6 +4,7 @@ use iced::Element;
 use iced::Widget as _;
 use iced::widget::text;
 use photon_api::UserId;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -34,10 +35,10 @@ impl TakingOut {
 /// The button for `user`, or what became of it.
 pub(crate) fn button<'a>(user: &UserId, taking: TakingOut) -> Element<'a, StageMsg> {
     let label = match taking {
-        TakingOut::Offered => "Take out of the call",
-        TakingOut::Sure => "Press again to take them out",
+        TakingOut::Offered => tr!("Take out of the call"),
+        TakingOut::Sure => tr!("Press again to take them out"),
         TakingOut::Asked => {
-            return text("Asked. They leave if they use Photon and you may remove them.")
+            return text(tr!("Asked. They leave if they use Photon and you may remove them."))
                 .size(look::size::SMALL)
                 .style(look::quiet_text)
                 .boxed();

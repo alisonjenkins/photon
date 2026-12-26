@@ -7,6 +7,8 @@ use iced::widget::row;
 use iced::widget::text;
 use photon_api::UserId;
 use photon_api::call_lock::CallLockVm;
+use photon_text::tr;
+use photon_text::trn;
 
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -36,10 +38,10 @@ const LISTED: usize = 4;
 /// is locked.
 pub fn control(lock: &CallLockVm, may: bool) -> Option<Element<'static, Message>> {
     if !may || lock.held_out {
-        let locked = text(LOCKED).size(look::size::SMALL).style(look::quiet_text);
+        let locked = text(tr(LOCKED)).size(look::size::SMALL).style(look::quiet_text);
         return (lock.locked && !lock.held_out).then(|| locked.boxed());
     }
-    let label = if lock.locked { UNLOCK } else { LOCK };
+    let label = if lock.locked { tr(UNLOCK) } else { tr(LOCK) };
     Some(press(label, CallLockMsg::Lock(!lock.locked)).style(look::ghost).boxed())
 }
 
@@ -47,17 +49,17 @@ pub fn control(lock: &CallLockVm, may: bool) -> Option<Element<'static, Message>
 pub fn lines(lock: &CallLockVm, may: bool) -> Vec<Element<'static, Message>> {
     let mut lines = Vec::new();
     if lock.refused {
-        let refused = text(REFUSED).size(look::size::SMALL);
+        let refused = text(tr(REFUSED)).size(look::size::SMALL);
         lines.push(refused.style(look::alarm_text).boxed());
     }
     if lock.held_out {
-        lines.push(text(HELD_OUT).size(look::size::BODY).boxed());
+        lines.push(text(tr(HELD_OUT)).size(look::size::BODY).boxed());
         return lines;
     }
     for user in lock.waiting.iter().take(LISTED) {
-        let words = format!("{} is waiting to be let in.", fallback_name(user));
+        let words = tr!("{name} is waiting to be let in.", name = fallback_name(user));
         let let_in = may.then(|| {
-            press(LET_IN, CallLockMsg::LetIn(user.clone()))
+            press(tr(LET_IN), CallLockMsg::LetIn(user.clone()))
                 .style(look::primary)
                 .boxed()
         });
@@ -66,7 +68,7 @@ pub fn lines(lock: &CallLockVm, may: bool) -> Vec<Element<'static, Message>> {
     }
     let more = lock.waiting.len().saturating_sub(LISTED);
     if more > 0 {
-        let words = format!("{more} more are waiting.");
+        let words = trn!(more, "One more is waiting.", "{n} more are waiting.");
         lines.push(text(words).size(look::size::SMALL).style(look::quiet_text).boxed());
     }
     lines

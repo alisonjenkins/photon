@@ -44,6 +44,7 @@ use photon_api::screen_control::PointerButton;
 use photon_api::screen_control::ScreenAct;
 use photon_api::screen_control::ScreenControlVm;
 use photon_api::share_zoom::ShareZoom;
+use photon_text::tr;
 
 use crate::call_bar::CallBarMsg;
 use crate::call_bar::MENU_GAP;
@@ -70,10 +71,10 @@ pub const HINT: &str = "Click to take control. Click outside to stop.";
 #[must_use]
 pub fn button<'a>(target: &FrameTarget, of: &ControlOf) -> Element<'a, StageMsg> {
     let words = match of {
-        ControlOf::Asked(on) if on == target => TAKE_BACK,
-        ControlOf::Refused(on) if on == target => REFUSED,
-        ControlOf::Theirs(on) if on == target => STOP,
-        _ => ASK,
+        ControlOf::Asked(on) if on == target => tr(TAKE_BACK),
+        ControlOf::Refused(on) if on == target => tr(REFUSED),
+        ControlOf::Theirs(on) if on == target => tr(STOP),
+        _ => tr(ASK),
     };
     focusable_button(text(words), StageMsg::Control(target.clone())).boxed()
 }
@@ -112,20 +113,20 @@ fn whole_id<'a>(user: &UserId) -> Element<'a, Message> {
 }
 
 fn controlled<'a>(user: &UserId) -> Element<'a, Message> {
-    let words = format!("{} uses your mouse and keyboard.", fallback_name(user));
+    let words = tr!("{name} uses your mouse and keyboard.", name = fallback_name(user));
     let stop =
-        press("Stop them", Message::CallBar(CallBarMsg::TakeBackControl)).style(look::primary);
+        press(tr!("Stop them"), Message::CallBar(CallBarMsg::TakeBackControl)).style(look::primary);
     column![text(words).size(look::size::BODY), whole_id(user), stop]
         .spacing(8)
         .boxed()
 }
 
 fn asked<'a>(user: &UserId) -> Element<'a, Message> {
-    let words = format!("{} asks to control your screen.", fallback_name(user));
-    let what = "They could do anything on this computer that you can, until you stop them.";
+    let words = tr!("{name} asks to control your screen.", name = fallback_name(user));
+    let what = tr!("They could do anything on this computer that you can, until you stop them.");
     let answer = |allow| Message::Stage(StageMsg::LetControl(user.clone(), allow));
     let buttons = row![
-        press("Not now", answer(false)).style(look::ghost),
+        press(tr!("Not now"), answer(false)).style(look::ghost),
         press("Allow", answer(true)).style(look::primary),
     ]
     .spacing(8);
@@ -367,7 +368,7 @@ fn hint(renderer: &mut Renderer, shown: Rectangle) {
         },
     );
     let words = iced::advanced::Text {
-        content: HINT.to_owned(),
+        content: tr(HINT).to_owned(),
         bounds: band.size(),
         size: look::size::SMALL.into(),
         line_height: iced::advanced::text::LineHeight::default(),

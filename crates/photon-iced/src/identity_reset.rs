@@ -16,6 +16,7 @@ use photon_api::identity_reset::IdentityResetVm;
 use photon_api::identity_reset::ResetAnswer;
 use photon_api::identity_reset::ResetAsk;
 use photon_api::session::Password;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::shell::Handoff;
@@ -111,17 +112,17 @@ impl IdentityResetArea {
     #[must_use]
     pub fn card(&self) -> Option<Element<'_, Message>> {
         let card = self.card.as_ref()?;
-        let mut lines = column![text("Reset your identity?").size(18)].spacing(12);
+        let mut lines = column![text(tr!("Reset your identity?")).size(18)].spacing(12);
         match card.ask {
             ResetAsk::Sure => {
-                lines = lines.push(text(ONLY_IF).boxed());
+                lines = lines.push(text(tr(ONLY_IF)).boxed());
                 for loss in LOSSES {
-                    lines = lines.push(text(format!("• {loss}")).boxed());
+                    lines = lines.push(text(format!("• {}", tr(loss))).boxed());
                 }
             }
             ResetAsk::Password => {
                 let typed = self.password.as_ref().map_or("", Password::expose);
-                let field = text_input("Password", typed)
+                let field = text_input(tr!("Password"), typed)
                     .id(PASSWORD_FIELD)
                     .secure(true)
                     .on_input(|typed| {
@@ -130,13 +131,13 @@ impl IdentityResetArea {
                         ))))
                     })
                     .on_submit(reset(IdentityResetMsg::Confirm));
-                lines = lines.push(text(PASSWORD).boxed()).push(field.boxed());
+                lines = lines.push(text(tr(PASSWORD)).boxed()).push(field.boxed());
             }
             ResetAsk::Approve => {
                 let words = if self.page_failed {
-                    PAGE_FAILED
+                    tr(PAGE_FAILED)
                 } else {
-                    APPROVE
+                    tr(APPROVE)
                 };
                 lines = lines.push(text(words).boxed());
             }
@@ -146,21 +147,21 @@ impl IdentityResetArea {
             lines = lines.push(text(notice.to_string()).boxed());
         }
         if card.busy && card.ask != ResetAsk::Approve {
-            lines = lines.push(text(WORKING).boxed());
+            lines = lines.push(text(tr(WORKING)).boxed());
         }
         let mut buttons = row![].spacing(8);
         if card.can_cancel() {
             let label = if card.ask == ResetAsk::Nothing {
-                CLOSE
+                tr(CLOSE)
             } else {
-                CANCEL
+                tr(CANCEL)
             };
             buttons = buttons
                 .push(focusable_button(text(label), reset(IdentityResetMsg::Cancel)).boxed());
         }
         let yes = match card.ask {
-            ResetAsk::Sure => Some(RESET),
-            ResetAsk::Password => Some(CONTINUE),
+            ResetAsk::Sure => Some(tr(RESET)),
+            ResetAsk::Password => Some(tr(CONTINUE)),
             ResetAsk::Approve | ResetAsk::Nothing => None,
         };
         if let Some(yes) = yes.filter(|_| !card.busy) {

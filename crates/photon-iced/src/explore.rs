@@ -22,6 +22,7 @@ use photon_api::explore::ExploreVm;
 use photon_api::explore::ListedRoom;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
+use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
 use crate::join::JoinMsg;
@@ -105,11 +106,11 @@ impl ExploreArea {
     /// The search over the public rooms; a space's rooms are few enough to read through.
     fn search_row(&self) -> Element<'_, Message> {
         row![
-            text_input("Search by name or topic", &self.query)
+            text_input(tr!("Search by name or topic"), &self.query)
                 .id(SEARCH_FIELD)
                 .on_input(|value| send(ExploreMsg::Query(value)))
                 .on_submit(send(ExploreMsg::Search)),
-            focusable_button(text("Search"), send(ExploreMsg::Search)),
+            focusable_button(text(tr!("Search")), send(ExploreMsg::Search)),
         ]
         .spacing(8)
         .align_y(Center)
@@ -129,16 +130,16 @@ impl ExploreArea {
         }
         if !list.loading && (list.more || list.failed) {
             let label = if list.failed {
-                "Try again"
+                tr!("Try again")
             } else {
-                "More rooms"
+                tr!("More rooms")
             };
             rooms = rooms.push(focusable_button(text(label), send(ExploreMsg::More)).boxed());
         }
         let heading = list
             .space
             .as_ref()
-            .map_or_else(|| "Public rooms".to_owned(), |space| format!("Rooms in {space}"));
+            .map_or_else(|| tr!("Public rooms").to_owned(), |space| tr!("Rooms in {space}", space = space));
         let card = column![text(heading).size(20)]
             .extend(list.space.is_none().then(|| self.search_row()))
             .push(scrollable(rooms).height(Fit.max(LIST_HEIGHT)).boxed())
@@ -157,13 +158,13 @@ impl ExploreArea {
 
 /// Close, and joining every room of a space beside it when there is more than one.
 fn foot<'a>(list: &ExploreVm) -> Element<'a, Message> {
-    let close = focusable_button(text("Close"), send(ExploreMsg::Close));
+    let close = focusable_button(text(tr!("Close")), send(ExploreMsg::Close));
     let rooms = list.joinable();
     if rooms < 2 {
         return close.boxed();
     }
     let join = focusable_button(
-        text(format!("Join these {rooms} rooms")),
+        text(tr!("Join these {rooms} rooms", rooms = rooms)),
         send(ExploreMsg::JoinAll),
     )
     .style(look::secondary);
@@ -191,10 +192,10 @@ fn room_row<'a>(room: &'a ListedRoom, pictures: &Pictures) -> Element<'a, Messag
         about = about.push(quiet(first_line(topic)));
     }
     let (label, message) = if room.joined {
-        ("Open", Message::OpenRoom(room.room.clone()))
+        (tr!("Open"), Message::OpenRoom(room.room.clone()))
     } else {
         (
-            "View",
+            tr!("View"),
             Message::Join(JoinMsg::Link(Arc::clone(&room.address))),
         )
     };
