@@ -3774,7 +3774,7 @@ msgid_plural "Sign out {n} sessions? They have to sign in again to use this acco
 msgstr[0] "Eine Sitzung abmelden? Sie muss sich neu anmelden, um dieses Konto zu benutzen."
 msgstr[1] "{n} Sitzungen abmelden? Sie müssen sich neu anmelden, um dieses Konto zu benutzen."
 
-msgid "Sign out the chosen one…"
+msgid "Sign out 1 chosen…"
 msgid_plural "Sign out {n} chosen…"
 msgstr[0] "Die ausgewählte abmelden…"
 msgstr[1] "{n} ausgewählte abmelden…"
@@ -4003,9 +4003,6 @@ msgstr "{name} zeigen"
 
 msgid "{place} of {all}"
 msgstr "{place} von {all}"
-
-msgid "Copied to the clipboard."
-msgstr "In die Zwischenablage kopiert."
 
 msgid "the picture isn't available."
 msgstr "das Bild ist nicht verfügbar."
@@ -7476,9 +7473,6 @@ msgstr "Ein anderes Photon läuft schon mit den Daten dieses Kontos (gesperrt un
 
 msgid "Photon could not lock its data at {path}"
 msgstr "Photon konnte seine Daten unter {path} nicht sperren"
-
-msgid "Photon draws everything on the graphics card, and this device offers none it can use."
-msgstr "Photon zeichnet alles auf der Grafikkarte, und dieses Gerät bietet keine, die es benutzen kann."
 
 msgid "The message is deleted, but not everything it said before."
 msgstr "Die Nachricht ist gelöscht, aber nicht alles, was vorher darin stand."

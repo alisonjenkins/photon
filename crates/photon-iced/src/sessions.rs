@@ -330,7 +330,7 @@ impl SessionsArea {
             .align_y(Center);
         if !self.chosen.is_empty() && !list.busy {
             let ask = SessionsMsg::AskEnd(self.chosen.iter().cloned().collect());
-            let label = trn!(self.chosen.len(), "Sign out the chosen one…", "Sign out {n} chosen…");
+            let label = trn!(self.chosen.len(), "Sign out 1 chosen…", "Sign out {n} chosen…");
             line = line.push(
                 focusable_button(text(label).size(look::size::SMALL), send(ask))
                     .padding([4, 10])
