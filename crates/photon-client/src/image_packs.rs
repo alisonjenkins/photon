@@ -27,7 +27,7 @@ use serde_json::value::RawValue;
 use crate::SignedIn;
 
 /// A pack's state event, by its name in the spec and by the one clients used before.
-const PACK: &str = "m.room.image_pack";
+pub const PACK: &str = "m.room.image_pack";
 const OLD_PACK: &str = "im.ponies.room_emotes";
 /// The packs the account uses in every room, likewise.
 const USED: &str = "m.image_pack.rooms";
@@ -49,6 +49,8 @@ pub struct RawPack {
     pub id: PackId,
     /// Its event's content, as JSON.
     pub content: String,
+    /// It is kept under the name clients used before the spec had one.
+    pub old: bool,
 }
 
 // What a pack holds stays out of logs.
@@ -149,11 +151,8 @@ fn packs_of(room: &RoomId, state: &[Raw<AnySyncStateEvent>]) -> Vec<RawPack> {
             .collect()
     };
     let named = read(PACK);
-    let packs = if named.is_empty() {
-        read(OLD_PACK)
-    } else {
-        named
-    };
+    let old = named.is_empty();
+    let packs = if old { read(OLD_PACK) } else { named };
     packs
         .into_iter()
         .map(|(key, content)| RawPack {
@@ -162,6 +161,7 @@ fn packs_of(room: &RoomId, state: &[Raw<AnySyncStateEvent>]) -> Vec<RawPack> {
                 key,
             },
             content,
+            old,
         })
         .collect()
 }

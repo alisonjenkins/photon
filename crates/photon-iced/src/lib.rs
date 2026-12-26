@@ -86,6 +86,7 @@ pub mod mute_ask;
 pub mod near_rows;
 pub mod new_sessions;
 pub mod own_picture;
+pub mod pack_editor;
 pub mod panels;
 pub mod past_calls;
 pub mod people;

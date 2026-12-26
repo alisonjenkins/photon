@@ -10,9 +10,11 @@ use std::collections::BTreeSet;
 use photon_client::OutgoingSticker;
 use photon_client::PackId;
 use photon_client::RawPack;
+use photon_client::RoomPacks;
 
 use super::*;
 use crate::client_port::ImagePacksPort;
+use crate::client_port::image_packs::CHANGE;
 use crate::client_port::image_packs::OPERATION;
 use crate::client_port::image_packs::STICKER;
 use crate::client_port::image_packs::USE;
@@ -75,6 +77,44 @@ impl ImagePacksPort for FakePort {
                 .used_packs()
                 .await
                 .map_err(|error| map_error(OPERATION, error))
+        })
+    }
+
+    fn room_packs(&self, room_id: String) -> BoxFuture<'static, Result<RoomPacks, ClientPortError>> {
+        self.log_request("room_packs");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .room_packs(&room_id)
+                .await
+                .map_err(|error| map_error(OPERATION, error))
+        })
+    }
+
+    fn set_pack(
+        &self,
+        id: PackId,
+        was: Option<String>,
+        content: Option<String>,
+    ) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        self.log_request("set_pack");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .set_pack(id, was, content)
+                .await
+                .map_err(|error| map_error(CHANGE, error))
+        })
+    }
+
+    fn upload_emoji(&self, bytes: Vec<u8>) -> BoxFuture<'static, Result<String, ClientPortError>> {
+        self.log_request("upload_emoji");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .upload_emoji(bytes)
+                .await
+                .map_err(|error| map_error(CHANGE, error))
         })
     }
 }

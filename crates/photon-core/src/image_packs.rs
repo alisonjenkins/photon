@@ -30,14 +30,14 @@ use serde_json::Value;
 use crate::emoticon;
 
 /// How many pictures of a pack are read, and how many packs of a room.
-const MOST_PICTURES: usize = 500;
+pub const MOST_PICTURES: usize = 500;
 const MOST_PACKS: usize = 50;
 
 /// How many rooms are asked for their packs at once.
 pub const MOST_ROOMS: usize = 50;
 
 /// The longest name one can be sent under, in bytes.
-const LONGEST_NAME: usize = 100;
+pub const LONGEST_NAME: usize = 100;
 
 /// The largest pack read, in bytes. A homeserver takes no event over 64 KiB.
 const MOST_BYTES: usize = 256 * 1024;
@@ -120,7 +120,7 @@ struct Content {
 #[derive(Default)]
 struct Images(BTreeMap<String, Image>);
 
-struct Image {
+pub struct Image {
     emoji: PickedEmoji,
     /// What it is for. `None` leaves that to the pack.
     uses: Option<Uses>,
@@ -154,7 +154,7 @@ impl<'de> Deserialize<'de> for Images {
     }
 }
 
-fn read_image(name: &str, image: &Value) -> Option<Image> {
+pub fn read_image(name: &str, image: &Value) -> Option<Image> {
     let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
     if name.is_empty() || name.len() > LONGEST_NAME || !name.bytes().all(plain) {
         return None;
@@ -174,7 +174,7 @@ fn read_image(name: &str, image: &Value) -> Option<Image> {
 }
 
 /// The `usage` of `of`. `None` when it says nothing.
-fn uses(of: &Value) -> Option<Uses> {
+pub fn uses(of: &Value) -> Option<Uses> {
     let usage = of.get("usage")?.as_array()?;
     let names = |name: &str| usage.iter().any(|usage| usage == name);
     (!usage.is_empty()).then(|| Uses {
@@ -360,6 +360,7 @@ mod tests {
                 key: key.to_owned(),
             },
             content: content.to_string(),
+            old: false,
         }
     }
 

@@ -17,6 +17,9 @@ use photon_api::emoji::EmojiApi;
 use photon_api::emoji::Suggested;
 use photon_api::image_packs::ImagePacksApi;
 use photon_api::image_packs::PackUse;
+use photon_api::pack_editor::PackEdit;
+use photon_api::pack_editor::PackEditorApi;
+use photon_api::pack_editor::PackFile;
 use photon_api::rooms::RoomKind;
 use photon_api::rooms::RoomPrivacy;
 use photon_api::timeline::Attachment;
@@ -160,4 +163,47 @@ async fn a_sticker_reaches_the_other() {
         })
         .await;
     assert_eq!(shown, "a cat mxc://example.org/cat");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn a_pack_made_in_photon_is_used_by_the_other_and_goes_again() {
+    let (ana, bo) = (Person::new("ana").await, Person::new("bo").await);
+    let room = ana.make("Chat", RoomPrivacy::Private, &[&bo]).await;
+    bo.accept(&room).await;
+    // One under the old name, which has to stay.
+    ana.puts(&place(&room, "im.ponies.room_emotes", "old"), &pack("old"));
+    ana.core.open_room_packs(&ana.session, &room).await;
+    ana.core.new_pack();
+    ana.core.change_pack(PackEdit::Name("Dots".to_owned()));
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(8, 8)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .expect("a png");
+    let file = PackFile {
+        name: "blob_dot.png".to_owned(),
+        bytes: bytes.into_inner(),
+    };
+    let added = ana.core.add_to_pack(&ana.session, vec![file]);
+    added.expect("a pack is open").await;
+    ana.core.save_pack(&ana.session).expect("it changed").await;
+    let vm = ana.core.room_packs().snapshot();
+    let vm = vm.as_ref().as_ref().expect("the packs are open");
+    assert_eq!(vm.failure, None);
+    let mut packs = bo.packs(&room).await;
+    packs.sort();
+    assert_eq!(packs, ["Dots", "old"]);
+
+    let dots = vm.packs.iter().find(|pack| &*pack.name == "Dots");
+    let key = &dots.expect("the new pack").key;
+    let gone = ana.core.delete_pack(&ana.session, key);
+    gone.expect("it can go").await;
+    let vm = ana.core.room_packs().snapshot();
+    let names = vm.as_ref().as_ref().map(|vm| vm.packs.len());
+    assert_eq!(names, Some(1));
+
+    bo.core.open_room_packs(&bo.session, &room).await;
+    let vm = bo.core.room_packs().snapshot();
+    let may = vm.as_ref().as_ref().map(|vm| vm.may_change);
+    assert_eq!(may, Some(false), "Bo has no power in the room");
 }

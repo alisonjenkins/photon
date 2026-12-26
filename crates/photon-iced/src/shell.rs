@@ -118,6 +118,7 @@ use crate::media::FilesMsg;
 use crate::mentions::MentionMsg;
 use crate::near_rows;
 use crate::panels;
+use crate::pack_editor::PackEditorMsg;
 use crate::panels::GAP;
 use crate::panels::PanelMsg;
 use crate::past_calls::PastCallsMsg;
@@ -226,6 +227,7 @@ mod members;
 mod message_keys;
 mod moderation;
 mod own_picture;
+mod pack_editor;
 mod past_calls;
 mod people;
 mod picture_edit;
@@ -480,6 +482,8 @@ pub enum Message {
     /// Something about one's own picture, on one's own profile card.
     OwnPicture(OwnPictureMsg),
     /// The window's size, the room list's handle, or the rooms drawer.
+    /// Something about a room's packs of emoji and stickers.
+    PackEditor(PackEditorMsg),
     /// Whether a pack is used in every room was kept, as this window asked where this draft is
     /// written, or was not.
     PackKept(At, DraftId, Result<(), PackNotKept>),
@@ -1073,6 +1077,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::OpenProfile(user) => self.open_profile(user),
             Message::OpenRoom(room) => self.pick_room(room),
             Message::OwnPicture(message) => self.own_picture(message),
+            Message::PackEditor(message) => self.pack_editor(message),
             Message::PackKept(at, draft, kept) => self.pack_kept(at, draft, kept),
             Message::Panels(message) => self.panels(message),
             Message::PastCalls(message) => self.past_calls(message),
@@ -1789,6 +1794,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.link_warning.close();
         } else if self.gui.report.is_open() {
             return self.report(ReportMsg::Close);
+        } else if self.gui.pack_editor.is_open() {
+            return self.escape_packs();
         } else if self.gui.polls.is_open() {
             self.gui.polls.close();
         } else if self.gui.remind.opened().is_some() {
