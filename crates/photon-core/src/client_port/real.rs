@@ -164,6 +164,8 @@ struct Live {
     removed: photon_client::RemovedWatch,
     /// The newest message each room notified about, from the first sync on.
     notified: photon_client::Notified,
+    /// Deletes this device's copies of messages their room no longer keeps.
+    expired: photon_client::ForgetExpired,
     /// An identity reset that waits for the user to prove who asks.
     identity_reset: Option<Arc<photon_client::identity_reset::PendingReset>>,
     /// Older messages are being read into the search index.
@@ -180,6 +182,12 @@ impl Live {
         let thread = self.kept_thread.as_ref().map(|open| &open.room_id);
         let room = self.kept_room.as_ref().map(|open| &open.room_id);
         thread.into_iter().chain(room).cloned().collect()
+    }
+
+    /// Whether a timeline of `room_id`, or of one of its threads, hears of what is new there.
+    fn follows(&self, room_id: &str) -> bool {
+        let mut threads = [&self.thread, &self.kept_thread].into_iter().flatten();
+        self.timelines_of(room_id).next().is_some() || threads.any(|open| open.room_id == room_id)
     }
 
     /// The timelines of `room_id`: the open one first, then the kept one.
@@ -339,6 +347,7 @@ async fn stop_live(live: Live) -> (SignedIn, SessionWatch, Place) {
         trust,
         removed,
         notified: _,
+        expired,
         identity_reset,
         #[cfg(not(target_arch = "wasm32"))]
         indexing,
@@ -346,6 +355,7 @@ async fn stop_live(live: Live) -> (SignedIn, SessionWatch, Place) {
             runtime: _,
     } = live;
     drop((
+        expired,
         identity_reset,
         sync_status,
         encryption,
@@ -550,7 +560,7 @@ impl Inner {
 
     /// Start syncing for `signed_in`, kept at `place`, and keep it as the live session.
     async fn go_live(
-        &self,
+        self: &Arc<Self>,
         signed_in: SignedIn,
         place: Place,
     ) -> Result<AccountInfo, ClientPortError> {
@@ -576,7 +586,7 @@ impl Inner {
 
     /// Start syncing for `signed_in`, whose tokens `watch` keeps.
     async fn sync(
-        &self,
+        self: &Arc<Self>,
         signed_in: SignedIn,
         watch: SessionWatch,
         place: Place,
@@ -613,6 +623,12 @@ impl Inner {
             photon_client::StatusWatch::start(&signed_in.client, &signed_in.session_id);
         let new_devices =
             photon_client::NewDevicesWatch::start(&signed_in.client, &signed_in.session_id);
+        let inner = Arc::downgrade(self);
+        let expired = photon_client::ForgetExpired::start(signed_in.clone(), move |room| {
+            let inner = inner.upgrade();
+            let live = inner.as_ref().map(|inner| inner.live());
+            live.is_some_and(|live| live.as_ref().is_some_and(|live| live.follows(room.as_str())))
+        });
         // An open still running for an earlier session must not install into this one.
         self.room_opens.cancel();
         self.thread_opens.cancel();
@@ -641,6 +657,7 @@ impl Inner {
             trust,
             removed,
             notified,
+            expired,
             #[cfg(not(target_arch = "wasm32"))]
             indexing: None,
             #[cfg(not(target_arch = "wasm32"))]

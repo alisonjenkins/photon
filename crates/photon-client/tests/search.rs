@@ -7,14 +7,19 @@ use std::path::Path;
 use std::time::Duration;
 use std::time::Instant;
 
+use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
+use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 use matrix_sdk::ruma::{EventId, MilliSecondsSinceUnixEpoch, RoomId, UInt, event_id, room_id, user_id};
 use matrix_sdk::search_index::SearchIndexStoreKind;
 use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomMessagesResponseTemplate};
 use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+use matrix_sdk_base::RoomInfoNotableUpdateReasons;
+use matrix_sdk_base::latest_event::LatestEventValue;
+use matrix_sdk_base::media::store::IgnoreMediaRetentionPolicy;
 use photon_client::{
     AccountSession, AuthKind, CorrelationId, Decryption, Holds, KeepBack, SearchQuery, SearchScope, SearchWords,
-    SessionMeta, SessionSecrets, SignedIn, clear_index, index_state, read_older, search_messages,
+    SessionMeta, SessionSecrets, SignedIn, clear_index, forget_expired, index_state, read_older, search_messages,
 };
 
 const BOB: &str = "@bob:example.org";
@@ -654,4 +659,152 @@ async fn nothing_older_is_read_for_three_months_or_into_an_open_room() {
     read_older(&account.signed_in, store, KeepBack::Quarter, |_| false).await;
     read_older(&account.signed_in, store, KeepBack::Year, |room| room == food()).await;
     assert_eq!(account.finds(&words("cheese"), 1).await, ["$0"]);
+}
+
+/// An account whose homeserver deletes messages of Food after a week. Food holds an old message
+/// that was changed, an old picture and a new message; General holds an old message.
+async fn with_expired_messages() -> Account {
+    let account = Account::new().await;
+    let answers = |path: &str, body: serde_json::Value| {
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path_regex(path))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(body))
+            .mount(account.server.server())
+    };
+    answers("/retention/configuration$", serde_json::json!({ "policies": {}, "limits": {} })).await;
+    let week = serde_json::json!({ "max_lifetime": 7 * DAY });
+    answers("/rooms/!food:example.org/state/m.room.retention/$", week).await;
+    let bob = factory(food()).sender(user_id!("@bob:example.org"));
+    let new = bob.text_msg("cheese today").event_id(event_id!("$new")).server_ts(days_ago(1));
+    // The homeserver no longer gives out the old ones.
+    account
+        .server
+        .mock_room_messages()
+        .ok(RoomMessagesResponseTemplate::default().events(vec![new]))
+        .mount()
+        .await;
+    let new = bob.text_msg("cheese today").event_id(event_id!("$new")).server_ts(days_ago(1));
+    let edit = RoomMessageEventContentWithoutRelation::text_plain("old cheese");
+    account
+        .receives(
+            JoinedRoomBuilder::new(food())
+                .add_timeline_event(
+                    bob.text_msg("old chese").event_id(event_id!("$old")).server_ts(days_ago(10)),
+                )
+                .add_timeline_event(
+                    bob.text_msg("* old cheese")
+                        .edit(event_id!("$old"), edit)
+                        .event_id(event_id!("$edit"))
+                        .server_ts(days_ago(9)),
+                )
+                .add_timeline_event(
+                    bob.image("cheese.png".to_owned(), PICTURE.into())
+                        .event_id(event_id!("$picture"))
+                        .server_ts(days_ago(8)),
+                )
+                .add_timeline_event(new),
+        )
+        .await;
+    let elsewhere = factory(general())
+        .text_msg("cheese elsewhere")
+        .event_id(event_id!("$else"))
+        .server_ts(days_ago(20));
+    account.receives(JoinedRoomBuilder::new(general()).add_timeline_event(elsewhere)).await;
+    let store = account.signed_in.client.media_store().lock().await.expect("a store");
+    store
+        .add_media_content(&picture(), b"pixels".to_vec(), IgnoreMediaRetentionPolicy::No)
+        .await
+        .expect("kept");
+    drop(store);
+    assert!(account.has_picture().await);
+    account.finds(&words("cheese"), 4).await;
+    account
+}
+
+const PICTURE: &str = "mxc://example.org/cheese";
+
+fn picture() -> MediaRequestParameters {
+    MediaRequestParameters {
+        source: MediaSource::Plain(PICTURE.into()),
+        format: MediaFormat::File,
+    }
+}
+
+impl Account {
+    /// The ids of the messages of `room` kept on this device.
+    async fn kept(&self, room: &RoomId) -> Vec<String> {
+        let events = self.signed_in.client.event_cache().expect("a cache");
+        let (cache, _running) = events.room(room).await.expect("the room");
+        let kept = cache.events().await.expect("its messages");
+        kept.iter().filter_map(|event| Some(event.event_id()?.to_string())).collect()
+    }
+
+    /// How many entries for `word` the index itself has in `room`.
+    async fn index_holds(&self, room: &RoomId, word: &str) -> usize {
+        let room = self.signed_in.client.get_room(room).expect("the room");
+        room.search(word, 10, None).await.expect("a search").total_count
+    }
+
+    async fn has_picture(&self) -> bool {
+        let store = self.signed_in.client.media_store().lock().await.expect("a store");
+        store.get_media_content(&picture()).await.expect("read").is_some()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn messages_older_than_their_room_keeps_them_leave_this_device() {
+    let account = with_expired_messages().await;
+    let open = forget_expired(&account.signed_in, None, |_| false).await;
+    assert!(open.is_empty(), "{open:?} were left out");
+    assert_eq!(account.kept(food()).await, ["$new"]);
+    assert!(!account.has_picture().await, "the old picture is still here");
+    assert_eq!(account.finds(&words("cheese"), 2).await, ["$new", "$else"]);
+    assert_eq!(account.index_holds(food(), "cheese").await, 1);
+    assert_eq!(account.kept(general()).await, ["$else"], "that room keeps its messages");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_room_is_named_and_left_until_it_is_closed() {
+    let account = with_expired_messages().await;
+    let open = forget_expired(&account.signed_in, None, |room| room == food()).await;
+    assert_eq!(open, [food().as_str()]);
+    assert_eq!(account.kept(food()).await.len(), 4);
+    assert!(forget_expired(&account.signed_in, Some(&open), |_| false).await.is_empty());
+    assert_eq!(account.kept(food()).await, ["$new"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_deleted_when_the_homeserver_does_not_say_it_deletes() {
+    let account = talked().await;
+    assert!(forget_expired(&account.signed_in, None, |_| false).await.is_empty());
+    assert_eq!(account.kept(food()).await.len(), 4);
+}
+
+/// The room's own record holds its newest message as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_newest_message_of_a_quiet_room_goes_too_but_not_its_time() {
+    let account = with_expired_messages().await;
+    let client = &account.signed_in.client;
+    let room = client.get_room(food()).expect("the room");
+    let sent = days_ago(30);
+    let old = factory(food())
+        .sender(user_id!("@bob:example.org"))
+        .text_msg("cheese of old")
+        .event_id(event_id!("$last"))
+        .server_ts(sent)
+        .into_event();
+    room.update_and_save_room_info(|mut info| {
+        info.set_latest_event(LatestEventValue::Remote(old));
+        (info, RoomInfoNotableUpdateReasons::empty())
+    })
+    .await
+    .expect("saved");
+    forget_expired(&account.signed_in, None, |_| false).await;
+    let left = room.latest_event();
+    assert_eq!(left.timestamp(), Some(sent));
+    assert!(!format!("{:?}", room.clone_info()).contains("cheese of old"));
+    let LatestEventValue::Remote(left) = left else {
+        panic!("another newest message");
+    };
+    assert!(!left.raw().json().get().contains("cheese"));
 }

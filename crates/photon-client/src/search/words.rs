@@ -15,7 +15,7 @@ const LONGEST_WORD: usize = 39;
 const LAST_LETTER: char = '\u{323AF}';
 
 /// `query` for the index, or `None` when nothing can match it.
-pub(super) fn index_query(query: &SearchQuery) -> Option<String> {
+pub fn index_query(query: &SearchQuery) -> Option<String> {
     let mut asked = String::new();
     for words in &query.words {
         push_words(&mut asked, words)?;
