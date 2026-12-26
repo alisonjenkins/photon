@@ -16,8 +16,10 @@ use photon_api::drafts::DraftsApi;
 use photon_api::emoji::EmojiApi;
 use photon_api::emoji::Suggested;
 use photon_api::image_packs::ImagePacksApi;
+use photon_api::image_packs::PackUse;
 use photon_api::rooms::RoomKind;
 use photon_api::rooms::RoomPrivacy;
+use photon_api::timeline::Attachment;
 use photon_api::timeline::TimelineApi;
 
 fn pack(name: &str) -> String {
@@ -113,4 +115,32 @@ async fn a_picked_emoji_reaches_the_other_as_its_picture() {
         })
         .await;
     assert_eq!(address, "mxc://example.org/cat");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn a_sticker_reaches_the_other() {
+    let (ana, bo) = (Person::new("ana").await, Person::new("bo").await);
+    let room = ana.make("Chat", RoomPrivacy::Private, &[&bo]).await;
+    bo.accept(&room).await;
+    ana.puts(&place(&room, "m.room.image_pack", ""), &pack("cat"));
+    ana.opens(&room).await;
+    bo.opens(&room).await;
+    let id = DraftId::Composer(room.clone());
+    let read = ana.core.read_packs(&ana.session, &id);
+    read.expect("it was not read yet").await;
+    let packs = ana.core.packs(&id, PackUse::Sticker, "").packs;
+    let sticker = packs.first().and_then(|pack| pack.pictures.first());
+    let sent = ana.core.send_sticker(&ana.session, &id, sticker.expect("a sticker"));
+    sent.await.expect("it is sent");
+    let shown = bo
+        .sees("the sticker", |me| {
+            let timeline = me.core.timeline().snapshot();
+            timeline.rows.iter().find_map(|row| match &row.attachment {
+                Some(Attachment::Sticker { name, key, .. }) => Some(format!("{name} {key}")),
+                _ => None,
+            })
+        })
+        .await;
+    assert_eq!(shown, "a cat mxc://example.org/cat");
 }

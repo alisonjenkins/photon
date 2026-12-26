@@ -7590,6 +7590,12 @@ msgstr "Die Bilder benutzerdefinierter Emojis sind nicht verschlüsselt."
 msgid "Emoji"
 msgstr "Emoji"
 
+msgid "Search stickers"
+msgstr "Sticker suchen"
+
+msgid "The pictures of stickers are not encrypted."
+msgstr "Die Bilder von Stickern sind nicht verschlüsselt."
+
 msgid "Stickers"
 msgstr "Sticker"
 

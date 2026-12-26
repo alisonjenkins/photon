@@ -49,10 +49,14 @@ pub const WRITE_TITLE: &str = "Emoji and stickers";
 pub const NO_PACKS: &str = "This room and its spaces have no packs of these.";
 /// What it says under the pictures of packs in an encrypted room.
 pub const NOT_ENCRYPTED: &str = "The pictures of custom emoji are not encrypted.";
+/// The same under stickers.
+pub const STICKERS_NOT_ENCRYPTED: &str = "The pictures of stickers are not encrypted.";
 /// What it says when there are more pictures than it shows.
 pub const SEARCH_FOR_MORE: &str = "There are more. Search to find them.";
 /// The most pictures of packs shown at once.
 const MOST_PICTURES: usize = 400;
+/// What the search field says while empty, over stickers.
+pub const SEARCH_STICKERS: &str = "Search stickers";
 /// What the search field says while empty.
 pub const SEARCH_HINT: &str = "Search emoji";
 /// The button that closes the card without reacting.
@@ -299,7 +303,12 @@ impl EmojiPickerArea {
         let open = self.open.as_ref()?;
         let writes = matches!(open.purpose, Purpose::Write(_));
         let title = if writes { WRITE_TITLE } else { PICKER_TITLE };
-        let search = text_input(tr(SEARCH_HINT), &open.query)
+        let hint = if open.page == Page::Stickers {
+            SEARCH_STICKERS
+        } else {
+            SEARCH_HINT
+        };
+        let search = text_input(tr(hint), &open.query)
             .id(SEARCH_ID)
             .on_input(|query| Message::EmojiPicker(EmojiPickerMsg::Query(query)))
             .on_submit(Message::EmojiPicker(EmojiPickerMsg::Submit));
@@ -372,7 +381,7 @@ impl Open {
                     .boxed(),
             );
         }
-        card.push(scrollable(grid).height(GRID).boxed())
+        card.push(scrollable(grid).spacing(4).height(GRID).boxed())
     }
 
     /// `card` with the pictures of the packs.
@@ -398,9 +407,14 @@ impl Open {
             let searched = !self.query.trim().is_empty();
             grid = grid.push(small(tr(if searched { NO_MATCHES } else { NO_PACKS })));
         }
+        let note = if self.page == Page::Stickers {
+            STICKERS_NOT_ENCRYPTED
+        } else {
+            NOT_ENCRYPTED
+        };
         let unencrypted = self.packs.unencrypted && !self.packs.packs.is_empty();
-        card.push(scrollable(grid).height(GRID).width(Fill).boxed())
-            .extend(unencrypted.then(|| small(tr(NOT_ENCRYPTED))))
+        card.push(scrollable(grid).spacing(4).height(GRID).width(Fill).boxed())
+            .extend(unencrypted.then(|| small(tr(note))))
     }
 }
 
