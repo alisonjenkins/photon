@@ -15,6 +15,8 @@ pub mod e2ee;
 pub mod e2ee_attach;
 pub mod e2ee_worker;
 #[cfg(target_arch = "wasm32")]
+pub mod notices;
+#[cfg(target_arch = "wasm32")]
 pub mod page_hook;
 #[cfg(target_arch = "wasm32")]
 pub mod page_file;
@@ -22,6 +24,8 @@ pub mod redact;
 pub mod screen;
 #[cfg(target_arch = "wasm32")]
 pub mod secret;
+#[cfg(target_arch = "wasm32")]
+pub mod sounds;
 pub mod stats;
 #[cfg(target_arch = "wasm32")]
 pub mod time;

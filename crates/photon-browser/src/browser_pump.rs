@@ -165,7 +165,7 @@ const fn sample_rate_u32(rate: f32) -> u32 {
     value
 }
 
-const fn sample_rate_f32(rate: u32) -> f32 {
+pub(crate) const fn sample_rate_f32(rate: u32) -> f32 {
     // Real sample rates are far below the range where f32 stops being exact.
     #[allow(clippy::as_conversions, clippy::cast_precision_loss)]
     let value = rate as f32;

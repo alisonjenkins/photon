@@ -60,6 +60,7 @@ fn main() {
                 },
                 |session| Shell::restoring(Arc::clone(&core), session),
             );
+            let shell = shell.with_alerts(page_alerts(&core));
             let coloured = iced::system::theme().map(photon_iced::shell::Message::SystemTheme);
             let fonts = fonts::load().discard();
             (shell, iced::Task::batch([started, coloured, fonts]))
@@ -76,6 +77,22 @@ fn main() {
     if let Err(error) = result {
         tracing::error!(%error, "the page's window failed");
     }
+}
+
+/// Notices as the browser's notifications, with its leave for them told to `core`, and sounds
+/// through its audio.
+#[cfg(target_arch = "wasm32")]
+fn page_alerts<P>(core: &photon_core::Core<P>) -> photon_iced::alerts::Alerts {
+    use std::sync::Arc;
+
+    use photon_iced::alerts::Alerts;
+    use photon_iced::alerts::SoundPlayer;
+
+    core.use_notice_leave(Arc::new(photon_web::alerts::PageLeave));
+    let alerts = Alerts::default();
+    let notifier = photon_web::alerts::PageNotifier::new(alerts.on_click());
+    let sounds = SoundPlayer::new(Arc::new(photon_browser::sounds::PageSounds));
+    alerts.with_back_ends(Some(Arc::new(notifier)), Some(sounds))
 }
 
 /// Say something in the browser's console, for when the log itself could not start.

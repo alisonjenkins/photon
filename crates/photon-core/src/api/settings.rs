@@ -3,6 +3,7 @@
 use crate::Core;
 use crate::app_lock::LockAfter;
 use crate::background::BackgroundShared;
+use crate::notice_leave::LeaveRow;
 use crate::hidden_emoji::HiddenEmoji;
 use crate::hidden_words::HiddenWords;
 use crate::settings::Applied;
@@ -123,6 +124,7 @@ impl<P> SettingsApi for Core<P> {
         self.spelling.show();
         self.fetched_models.show();
         self.startup.show(&self.settings);
+        self.notice_leave.show(&self.settings);
         // A snooze may have ended since.
         self.events.snoozer().show();
     }
@@ -247,6 +249,9 @@ impl<P> SettingsApi for Core<P> {
                 self.events.push(Event::Copy(text));
             }
             return Ok(());
+        }
+        if page == notifications_page::PAGE.id && LeaveRow::takes(row) {
+            return self.notice_leave.edit(&edit, &self.settings);
         }
         if page == notifications_page::PAGE.id && Snoozer::takes(row) {
             return self.events.snoozer().edit(row, &edit);
