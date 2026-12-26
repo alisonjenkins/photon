@@ -20,7 +20,7 @@ use photon_text::tr;
 
 #[cfg(target_arch = "wasm32")]
 pub use crate::page_files::{
-    choose_file, choose_files, find_file, find_file_of_any_size, read_file,
+    Drops, choose_file, choose_files, find_file, find_file_of_any_size, read_file,
 };
 
 /// The largest file the chooser will attach. Matrix servers commonly refuse uploads past
