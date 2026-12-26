@@ -12,6 +12,7 @@ use accesskit::ActionHandler;
 use accesskit::ActionRequest;
 use accesskit::ActivationHandler;
 use accesskit::DeactivationHandler;
+use accesskit::Live;
 use accesskit::Node;
 use accesskit::NodeId;
 use accesskit::Rect;
@@ -42,23 +43,49 @@ pub fn connect(hear: HearReader) -> Arc<dyn ScreenReader> {
         Hearing(Arc::clone(&hear)),
         Hearing(hear),
     );
-    Arc::new(DesktopReader(Mutex::new(adapter)))
+    Arc::new(DesktopReader(Mutex::new(Way {
+        adapter,
+        screen: Screen::default(),
+        said: 0,
+    })))
 }
 
-struct DesktopReader(Mutex<Adapter>);
+struct DesktopReader(Mutex<Way>);
+
+struct Way {
+    adapter: Adapter,
+    /// What was shown last: words to say are put in the window beside it.
+    screen: Screen,
+    /// How often something was said.
+    said: u64,
+}
+
+impl Way {
+    fn say(&mut self, words: &str) {
+        self.said = self.said.wrapping_add(1);
+        let (screen, id) = (&self.screen, news(self.said));
+        self.adapter
+            .update_if_active(|| tree(screen, Some((id, words))));
+    }
+}
 
 impl ScreenReader for DesktopReader {
     fn show(&self, screen: &Screen) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .update_if_active(|| tree(screen));
+        let mut way = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        way.adapter.update_if_active(|| tree(screen, None));
+        way.screen = screen.clone();
+    }
+
+    fn say(&self, words: &str) {
+        let mut way = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        way.say(words);
     }
 
     fn window_focused(&self, focused: bool) {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .adapter
             .update_window_focus_state(focused);
     }
 }
@@ -101,8 +128,15 @@ fn asked(request: &ActionRequest) -> Option<Asked> {
     }
 }
 
-/// `screen` as AccessKit has it: a window with the parts in it, in order.
-fn tree(screen: &Screen) -> TreeUpdate {
+/// The node with the words said the `nth` time. It is another one than the time before, as only
+/// words that are new in the window are said: "yes" and then "yes" again would be said once.
+const fn news(nth: u64) -> NodeId {
+    NodeId(u64::MAX.wrapping_sub(nth % 2))
+}
+
+/// `screen` as AccessKit has it: a window with the parts in it, in order, and then the words to
+/// say, which are gone from it when the screen is shown next.
+fn tree(screen: &Screen, say: Option<(NodeId, &str)>) -> TreeUpdate {
     let mut window = Node::new(accesskit::Role::Window);
     window.set_label("Photon");
     window.set_children(
@@ -110,8 +144,15 @@ fn tree(screen: &Screen) -> TreeUpdate {
             .parts
             .iter()
             .map(|part| NodeId(part.id.0))
+            .chain(say.map(|(id, _)| id))
             .collect::<Vec<_>>(),
     );
+    let say = say.map(|(id, words)| {
+        let mut node = Node::new(accesskit::Role::Label);
+        node.set_value(words);
+        node.set_live(Live::Polite);
+        (id, node)
+    });
     let parts = screen.parts.iter().flat_map(|part| {
         let mut node = node(part);
         let runs = runs(part);
@@ -124,7 +165,7 @@ fn tree(screen: &Screen) -> TreeUpdate {
         .filter(|focus| screen.parts.iter().any(|part| part.id == *focus))
         .map_or(WINDOW, |focus| NodeId(focus.0));
     TreeUpdate {
-        nodes: std::iter::once((WINDOW, window)).chain(parts).collect(),
+        nodes: std::iter::once((WINDOW, window)).chain(parts).chain(say).collect(),
         tree: Some(Tree::new(WINDOW)),
         tree_id: TreeId::ROOT,
         focus,
@@ -250,7 +291,7 @@ mod tests {
             focus: Some(PartId(3)),
         };
 
-        let update = tree(&screen);
+        let update = tree(&screen, None);
 
         assert_eq!(update.focus, NodeId(3));
         let ids: Vec<_> = update.nodes.iter().map(|(id, _)| *id).collect();
@@ -260,12 +301,29 @@ mod tests {
     }
 
     #[test]
+    fn words_to_say_are_put_in_the_window_and_are_new_each_time() {
+        let screen = Screen {
+            parts: vec![part(7, Role::Words, "Hello")],
+            focus: None,
+        };
+
+        let update = tree(&screen, Some((news(1), "Bob: yes")));
+
+        let last = update.nodes.last();
+        let last = last.map(|(id, node)| (*id, node.value(), node.live()));
+        assert_eq!(last, Some((news(1), Some("Bob: yes"), Some(Live::Polite))));
+        let children = update.nodes.first().map(|(_, window)| window.children().to_vec());
+        assert_eq!(children, Some(vec![NodeId(7), news(1)]));
+        assert_ne!(news(1), news(2));
+    }
+
+    #[test]
     fn a_focus_on_nothing_shown_is_the_windows() {
         let screen = Screen {
             parts: vec![part(7, Role::Words, "Hello")],
             focus: Some(PartId(3)),
         };
-        assert_eq!(tree(&screen).focus, WINDOW);
+        assert_eq!(tree(&screen, None).focus, WINDOW);
     }
 
     #[test]

@@ -81,6 +81,7 @@ mod mp4;
 mod navigation;
 mod new_sessions;
 pub mod network;
+mod newly_said;
 pub mod notifications;
 #[cfg(target_os = "linux")]
 pub mod obs;
@@ -316,6 +317,7 @@ pub struct Core<P> {
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     edits: Arc<edits::EditsShared>,
+    newly_said: newly_said::NewlySaid,
     read_aloud: Arc<read_aloud::ReadAloudShared>,
     source: Arc<source::SourceShared>,
     text_file: Arc<text_file::TextFileShared>,
@@ -448,6 +450,7 @@ impl<P> Core<P> {
             watch: watch_calm::WatchShared::default(),
             sign_out,
             edits: Arc::new(edits::EditsShared::new()),
+            newly_said: newly_said::NewlySaid::default(),
             read_aloud: Arc::new(read_aloud::ReadAloudShared::new()),
             source: Arc::new(source::SourceShared::new()),
             text_file: Arc::new(text_file::TextFileShared::new()),

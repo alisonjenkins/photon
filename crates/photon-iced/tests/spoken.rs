@@ -11,6 +11,7 @@ use iced_test::futures::futures::StreamExt;
 use iced_test::runtime::Action;
 use iced_test::runtime::task;
 use photon_core::FakeCore;
+use photon_core::FakePort;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
 use photon_iced::sign_in::Field;
@@ -24,17 +25,26 @@ use photon_platform::screen_reader::Screen;
 use photon_platform::screen_reader::ScreenReader;
 use support::client;
 use support::keyboard::Keyboard;
+use support::message_from_bob;
+use support::room;
 use support::shell;
+use support::shell_with_port;
 
-/// A screen reader that keeps what it was last shown, and how often it was shown something.
+/// A screen reader that keeps what it was last shown, how often it was shown something, and
+/// what it was told to say.
 #[derive(Default)]
-struct Kept(Mutex<(Screen, usize)>);
+struct Kept(Mutex<(Screen, usize)>, Mutex<Vec<String>>);
 
 impl ScreenReader for Kept {
     fn show(&self, screen: &Screen) {
         let mut kept = self.0.lock().expect("no test panics with it");
         kept.0 = screen.clone();
         kept.1 = kept.1.saturating_add(1);
+    }
+
+    fn say(&self, words: &str) {
+        let mut said = self.1.lock().expect("no test panics with it");
+        said.push(words.to_owned());
     }
 
     fn window_focused(&self, _focused: bool) {}
@@ -47,6 +57,10 @@ impl Kept {
 
     fn times(&self) -> usize {
         self.0.lock().expect("no test panics with it").1
+    }
+
+    fn said(&self) -> Vec<String> {
+        self.1.lock().expect("no test panics with it").clone()
     }
 
     fn part(&self, name: &str) -> Part {
@@ -215,4 +229,56 @@ fn a_box_with_its_words_beside_it_has_them_for_its_name() {
     let roles: Vec<_> = compact.map(|part| part.role).collect();
     assert_eq!(roles, [Role::Words, Role::Switch(false)]);
     assert!(screen.parts.iter().all(|part| !part.name.is_empty()), "{screen:#?}");
+}
+
+/// General is open, in a window with the keyboard and a screen reader.
+fn in_general() -> (Window, FakePort) {
+    let client = client().with_room(
+        room("!general:example.org", "General"),
+        vec![message_from_bob("one", "lunch?")],
+    );
+    let kept = Arc::new(Kept::default());
+    let asks = ReaderAsks::default();
+    let (shell, port) = shell_with_port(client);
+    let way: Arc<dyn ScreenReader> = kept.clone();
+    let mut shell = shell.with_screen_reader(way, asks.clone());
+    support::sign_in(&mut shell);
+    support::send(&mut shell, Message::CoreChanged);
+    support::click(&mut shell, "General");
+    let mut window = Window {
+        shell,
+        widgets: Keyboard::new(),
+        kept,
+        asks,
+        runtime: tokio::runtime::Runtime::new().expect("a tokio runtime"),
+    };
+    window.send(Message::WindowFocused(true));
+    window.ask(Asked::Started);
+    (window, port)
+}
+
+fn arrives(window: &mut Window, port: &FakePort, id: &str, body: &str) {
+    port.deliver("!general:example.org", message_from_bob(id, body));
+    window.send(Message::CoreChanged);
+}
+
+#[test]
+fn a_new_message_is_said_once() {
+    let (mut window, port) = in_general();
+    assert_eq!(window.kept.said(), [""; 0], "what was there already is not new");
+
+    arrives(&mut window, &port, "two", "or later");
+    window.send(Message::CoreChanged);
+
+    assert_eq!(window.kept.said(), ["Bob: or later"]);
+}
+
+#[test]
+fn a_message_is_not_said_in_a_window_without_the_keyboard() {
+    let (mut window, port) = in_general();
+    window.send(Message::WindowFocused(false));
+    arrives(&mut window, &port, "two", "or later");
+    window.send(Message::WindowFocused(true));
+    window.send(Message::CoreChanged);
+    assert_eq!(window.kept.said(), [""; 0]);
 }

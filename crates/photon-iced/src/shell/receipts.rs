@@ -83,7 +83,7 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Whether the person can read the window: it has the focus, and no lock over it.
-    fn is_read(&self) -> bool {
+    pub(super) fn is_read(&self) -> bool {
         self.focused && !self.gui.app_lock.is_locked()
     }
 

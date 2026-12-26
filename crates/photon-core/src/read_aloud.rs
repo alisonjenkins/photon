@@ -115,7 +115,7 @@ impl ReadAloudShared {
 }
 
 /// What is read of `row`: who wrote it, then what they wrote, as it shows.
-fn words(row: &TimelineRow) -> String {
+pub fn words(row: &TimelineRow) -> String {
     let mut said = format!("{}: ", row.sender);
     match &row.formatted {
         // The sender can make the plain body say something else.
