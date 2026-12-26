@@ -5,9 +5,10 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::Closure;
 use web_sys::Event;
 
-/// Have the browser ask before the page is closed, reloaded or left while `busy` says so. The
-/// words are the browser's own, and it asks only once the user has used the page. This holds
-/// for as long as the page does.
+/// Have the browser ask before the page is closed, reloaded or left while `busy` says so.
+///
+/// The words are the browser's own, and it asks only once the user has used the page. This
+/// holds for as long as the page does.
 ///
 /// # Errors
 /// The browser's error value.
