@@ -13,6 +13,9 @@
 //! `just web-build-iced` builds this into `target/web-iced/`.
 
 #[cfg(target_arch = "wasm32")]
+#[path = "web/drops.rs"]
+mod drops;
+#[cfg(target_arch = "wasm32")]
 #[path = "web/fonts.rs"]
 mod fonts;
 
@@ -102,7 +105,7 @@ fn main() {
     .scale_factor(Shell::scale_factor)
     .theme(Shell::theme)
     .style(|_, theme| photon_iced::look::window(theme))
-    .subscription(Shell::subscription)
+    .subscription(|shell| iced::Subscription::batch([shell.subscription(), drops::dropped()]))
     .run();
     if let Err(error) = result {
         tracing::error!(%error, "the page's window failed");

@@ -4,6 +4,8 @@
 //! keeps each one under a path of its own making and hands that out: the rest of Photon looks
 //! at, reads and sends it the way it does a file on a disk, one at a time.
 
+mod drops;
+
 use std::cell::RefCell;
 use std::path::Path;
 use std::path::PathBuf;
@@ -17,11 +19,14 @@ use wasm_bindgen::JsCast as _;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::File;
+use web_sys::FileList;
 use web_sys::HtmlInputElement;
 
 use crate::files::ChosenFile;
 use crate::files::FoundFile;
 use crate::files::MAX_ATTACH_BYTES;
+
+pub use drops::Drops;
 
 thread_local! {
     /// The files given to the page so far, each at the place its path names. A `File` holds no
@@ -47,6 +52,15 @@ fn keep(file: File) -> PathBuf {
         given.push(file);
         PathBuf::from(given.len().saturating_sub(1).to_string())
     })
+}
+
+/// Keep each of `files`. Returns the paths they go by.
+#[allow(clippy::needless_pass_by_value, reason = "used with map")]
+fn keep_all(files: FileList) -> Vec<PathBuf> {
+    (0..files.length())
+        .filter_map(|at| files.item(at))
+        .map(keep)
+        .collect()
 }
 
 /// The file that goes by `path`.
@@ -77,13 +91,7 @@ async fn ask(several: bool) -> Result<Vec<PathBuf>, ClientPortError> {
     });
     input.click();
     JsFuture::from(answered).await.map_err(refused)?;
-    let Some(chosen) = input.files() else {
-        return Ok(Vec::new());
-    };
-    Ok((0..chosen.length())
-        .filter_map(|at| chosen.item(at))
-        .map(keep)
-        .collect())
+    Ok(input.files().map(keep_all).unwrap_or_default())
 }
 
 /// Ask for one file and read it. `Ok(None)` when the chooser is closed without a file.
