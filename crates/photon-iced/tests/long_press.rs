@@ -3,7 +3,7 @@
 use iced::time::{Duration, Instant};
 use iced::touch::{Event as Touch, Finger};
 use iced::widget::{button, mouse_area, text};
-use iced::{Event, Point, window};
+use iced::{Event, Point, Widget as _, window};
 use iced_test::{Simulator, simulator};
 use photon_iced::long_press::{HOLD, STRAY, long_press};
 
@@ -18,7 +18,7 @@ const AT: Point = Point::new(5.0, 5.0);
 
 fn row<'a>() -> Simulator<'a, Said> {
     let row = mouse_area(button(text("A room")).on_press(Said::Pressed)).on_right_press(Said::Menu);
-    let mut ui = simulator(long_press(row.into()));
+    let mut ui = simulator(long_press(row.boxed()));
     ui.point_at(AT);
     ui
 }
