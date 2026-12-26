@@ -16,6 +16,8 @@ pub enum Look {
     Light,
     /// White words on black, with edges that are easy to see.
     HighContrast,
+    /// The dark look on plain black: no light where nothing is, and nothing behind the cards.
+    Black,
 }
 
 /// The colours of a [`Look`]. The accent is chosen apart from it.
@@ -115,6 +117,16 @@ const HIGH_CONTRAST: Colours = Colours {
     mention_badge: Rgba::rgb(0.840, 0.130, 0.380),
 };
 
+const BLACK_LOOK: Colours = Colours {
+    // The hairlines are all that tells one card from the next.
+    line: WHITE.with_alpha(0.10),
+    line_2: WHITE.with_alpha(0.18),
+    text_3: Rgba::rgb(0.500, 0.530, 0.600),
+    card_background: BLACK,
+    backdrop: BLACK,
+    ..DARK
+};
+
 /// The look the user asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LookChoice {
@@ -132,10 +144,11 @@ impl Default for LookChoice {
 
 impl LookChoice {
     /// Every choice, in the order they are offered.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Always(Look::Dark),
         Self::Always(Look::Light),
         Self::Always(Look::HighContrast),
+        Self::Always(Look::Black),
         Self::Follow,
     ];
 
@@ -146,6 +159,7 @@ impl LookChoice {
             Self::Always(Look::Dark) => tr!("Dark"),
             Self::Always(Look::Light) => tr!("Light"),
             Self::Always(Look::HighContrast) => tr!("High contrast"),
+            Self::Always(Look::Black) => tr!("Black"),
             Self::Follow => tr!("Same as the computer"),
         }
     }
@@ -157,6 +171,7 @@ impl LookChoice {
             Self::Always(Look::Dark) => "dark",
             Self::Always(Look::Light) => "light",
             Self::Always(Look::HighContrast) => "high-contrast",
+            Self::Always(Look::Black) => "black",
             Self::Follow => "follow",
         }
     }
@@ -180,7 +195,7 @@ impl LookChoice {
 
 impl Look {
     /// Every look.
-    pub const ALL: [Self; 3] = [Self::Dark, Self::Light, Self::HighContrast];
+    pub const ALL: [Self; 4] = [Self::Dark, Self::Light, Self::HighContrast, Self::Black];
 
     /// Its colours.
     #[must_use]
@@ -189,6 +204,7 @@ impl Look {
             Self::Dark => &DARK,
             Self::Light => &LIGHT,
             Self::HighContrast => &HIGH_CONTRAST,
+            Self::Black => &BLACK_LOOK,
         }
     }
 
@@ -196,7 +212,7 @@ impl Look {
     #[must_use]
     pub const fn accent(self, accent: Accent) -> Rgba {
         match self {
-            Self::Dark | Self::HighContrast => accent.light(),
+            Self::Dark | Self::HighContrast | Self::Black => accent.light(),
             // A little deeper than a button, whose words are white and larger.
             Self::Light => {
                 let deep = accent.button();
@@ -245,7 +261,7 @@ mod tests {
             // dark look pass as large text only.
             let (words, quietest) = match look {
                 Look::Dark => (4.5, 3.0),
-                Look::Light => (4.5, 4.5),
+                Look::Light | Look::Black => (4.5, 4.5),
                 Look::HighContrast => (7.0, 7.0),
             };
             let mut pairs = vec![
@@ -275,6 +291,13 @@ mod tests {
         let its = Look::HighContrast.colours();
         // WCAG asks 3 of the edges of controls.
         assert!(contrast(over(its.line_2, BLACK), BLACK) >= 3.0);
+    }
+
+    #[test]
+    fn the_black_look_lights_nothing_where_nothing_is() {
+        let its = Look::Black.colours();
+        assert_eq!([its.card_background, its.backdrop], [BLACK; 2]);
+        assert!(its.text != WHITE, "that is the high-contrast look");
     }
 
     #[test]

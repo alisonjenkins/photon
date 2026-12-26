@@ -61,6 +61,7 @@ const fn name_of(look: Look) -> &'static str {
         Look::Dark => "Photon",
         Look::Light => "Photon light",
         Look::HighContrast => "Photon high contrast",
+        Look::Black => "Photon black",
     }
 }
 
@@ -198,9 +199,15 @@ pub fn theme_with(look: Look, accent: Accent) -> Theme {
             weak: Pair::new(over(its.field_background, its.card_background), text),
             ..palette.background
         };
-        if look == Look::HighContrast {
-            // The lines of tables and what moves in a scrollbar, which are nearly black else.
-            let edge = Pair::new(over(its.line_2, its.card_background), color(its.backdrop));
+        let edge = match look {
+            Look::HighContrast => Some(its.line_2),
+            Look::Black => Some(its.line_2.with_alpha(0.35)),
+            Look::Dark | Look::Light => None,
+        };
+        if let Some(edge) = edge {
+            // Checkboxes, the lines of tables and what moves in a scrollbar, which are nearly
+            // black else.
+            let edge = Pair::new(over(edge, its.card_background), color(its.backdrop));
             palette.background.strong = edge;
             palette.background.stronger = edge;
             palette.background.strongest = edge;
@@ -485,6 +492,14 @@ mod tests {
         assert!(palette.is_dark);
         assert_eq!(palette.primary.base.color, color(tokens::PRIMARY_BUTTON));
         assert_eq!(palette.background.base.text, TEXT);
+    }
+
+    #[test]
+    fn checkboxes_and_scrollbars_show_on_black() {
+        for look in [Look::HighContrast, Look::Black] {
+            let edge = theme_with(look, Accent::Blue).palette().background.strong.color;
+            assert!(edge.r > 0.3, "{look:?}: {edge:?}");
+        }
     }
 
     #[test]

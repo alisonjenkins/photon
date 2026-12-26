@@ -217,7 +217,10 @@ impl SettingsPage for AppearancePrefs {
                     .position(|look| *look == self.look)
                     .unwrap_or(0),
             )
-            .hint("The colours of the window. High contrast is white on black, with clear edges."),
+            .hint(
+                "The colours of the window. High contrast is white on black, with clear edges. Black \
+                 is the dark look with nothing lit behind it, which saves power on an OLED screen.",
+            ),
             Row::choice(
                 ACCENT,
                 "Accent colour",
