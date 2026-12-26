@@ -36,7 +36,7 @@ pub enum PackChangeError {
     #[error("the file is not a PNG, JPEG, GIF or WebP picture")]
     NotAPicture,
     #[error("the homeserver did not take the picture")]
-    Upload(#[source] matrix_sdk::HttpError),
+    Upload(#[source] matrix_sdk::Error),
     #[error("the homeserver did not take the change")]
     Request(#[source] matrix_sdk::Error),
 }

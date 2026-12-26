@@ -9,6 +9,7 @@ use std::sync::Arc;
 use iced::Center;
 use iced::Element;
 use iced::Fill;
+use iced::Fit;
 use iced::Widget as _;
 use iced::widget::Column;
 use iced::widget::column;
@@ -123,10 +124,10 @@ impl PackEditorArea {
     /// pack has changes, which would be lost.
     #[must_use]
     pub fn escape(&self) -> Option<PackEditorMsg> {
-        match &self.vm.as_ref()?.draft {
-            Some(draft) => (!draft.changed).then_some(PackEditorMsg::Back),
-            None => Some(PackEditorMsg::Close),
-        }
+        let draft = self.vm.as_ref()?.draft.as_ref();
+        draft.map_or(Some(PackEditorMsg::Close), |draft| {
+            (!draft.changed).then_some(PackEditorMsg::Back)
+        })
     }
 
     /// The button that opens the card for `room`.
@@ -228,7 +229,7 @@ fn pack_line(pack: &RoomPackVm, may: bool, asked: bool) -> Element<'_, Message> 
 
 /// The open pack under `card`'s title.
 fn pack<'a>(card: Card<'a>, draft: &'a PackDraftVm, busy: bool, source: Source<'_>) -> Card<'a> {
-    let name = text_input(tr(NAME), &draft.name).on_input(|name| change(PackEdit::Name(name)));
+    let name = text_input(tr(NAME), &*draft.name).on_input(|name| change(PackEdit::Name(name)));
     let pictures = draft.pictures.iter().enumerate();
     let pictures = pictures.map(|(at, picture)| picture_line(at, picture, busy, source));
     let pictures = Column::with_children(pictures).spacing(4);
@@ -271,7 +272,7 @@ fn picture_line<'a>(
         .center_x(SIDE)
         .center_y(SIDE)
         .clip(true);
-    let name = text_input(tr!("Name"), &picture.name)
+    let name = text_input(tr!("Name"), &*picture.name)
         .on_input(move |name| change(PackEdit::PictureName { at, name }))
         .named(tr!("Name of picture {number}", number = at.saturating_add(1)));
     let used = |words: &'static str, on: bool, kind| {
@@ -306,9 +307,9 @@ fn picture_line<'a>(
     emoticon::asking(line.boxed(), std::iter::once(wanted).collect())
 }
 
-fn in_view<'a>(lines: Column<Element<'a, Message>>) -> Element<'a, Message> {
+fn in_view(lines: Column<Element<'_, Message>>) -> Element<'_, Message> {
     container(scrollable(lines).spacing(4).width(Fill))
-        .max_height(LIST)
+        .height(Fit.max(LIST))
         .boxed()
 }
 

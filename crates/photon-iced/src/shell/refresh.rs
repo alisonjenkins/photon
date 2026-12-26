@@ -75,7 +75,6 @@ pub(super) struct Shown {
     forward: Seen,
     friends: Seen,
     groups: Seen,
-    pack_editor: Seen,
     identity_reset: Seen,
     ignored: Seen,
     join: Seen,
@@ -97,6 +96,7 @@ pub(super) struct Shown {
     outgoing: Seen,
     /// Whether own messages stand out, and the session's version.
     own_messages: Seen<(bool, u64)>,
+    pack_editor: Seen,
     people: Seen,
     phone_sign_in: Seen,
     pins: Seen,

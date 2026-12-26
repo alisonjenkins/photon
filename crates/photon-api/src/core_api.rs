@@ -306,6 +306,7 @@ impl<T> PhotonCore for T where
         + KeysApi
         + MediaApi
         + EventsApi
+        + PackEditorApi
         + PeopleApi
         + PictureEditApi
         + PollsApi
