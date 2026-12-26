@@ -137,5 +137,5 @@ nothing that takes more than one key press could be typed, such as Japanese. The
 `photon-browser/src/typing.rs`.
 
 Drop it when iced has a clipboard on wasm, tells keys there as on a desktop, starts in Firefox,
-draws while redraws are asked for and takes text from every keyboard: delete `vendor/iced_winit` and its patch entry, and move
-`photon-iced` to that commit.
+draws while redraws are asked for and takes text from every keyboard: delete `vendor/iced_winit`
+and its patch entry, and move `photon-iced` to that commit.
