@@ -183,7 +183,7 @@ where
 
                 if self.theme.is_none() {
                     self.style = program.style(&self.default_theme);
-                    window.request_redraw();
+                    crate::redraw::request(window);
                 }
             }
             _ => {}

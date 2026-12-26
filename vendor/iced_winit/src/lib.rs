@@ -31,6 +31,7 @@ pub mod conversion;
 
 mod error;
 mod proxy;
+mod redraw;
 mod window;
 
 pub use clipboard::Clipboard;
@@ -202,6 +203,11 @@ where
             window_id: winit::window::WindowId,
             event: winit::event::WindowEvent,
         ) {
+            // Photon change: see `redraw`.
+            if matches!(event, winit::event::WindowEvent::RedrawRequested) {
+                crate::redraw::came(window_id);
+            }
+
             #[cfg(target_os = "windows")]
             let is_move_or_resize = matches!(
                 event,
@@ -682,7 +688,7 @@ async fn run_instance<P>(
                 match event {
                     event::Event::NewEvents(event::StartCause::Init) => {
                         for (_id, window) in window_manager.iter_mut() {
-                            window.raw.request_redraw();
+                            crate::redraw::request(&window.raw);
                         }
                     }
                     event::Event::NewEvents(event::StartCause::ResumeTimeReached { .. }) => {
@@ -692,7 +698,7 @@ async fn run_instance<P>(
                             if let Some(redraw_at) = window.redraw_at
                                 && redraw_at <= now
                             {
-                                window.raw.request_redraw();
+                                crate::redraw::request(&window.raw);
                                 window.redraw_at = None;
                             }
                         }
@@ -867,7 +873,7 @@ async fn run_instance<P>(
                                         continue;
                                     }
 
-                                    window.raw.request_redraw();
+                                    crate::redraw::request(&window.raw);
                                 }
 
                                 let Some(next_compositor) = compositor.as_mut() else {
@@ -959,7 +965,7 @@ async fn run_instance<P>(
                                 compositor::SurfaceError::Timeout => {
                                     present_span.finish();
 
-                                    window.raw.request_redraw();
+                                    crate::redraw::request(&window.raw);
                                 }
                                 compositor::SurfaceError::Lost
                                 | compositor::SurfaceError::Outdated
@@ -986,7 +992,7 @@ async fn run_instance<P>(
                                         }
 
                                         window.configure_surface(current_compositor);
-                                        window.raw.request_redraw();
+                                        crate::redraw::request(&window.raw);
                                     }
                                 }
                             },
@@ -1015,7 +1021,7 @@ async fn run_instance<P>(
                         match window_event {
                             winit::event::WindowEvent::Resized(_)
                             | winit::event::WindowEvent::Occluded(false) => {
-                                window.raw.request_redraw();
+                                crate::redraw::request(&window.raw);
                             }
                             winit::event::WindowEvent::ThemeChanged(theme) => {
                                 let mode = conversion::theme_mode(theme);
@@ -1186,7 +1192,7 @@ async fn run_instance<P>(
                             }
 
                             for (_id, window) in window_manager.iter_mut() {
-                                window.raw.request_redraw();
+                                crate::redraw::request(&window.raw);
                             }
                         }
 
@@ -1600,7 +1606,7 @@ fn run_action<'a, P, C>(
             }
             window::Action::RedrawAll => {
                 for (_id, window) in window_manager.iter_mut() {
-                    window.raw.request_redraw();
+                    crate::redraw::request(&window.raw);
                 }
             }
             window::Action::RelayoutAll => {
@@ -1612,7 +1618,7 @@ fn run_action<'a, P, C>(
                         );
                     }
 
-                    window.raw.request_redraw();
+                    crate::redraw::request(&window.raw);
                 }
             }
         },
@@ -1687,7 +1693,7 @@ fn run_action<'a, P, C>(
                     let ui = ui.relayout(size, &mut window.renderer);
                     let _ = interfaces.insert(id, ui);
 
-                    window.raw.request_redraw();
+                    crate::redraw::request(&window.raw);
                 }
             }
         },
@@ -1712,7 +1718,7 @@ fn run_action<'a, P, C>(
 
             // Redraw all windows
             for (_, window) in window_manager.iter_mut() {
-                window.raw.request_redraw();
+                crate::redraw::request(&window.raw);
             }
         }
         Action::Image(action) => match action {
@@ -1789,7 +1795,7 @@ fn run_action<'a, P, C>(
                     build_user_interface(program, cache, &mut window.renderer, size, id),
                 );
 
-                window.raw.request_redraw();
+                crate::redraw::request(&window.raw);
             }
         }
         Action::Exit => {

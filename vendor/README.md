@@ -117,5 +117,12 @@ a letter pressed with Shift is told as its small letter too (`src/conversion.rs`
 Why: a browser tells the letter whatever is held, where the desktop back-ends tell a control
 character or the plain key. Ctrl+J typed a "j", and shortcuts with Ctrl+Shift were not known.
 
+Third change: also in a browser, a redraw is asked for once until it has come
+(`src/redraw.rs`, and its callers).
+
+Why: winit 0.30's web back-end cancels the animation frame that is waiting each time a redraw is
+asked for. While pictures came in every frame, as when the screen is shared beside a camera, the
+page was never drawn again and looked frozen.
+
 Drop it when iced has a clipboard on wasm and tells keys there as on a desktop: delete `vendor/iced_winit` and its patch entry, and
 move `photon-iced` to that commit.
