@@ -25,7 +25,7 @@ fn main() {
     use photon_core::settings::PlatformStorage;
     use photon_core::settings::SettingsService;
     use photon_core::settings::sections::language::speak_as_chosen;
-    use photon_iced::saved_panels::with_saved_panels;
+    use photon_iced::assembly::with_saved_panels;
     use photon_iced::shell::{Handoff, Shell};
 
     // The E2EE worker loads this same module; it only wants the transform exports.
