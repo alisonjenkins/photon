@@ -145,15 +145,6 @@ fn in_call(core: &impl photon_api::PhotonCore) -> bool {
     )
 }
 
-/// Has the page take text from the keyboard on a phone's screen, and from others that need more
-/// than one key press for a letter.
-#[cfg(target_arch = "wasm32")]
-fn take_text() {
-    if let Err(error) = photon_browser::typing::install() {
-        tracing::error!(?error, "only single key presses can be typed");
-    }
-}
-
 /// Notices as the browser's notifications, with its leave for them told to `core`, and sounds
 /// through its audio.
 #[cfg(target_arch = "wasm32")]
@@ -168,6 +159,15 @@ fn page_alerts<P>(core: &photon_core::Core<P>) -> photon_iced::alerts::Alerts {
     let notifier = photon_web::alerts::PageNotifier::new(alerts.on_click());
     let sounds = SoundPlayer::new(Arc::new(photon_browser::sounds::PageSounds));
     alerts.with_back_ends(Some(Arc::new(notifier)), Some(sounds))
+}
+
+/// Has the page take text from the keyboard on a phone's screen, and from others that need more
+/// than one key press for a letter.
+#[cfg(target_arch = "wasm32")]
+fn take_text() {
+    if let Err(error) = photon_browser::typing::install() {
+        tracing::error!(?error, "only single key presses can be typed");
+    }
 }
 
 /// Say something in the browser's console, for when the log itself could not start.
