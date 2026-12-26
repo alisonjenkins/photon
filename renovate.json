@@ -63,8 +63,10 @@
       "groupName": "ashpd and xcap"
     },
     {
-      "description": "parley and wgpu must be the same versions Bevy uses (bevy_text's parley, bevy_render's wgpu), or Bevy's types do not match ours and a second wgpu is built. They move when Bevy moves; bump them by hand with Bevy.",
+      "description": "parley, wgpu and accesskit must be the same versions Bevy uses (bevy_text's parley, bevy_render's wgpu, bevy_winit's accesskit), or Bevy's types do not match ours and a second copy is built. They move when Bevy moves; bump them by hand with Bevy.",
       "matchPackageNames": [
+        "accesskit",
+        "accesskit_unix",
         "parley",
         "wgpu"
       ],
