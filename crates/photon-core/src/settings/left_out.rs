@@ -21,8 +21,8 @@ pub enum LeftOut {
 /// What does nothing in a browser.
 ///
 /// The browser works on the microphone and the camera itself: Photon's own voice stages, camera
-/// effects, soundboard and push to talk are not in between. A page signs in one account, keeps no index of
-/// the messages, and is started without an environment.
+/// effects, soundboard and push to talk are not in between. A page signs in one account, keeps no
+/// index of the messages, and is started without an environment.
 pub const IN_A_BROWSER: &[LeftOut] = &[
     LeftOut::Rows(calls::PAGE.id, &["talking-muted"]),
     LeftOut::Page(camera::PAGE.id),
