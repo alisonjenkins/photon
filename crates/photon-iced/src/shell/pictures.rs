@@ -33,9 +33,10 @@ impl<C: PhotonCore> Shell<C> {
     /// Ask the core for each picture the window now shows, and drop the rest. Each load
     /// publishes the picture, which wakes the shell to draw it.
     pub(super) fn load_pictures(&mut self) -> Task<Message> {
+        self.gui.pictures().settle();
+        self.gui.near_emoji.fit(&self.gui.pictures);
         let wanted = self.gui.wanted_pictures();
         let loads = self.gui.pictures().want(&*self.core, wanted);
-        self.gui.pictures().settle();
         Task::batch(loads.into_iter().map(|load| Task::future(load).discard()))
     }
 

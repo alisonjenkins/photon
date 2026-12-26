@@ -33,6 +33,15 @@ pub struct MovingLimits {
     pub max_bytes: usize,
     /// The pixels decoded in all, before shrinking.
     pub max_pixels: u64,
+    /// The memory decoding may take.
+    pub max_alloc: u64,
+    /// The frames kept.
+    pub max_frames: usize,
+    /// The shortest a frame is shown. A shorter one takes the time of those after it in place of
+    /// them, so the picture lasts as long as it did.
+    pub min_shown: Duration,
+    /// A picture over a limit does not move at all, rather than being cut short.
+    pub whole: bool,
 }
 
 impl Default for MovingLimits {
@@ -42,6 +51,10 @@ impl Default for MovingLimits {
             min_side: 120,
             max_bytes: 64 * 1024 * 1024,
             max_pixels: 1_000_000_000,
+            max_alloc: MAX_DECODE_BYTES,
+            max_frames: usize::MAX,
+            min_shown: Duration::ZERO,
+            whole: false,
         }
     }
 }
@@ -61,9 +74,9 @@ pub fn decode_moving(
     let reader = Cursor::new(bytes);
     let format = image::guess_format(bytes)?;
     let decoder_limits = || {
-        let mut limits = image::Limits::default();
-        limits.max_alloc = Some(MAX_DECODE_BYTES);
-        limits
+        let mut within = image::Limits::default();
+        within.max_alloc = Some(limits.max_alloc);
+        within
     };
     match format {
         ImageFormat::Gif => {
@@ -99,7 +112,7 @@ fn collect(
     limits: MovingLimits,
 ) -> Result<Option<MovingPicture>, DecodeError> {
     let cost = u64::from(width).saturating_mul(u64::from(height));
-    if cost.saturating_mul(4) > MAX_DECODE_BYTES {
+    if cost.saturating_mul(4) > limits.max_alloc {
         let reason = image::error::LimitErrorKind::InsufficientMemory;
         let error = image::error::LimitError::from_kind(reason);
         return Err(DecodeError::Decode(image::ImageError::Limits(error)));
@@ -108,6 +121,11 @@ fn collect(
     let mut spent = 0_u64;
     let mut kept: Vec<(RgbaImage, Duration)> = Vec::new();
     for frame in frames {
+        if limits.whole && spent.saturating_add(cost) > limits.max_pixels {
+            tracing::debug!(frames = kept.len(), "a picture costs too much to move");
+            return Ok(None);
+        }
+        spent = spent.saturating_add(cost);
         let frame = match frame {
             Ok(frame) => frame,
             Err(error) if kept.len() < 2 => return Err(error.into()),
@@ -122,6 +140,12 @@ fn collect(
         } else {
             shown
         };
+        if let Some((_, before)) = kept.last_mut()
+            && *before < limits.min_shown
+        {
+            *before = before.saturating_add(shown);
+            continue;
+        }
         kept.push((shrunk(frame.into_buffer(), side), shown));
         while bytes_of(&kept) > limits.max_bytes && side / 2 >= limits.min_side {
             side /= 2;
@@ -130,8 +154,12 @@ fn collect(
                 .map(|(frame, shown)| (shrunk(frame, side), shown))
                 .collect();
         }
-        spent = spent.saturating_add(cost);
-        if bytes_of(&kept) > limits.max_bytes || spent >= limits.max_pixels {
+        let too_many = bytes_of(&kept) > limits.max_bytes || kept.len() > limits.max_frames;
+        if limits.whole && too_many {
+            tracing::debug!(frames = kept.len(), "a picture is too large to move");
+            return Ok(None);
+        }
+        if too_many || spent >= limits.max_pixels && !limits.whole {
             tracing::debug!(frames = kept.len(), "a moving picture is cut short");
             break;
         }
@@ -262,6 +290,49 @@ mod tests {
             ..MovingLimits::default()
         };
         assert_eq!(moving(&gif(64, 6, 50), limits).frames.len(), 3);
+    }
+
+    #[test]
+    fn a_whole_picture_moves_up_to_each_limit_and_not_past_it() {
+        let limits = MovingLimits {
+            max_side: 64,
+            min_side: 64,
+            max_bytes: 4 * 64 * 32 * 4,
+            max_pixels: 4 * 64 * 32,
+            max_frames: 4,
+            whole: true,
+            ..MovingLimits::default()
+        };
+        assert_eq!(moving(&gif(64, 4, 50), limits).frames.len(), 4);
+        for tighter in [
+            MovingLimits {
+                max_bytes: limits.max_bytes - 1,
+                ..limits
+            },
+            MovingLimits {
+                max_pixels: limits.max_pixels - 1,
+                ..limits
+            },
+            MovingLimits {
+                max_frames: 3,
+                ..limits
+            },
+        ] {
+            let still = decode_moving(&gif(64, 4, 50), tighter).expect("decodes");
+            assert_eq!(still, None, "{tighter:?}");
+        }
+    }
+
+    #[test]
+    fn a_fast_picture_drops_frames_and_lasts_as_long() {
+        let limits = MovingLimits {
+            min_shown: Duration::from_millis(33),
+            ..MovingLimits::default()
+        };
+        let picture = moving(&gif(8, 6, 20), limits);
+        assert_eq!(picture.frames.len(), 3);
+        let lasts: Duration = picture.frames.iter().map(|frame| frame.shown).sum();
+        assert_eq!(lasts, Duration::from_millis(120));
     }
 
     #[test]
