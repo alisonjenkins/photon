@@ -66,12 +66,12 @@ impl std::fmt::Debug for SearchVm {
 }
 
 impl SearchVm {
-    /// The line over the results, or `None` when they speak for themselves.
+    /// The line over the results, or `None` when they or the problem speak for themselves.
     #[must_use]
     pub fn status(&self) -> Option<&'static str> {
         if self.searching {
             Some(tr!("Searching…"))
-        } else if self.text.trim().is_empty() || !self.hits.is_empty() {
+        } else if self.problem.is_some() || self.text.trim().is_empty() || !self.hits.is_empty() {
             None
         } else if self.more {
             Some(tr!("Nothing found in the newest messages."))

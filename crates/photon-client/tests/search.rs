@@ -20,6 +20,7 @@ use matrix_sdk_base::media::store::IgnoreMediaRetentionPolicy;
 use photon_client::{
     AccountSession, AuthKind, CorrelationId, Decryption, Holds, KeepBack, SearchQuery, SearchScope, SearchWords,
     SessionMeta, SessionSecrets, SignedIn, clear_index, forget_expired, index_state, read_older, search_messages,
+    search_kept,
 };
 
 const BOB: &str = "@bob:example.org";
@@ -284,6 +285,82 @@ async fn an_edited_message_is_found_by_what_it_says_now() {
         .expect("a search");
     assert_eq!(page.hits[0].text, "Dinner at eight?");
     assert_eq!(page.hits[0].sent_ms, DAY);
+}
+
+/// What a browser does, which has no index.
+#[tokio::test]
+async fn a_search_without_the_index_finds_the_same() {
+    let account = talked().await;
+    let edit = factory(food())
+        .text_msg("* Dinner at eight?")
+        .edit(
+            event_id!("$noon"),
+            RoomMessageEventContentWithoutRelation::text_plain("Dinner at eight?"),
+        )
+        .event_id(event_id!("$edit"))
+        .server_ts(at(6 * DAY));
+    account
+        .receives(JoinedRoomBuilder::new(food()).add_timeline_event(edit))
+        .await;
+    account.finds(&words("dinner"), 1).await;
+
+    let queries = [
+        words("LUNCH"),
+        words("noon"),
+        words("dinner"),
+        words("big lunch"),
+        words("lunch big"),
+        query("lun", true),
+        query("big lun", true),
+        SearchQuery {
+            scope: SearchScope::Rooms(vec![food().to_string()]),
+            ..words("lunch")
+        },
+        SearchQuery {
+            senders: vec![BOB.to_owned()],
+            ..SearchQuery::default()
+        },
+        SearchQuery {
+            has: vec![Holds::Link],
+            ..SearchQuery::default()
+        },
+        SearchQuery {
+            in_thread: true,
+            ..SearchQuery::default()
+        },
+        SearchQuery {
+            from_ms: Some(2 * DAY),
+            until_ms: Some(4 * DAY),
+            ..SearchQuery::default()
+        },
+    ];
+    for query in queries {
+        let kept = search_kept(&account.signed_in, &query, 0).await;
+        let indexed = search_messages(&account.signed_in, &query, 0).await;
+        assert_eq!(kept.expect("a search"), indexed.expect("a search"), "{query:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_search_without_the_index_goes_on_where_a_page_ended() {
+    let account = Account::new().await;
+    let f = factory(food());
+    let mut room = JoinedRoomBuilder::new(food());
+    for day in 1..=25 {
+        let id = EventId::parse(format!("$day{day}")).expect("an id");
+        let said = f.text_msg("lunch").event_id(&id).server_ts(at(day * DAY));
+        room = room.add_timeline_event(said);
+    }
+    account.receives(room).await;
+
+    let first = search_kept(&account.signed_in, &words("lunch"), 0).await.expect("a search");
+    assert_eq!(first.hits.len(), 20);
+    assert_eq!(first.hits[0].event_id, "$day25");
+    let next = first.next.expect("more");
+    let rest = search_kept(&account.signed_in, &words("lunch"), next).await.expect("a search");
+    assert_eq!(rest.hits.len(), 5);
+    assert_eq!(rest.hits[4].event_id, "$day1");
+    assert_eq!(rest.next, None);
 }
 
 #[tokio::test]

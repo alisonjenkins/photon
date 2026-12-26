@@ -27,21 +27,26 @@ const SOUND_WIDTH: f32 = 130.0;
 
 /// The control that opens the sounds right above itself. They stay open while sounds are
 /// played, one after another; a click outside closes them. The user's `own` come last.
-pub fn board<'a>(open: bool, muted: bool, own: &[OwnSoundVm]) -> Element<'a, Message> {
+///
+/// `None` in a browser, which sends the microphone itself: only the user would hear the sounds.
+pub fn board<'a>(open: bool, muted: bool, own: &[OwnSoundVm]) -> Option<Element<'a, Message>> {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
     let toggle = if open {
         // The click also counts as outside the menu, so both close it.
         CallBarMsg::CloseMenu
     } else {
         CallBarMsg::Menu(BarMenu::Soundboard)
     };
-    popover(
+    let board = popover(
         control(Icon::Music, tr!("Soundboard"), toggle, Style::Quiet),
         open.then(|| if muted { unmute_first() } else { sounds(own) }),
     )
     .position(popover::Position::Top)
     .gap(MENU_GAP)
-    .on_close(Message::CallBar(CallBarMsg::CloseMenu))
-    .boxed()
+    .on_close(Message::CallBar(CallBarMsg::CloseMenu));
+    Some(board.boxed())
 }
 
 fn sounds<'a>(own: &[OwnSoundVm]) -> Element<'a, Message> {
