@@ -7,7 +7,7 @@ pub mod addresses;
 pub mod alerts;
 pub mod app_lock;
 pub mod asked;
-#[cfg(feature = "bin")]
+#[cfg(any(feature = "bin", feature = "web"))]
 pub mod assembly;
 pub mod attach;
 pub mod backdrop;
@@ -121,8 +121,6 @@ pub mod room_list;
 pub mod room_menu;
 pub mod saved;
 pub mod saved_line;
-#[cfg(any(feature = "bin", feature = "web"))]
-pub mod saved_panels;
 pub mod screen_control;
 pub mod search;
 pub mod selection;

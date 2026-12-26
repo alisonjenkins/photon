@@ -232,7 +232,7 @@ where
                 || (Shell::without_session(Arc::clone(&core)), Task::none()),
                 |session| first(Arc::clone(&core), session),
             );
-            let mut shell = photon_iced::saved_panels::with_saved_panels(shell)
+            let mut shell = photon_iced::assembly::with_saved_panels(shell)
                 .with_asks(asks.clone())
                 .with_diagnostics(DIAGNOSTICS.get().cloned().unwrap_or_default());
             if let Some(idle) = idle.take().flatten() {
