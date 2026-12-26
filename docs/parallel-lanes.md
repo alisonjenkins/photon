@@ -78,3 +78,8 @@ and falls back to it, so a missing translation never breaks anything.
   method, all in `src/shell/refresh.rs` at their sorted places.
 - Cards: `top_card` (`frontend.rs`) and `dismiss_card` (`shell.rs`) are in priority order, the
   one list that is not sorted; put a new card where it belongs in front-to-back order.
+- Screen readers: a button is called by the words on it, so one that shows only an icon needs
+  `.named(tr!("…"))`. A checkbox or toggler with its words beside it is `bare_checkbox` or
+  `focusable_toggler`, which take the name. A field is `crate::field::text_input`, called by its
+  hint or its `.named(…)`. The tests' `support::click` and `support::draw` fail on a control
+  without a name.

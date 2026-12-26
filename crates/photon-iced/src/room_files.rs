@@ -250,6 +250,7 @@ fn file_lines<'a>(
         name: Arc::clone(name),
     });
     let tile = focusable_button(tile(shown), open)
+        .named(name.to_string())
         .padding(0)
         .style(look::ghost);
     row![tile, about].spacing(8).boxed()
