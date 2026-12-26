@@ -316,6 +316,9 @@ pub struct CallVm {
     /// Where OBS streams to, while sharing from OBS is turned on; `None` when it is off or
     /// this platform cannot listen for it. Set apart from the call: it holds outside one.
     pub obs_endpoint: Option<ObsEndpointVm>,
+    /// This platform cannot show the others a screen, as in the browser of a phone. A GUI does not
+    /// offer it. Set apart from the call: it holds outside one.
+    pub cannot_share_screen: bool,
     /// The screens other people share now, sorted by user.
     pub remote_shares: Arc<[RemoteShareVm]>,
     /// Whose share is shown for a look before it is watched. Its picture arrives like that of a

@@ -1,6 +1,7 @@
 //! Joining and leaving a call, served through `CallApi`.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use photon_platform::BoxFuture;
@@ -123,6 +124,8 @@ pub struct CallShared {
     /// Where OBS is pointed, as the OBS page last said. Its lock is held across a publish so
     /// the call's writes and the page's cannot leave an older one on screen.
     obs: Mutex<Option<ObsEndpointVm>>,
+    /// Whether this platform has no way to share a screen. Written under [`Self::publishing`].
+    no_screens: AtomicBool,
     /// The speakers and the picked one, as last shown. Written under [`Self::publishing`].
     speakers: Mutex<SpeakerChoice>,
     /// The user's own sounds, as last shown. Written under [`Self::publishing`].
@@ -215,6 +218,7 @@ impl CallShared {
             presence: Mutex::default(),
             publishing: Mutex::new(()),
             obs: Mutex::new(None),
+            no_screens: AtomicBool::new(false),
             speakers: Mutex::default(),
             own_board: Mutex::default(),
             stage: StageShared::default(),
@@ -442,6 +446,7 @@ impl CallShared {
         let mut vm = vm_of(&self.detail().1);
         vm.presence = self.presence_vm();
         vm.obs_endpoint.clone_from(&obs);
+        vm.cannot_share_screen = self.no_screens.load(Ordering::Relaxed);
         self.add_speakers(&mut vm);
         vm.heard_first = self.heard_first_vm();
         vm.own_sounds = lock(&self.own_board).vm();
@@ -499,6 +504,16 @@ impl CallShared {
         drop(publishing);
     }
 
+    /// Tell the call's view model that this platform has no way to share a screen.
+    pub fn show_no_screens(&self) {
+        let publishing = lock(&self.publishing);
+        self.no_screens.store(true, Ordering::Relaxed);
+        let mut vm = CallVm::clone(&self.vm.snapshot());
+        vm.cannot_share_screen = true;
+        self.vm.publish(vm);
+        drop(publishing);
+    }
+
     /// Give the service what runs a call. The first wiring stays; a later one is ignored,
     /// so a frontend set up twice cannot strand a running task.
     pub fn wire(&self, builder: Arc<dyn CallBuilder>, spawn: CallSpawn) {
@@ -543,6 +558,7 @@ impl CallShared {
         let publishing = lock(&self.publishing);
         let obs = lock(&self.obs);
         vm.obs_endpoint.clone_from(&obs);
+        vm.cannot_share_screen = self.no_screens.load(Ordering::Relaxed);
         self.add_speakers(&mut vm);
         vm.heard_first = self.heard_first_vm();
         vm.own_sounds = lock(&self.own_board).vm();
@@ -953,6 +969,7 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
         paused: paused::vms(&detail.paused).into(),
         second_device: detail.second_device,
         obs_endpoint: None,
+        cannot_share_screen: false,
         remote_shares: remote_shares_of(&detail.remote),
         share_preview: detail.remote.previewing.as_deref().map(UserId::new),
         share_watchers: detail
@@ -1611,6 +1628,17 @@ mod tests {
                 topic: Some("Raid night".into()),
             })
         );
+    }
+
+    #[test]
+    fn a_platform_without_screens_to_share_stays_so_through_a_call() {
+        let shared = CallShared::new();
+        assert!(!shared.vm().snapshot().cannot_share_screen);
+        shared.show_no_screens();
+        assert!(shared.vm().snapshot().cannot_share_screen);
+
+        shared.publish_detail(detail_in("!room:example.org"));
+        assert!(shared.vm().snapshot().cannot_share_screen);
     }
 
     fn endpoint() -> ObsEndpointVm {
