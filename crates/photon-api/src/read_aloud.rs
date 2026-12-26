@@ -47,6 +47,10 @@ pub trait ReadAloudApi: Sized {
     /// being read: who wrote it, then what they wrote.
     fn read_message(&self, event: &EventId);
 
+    /// What others said in the open room since the last call, for a screen reader: who wrote it
+    /// and what, or only how many they are when they are many. A room just opened has nothing.
+    fn newly_said(&self) -> Vec<String>;
+
     /// Stop reading, and put a failure away.
     fn stop_reading(&self);
 }

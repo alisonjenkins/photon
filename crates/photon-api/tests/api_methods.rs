@@ -315,6 +315,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("ProfilesApi", "save_profile", User(&[EditProfile])),
     ("ProfilesApi", "set_presence", User(&[SetPresence])),
     ("ProfilesApi", "tell_when_online", User(&[TellWhenOnline])),
+    ("ReadAloudApi", "newly_said", Gui(LOOP)),
     ("ReadAloudApi", "read_aloud", Gui(SHOWN)),
     ("ReadAloudApi", "read_message", User(&[ReadAloud])),
     ("ReadAloudApi", "stop_reading", User(&[ReadAloud])),

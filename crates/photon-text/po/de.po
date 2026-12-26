@@ -8156,6 +8156,11 @@ msgstr "Dezember"
 msgid "Camera options"
 msgstr "Kameraoptionen"
 
+msgid "One new message"
+msgid_plural "{n} new messages"
+msgstr[0] "Eine neue Nachricht"
+msgstr[1] "{n} neue Nachrichten"
+
 msgid "One room fewer"
 msgstr "Ein Raum weniger"
 

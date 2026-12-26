@@ -10,7 +10,7 @@ use photon_api::app_lock::{AppLockApi, PinChange, PinEntry};
 use photon_api::{EventId, RoomId};
 use photon_api::read_aloud::{ReadAloudApi, ReadAloudFailure};
 use photon_api::rooms::RoomsApi;
-use photon_api::session::{Password, Session, SignedIn};
+use photon_api::session::{Password, Session, SessionApi, SignedIn};
 use photon_api::timeline::TimelineApi;
 use photon_client::{ItemBody, TimelineItem};
 use photon_core::FakeCore;
@@ -144,4 +144,44 @@ fn locking_photon_stops_it() {
     assert!(core.lock_app());
     assert_eq!(reading(&core), None);
     assert_eq!(*voice.stops.lock().expect("stops"), 1);
+}
+
+fn arrive(core: &FakeCore, items: impl IntoIterator<Item = TimelineItem>) {
+    for item in items {
+        core.port().deliver(GENERAL, item);
+    }
+    core.pump();
+}
+
+#[test]
+fn what_others_say_is_new_once() {
+    let (core, _voice, _session) = in_general();
+    assert_eq!(core.newly_said(), [""; 0], "the room was just opened");
+
+    arrive(&core, [message_from_other("four", "on my way"), message_from_other("five", "two minutes")]);
+
+    assert_eq!(core.newly_said(), ["Bob: on my way", "Bob: two minutes"]);
+    assert_eq!(core.newly_said(), [""; 0]);
+}
+
+#[test]
+fn own_messages_are_not_new() {
+    let (core, _voice, session) = in_general();
+    let _ = core.newly_said();
+    let mut own = message_from_other("four", "coming");
+    if let ItemBody::Event(event) = &mut own.body {
+        let user = core.session().snapshot().user.clone().expect("signed in").user_id;
+        event.sender.user_id = user.to_string();
+    }
+    arrive(&core, [own, message_from_other("five", "good")]);
+    assert_eq!(core.newly_said(), ["Bob: good"]);
+    drop(session);
+}
+
+#[test]
+fn many_new_messages_are_only_counted() {
+    let (core, _voice, _session) = in_general();
+    let _ = core.newly_said();
+    arrive(&core, (0..4).map(|n| message_from_other(&format!("more{n}"), "so much")));
+    assert_eq!(core.newly_said(), ["4 new messages"]);
 }

@@ -101,6 +101,8 @@ impl<C: PhotonCore> Shell<C> {
                     way.window_focused(self.focused);
                 }
                 self.reader.told = Told::Screen(Screen::default());
+                // What came in before it listened is not new to it.
+                drop(self.core.newly_said());
                 Task::none()
             }
             Asked::Stopped => {
@@ -112,6 +114,21 @@ impl<C: PhotonCore> Shell<C> {
             Asked::Press(part) => operate(spoken::press(part)).discard(),
         });
         Task::batch(done.collect::<Vec<_>>())
+    }
+
+    /// Have the screen reader say what others just wrote in the open room. A notice tells of it
+    /// while the window does not have the keyboard.
+    pub(super) fn say_new_messages(&self) {
+        if matches!(self.reader.told, Told::Nothing) {
+            return;
+        }
+        let said = self.core.newly_said();
+        if !said.is_empty()
+            && self.is_read()
+            && let Some(way) = &self.reader.way
+        {
+            way.say(&said.join("\n"));
+        }
     }
 
     /// Which window has the keyboard, for the screen reader.

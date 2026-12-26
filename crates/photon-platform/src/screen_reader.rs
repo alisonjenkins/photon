@@ -81,6 +81,9 @@ pub trait ScreenReader: Send + Sync {
     /// Show it `screen`, in place of what it had. It works out what changed.
     fn show(&self, screen: &Screen);
 
+    /// Have it say `words` when it has said what it is at. They are not on the screen.
+    fn say(&self, words: &str);
+
     /// Whether one of Photon's windows has the keyboard. Only then is the focus read out.
     fn window_focused(&self, focused: bool);
 }

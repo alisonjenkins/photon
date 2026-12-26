@@ -32,6 +32,12 @@ impl<P> ReadAloudApi for Core<P> {
         self.read_aloud.read(event.clone(), &row);
     }
 
+    fn newly_said(&self) -> Vec<String> {
+        let session = self.session.vm().snapshot();
+        let me = session.user.as_ref().map(|user| &user.user_id);
+        self.newly_said.take(&self.timeline.vm().snapshot(), me)
+    }
+
     fn stop_reading(&self) {
         self.read_aloud.stop();
     }

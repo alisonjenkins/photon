@@ -1359,6 +1359,7 @@ impl<C: PhotonCore> Shell<C> {
         tasks.push(self.follow_asks());
         tasks.push(self.follow_idle());
         tasks.push(self.follow_reader());
+        self.say_new_messages();
         tasks.push(self.follow_call_end());
         tasks.push(self.follow_invite());
         tasks.push(self.follow_link());
