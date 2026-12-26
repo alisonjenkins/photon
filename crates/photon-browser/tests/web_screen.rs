@@ -120,6 +120,19 @@ fn a_browser_that_hides_the_surface_or_label_still_names_the_source() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn an_id_for_a_label_is_not_shown_as_a_name() {
+    let name = |surface, label| match source_from_surface("s5", Some(surface), label) {
+        ShareSource::Monitor { name, .. } => name,
+        ShareSource::Window { title, .. } => title,
+    };
+    assert_eq!(name("monitor", "screen:-3:0"), "Screen");
+    assert_eq!(name("window", "window:6291459:0"), "Window");
+    assert_eq!(name("browser", "web-contents-media-stream://12:34"), "Tab");
+    assert_eq!(name("window", "Window shopping"), "Window shopping");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn dismissing_the_picker_is_cancelled_but_a_system_block_is_permission_denied() {
     // The browser raises the same name for both; only the message tells them apart.
     assert!(matches!(

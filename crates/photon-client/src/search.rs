@@ -5,19 +5,22 @@
 //! about the last three months. The index lies in the store's directory, encrypted under the
 //! store's passphrase, so signing out deletes it with the store.
 //!
+//! A browser has no room for that index: its library needs files and threads. There a search
+//! reads the messages the browser keeps ([`search_kept`]), and does not reach further back.
+//!
 //! The index knows a message's words, sender and time. The other filters, such as "has a
 //! file", are checked on the message itself, newest first.
 
 use crate::Decryption;
 use crate::Sender;
 
+mod check;
 #[cfg(not(target_arch = "wasm32"))]
 mod index;
+mod kept;
 #[cfg(not(target_arch = "wasm32"))]
 mod older;
-#[cfg(not(target_arch = "wasm32"))]
 mod reactions;
-#[cfg(not(target_arch = "wasm32"))]
 mod replies;
 #[cfg(not(target_arch = "wasm32"))]
 mod words;
@@ -26,11 +29,12 @@ mod words;
 pub use index::index_store;
 #[cfg(not(target_arch = "wasm32"))]
 pub use index::{
-    ClearIndexError, IndexState, SearchMessagesError, clear_index, index_history, index_state,
-    search_messages,
+    ClearIndexError, IndexState, clear_index, index_history, index_state, search_messages,
 };
+pub use check::SearchMessagesError;
 #[cfg(not(target_arch = "wasm32"))]
-pub use index::message_of;
+pub use check::message_of;
+pub use kept::search_kept;
 #[cfg(not(target_arch = "wasm32"))]
 pub use older::read_older;
 #[cfg(not(target_arch = "wasm32"))]
