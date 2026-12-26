@@ -58,6 +58,7 @@ impl Frames {
     }
 
     /// The memory the frames of a picture of `width` by `height` take.
+    #[must_use]
     pub fn bytes(&self, width: u32, height: u32) -> usize {
         still_bytes(width, height).saturating_mul(self.frames.len())
     }
@@ -81,6 +82,7 @@ impl Frames {
 }
 
 /// The memory one picture of `width` by `height` takes.
+#[must_use]
 pub fn still_bytes(width: u32, height: u32) -> usize {
     let bytes = u64::from(width).saturating_mul(u64::from(height)).saturating_mul(4);
     usize::try_from(bytes).unwrap_or(usize::MAX)
