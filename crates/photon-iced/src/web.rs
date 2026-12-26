@@ -52,9 +52,7 @@ fn main() {
         },
     );
 
-    if let Err(error) = photon_browser::typing::install() {
-        tracing::error!(?error, "no text from the screen's keyboard");
-    }
+    take_text();
     let settings = SettingsService::new(
         Arc::new(PlatformStorage),
         photon_core::paths::default_settings_dir(),
@@ -145,6 +143,15 @@ fn in_call(core: &impl photon_api::PhotonCore) -> bool {
         status,
         CallStatus::Joining | CallStatus::Connected | CallStatus::Reconnecting { .. }
     )
+}
+
+/// Has the page take text from the keyboard on a phone's screen, and from others that need more
+/// than one key press for a letter.
+#[cfg(target_arch = "wasm32")]
+fn take_text() {
+    if let Err(error) = photon_browser::typing::install() {
+        tracing::error!(?error, "only single key presses can be typed");
+    }
 }
 
 /// Notices as the browser's notifications, with its leave for them told to `core`, and sounds
