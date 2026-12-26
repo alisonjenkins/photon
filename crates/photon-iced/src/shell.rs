@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use photon_platform::ui_wake;
 use iced::Element;
+use iced::Size;
 use iced::Subscription;
 use iced::Task;
 use iced::Widget as _;
@@ -308,6 +309,7 @@ mod woken;
 mod zoom;
 
 pub use commands::COMPOSER_IN_USE;
+pub use fullscreen::find_main;
 pub use fullscreen::input_event;
 pub use fullscreen::window_key;
 pub use jump::MESSAGE_NOT_FOUND;
@@ -457,6 +459,8 @@ pub enum Message {
     LinkDevice(LinkMsg),
     /// Something about a link that is not what it says.
     LinkWarning(LinkWarningMsg),
+    /// The window that was open before the shell, and its size.
+    MainWindow(window::Id, Size),
     /// The homeserver took a mark that the open room is unread, or did not.
     MarkedUnread(bool),
     /// A refresh of the member list's presences ended: show it and start the next.
@@ -1067,6 +1071,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Leave(message) => self.leave(message),
             Message::LinkDevice(message) => self.link_device(message),
             Message::LinkWarning(message) => self.link_warning(message),
+            Message::MainWindow(id, size) => self.main_found(id, size),
             Message::MarkedUnread(taken) => self.marked_unread(taken),
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),

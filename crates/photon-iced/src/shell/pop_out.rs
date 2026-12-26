@@ -32,6 +32,13 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.call.window_view(id).unwrap_or_else(|| self.view())
     }
 
+    /// What the one window of a page shows.
+    #[must_use]
+    pub fn page_view(&self) -> Element<'_, Message> {
+        self.main_window()
+            .map_or_else(|| self.view(), |id| self.view_of(id))
+    }
+
     /// The title of window `id`.
     #[must_use]
     pub fn title(&self, id: window::Id) -> String {
