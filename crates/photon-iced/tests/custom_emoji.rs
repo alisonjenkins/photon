@@ -9,7 +9,7 @@ use std::io::Cursor;
 use iced::advanced::widget::Operation as _;
 use iced::advanced::widget::operation;
 use iced_test::simulator;
-use photon_client::FakeClient;
+use photon_client::fake::FakeClient;
 use photon_client::ItemBody;
 use photon_core::FakeCore;
 use photon_core::client_port::FakePort;

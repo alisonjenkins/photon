@@ -18,6 +18,7 @@ use iced::Size;
 use iced::Theme;
 use iced::Vector;
 use iced::Widget as _;
+use iced::advanced::Renderer as _;
 use iced::advanced::Shell;
 use iced::advanced::Text;
 use iced::advanced::Widget;
