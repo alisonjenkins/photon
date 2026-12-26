@@ -9,6 +9,6 @@ pub mod transfer;
 pub use service::{Applied, SettingsPage, SettingsService};
 
 pub use store::{
-    FsStorage, MemoryStorage, Setting, SettingsError, SettingsStorage, parse, read, setting_path,
-    write,
+    FsStorage, MemoryStorage, PlatformStorage, Setting, SettingsError, SettingsStorage, parse,
+    read, setting_path, write,
 };

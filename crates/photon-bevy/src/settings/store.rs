@@ -1,23 +1,3 @@
 //! Where the core keeps each setting: its own small JSON file beside the session metadata.
-//!
-//! The format, the errors and the reading and writing are photon-core's; this is the
-//! platform's storage it uses. In the browser each file is a `localStorage` key of the same
-//! name ([`crate::platform::read_session_meta`]).
 
-use std::path::Path;
-
-use photon_core::settings::SettingsStorage;
-
-/// The platform's session metadata: files on disk, `localStorage` in the browser.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct PlatformStorage;
-
-impl SettingsStorage for PlatformStorage {
-    fn read(&self, path: &Path) -> std::io::Result<Option<Vec<u8>>> {
-        crate::platform::read_session_meta(path)
-    }
-
-    fn write(&self, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-        crate::platform::write_session_meta(path, bytes)
-    }
-}
+pub use photon_core::settings::PlatformStorage;

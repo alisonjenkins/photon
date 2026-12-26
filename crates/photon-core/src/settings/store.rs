@@ -64,6 +64,21 @@ impl SettingsStorage for FsStorage {
     }
 }
 
+/// Where the target keeps the session's metadata: files on disk, and in the browser
+/// `localStorage` keys of the same names.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PlatformStorage;
+
+impl SettingsStorage for PlatformStorage {
+    fn read(&self, path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+        crate::runtime::read_session_meta(path)
+    }
+
+    fn write(&self, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        crate::runtime::write_session_meta(path, bytes)
+    }
+}
+
 /// Files kept in memory, for tests and for a core with no data directory.
 #[derive(Debug, Default)]
 pub struct MemoryStorage {
@@ -247,11 +262,14 @@ mod tests {
             level: 80,
             loud: true,
         };
-        write(&FsStorage, dir.path(), &chosen).expect("written");
-        assert_eq!(
-            read::<Volume>(&FsStorage, dir.path()).ok().flatten(),
-            Some(chosen)
-        );
+        write(&PlatformStorage, dir.path(), &chosen).expect("written");
+        let both: [&dyn SettingsStorage; 2] = [&PlatformStorage, &FsStorage];
+        for storage in both {
+            assert_eq!(
+                read::<Volume>(storage, dir.path()).ok().flatten(),
+                Some(chosen.clone())
+            );
+        }
         assert_eq!(
             read::<Volume>(&FsStorage, &dir.path().join("elsewhere"))
                 .ok()
