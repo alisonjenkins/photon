@@ -36,6 +36,7 @@ pub mod drag;
 pub mod edits;
 pub mod emoji_picker;
 pub mod emoji_suggestions;
+pub mod emoticon;
 pub mod encryption;
 pub mod events;
 pub mod explore;

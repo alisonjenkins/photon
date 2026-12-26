@@ -29,8 +29,10 @@ use photon_api::formatted::TextRun;
 use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
+use crate::emoticon;
 use crate::link_warning::LinkWarningMsg;
 use crate::look;
+use crate::media::Pictures;
 use crate::shell::Message;
 use crate::timeline::TimelineMsg;
 
@@ -50,6 +52,8 @@ pub struct Drawn<'a> {
     /// 1.0 for the usual size.
     pub scale: f32,
     pub open: &'a dyn Fn(u32) -> bool,
+    /// The custom emoji. `None` where only their names show.
+    pub emoji: Option<&'a Pictures>,
 }
 
 /// What a press on a piece of text does.
@@ -235,7 +239,9 @@ fn words<'a>(
     heading: bool,
     drawn: Drawn<'_>,
 ) -> Element<'a, Message> {
+    let size = size * drawn.scale;
     let mut spans: Vec<text::Span<'a, Press>> = Vec::with_capacity(runs.len());
+    let mut line = emoticon::Line::default();
     // The closed spoiler the last run was in: its other runs add nothing to its label.
     let mut closed: Option<u32> = None;
     for run in runs {
@@ -253,11 +259,17 @@ fn words<'a>(
             continue;
         }
         closed = None;
-        spans.push(piece(run, heading));
+        let piece = piece(run, heading);
+        let piece = match run.emoticon.as_ref().zip(drawn.emoji) {
+            Some((emoji, pictures)) => line.push(&mut spans, piece, emoji, pictures, size),
+            None => Some(piece),
+        };
+        spans.extend(piece);
     }
+    let pictures = line.places(&spans, size);
     let row = Arc::clone(drawn.row);
-    rich_text(spans)
-        .size(size * drawn.scale)
+    let rich = rich_text(spans)
+        .size(size)
         .style(look::main_text)
         .selectable(true)
         .on_link_click(move |press| {
@@ -272,7 +284,11 @@ fn words<'a>(
                 },
             })
         })
-        .boxed()
+        .boxed();
+    match pictures {
+        Some(pictures) => pictures.over(rich),
+        None => rich,
+    }
 }
 
 /// One run that shows.
