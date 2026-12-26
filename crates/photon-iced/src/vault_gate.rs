@@ -7,16 +7,28 @@
 //! reaches the restore. Where there is no gate (native builds), the first probe answers open
 //! and the prompt never shows.
 
+use iced::Element;
 use iced::Widget as _;
-use iced::widget::{Column, Row, column, text};
-use iced::{Element, Fit};
+use iced::widget::{Column, text};
 use photon_api::session::Password;
 use photon_api::vault::{PromptFields, VaultSlot, VaultVm};
 use photon_text::tr;
 
+use crate::entry_card::card;
+use crate::entry_card::label;
+use crate::entry_card::problem;
+use crate::entry_card::title;
+use crate::entry_card::wide;
+use crate::field::Field;
 use crate::field::text_input;
-use crate::focusable_button::focusable_button;
+use crate::look;
 use crate::shell::{Handoff, Message};
+
+/// The passphrase's field, to type into as the prompt opens.
+pub const PASSPHRASE_FIELD: &str = "vault-passphrase";
+
+/// The field for the same passphrase again.
+pub const REPEAT_FIELD: &str = "vault-passphrase-again";
 
 /// A text field of the prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +42,8 @@ pub enum GateField {
 pub enum GateMsg {
     /// Text typed into a field.
     Typed(GateField, String),
+    /// Go on to the field for the same passphrase again.
+    Repeat,
     /// Create or unlock with what was typed.
     Submit,
     /// Delete the saved sign-in and choose a new passphrase.
@@ -90,49 +104,73 @@ impl GateArea {
             return Column::<Element<'_, Message>>::new().boxed();
         };
         let prompt = &vm.prompt;
-        let mut card = column![text(prompt.title).size(20), text(prompt.body)]
-            .spacing(8)
-            .width(Fit.max(420));
+        let mut lines = vec![title(prompt.title), text(prompt.body).boxed()];
         if !prompt.error.is_empty() {
-            card = card.push(text(prompt.error.as_str()).boxed());
+            lines.push(problem(prompt.error.as_str()));
         }
-        let submits = prompt.submit.is_some();
-        if matches!(
-            prompt.fields,
-            PromptFields::Passphrase | PromptFields::PassphraseAndConfirm
-        ) {
-            let mut field = text_input(tr!("Passphrase"), self.passphrase.expose())
-                .secure(true)
-                .on_input(|value| gate(GateMsg::Typed(GateField::Passphrase, value)));
-            if submits && prompt.fields == PromptFields::Passphrase {
-                field = field.on_submit(gate(GateMsg::Submit));
+        let twice = prompt.fields == PromptFields::PassphraseAndConfirm;
+        if twice || prompt.fields == PromptFields::Passphrase {
+            let submit = prompt.submit.map(|_| gate(GateMsg::Submit));
+            // A password field in iced goes wrong on an Enter that does nothing.
+            let first = if twice {
+                Some(gate(GateMsg::Repeat))
+            } else {
+                submit.clone()
+            };
+            lines.push(label(tr!("Passphrase")));
+            lines.push(
+                typed(tr!("Passphrase"), &self.passphrase, GateField::Passphrase)
+                    .id(PASSPHRASE_FIELD)
+                    .on_submit_maybe(first)
+                    .boxed(),
+            );
+            if twice {
+                lines.push(label(tr!("Repeat the passphrase")));
+                lines.push(
+                    typed(
+                        tr!("Repeat the passphrase"),
+                        &self.confirm,
+                        GateField::Confirm,
+                    )
+                    .id(REPEAT_FIELD)
+                    .on_submit_maybe(submit)
+                    .boxed(),
+                );
             }
-            card = card.push(field.boxed());
         }
-        if prompt.fields == PromptFields::PassphraseAndConfirm {
-            let mut field = text_input(tr!("Repeat the passphrase"), self.confirm.expose())
-                .secure(true)
-                .on_input(|value| gate(GateMsg::Typed(GateField::Confirm, value)));
-            if submits {
-                field = field.on_submit(gate(GateMsg::Submit));
-            }
-            card = card.push(field.boxed());
-        }
-        let mut buttons = Row::new().spacing(8);
-        if let Some(label) = prompt.submit {
-            buttons = buttons.push(focusable_button(text(label), gate(GateMsg::Submit)));
+        if let Some(words) = prompt.submit {
+            lines.push(
+                wide(words, gate(GateMsg::Submit))
+                    .style(look::primary)
+                    .boxed(),
+            );
         }
         if prompt.offers_retry {
-            buttons = buttons.push(focusable_button(text(tr!("Try again")), gate(GateMsg::Retry)));
+            lines.push(
+                wide(tr!("Try again"), gate(GateMsg::Retry))
+                    .style(look::secondary)
+                    .boxed(),
+            );
         }
         if prompt.offers_forget {
-            buttons = buttons.push(focusable_button(
-                text(tr!("Forget saved sign-in")),
-                gate(GateMsg::Forget),
-            ));
+            lines.push(
+                wide(tr!("Forget saved sign-in"), gate(GateMsg::Forget))
+                    .style(look::ghost)
+                    .boxed(),
+            );
         }
-        card.push(buttons.boxed()).boxed()
+        card(lines)
     }
+}
+
+/// A field for a passphrase, `name`d for a screen reader, holding what was `typed` so far.
+fn typed<'a>(name: &'static str, typed: &'a Password, field: GateField) -> Field<'a, Message> {
+    text_input("", typed.expose())
+        .named(name)
+        .secure(true)
+        .on_input(move |value| gate(GateMsg::Typed(field, value)))
+        .padding(8)
+        .style(look::field)
 }
 
 const fn gate(message: GateMsg) -> Message {

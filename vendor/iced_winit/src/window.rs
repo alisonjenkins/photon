@@ -64,7 +64,11 @@ where
         let surface_size = state.physical_size();
         let surface_version = state.surface_version();
 
-        compositor.configure_surface(&mut surface, surface_size.width, surface_size.height);
+        // Photon: Firefox tells a canvas's size only later, as a resize, which configures the
+        // surface; wgpu panics on a surface without a size.
+        if surface_size.width > 0 && surface_size.height > 0 {
+            compositor.configure_surface(&mut surface, surface_size.width, surface_size.height);
+        }
 
         let renderer = compositor.create_renderer(renderer_settings);
 
