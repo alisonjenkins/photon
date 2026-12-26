@@ -7,11 +7,13 @@ use iced_test::core::keyboard::key::Named;
 use iced_test::core::mouse;
 use iced_test::core::renderer::{self, Headless};
 use iced_test::core::shell;
-use iced_test::core::widget::operation::{Operation, Outcome, focusable};
+use iced_test::core::widget::operation::{Operation, Outcome, black_box, focusable};
 use iced_test::core::{Font, keyboard, window};
 use iced_test::runtime::UserInterface;
 use iced_test::runtime::user_interface::{self, Cache};
 use iced_test::simulator;
+use photon_iced::spoken;
+use photon_platform::screen_reader::Screen;
 
 type Renderer = iced::Renderer;
 
@@ -121,6 +123,50 @@ impl Keyboard {
             Box::new(focusable::focus(iced_test::core::widget::Id::new(id))),
         );
         self.cache = Some(ui.into_cache());
+    }
+
+    /// What a screen reader is told of `view`.
+    pub fn read<M>(&mut self, view: Element<'_, M, Theme, Renderer>) -> Screen {
+        let mut ui = UserInterface::build(
+            view,
+            Size::new(1024.0, 768.0),
+            Cache::default(),
+            &mut self.renderer,
+        );
+        let mut read = spoken::read();
+        ui.operate(&self.renderer, &mut black_box::<Screen, ()>(&mut read));
+        match read.finish() {
+            Outcome::Some(screen) => screen,
+            Outcome::None | Outcome::Chain(_) => Screen::default(),
+        }
+    }
+
+    /// Run `operation` on `view`, then draw a frame, and return the messages the widgets
+    /// published.
+    pub fn run<M>(
+        &mut self,
+        view: Element<'_, M, Theme, Renderer>,
+        operation: Box<dyn Operation>,
+    ) -> Vec<M> {
+        let mut ui = UserInterface::build(
+            view,
+            Size::new(800.0, 600.0),
+            self.cache.take().unwrap_or_default(),
+            &mut self.renderer,
+        );
+        self.operate(&mut ui, operation);
+        let mut messages = shell::Bus::new();
+        let frame = window::Event::RedrawRequested(iced::time::Instant::now());
+        ui.update(
+            &window::Headless,
+            &shell::Waker::noop(),
+            &[iced::Event::Window(frame)],
+            mouse::Cursor::Unavailable,
+            &mut self.renderer,
+            &mut messages,
+        );
+        self.cache = Some(ui.into_cache());
+        messages.into_iter().collect()
     }
 
     /// The mouse cursor `view` asks for with the pointer at `position`.

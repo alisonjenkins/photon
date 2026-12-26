@@ -90,6 +90,7 @@ pub fn view<'a>(nav: &NavVm, open: bool, marking: &MarkAllReadVm) -> Element<'a,
         FilterMsg::Open
     };
     let button = focusable_button(label, Message::RoomFilter(press))
+        .named(tr!("Sort and filter rooms"))
         .id(BUTTON)
         .padding([4, 8])
         .style(look::ghost);

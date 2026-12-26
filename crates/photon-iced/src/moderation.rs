@@ -7,11 +7,12 @@
 
 use iced::Element;
 use iced::Widget as _;
-use iced::widget::{column, row, text, text_input};
+use iced::widget::{column, row, text};
 use photon_api::UserId;
 use photon_api::moderation::{ModerationStep, ModerationVm, TimeoutLength};
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;

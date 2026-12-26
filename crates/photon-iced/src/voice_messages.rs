@@ -168,7 +168,9 @@ impl VoiceMessagesArea {
             };
             (Icon::Play, play)
         };
+        let name = if goes { tr!("Pause") } else { tr!("Play") };
         let button = focusable_button(tinted(sign, 16.0, look::main), send(press))
+            .named(name)
             .padding(8)
             .style(look::secondary);
         let time = match (state, length) {

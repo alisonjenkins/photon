@@ -22,6 +22,8 @@ use photon_iced::friends::FriendsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::{Field, FindServerMsg};
 
+use keyboard::Keyboard;
+
 pub const USER: &str = "@alice:example.org";
 pub const SECRET: &str = "correct horse battery staple";
 
@@ -139,8 +141,24 @@ pub fn fill(shell: &mut Shell<FakeCore>, password: &str) {
     }
 }
 
+/// Every control in the window has a name for a screen reader to say: the words on it, or what
+/// `.named(…)` calls one that shows only an icon.
+fn has_names(shell: &Shell<FakeCore>) {
+    let screen = Keyboard::new().read(shell.view());
+    let nameless = screen.parts.iter().position(|part| part.name.is_empty());
+    let around = nameless.map(|at| {
+        let near = at.saturating_sub(3)..at.saturating_add(4);
+        screen.parts.get(near.start..near.end.min(screen.parts.len())).unwrap_or_default()
+    });
+    assert!(
+        around.is_none(),
+        "a control has no name for a screen reader, among {around:#?}"
+    );
+}
+
 /// Click the widget showing `label` and run what each message it sent starts.
 pub fn click(shell: &mut Shell<FakeCore>, label: &str) {
+    has_names(shell);
     let messages: Vec<Message> = {
         let mut ui = simulator(shell.view());
         let clicked = ui.click(label).is_ok();
@@ -157,6 +175,7 @@ pub fn click(shell: &mut Shell<FakeCore>, label: &str) {
 
 /// Draw a frame, and run what each message it sent by itself starts.
 pub fn draw(shell: &mut Shell<FakeCore>) {
+    has_names(shell);
     let messages: Vec<Message> = {
         let mut ui = simulator(shell.view());
         ui.draw(&iced::Theme::Dark);

@@ -15,7 +15,6 @@ use iced::widget::container;
 use iced::widget::row;
 use iced::widget::scrollable;
 use iced::widget::text;
-use iced::widget::text_input;
 use photon_api::scheduled::NotScheduled;
 use photon_api::scheduled::ScheduledId;
 use photon_api::scheduled::ScheduledRow;
@@ -25,6 +24,7 @@ use photon_api::scheduled::SendAt;
 use photon_api::scheduled::SendChoice;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::room_list::RoomListArea;

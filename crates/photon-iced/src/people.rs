@@ -14,7 +14,6 @@ use iced::widget::column;
 use iced::widget::row;
 use iced::widget::scrollable;
 use iced::widget::text;
-use iced::widget::text_input;
 use photon_api::UserId;
 use photon_api::invite::WhoIsThere;
 use photon_api::media::MediaKey;
@@ -23,6 +22,7 @@ use photon_api::people::FoundPerson;
 use photon_api::people::PeopleVm;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::media::Pictures;

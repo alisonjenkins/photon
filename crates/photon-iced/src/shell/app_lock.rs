@@ -105,6 +105,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::window::close_requests().map(Message::CloseRequested),
             iced::window::close_events().map(Message::WindowClosed),
             self.focus_changes(),
+            self.reader_subscription(),
             // The keys that lock hold Shift, which is let go of behind the lock.
             iced::keyboard::listen().filter_map(crate::shortcuts::shift_change),
             // What was typed just before the lock is still to be kept, and what waits to be

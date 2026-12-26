@@ -17,7 +17,6 @@ use iced::widget::row;
 use iced::widget::scrollable;
 use iced::widget::text;
 use iced::widget::image::Handle;
-use iced::widget::text_input;
 use photon_api::RoomId;
 use photon_api::links::PermalinkFailed;
 use photon_api::media::Picture;
@@ -27,6 +26,7 @@ use photon_api::room_menu::RoomTag;
 use photon_api::room_menu::Snooze;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::leave::LeaveMsg;
 use crate::link_device::code_picture;

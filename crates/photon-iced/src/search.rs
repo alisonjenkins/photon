@@ -14,7 +14,6 @@ use iced::widget::rich_text;
 use iced::widget::row;
 use iced::widget::span;
 use iced::widget::text;
-use iced::widget::text_input;
 use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::search::HitRow;
@@ -26,6 +25,7 @@ use photon_api::search::SearchVm;
 use photon_api::search::Suggestion;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;

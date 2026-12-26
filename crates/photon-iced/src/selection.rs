@@ -12,14 +12,14 @@ use iced::widget::column;
 use iced::widget::container;
 use iced::widget::row;
 use iced::widget::text;
-use iced::widget::text_input;
 use photon_api::EventId;
 use photon_api::delete_several::SomeNotDeleted;
 use photon_text::tr;
 use photon_text::trn;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
-use crate::focusable_controls::focusable_checkbox;
+use crate::focusable_controls::bare_checkbox;
 use crate::look;
 use crate::shell::Message;
 use crate::timeline::DELETE_REASON_HINT;
@@ -184,7 +184,7 @@ impl SelectionArea {
     pub fn tick<'a>(&self, event: &EventId) -> Option<Element<'a, Message>> {
         let picked = self.picked.as_ref()?.contains(event);
         let event = event.clone();
-        Some(focusable_checkbox("", picked, move |_| {
+        Some(bare_checkbox(tr!("Pick this message"), picked, move |_| {
             Message::Selection(SelectionMsg::Toggle(event.clone()))
         }))
     }

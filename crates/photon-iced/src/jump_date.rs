@@ -9,13 +9,13 @@ use iced::widget::column;
 use iced::widget::container;
 use iced::widget::row;
 use iced::widget::text;
-use iced::widget::text_input;
 use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::jump_date::DayNotFound;
 use photon_api::jump_date::JumpDay;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;

@@ -12,10 +12,13 @@ use iced::advanced::widget::{Id, Meta, Tree, tree};
 use iced::advanced::{Shell, Widget, overlay};
 use iced::keyboard::{self, Key, Modifiers, key::Named};
 use iced::widget::{Button, button};
+use photon_platform::screen_reader::Role;
 use iced::{
     Background, Border, Color, Element, Event, Length, Padding, Rectangle, Renderer, Size, Theme,
     Vector, mouse, touch,
 };
+
+use crate::spoken::Mark;
 
 /// The width of the ring drawn round the button that holds focus.
 const RING_WIDTH: f32 = 2.0;
@@ -40,6 +43,8 @@ pub fn focusable_button<'a, Message: Clone + 'a>(
         message,
         id: None,
         menu: None,
+        role: Role::Button,
+        name: None,
     }
 }
 
@@ -75,6 +80,14 @@ impl<'a, Message> FocusableButton<'a, Message> {
         self
     }
 
+    /// Calls the button `name` for a screen reader. One that shows words is called by them, so
+    /// this is for a button that shows only an icon.
+    #[must_use]
+    pub fn named(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
     /// Draw the button with `style`, one of iced's button styles such as `button::primary`.
     #[must_use]
     pub fn style(mut self, style: impl Fn(&Theme, button::Status) -> button::Style + 'a) -> Self {
@@ -84,16 +97,21 @@ impl<'a, Message> FocusableButton<'a, Message> {
 }
 
 /// Makes `content` a Tab stop that sends `message` on Enter or Space while it holds focus,
-/// ringed while it does. The focusable controls in [`crate::focusable_controls`] share it.
+/// ringed while it does; a screen reader is told that it is a `role`, called `name`. The
+/// focusable controls in [`crate::focusable_controls`] share it.
 pub(crate) fn ring<'a, Message: Clone + 'a>(
     content: impl Widget<Message, Theme, Renderer> + 'a,
     message: Message,
+    role: Role,
+    name: String,
 ) -> Element<'a, Message> {
     Ring {
         content,
         message,
         id: None,
         menu: None,
+        role,
+        name: Some(name),
     }
     ._boxed()
 }
@@ -102,6 +120,8 @@ pub(crate) fn ring<'a, Message: Clone + 'a>(
 #[derive(Debug, Default)]
 struct FocusState {
     focused: bool,
+    /// A screen reader pressed the button, which sends its message with the next event.
+    pressed: bool,
 }
 
 impl Focusable for FocusState {
@@ -126,6 +146,10 @@ pub struct Ring<W, Message> {
     id: Option<Id>,
     /// Sent on the Menu key or Shift+F10 while the control holds focus.
     menu: Option<Message>,
+    /// What a screen reader is told that it is.
+    role: Role,
+    /// What a screen reader is told that it is called, when that is not the words on it.
+    name: Option<String>,
 }
 
 /// Whether `key` is one that opens the menu of what holds the focus.
@@ -176,6 +200,12 @@ where
         operation: &mut dyn Operation,
     ) {
         let state = tree.state.downcast_mut::<FocusState>();
+        let mut mark = Mark {
+            name: self.name.clone(),
+            ..Mark::new(self.role)
+        };
+        operation.custom(None, layout.bounds(), &mut mark);
+        state.pressed |= mark.pressed;
         operation.focusable(self.id.as_ref(), layout.bounds(), state);
         if let Some(inner) = tree.children.first_mut() {
             operation.traverse(&mut |operation| {
@@ -201,6 +231,9 @@ where
                 .update(inner, event, layout, cursor, renderer, shell, viewport);
         }
         let bounds = layout.bounds();
+        if std::mem::take(&mut tree.state.downcast_mut::<FocusState>().pressed) {
+            shell.publish(self.message.clone());
+        }
         let focused = &mut tree.state.downcast_mut::<FocusState>().focused;
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {

@@ -8,12 +8,13 @@
 //! and the prompt never shows.
 
 use iced::Widget as _;
-use iced::widget::{Column, Row, column, text, text_input};
+use iced::widget::{Column, Row, column, text};
 use iced::{Element, Fit};
 use photon_api::session::Password;
 use photon_api::vault::{PromptFields, VaultSlot, VaultVm};
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::shell::{Handoff, Message};
 

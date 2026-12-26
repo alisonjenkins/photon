@@ -18,7 +18,6 @@ use iced::widget::container;
 use iced::widget::row;
 use iced::widget::scrollable;
 use iced::widget::text;
-use iced::widget::text_input;
 use photon_api::DeviceId;
 use photon_api::session::Password;
 use photon_api::sessions::EndSession;
@@ -28,7 +27,9 @@ use photon_api::sessions::SessionsVm;
 use photon_text::tr;
 use photon_text::trn;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
+use crate::focusable_controls::bare_checkbox;
 use crate::focusable_controls::focusable_checkbox;
 use crate::look;
 use crate::shell::Handoff;
@@ -290,7 +291,7 @@ impl SessionsArea {
         let several = self.others().nth(1).is_some();
         let choice = (several && !session.current).then(|| {
             let device = session.device.clone();
-            focusable_checkbox("", self.chosen.contains(&device), move |chosen| {
+            bare_checkbox(session.name.to_string(), self.chosen.contains(&device), move |chosen| {
                 send(SessionsMsg::Choose(device.clone(), chosen))
             })
         });

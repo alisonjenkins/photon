@@ -8,13 +8,14 @@
 
 use iced::keyboard::key::{Code, Physical};
 use iced::keyboard::{Event, Modifiers};
-use iced::widget::{Column, column, container, row, scrollable, text, text_input, tooltip};
+use iced::widget::{Column, column, container, row, scrollable, text, tooltip};
 use iced::{Element, Fill, Fit, Widget as _};
 use photon_api::frontend::KeymapView;
 use photon_api::keymap::{Action, Key, KeyChord, KeymapVm, ModifierStyle};
 use photon_api::keymap_search::find_shortcuts;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;

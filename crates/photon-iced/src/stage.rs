@@ -1145,6 +1145,7 @@ impl Stage {
             ),
             StageMsg::ToggleMenu(user.clone()),
         )
+        .named(tr!("Volume and options"))
         .padding(6)
         .style(look::over_video);
         let speaker = container(speaker).id(VOLUME_BUTTON);

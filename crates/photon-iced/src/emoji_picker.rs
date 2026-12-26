@@ -16,13 +16,14 @@ use std::sync::Arc;
 
 use iced::Widget as _;
 use iced::alignment::Horizontal::Center;
-use iced::widget::{Column, Row, Space, Text, button, container, row, scrollable, text, text_input};
+use iced::widget::{Column, Row, Space, Text, button, container, row, scrollable, text};
 use iced::Element;
 use iced::Fill;
 use photon_api::EventId;
 use photon_api::emoji::{EmojiCell, EmojiRun, EmojiSection, EmojiVm};
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
 
@@ -263,6 +264,7 @@ fn tabs<'a>(open: EmojiSection) -> Row<Element<'a, Message>> {
                     centred(text(tab.icon()).size(16)),
                     Message::EmojiPicker(EmojiPickerMsg::Tab(tab)),
                 )
+                .named(tab.title())
                 .padding(CELL_PADDING)
                 .width(Fill)
                 .style(style)
@@ -280,6 +282,7 @@ fn emoji_row<'a>(cells: &[EmojiCell]) -> Row<Element<'a, Message>> {
                 centred(text(cell.glyph).size(20)),
                 Message::EmojiPicker(EmojiPickerMsg::Pick(cell.glyph)),
             )
+            .named(cell.name)
             .padding(CELL_PADDING)
             .width(Fill)
             .style(button::text)

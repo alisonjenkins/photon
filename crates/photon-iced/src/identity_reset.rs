@@ -11,13 +11,13 @@ use iced::widget::column;
 use iced::widget::container;
 use iced::widget::row;
 use iced::widget::text;
-use iced::widget::text_input;
 use photon_api::identity_reset::IdentityResetVm;
 use photon_api::identity_reset::ResetAnswer;
 use photon_api::identity_reset::ResetAsk;
 use photon_api::session::Password;
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::shell::Handoff;
 use crate::shell::Message;

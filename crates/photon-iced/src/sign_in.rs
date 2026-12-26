@@ -4,13 +4,14 @@
 //! text being typed, which no other part of Photon needs until the form is sent.
 
 use iced::Widget as _;
-use iced::widget::{Column, column, container, text, text_input};
+use iced::widget::{Column, column, container, text};
 use iced::{Element, Fit};
 use photon_api::find_server::{FindServerVm, FoundServer};
 use photon_api::frontend::SignInView;
 use photon_api::session::{Password, PasswordSignIn, SessionState, SessionVm, SsoSignIn};
 use photon_text::tr;
 
+use crate::field::text_input;
 use crate::focusable_button::FocusableButton;
 use crate::focusable_button::focusable_button;
 use crate::look;
@@ -233,6 +234,7 @@ impl SignInArea {
             title(tr!("Sign in")),
             label(tr!("User ID or server")).boxed(),
             text_input(tr!("@you:example.org or example.org"), &self.homeserver)
+                .named(tr!("User ID or server"))
                 .id(SERVER_FIELD)
                 .on_input(|value| Message::SignIn(Field::Homeserver, value))
                 .on_submit(find.clone())
@@ -260,6 +262,7 @@ impl SignInArea {
             lines.extend([
                 label(tr!("Username")).boxed(),
                 text_input("@you:example.org", &self.username)
+                    .named(tr!("Username"))
                     .id(USERNAME_FIELD)
                     .on_input(|value| Message::SignIn(Field::Username, value))
                     .padding(8)
@@ -267,6 +270,7 @@ impl SignInArea {
                     .boxed(),
                 label(tr!("Password")).boxed(),
                 text_input("", self.password.expose())
+                    .named(tr!("Password"))
                     .id(PASSWORD_FIELD)
                     .secure(true)
                     .on_input(|value| Message::SignIn(Field::Password, value))
