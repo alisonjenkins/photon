@@ -17,6 +17,9 @@ msgstr ""
 msgid "Settings"
 msgstr "Einstellungen"
 
+msgid "All settings"
+msgstr "Alle Einstellungen"
+
 msgid "Close settings"
 msgstr "Einstellungen schließen"
 

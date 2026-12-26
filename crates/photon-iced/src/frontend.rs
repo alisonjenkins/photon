@@ -556,7 +556,7 @@ impl IcedFrontend {
             // The open screen is a card; under any card the opener keeps its place, inert.
             settings: with_keys(self.settings.opener(), keys, KeyAction::OpenSettings),
         });
-        self.ringing.over(cards::layer(base, card), &self.pictures)
+        self.ringing.over(cards::layer(base, card, self.panels.is_phone()), &self.pictures)
     }
 
     /// Whether the composer is drawn, with nothing over it: a card, the room drawer or a side
@@ -695,7 +695,15 @@ impl IcedFrontend {
                 let chat = &self.room_list.state().start_dm;
                 self.profile.friends.card(chat, &self.pictures)
             })
-            .or_else(|| self.settings.is_open().then(|| self.settings.view()))
+            .or_else(|| {
+                self.settings.is_open().then(|| {
+                    if self.panels.is_phone() {
+                        self.settings.phone_view()
+                    } else {
+                        self.settings.view()
+                    }
+                })
+            })
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.timeline.selection.card())
             .or_else(|| self.emoji.card(self.emoji_source()))

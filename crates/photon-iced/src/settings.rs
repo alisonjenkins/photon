@@ -31,6 +31,8 @@ pub enum SettingsMsg {
     Toggle,
     /// Show the page with this id.
     Page(&'static str),
+    /// Show the list of pages, where that takes turns with the page.
+    Pages,
     /// Text typed into the search field.
     Search(String),
     /// Text typed into a number or text row, not yet sent.
@@ -87,6 +89,10 @@ impl SettingsArea {
                 self.open = !self.open;
                 self.search.clear();
                 self.failure = None;
+                None
+            }
+            SettingsMsg::Pages => {
+                self.page = None;
                 None
             }
             SettingsMsg::Page(page) => {
@@ -205,40 +211,91 @@ impl SettingsArea {
         }
         let found = find_settings(&self.pages, &self.search);
         let shown = self.shown_page().filter(|_| found.is_none());
-        let shown_id = shown.map(|page| page.info.id);
-        let nav = self.pages.iter().fold(
-            Column::new().spacing(2).width(NAV_WIDTH),
-            |nav, page| {
+        // The close button comes first in the tree, so Tab reaches it before the pages.
+        column![
+            header(None),
+            row![
+                column![
+                    self.search_field(),
+                    self.page_list(shown.map(|page| page.info.id))
+                ]
+                .spacing(8)
+                .width(NAV_WIDTH),
+                container(Space::new().width(1).height(Fill)).style(look::hairline),
+                self.page_rows(shown, found.as_deref(), false),
+            ]
+            .spacing(12)
+            .height(Fill),
+        ]
+        .spacing(12)
+        .width(CARD_WIDTH)
+        .height(CARD_HEIGHT)
+        .boxed()
+    }
+
+    /// The screen on a phone, open: the list of pages, or the one chosen, or what a search
+    /// found.
+    #[must_use]
+    pub fn phone_view(&self) -> Element<'_, Message> {
+        let found = find_settings(&self.pages, &self.search);
+        let chosen = self.page.and_then(|_| self.shown_page()).filter(|_| found.is_none());
+        let lines = column![header(chosen)].spacing(12).height(Fill);
+        if chosen.is_some() {
+            return lines.push(self.page_rows(chosen, None, true)).boxed();
+        }
+        let lines = lines.push(self.search_field());
+        match &found {
+            Some(found) => lines.push(self.page_rows(None, Some(found), true)),
+            None => lines.push(self.page_list(None)),
+        }
+        .boxed()
+    }
+
+    fn search_field(&self) -> Element<'_, Message> {
+        text_input(tr!("Search settings"), self.search.clone())
+            .id(SEARCH_FIELD)
+            .size(look::size::BODY)
+            .on_input(|typed| settings(SettingsMsg::Search(typed)))
+            .style(look::field)
+            .boxed()
+    }
+
+    /// The names of the pages, with the one on show lit.
+    fn page_list(&self, shown: Option<&str>) -> Element<'_, Message> {
+        let list = self
+            .pages
+            .iter()
+            .fold(Column::new().spacing(2).width(Fill), |list, page| {
                 let id = page.info.id;
-                nav.push(
+                list.push(
                     focusable_button(
                         text(page.info.title).size(look::size::BODY),
                         settings(SettingsMsg::Page(id)),
                     )
                     .width(Fill)
                     .padding([6, 10])
-                    .style(if shown_id == Some(id) {
+                    .style(if shown == Some(id) {
                         look::selected_row
                     } else {
                         look::plain_row
                     })
                     .boxed(),
                 )
-            },
-        );
-        let header = row![
-            text(tr!("Settings"))
-                .size(look::size::TITLE)
-                .style(look::main_text),
-            Space::new().width(Fill),
-            focusable_button(
-                text(tr!("Close settings")).size(look::size::SMALL),
-                settings(SettingsMsg::Toggle),
-            )
-            .padding([4, 10])
-            .style(look::ghost),
-        ]
-        .align_y(Center);
+            });
+        scrollable(list)
+            .spacing(look::space::BESIDE_BAR)
+            .height(Fill)
+            .boxed()
+    }
+
+    /// The rows of the `shown` page, or those a search `found`. In a `narrow` place each
+    /// control goes under its words.
+    fn page_rows<'a>(
+        &'a self,
+        shown: Option<&'a Page>,
+        found: Option<&[(&'a Page, Vec<&'a Row>)]>,
+        narrow: bool,
+    ) -> Element<'a, Message> {
         let mut rows = Column::new().spacing(0).width(Fill);
         if let Some(failure) = &self.failure {
             rows = rows.push(
@@ -253,34 +310,21 @@ impl SettingsArea {
                 if index > 0 {
                     rows = rows.push(rule());
                 }
-                rows = rows.push(self.row(page.info.id, line));
+                rows = rows.push(self.row(page.info.id, line, narrow));
             }
         }
         if let Some(found) = found {
-            rows = self.found(rows, &found);
+            rows = self.found(rows, found, narrow);
         }
-        let search = text_input(tr!("Search settings"), self.search.clone())
-            .id(SEARCH_FIELD)
-            .size(look::size::BODY)
-            .on_input(|typed| settings(SettingsMsg::Search(typed)))
-            .style(look::field);
-        // The close button comes first in the tree, so Tab reaches it before the pages.
-        column![
-            header,
-            row![
-                column![search, scrollable(nav).spacing(look::space::BESIDE_BAR).height(Fill)]
-                    .spacing(8)
-                    .width(NAV_WIDTH),
-                container(Space::new().width(1).height(Fill)).style(look::hairline),
-                scrollable(container(rows).padding([0, 16])).height(Fill),
-            ]
-            .spacing(12)
-            .height(Fill),
-        ]
-        .spacing(12)
-        .width(CARD_WIDTH)
-        .height(CARD_HEIGHT)
-        .boxed()
+        if narrow {
+            return scrollable(rows)
+                .spacing(look::space::BESIDE_BAR)
+                .height(Fill)
+                .boxed();
+        }
+        scrollable(container(rows).padding([0, 16]))
+            .height(Fill)
+            .boxed()
     }
 
     /// `list` with the rows a search found below it, under the name of each one's page.
@@ -288,6 +332,7 @@ impl SettingsArea {
         &'a self,
         mut list: Column<Element<'a, Message>>,
         found: &[(&'a Page, Vec<&'a Row>)],
+        narrow: bool,
     ) -> Column<Element<'a, Message>> {
         if found.is_empty() {
             return list.push(
@@ -308,7 +353,7 @@ impl SettingsArea {
                 .boxed(),
             );
             for line in rows {
-                list = list.push(rule()).push(self.row(page.info.id, line));
+                list = list.push(rule()).push(self.row(page.info.id, line, narrow));
             }
         }
         list
@@ -344,7 +389,12 @@ impl SettingsArea {
             .boxed()
     }
 
-    fn row<'a>(&'a self, page: &'static str, line: &'a Row) -> Element<'a, Message> {
+    fn row<'a>(
+        &'a self,
+        page: &'static str,
+        line: &'a Row,
+        narrow: bool,
+    ) -> Element<'a, Message> {
         let id = line.id;
         let edit = move |edit| {
             settings(SettingsMsg::Edit {
@@ -410,8 +460,11 @@ impl SettingsArea {
                 .boxed(),
             );
         }
-        // A choice's options are too wide to sit beside its words: they go under them.
-        if matches!(line.control, Control::Choice { .. }) {
+        // A choice's options are too wide to sit beside its words: they go under them. On a
+        // phone only a switch is not.
+        let wide = matches!(line.control, Control::Choice { .. })
+            || (narrow && !(matches!(line.control, Control::Toggle(_)) && line.actions.is_empty()));
+        if wide {
             return column![words, controls.spacing(14).wrap().vertical_spacing(8)]
                 .spacing(8)
                 .padding([10, 0])
@@ -423,6 +476,35 @@ impl SettingsArea {
             .align_y(Center)
             .boxed()
     }
+}
+
+/// The screen's name and the button that closes it. With `page`, the way back to the list of
+/// pages and that page's name instead.
+fn header<'a>(page: Option<&'a Page>) -> Element<'a, Message> {
+    let name = page.map_or(tr!("Settings"), |page| page.info.title);
+    let back = page.map(|_| {
+        focusable_button(
+            text(tr!("All settings")).size(look::size::SMALL),
+            settings(SettingsMsg::Pages),
+        )
+        .padding([4, 10])
+        .style(look::ghost)
+        .boxed()
+    });
+    WidgetRow::new()
+        .extend(back)
+        .push(text(name).size(look::size::TITLE).style(look::main_text))
+        .push(Space::new().width(Fill))
+        .push(
+            focusable_button(
+                text(tr!("Close settings")).size(look::size::SMALL),
+                settings(SettingsMsg::Toggle),
+            )
+            .padding([4, 10])
+            .style(look::ghost),
+        )
+        .align_y(Center)
+        .boxed()
 }
 
 /// The id iced knows the search field by.

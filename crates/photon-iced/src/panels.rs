@@ -482,6 +482,12 @@ impl PanelsArea {
         self.place(in_call).with_chat_folded(folded, self.drawer)
     }
 
+    /// Whether the window is a phone's, where one thing at a time fits.
+    #[must_use]
+    pub fn is_phone(&self) -> bool {
+        self.size.width < PHONE_BELOW
+    }
+
     /// Whether the side panel fits beside the chat as `placed`, rather than covering it.
     #[must_use]
     pub fn side_fits(&self, placed: &Placed) -> bool {
