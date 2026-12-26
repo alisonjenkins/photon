@@ -54,8 +54,12 @@ impl<C: PhotonCore> Shell<C> {
             tracing::debug!(?which, "nothing to move to a window");
             return Task::none();
         }
+        let away = match which {
+            OwnWindow::Room => self.take_room_away(),
+            OwnWindow::Thread => Task::none(),
+        };
         self.refresh();
-        let pictures = self.load_pictures();
+        let pictures = Task::batch([away, self.load_pictures()]);
         if let Some(id) = self.gui.own_window_ref(which).id() {
             return Task::batch([pictures, point_out(id)]);
         }
