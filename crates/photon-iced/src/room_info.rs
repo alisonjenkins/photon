@@ -44,6 +44,7 @@ use crate::people::Sends;
 use crate::room_access::AccessArea;
 use crate::room_access::AccessMsg;
 use crate::room_list::disc;
+use crate::pack_editor::PackEditorArea;
 use crate::room_rules::RulesArea;
 use crate::room_rules::RulesMsg;
 use crate::shell::Message;
@@ -467,8 +468,12 @@ impl RoomInfoArea {
         }
         lines = lines.extend(self.access.view(panel, self.space));
         if panel.access.is_some() {
-            let openers = row![RulesArea::opener(), AddressesArea::opener()].spacing(8);
-            lines = lines.push(openers.boxed());
+            let openers = row![
+                RulesArea::opener(),
+                AddressesArea::opener(),
+                PackEditorArea::opener(panel.room.clone()),
+            ];
+            lines = lines.push(openers.spacing(8).wrap().boxed());
         }
         lines = lines.extend(self.rules.view(panel, self.space));
         lines = lines.extend(self.addresses.view(panel));

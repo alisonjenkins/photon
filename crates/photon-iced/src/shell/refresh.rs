@@ -75,6 +75,7 @@ pub(super) struct Shown {
     forward: Seen,
     friends: Seen,
     groups: Seen,
+    pack_editor: Seen,
     identity_reset: Seen,
     ignored: Seen,
     join: Seen,
@@ -198,6 +199,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_identity_reset();
         self.show_friends();
         self.show_groups();
+        self.show_room_packs();
         self.show_ignored();
         self.show_muted();
         self.show_join();
@@ -744,6 +746,14 @@ impl<C: PhotonCore> Shell<C> {
         if self.shown.groups.moved(person.version()) {
             let area = &mut self.gui.profile_area_mut().groups;
             area.show(person.snapshot().as_ref().as_ref());
+        }
+    }
+
+    fn show_room_packs(&mut self) {
+        let packs = self.core.room_packs();
+        if self.shown.pack_editor.moved(packs.version()) {
+            let packs = packs.snapshot();
+            self.gui.pack_editor.show(packs.as_ref().as_ref());
         }
     }
 

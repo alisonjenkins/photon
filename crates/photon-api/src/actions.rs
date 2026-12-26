@@ -405,6 +405,10 @@ user_actions! {
     ModeratePerson,
     /// Put someone in a group of a room's people, or take them out.
     ChangeGroup,
+    /// Open the packs of emoji and stickers of a room, to change them.
+    OpenRoomPacks,
+    /// Make one of those packs, change it or take it away.
+    ChangePack,
     /// Ignore someone, or hear them again.
     IgnorePerson,
     /// Make someone a friend, or no longer one, from their card.

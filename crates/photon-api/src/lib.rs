@@ -77,6 +77,7 @@ pub mod navigation;
 pub mod new_sessions;
 pub mod notice_reply;
 pub mod observable;
+pub mod pack_editor;
 pub mod parity;
 pub mod parts;
 pub mod people;
