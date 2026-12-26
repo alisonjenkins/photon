@@ -18,6 +18,7 @@ pub const HOLD: Duration = Duration::from_millis(500);
 pub const STRAY: f32 = 10.0;
 
 /// `content`, in which a finger held still clicks as the right mouse button does.
+#[must_use]
 pub fn long_press<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     LongPress { content }._boxed()
 }
@@ -43,7 +44,9 @@ impl Hold {
     fn after(self, event: &Event, now: Instant) -> Self {
         match (self, event) {
             (Self::None, Event::Touch(touch::Event::FingerPressed { id, position })) => {
-                Self::Resting(*id, *position, now + HOLD)
+                // No clock is so far on that this is `None`.
+                now.checked_add(HOLD)
+                    .map_or(Self::None, |until| Self::Resting(*id, *position, until))
             }
             // Two fingers do something else.
             (_, Event::Touch(touch::Event::FingerPressed { .. })) => Self::None,
