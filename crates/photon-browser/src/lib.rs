@@ -30,6 +30,8 @@ pub mod secret;
 pub mod sounds;
 pub mod stats;
 #[cfg(target_arch = "wasm32")]
+pub mod tab;
+#[cfg(target_arch = "wasm32")]
 pub mod time;
 #[cfg(target_arch = "wasm32")]
 pub mod tracing_layer;

@@ -114,7 +114,7 @@ fn main() {
             let shell = with_saved_panels(shell).with_diagnostics(diagnostics.clone());
             (shell, iced::Task::batch([started, page_tasks()]))
         },
-        Shell::update,
+        update,
         Shell::page_view,
     )
     .title("Photon")
@@ -126,6 +126,20 @@ fn main() {
     if let Err(error) = result {
         tracing::error!(%error, "the page's window failed");
     }
+}
+
+/// Runs the shell, and keeps what is unread on the page's tab.
+#[cfg(target_arch = "wasm32")]
+fn update<P>(
+    shell: &mut photon_iced::shell::Shell<photon_core::Core<P>>,
+    message: photon_iced::shell::Message,
+) -> iced::Task<photon_iced::shell::Message>
+where
+    photon_core::Core<P>: photon_api::PhotonCore,
+{
+    let next = shell.update(message);
+    photon_browser::tab::name(&shell.core().window_title());
+    next
 }
 
 /// Whether closing the page would end a call.
