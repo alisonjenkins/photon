@@ -168,8 +168,9 @@
         # cut down to what chat needs. Never downloaded, never committed.
         # Decided overnight, review: Noto Sans for Latin (Noto Sans CJK carries only part of
         # Latin Extended-A), Noto Sans CJK JP for kana and Han (face 0 of the TTC, so Han draws
-        # in the Japanese forms), one weight each. Hangul is not covered: it would be a third
-        # face, about 3 MB more. The unicode list is the knob if size matters more.
+        # in the Japanese forms), one weight each. The unicode list is the knob if size matters
+        # more. The iced build has Latin inside the module and also takes the Hangul face and the
+        # scripts and symbols at the end, which the Bevy build leaves out.
         webFonts = pkgs.runCommand "photon-web-fonts"
           { nativeBuildInputs = [ pkgs.python3Packages.fonttools ]; }
           ''
@@ -178,6 +179,16 @@
               --unicodes='U+0020-007E,U+00A0-024F,U+0300-036F,U+0370-03FF,U+0400-04FF,U+1E00-1EFF,U+2000-206F,U+20A0-20CF,U+2190-21FF' \
               --layout-features='kern,liga,locl,ccmp,mark,mkmk' --output-file=latin-var.ttf
             fonttools varLib.instancer latin-var.ttf wght=400 wdth=100 -o $out/NotoSans-Regular.subset.ttf
+            # The Korean face (1), only for Hangul: precomposed syllables and jamo. Made beside the
+            # rest, as each CJK face takes minutes.
+            hangul() {
+              pyftsubset ${pkgs.noto-fonts-cjk-sans}/share/fonts/opentype/noto-cjk/NotoSansCJK-VF.otf.ttc \
+                --font-number=1 \
+                --unicodes='U+1100-11FF,U+3130-318F,U+A960-A97F,U+AC00-D7FF' \
+                --layout-features='*' --output-file=hangul-var.otf
+              fonttools varLib.instancer hangul-var.otf wght=400 -o $out/NotoSansCJKkr-Regular.subset.otf
+            }
+            hangul & hangul=$!
             pyftsubset ${pkgs.noto-fonts-cjk-sans}/share/fonts/opentype/noto-cjk/NotoSansCJK-VF.otf.ttc \
               --font-number=0 \
               --unicodes='U+3000-30FF,U+31F0-31FF,U+4E00-9FFF,U+FF00-FFEF' \
@@ -186,6 +197,16 @@
             # Colour emoji, whole: CBDT bitmaps Bevy draws in colour, ~10 MB. Not subset, so every
             # emoji the picker offers draws; the app loads it after the text fonts.
             cp ${pkgs.noto-fonts-color-emoji}/share/fonts/noto/NotoColorEmoji.ttf $out/
+            for script in Arabic Devanagari Hebrew Thai; do
+              fonttools varLib.instancer ${pkgs.noto-fonts}/share/fonts/noto/NotoSans$script.ttf \
+                wght=400 wdth=100 -o $out/NotoSans$script-Regular.ttf
+            done
+            cp ${pkgs.noto-fonts}/share/fonts/noto/NotoSansSymbols2-Regular.otf $out/
+            # Operators and arrows: Photon's own ⋯ among them.
+            pyftsubset ${pkgs.noto-fonts}/share/fonts/noto/NotoSansMath-Regular.otf \
+              --unicodes='U+2190-22FF,U+27C0-27FF,U+2900-2AFF' \
+              --output-file=$out/NotoSansMath-Regular.subset.otf
+            wait "$hangul"
           '';
 
         mkDevShell = { toolchain, extraPackages ? [ ], extraHook ? "" }: pkgs.mkShell {
