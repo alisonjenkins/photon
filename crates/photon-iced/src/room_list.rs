@@ -602,7 +602,7 @@ impl RowPieces {
             .on_menu(Message::RoomMenu(RoomMenuMsg::OpenByKey(id.clone())))
             .width(Fill)
             .padding([0, 6])
-            .style(look::row(false));
+            .style(look::row(open == Some(&id)));
         let button = mouse_area(button)
             .on_right_press(Message::RoomMenu(RoomMenuMsg::Open(id.clone())));
         let button = draggable(button, what, held, false);

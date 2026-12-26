@@ -1180,16 +1180,13 @@ impl TimelineArea {
         }
         // An older part of the room stays here: the window shows the newest messages.
         let own_window = thread_window::opener(OwnWindow::Room).filter(|_| vm.past.is_none());
-        let mut lines = Column::<Element<'_, Message>>::new()
-            .push(
-                row![self.openers()]
-                    .extend(own_window)
-                    .spacing(4)
-                    // It goes below them in a narrow window.
-                    .wrap()
-                    .boxed(),
-            )
-            .spacing(4);
+        // Above the rows and not among them, so that a long room keeps them in view.
+        let openers = row![self.openers()]
+            .extend(own_window)
+            .spacing(4)
+            // It goes below them in a narrow window.
+            .wrap();
+        let mut lines = Column::<Element<'_, Message>>::new().spacing(4);
         if let Some(line) = self.older_line() {
             lines = lines.push(line);
         }
@@ -1225,7 +1222,13 @@ impl TimelineArea {
             || container(space().height(0).boxed()),
             |banner| container(banner).padding(iced::Padding::ZERO.bottom(6)),
         );
-        column![banner, rows, typing_view(&vm.typing, self.keyed_row())].boxed()
+        column![
+            openers,
+            banner,
+            rows,
+            typing_view(&vm.typing, self.keyed_row())
+        ]
+        .boxed()
     }
 
     /// The line above the oldest row: older history is on its way, or could not be loaded.
