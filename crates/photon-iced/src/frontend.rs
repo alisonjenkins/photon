@@ -55,6 +55,7 @@ use crate::drag::Dragged;
 use crate::emoji_picker::EmojiPickerArea;
 use crate::commands::CommandArea;
 use crate::emoji_suggestions::EmojiSuggester;
+use crate::emoticon;
 use crate::encryption::EncryptionArea;
 use crate::encryption::Words;
 use crate::explore::ExploreArea;
@@ -163,6 +164,8 @@ pub struct IcedFrontend {
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
+    /// The custom emoji of the messages that came into view, in any window.
+    pub(crate) near_emoji: emoticon::Near,
     /// The sign-ins to the account that the user has not said are theirs.
     pub(crate) new_sessions: std::sync::Arc<[photon_api::new_sessions::NewSession]>,
     pub(crate) notifications: NoticesArea,
@@ -268,6 +271,7 @@ impl IcedFrontend {
             link_warning: LinkWarning::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
+            near_emoji: emoticon::Near::default(),
             new_sessions: std::sync::Arc::default(),
             notifications: NoticesArea,
             open_room: None,
@@ -716,6 +720,7 @@ impl IcedFrontend {
         let mut wanted = self.timeline.wanted_pictures();
         wanted.extend(self.room_window.timeline.wanted_pictures());
         wanted.extend(self.thread_window.timeline.wanted_pictures());
+        wanted.extend(self.near_emoji.wanted());
         wanted.extend(self.switcher.wanted_pictures());
         wanted.extend(self.viewer.wanted());
         wanted.extend(self.rail.wanted_pictures());

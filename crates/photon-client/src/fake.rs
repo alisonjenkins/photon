@@ -1056,7 +1056,8 @@ impl FakeClient {
         Self::check(&mut state, Operation::FetchMedia)?;
         Self::signed_in(&state, Operation::FetchMedia)?;
         // The sender's own small picture where a test gave it, as a server would.
-        let small = media.thumbnail_key().filter(|_| size != MediaSize::Full);
+        let whole = matches!(size, MediaSize::Full | MediaSize::UpTo { .. });
+        let small = media.thumbnail_key().filter(|_| !whole);
         small
             .and_then(|small| state.media.get(small))
             .or_else(|| state.media.get(media.key()))

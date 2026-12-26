@@ -92,6 +92,8 @@ pub enum MediaSize {
     Square { side: u32 },
     /// The uploaded file.
     Full,
+    /// The uploaded file, unless it is larger than `bytes`: then no more of it is read.
+    UpTo { bytes: u64 },
 }
 
 /// Why media could not be fetched.
@@ -103,6 +105,8 @@ pub enum MediaError {
         #[source]
         source: matrix_sdk::Error,
     },
+    #[error("media {key} is larger than {most} bytes")]
+    TooLarge { key: String, most: u64 },
 }
 
 /// The request for `media` at `size`: the sender's thumbnail when there is one, a server
@@ -110,7 +114,7 @@ pub enum MediaError {
 #[must_use]
 pub fn request(media: &Media, size: MediaSize) -> MediaRequestParameters {
     match (size, &media.thumbnail, &media.source) {
-        (MediaSize::Full, _, source)
+        (MediaSize::Full | MediaSize::UpTo { .. }, _, source)
         | (
             MediaSize::Thumbnail { .. } | MediaSize::Square { .. },
             None,
@@ -150,13 +154,17 @@ pub fn request(media: &Media, size: MediaSize) -> MediaRequestParameters {
 /// Fetch `media`'s bytes at `size`. The SDK caches them in its store.
 ///
 /// # Errors
-/// [`MediaError::Fetch`] when the homeserver request or decryption fails.
+/// [`MediaError::Fetch`] when the homeserver request or decryption fails, and
+/// [`MediaError::TooLarge`] past what `size` allows.
 #[tracing::instrument(name = "media.fetch", skip_all, fields(key = media.key(), ?size))]
 pub async fn fetch_media(
     signed_in: &SignedIn,
     media: &Media,
     size: MediaSize,
 ) -> Result<Vec<u8>, MediaError> {
+    if let MediaSize::UpTo { bytes } = size {
+        return fetch_up_to(signed_in, media, bytes).await;
+    }
     let request = request(media, size);
     let bytes = signed_in
         .client
@@ -167,6 +175,47 @@ pub async fn fetch_media(
             key: media.key().to_owned(),
             source,
         })?;
+    tracing::debug!(bytes = bytes.len(), "media fetched");
+    Ok(bytes)
+}
+
+/// The uploaded file, given up as soon as it is known to be larger than `most` bytes.
+async fn fetch_up_to(
+    signed_in: &SignedIn,
+    media: &Media,
+    most: u64,
+) -> Result<Vec<u8>, MediaError> {
+    let request = request(media, MediaSize::Full);
+    let sdk_media = signed_in.client.media();
+    let mut fetch = sdk_media.get_media_content(&request, true);
+    let mut arriving = fetch.subscribe_to_recv_progress();
+    let too_large = || MediaError::TooLarge {
+        key: media.key().to_owned(),
+        most,
+    };
+    let is_over = |size: usize| u64::try_from(size).map_or(true, |size| size > most);
+    let over = std::pin::pin!(async move {
+        while let Some(progress) = arriving.next().await {
+            if is_over(progress.total) || is_over(progress.current) {
+                return true;
+            }
+        }
+        false
+    });
+    let bytes = match select(fetch.into_future(), over).await {
+        Either::Left((bytes, _)) => bytes,
+        // Dropping the request ends it.
+        Either::Right((true, _)) => return Err(too_large()),
+        Either::Right((false, fetch)) => fetch.await,
+    }
+    .map_err(|source| MediaError::Fetch {
+        key: media.key().to_owned(),
+        source,
+    })?;
+    // One kept from before, or from a server that does not say how much comes.
+    if is_over(bytes.len()) {
+        return Err(too_large());
+    }
     tracing::debug!(bytes = bytes.len(), "media fetched");
     Ok(bytes)
 }

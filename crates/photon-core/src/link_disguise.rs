@@ -141,6 +141,7 @@ mod tests {
             style: photon_api::formatted::TextStyle::default(),
             link,
             spoiler: None,
+            emoticon: None,
         };
         let address = Some(RunLink::Address(Arc::clone(&href)));
         let mut runs = [

@@ -60,6 +60,7 @@ use photon_text::trn;
 use crate::encryption::Words;
 use crate::field::text_input;
 use crate::focusable_button::focusable_button;
+use crate::emoticon;
 use crate::formatted;
 use crate::forward::ForwardMsg;
 use crate::long_message::SHOW_ALL;
@@ -150,6 +151,8 @@ const COMPACT_NAME: f32 = 160.0;
 pub enum TimelineMsg {
     /// The pointer moved onto the row with this id.
     Hover(Arc<str>),
+    /// A message with these custom emoji came near the view.
+    EmojiNear(Arc<[MediaKey]>),
     /// The pointer left the row with this id.
     Unhover(Arc<str>),
     /// Open or close the action bar of the row with this id, from the keyboard or a click.
@@ -242,6 +245,8 @@ pub const DELETE_REASON_HINT: &str = "Why? (optional, others can read it)";
 /// What the timeline asks of the rest of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimelineRequest {
+    /// Fetch these custom emoji: a message with them came near the view.
+    Emoji(Arc<[MediaKey]>),
     /// Fetch the pictures shown now, and let go of the others.
     Pictures,
     /// Toggle this account's `key` reaction on `event`, in the core.
@@ -768,6 +773,7 @@ impl TimelineArea {
             | TimelineMsg::ToggleActions(_)
             | TimelineMsg::ToggleMenu(_)
             | TimelineMsg::CloseMenu(_) => self.open_or_close(message),
+            TimelineMsg::EmojiNear(keys) => return Some(TimelineRequest::Emoji(keys)),
             TimelineMsg::React { event, key } => {
                 return Some(TimelineRequest::React { event, key });
             }
@@ -1355,6 +1361,18 @@ impl TimelineArea {
             .is_some_and(|covers| covers.media.covers_from(&row.sender_id, covers.public_room))
     }
 
+    /// The custom emoji `row` shows, unless pictures from its sender are covered.
+    fn emoji_of(&self, row: &TimelineRow) -> Arc<[MediaKey]> {
+        let shown = row
+            .formatted
+            .as_ref()
+            .filter(|_| !self.covers_sender(row));
+        shown.map_or_else(Arc::default, |body| {
+            let open = |index| self.open_spoilers.contains(&(Arc::clone(&row.id), index));
+            emoticon::keys(body, open)
+        })
+    }
+
     /// What shows the picture of `row`, if it is covered.
     fn uncover(&self, row: &TimelineRow) -> Option<Message> {
         let Some(Attachment::Image { key, .. } | Attachment::Sticker { key, .. }) = &row.attachment
@@ -1425,13 +1443,14 @@ impl TimelineArea {
         let event = row.event_id.as_ref();
         let translated = event.and_then(|event| look.translations.of(event));
         let more = voice.is_some() || video.is_some() || previewed.is_some() || reminds;
-        let more = more || translated.is_some();
+        let emoji = emoticon::come(&self.emoji_of(row), look.pictures);
+        let more = more || translated.is_some() || emoji > 0;
         let plain = picture.is_none() && !more && !long;
         let usual = !look.compact && look.message_size.is_none();
         if !bar && plain && usual && !picking {
             return placed;
         }
-        let shown = (picture, voice, video, previewed, reminds, translated);
+        let shown = (picture, voice, video, previewed, reminds, translated, emoji);
         placed.with((bar, shown, long, look.compact, look.message_size, picking))
     }
 
@@ -1490,6 +1509,7 @@ impl TimelineArea {
             copy: None,
             avatar: None,
             uncover: self.uncover(message),
+            emoji: (!self.covers_sender(message)).then_some(look.pictures),
             look,
             links: Vec::new(),
             open_long: self.open_long.contains(&message.id),
@@ -1561,7 +1581,7 @@ impl TimelineArea {
             .push(drawn)
             .spacing(6);
         let lit = self.lit(message, drawn.boxed(), place, look);
-        mouse_area(lit)
+        mouse_area(emoticon::asking(lit.boxed(), self.emoji_of(message)))
             .on_enter(Message::Timeline(TimelineMsg::Hover(Arc::clone(id))))
             .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id))))
             .boxed()
@@ -2164,6 +2184,8 @@ struct RowLines<'a> {
     avatar: Option<MediaKey>,
     /// What shows the row's picture, while it is covered.
     uncover: Option<Message>,
+    /// Where the custom emoji come from. `None` while pictures from the sender are covered.
+    emoji: Option<&'a Pictures>,
     look: Look<'a>,
     /// Where the row's links go, kept only while the bar shows; the bar offers to open them.
     links: Vec<Arc<str>>,
@@ -2489,7 +2511,12 @@ impl RowParts for RowLines<'_> {
             self.closed_spoiler = formatted::next_closed(formatted, open);
         }
         let scale = self.look.scale();
-        let drawn = formatted::Drawn { row, scale, open: &open };
+        let drawn = formatted::Drawn {
+            row,
+            scale,
+            open: &open,
+            emoji: self.emoji,
+        };
         self.push_words(body, formatted::view(formatted, drawn));
         self.push_preview();
     }

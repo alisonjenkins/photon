@@ -34,6 +34,7 @@ mod downloads;
 mod drafts;
 mod edits;
 pub mod emoji;
+mod emoticon;
 mod encryption;
 mod events;
 mod explore;

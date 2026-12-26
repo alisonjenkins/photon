@@ -57,8 +57,10 @@ async fn missing_media_is_an_error_naming_the_file() {
     .await
     .expect_err("not found");
 
-    let MediaError::Fetch { key, .. } = error;
-    assert_eq!(key, "mxc://example.org/missing");
+    assert!(
+        matches!(&error, MediaError::Fetch { key, .. } if key == "mxc://example.org/missing"),
+        "{error}"
+    );
 }
 
 #[tokio::test]
@@ -93,4 +95,30 @@ async fn a_watched_download_says_how_much_has_arrived_until_all_of_it_has() {
         heard.iter().all(|(_, size)| *size == Some(300_000)),
         "the size is wrong: {heard:?}"
     );
+}
+
+#[tokio::test]
+async fn a_file_over_what_is_wanted_is_refused_and_one_at_it_comes() {
+    let server = homeserver::password_homeserver("syt_media_access", "MEDIADEV").await;
+    let file = vec![7; 300_000];
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(file.clone()))
+        .mount(server.server())
+        .await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let session = signed_in(&server, dir.path()).await;
+    let media = Media::plain("mxc://example.org/large");
+
+    let refused = fetch_media(&session, &media, MediaSize::UpTo { bytes: 299_999 }).await;
+    assert!(
+        matches!(refused, Err(MediaError::TooLarge { most: 299_999, .. })),
+        "{refused:?}"
+    );
+
+    let whole = fetch_media(&session, &media, MediaSize::UpTo { bytes: 300_000 }).await;
+    assert_eq!(whole.expect("fetched"), file);
+
+    // It is in the store now, which says nothing of its size beforehand.
+    let refused = fetch_media(&session, &media, MediaSize::UpTo { bytes: 299_999 }).await;
+    assert!(matches!(refused, Err(MediaError::TooLarge { .. })), "{refused:?}");
 }
