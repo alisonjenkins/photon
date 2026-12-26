@@ -15,9 +15,7 @@ use crate::shell::Message;
 
 /// `lines` on the card, one below the other.
 pub fn card(lines: Vec<Element<'_, Message>>) -> Element<'_, Message> {
-    let form = Column::with_children(lines)
-        .spacing(8)
-        .width(Fit.max(360));
+    let form = Column::with_children(lines).spacing(8).width(Fit.max(360));
     container(container(form).padding(24).style(look::raised))
         .center_x(iced::Fill)
         .padding([24, 0])

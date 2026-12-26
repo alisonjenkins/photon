@@ -7,8 +7,8 @@
 //! reaches the restore. Where there is no gate (native builds), the first probe answers open
 //! and the prompt never shows.
 
-use iced::Widget as _;
 use iced::Element;
+use iced::Widget as _;
 use iced::widget::{Column, text};
 use photon_api::session::Password;
 use photon_api::vault::{PromptFields, VaultSlot, VaultVm};
@@ -116,9 +116,13 @@ impl GateArea {
             if twice {
                 lines.push(label(tr!("Repeat the passphrase")));
                 lines.push(
-                    typed(tr!("Repeat the passphrase"), &self.confirm, GateField::Confirm)
-                        .on_submit_maybe(submits.then_some(gate(GateMsg::Submit)))
-                        .boxed(),
+                    typed(
+                        tr!("Repeat the passphrase"),
+                        &self.confirm,
+                        GateField::Confirm,
+                    )
+                    .on_submit_maybe(submits.then_some(gate(GateMsg::Submit)))
+                    .boxed(),
                 );
             }
         }
