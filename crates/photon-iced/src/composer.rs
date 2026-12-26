@@ -91,6 +91,8 @@ pub enum ComposerMsg {
     },
     /// The Attach button or Ctrl+Shift+U: open the file chooser.
     Attach,
+    /// The Emoji button: open the card of emoji and stickers.
+    Emoji,
     /// Ctrl+V: look for a picture on the clipboard.
     Paste,
     /// The clipboard read ended.
@@ -159,6 +161,8 @@ pub const EDITED_DELETED: &str =
     "The message you were editing was deleted. Sending posts this as a new message.";
 /// The button that opens the file chooser.
 pub const ATTACH: &str = "Attach";
+/// The button that opens the card of emoji and stickers.
+pub const EMOJI: &str = "Emoji";
 /// The button that takes a picture of the screen.
 pub const SCREENSHOT: &str = "Screenshot";
 /// The button that puts a long paste, which waits as a file, in the field after all.
@@ -579,7 +583,8 @@ impl ComposerArea {
     #[must_use]
     pub fn bare_view(&self, id: &'static str, suggesting: bool, hint: String) -> Element<'_, Message> {
         let attach = tool(tr(ATTACH), Message::Composer(ComposerMsg::Attach));
-        let field = row![self.field(id, suggesting, hint), attach];
+        let emoji = tool(tr(EMOJI), Message::Composer(ComposerMsg::Emoji));
+        let field = row![self.field(id, suggesting, hint), emoji, attach];
         Column::new()
             .extend(self.editing_line())
             .extend(self.reply_line())
@@ -656,7 +661,9 @@ fn tools<'a>() -> impl Iterator<Item = Element<'a, Message>> {
         .then_some((tr(SCREENSHOT), Message::Composer(ComposerMsg::Screenshot)));
     let attach = (tr(ATTACH), Message::Composer(ComposerMsg::Attach));
     let poll = (tr(POLL), Message::Polls(PollsMsg::Open));
-    iter::once(attach)
+    let emoji = (tr(EMOJI), Message::Composer(ComposerMsg::Emoji));
+    [emoji, attach]
+        .into_iter()
         .chain(screenshot)
         .chain(iter::once(poll))
         .map(|(label, message)| tool(label, message))

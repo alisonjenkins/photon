@@ -5,6 +5,9 @@ use std::collections::BTreeSet;
 use super::FakeClient;
 use super::FakeError;
 use super::Operation;
+use crate::ItemContent;
+use crate::Media;
+use crate::OutgoingSticker;
 use crate::PackId;
 use crate::RawPack;
 
@@ -56,6 +59,26 @@ impl FakeClient {
                 .collect::<Vec<_>>()
         };
         Ok(rooms.iter().flat_map(in_room).collect())
+    }
+
+    /// Send `sticker`.
+    ///
+    /// # Errors
+    /// As [`Self::send_message`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn send_sticker(&self, sticker: &OutgoingSticker) -> Result<(), FakeError> {
+        let content = ItemContent::Sticker {
+            body: sticker.sticker.says.clone(),
+            media: Media::plain(&sticker.sticker.address),
+            moves: false,
+        };
+        self.append_own(
+            &sticker.room_id,
+            Operation::SendMessage,
+            content,
+            sticker.thread_root.as_deref(),
+            sticker.in_reply_to.as_deref(),
+        )
     }
 
     /// The packs used everywhere.

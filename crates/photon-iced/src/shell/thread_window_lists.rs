@@ -83,13 +83,7 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         }
         tracing::info!("emoji picked in a window of its own");
-        if pick.custom.is_none() {
-            self.put_emoji_in_window(which, &pick);
-        } else if let Some(put) = self.core.pick_custom_emoji(&draft, &pick) {
-            self.drafts_changed = true;
-            self.gui.own_window(which).composer.apply_pick(&put);
-            self.show_everywhere(&draft);
-        }
+        self.put_pick(At::Window(which), &draft, &pick);
         // A click on a row took the focus; writing goes on in the field.
         Task::batch([operation::focus(which.field_id()), self.suggest_in_window(which)])
     }
@@ -116,7 +110,7 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Put `pick` in the window's field and the core's draft.
-    fn put_emoji_in_window(&mut self, which: OwnWindow, pick: &EmojiPick) {
+    pub(super) fn put_emoji_in_window(&mut self, which: OwnWindow, pick: &EmojiPick) {
         let composer = &mut self.gui.own_window(which).composer;
         let edits = composer.replace(pick.start, pick.end, &pick.text);
         self.edit_window_draft(which, edits);

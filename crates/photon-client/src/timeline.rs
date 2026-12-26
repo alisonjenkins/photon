@@ -1632,6 +1632,21 @@ impl TimelineSender {
         })
     }
 
+    /// Send `sticker`; it shows up as a local echo like [`Self::send_text`].
+    ///
+    /// # Errors
+    /// [`TimelineError::InvalidEventId`] when what it answers is not an event id;
+    /// [`TimelineError::Send`] when it cannot even be queued.
+    #[tracing::instrument(name = "timeline.send_sticker", skip_all, fields(room_id = %self.room_id, session_id = %self.session_id))]
+    pub async fn send_sticker(&self, sticker: &crate::OutgoingSticker) -> Result<(), TimelineError> {
+        let content = crate::stickers::sticker_content(sticker)?;
+        let sent = self.timeline.send(content.into()).await;
+        sent.map(|_handle| ()).map_err(|source| TimelineError::Send {
+            room_id: self.room_id.clone(),
+            source,
+        })
+    }
+
     /// Send a plain-text reply to the event `in_reply_to`. It shows up as a local echo like
     /// [`Self::send_text`], with [`EventItem::in_reply_to`] naming that event.
     ///

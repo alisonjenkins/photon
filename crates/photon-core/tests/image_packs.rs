@@ -6,24 +6,31 @@
 mod support;
 
 use photon_api::DraftId;
+use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::drafts::DraftEdit;
 use photon_api::drafts::DraftsApi;
 use photon_api::drafts::MentionTarget;
 use photon_api::emoji::EmojiApi;
 use photon_api::emoji::EmojiSuggestions;
+use photon_api::emoji::PickedEmoji;
 use photon_api::emoji::Suggested;
 use photon_api::hidden_emoji::HiddenEmojiApi;
 use photon_api::image_packs::ImagePacksApi;
+use photon_api::image_packs::PackUse;
+use photon_api::image_packs::PackVm;
 use photon_api::media::MediaKey;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
+use photon_api::timeline::Attachment;
+use photon_api::timeline::TimelineApi;
 use photon_client::RoomKind;
 use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
 use support::block_on;
 use support::fake_client;
+use support::message_from_other;
 use support::room_summary;
 use support::signed_in_core;
 
@@ -235,4 +242,71 @@ fn a_hidden_one_is_not_offered() {
     assert!(read(&core, &session, ROOM));
     core.hide_emoji(&MediaKey::new("mxc://example.org/room"));
     assert!(packs(&core, ROOM).is_empty());
+}
+
+/// The names of what the packs have for `kind` in `room`, pack by pack.
+fn listed(core: &FakeCore, kind: PackUse, query: &str) -> Vec<(String, Vec<String>)> {
+    let listed = core.packs(&composer(ROOM), kind, query);
+    let names = |pack: &PackVm| pack.pictures.iter().map(|one| one.name.to_string()).collect();
+    let packs = listed.packs.iter();
+    packs.map(|pack| (pack.name.to_string(), names(pack))).collect()
+}
+
+#[test]
+fn a_pack_has_emoji_and_stickers_apart() {
+    let mixed = r#"{"images":{
+        "both":{"url":"mxc://example.org/both"},
+        "wave":{"url":"mxc://example.org/wave","body":"a big hello","usage":["sticker"]},
+        "tiny":{"url":"mxc://example.org/tiny","usage":["emoticon"]}
+    },"pack":{"display_name":"Pets"}}"#;
+    let client = client().with_image_pack(ROOM, "", mixed);
+    let (core, session) = started(&client);
+    block_on(core.read_packs(&session, &composer(ROOM)).expect("nothing is read yet"));
+    let of = |names: &[&str]| {
+        let names = names.iter().map(|name| (*name).to_owned()).collect();
+        vec![("Pets".to_owned(), names)]
+    };
+    assert_eq!(listed(&core, PackUse::Emoji, ""), of(&["both", "tiny"]));
+    assert_eq!(listed(&core, PackUse::Sticker, ""), of(&["both", "wave"]));
+    // By its words too, and a pack with nothing that matches is left out.
+    assert_eq!(listed(&core, PackUse::Sticker, "Hello"), of(&["wave"]));
+    assert_eq!(listed(&core, PackUse::Emoji, "hello"), []);
+    core.hide_emoji(&MediaKey::new("mxc://example.org/wave"));
+    assert_eq!(listed(&core, PackUse::Sticker, ""), of(&["both"]));
+}
+
+#[test]
+fn a_sticker_answers_what_the_draft_answers_and_leaves_its_text() {
+    let mut client = client().with_image_pack(ROOM, "", &pack("wave", "hello"));
+    client = client.with_room(room_summary(ROOM), vec![message_from_other("a", "lunch?")]);
+    let (core, session) = started(&client);
+    let id = composer(ROOM);
+    block_on(core.open_room(&session, RoomId::new(ROOM))).expect("the room opens");
+    core.show_room(Some(ROOM));
+    core.pump();
+    write(&core, ROOM, "in a minute");
+    core.reply_to(&id, &EventId::new("$a")).expect("it is shown");
+    block_on(core.read_packs(&session, &id).expect("nothing is read yet"));
+    let packs = core.packs(&id, PackUse::Sticker, "").packs;
+    let sticker = packs.first().and_then(|pack| pack.pictures.first());
+    let sticker = sticker.expect("a sticker").clone();
+    block_on(core.send_sticker(&session, &id, &sticker)).expect("it is sent");
+    core.pump();
+
+    let rows = core.timeline().snapshot().rows;
+    let row = rows.last().expect("a message");
+    let answered = row.in_reply_to.as_ref().map(EventId::as_str);
+    assert_eq!(answered, Some("$a"));
+    assert!(
+        matches!(&row.attachment, Some(Attachment::Sticker { key, .. }) if **key == *"mxc://example.org/wave"),
+        "{row:?}"
+    );
+    assert_eq!(core.reply(&id), None);
+    assert_eq!(&*core.draft(&id).text, "in a minute");
+
+    let unknown = PickedEmoji {
+        picture: MediaKey::new("mxc://example.org/other"),
+        ..sticker
+    };
+    assert!(block_on(core.send_sticker(&session, &id, &unknown)).is_err());
 }

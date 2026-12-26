@@ -7,12 +7,14 @@
 
 use std::collections::BTreeSet;
 
+use photon_client::OutgoingSticker;
 use photon_client::PackId;
 use photon_client::RawPack;
 
 use super::*;
 use crate::client_port::ImagePacksPort;
 use crate::client_port::image_packs::OPERATION;
+use crate::client_port::image_packs::STICKER;
 
 impl ImagePacksPort for FakePort {
     fn image_packs(
@@ -26,6 +28,20 @@ impl ImagePacksPort for FakePort {
                 .image_packs(&rooms)
                 .await
                 .map_err(|error| map_error(OPERATION, error))
+        })
+    }
+
+    fn send_sticker(
+        &self,
+        sticker: OutgoingSticker,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.log_request("send_sticker");
+        let client = self.client.clone();
+        Box::pin(async move {
+            client
+                .send_sticker(&sticker)
+                .await
+                .map_err(|error| map_error(STICKER, error))
         })
     }
 

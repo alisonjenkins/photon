@@ -185,7 +185,8 @@ fn matching(typed: &str, tone: SkinTone, custom: &[Offered]) -> Vec<EmojiSuggest
     if typed.is_empty() {
         return Vec::new();
     }
-    let own = custom.iter().filter_map(|offered| {
+    let own = custom.iter().filter(|offered| offered.uses.emoji);
+    let own = own.filter_map(|offered| {
         let compared = folded(&offered.emoji.name);
         let rank = (match_of(&compared, typed)?, false, compared.len());
         let shows = Suggested::Custom {

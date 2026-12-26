@@ -694,7 +694,7 @@ impl IcedFrontend {
             .or_else(|| self.settings.is_open().then(|| self.settings.view()))
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.timeline.selection.card())
-            .or_else(|| self.emoji.card())
+            .or_else(|| self.emoji.card(self.emoji_source()))
     }
 
     /// The picture viewer, for the shell to drive.
@@ -1181,6 +1181,8 @@ const fn way_in_for(action: UserAction) -> WayIn {
         // A row of the list that opens above the composer on a typed `:name`.
         UserAction::PickCommand => control("composer.command"),
         UserAction::PickEmoji => control("composer.emoji"),
+        UserAction::OpenEmojiCard => control("composer.emoji_card"),
+        UserAction::SendSticker => control("emoji_picker.sticker"),
         // A row of the list a right-click or the Menu key opens on a misspelled word.
         UserAction::FixSpelling | UserAction::LearnWord => control("composer.spelling"),
         // A row of the @mention list that opens above the composer on `@`.

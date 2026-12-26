@@ -150,6 +150,10 @@ user_actions! {
     PickCommand,
     /// Pick an emoji from the list a typed `:name` opens.
     PickEmoji,
+    /// Open the card of emoji and stickers beside the composer.
+    OpenEmojiCard,
+    /// Send a sticker from that card.
+    SendSticker,
     /// Pick a person from the mention list.
     PickMention,
     /// Put a correction over a misspelled word.

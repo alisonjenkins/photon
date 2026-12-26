@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use photon_client::OutgoingSticker;
 use photon_client::PackId;
 use photon_client::RawPack;
 use photon_core::client_port::ImagePacksPort;
@@ -19,6 +20,13 @@ impl ImagePacksPort for WebClientPort {
         rooms: Vec<String>,
     ) -> BoxFuture<'static, Result<Vec<RawPack>, ClientPortError>> {
         self.forward("Reading custom emoji", move |port| port.image_packs(rooms))
+    }
+
+    fn send_sticker(
+        &self,
+        sticker: OutgoingSticker,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.forward("Sending the sticker", move |port| port.send_sticker(sticker))
     }
 
     fn used_packs(&self) -> BoxFuture<'static, Result<BTreeSet<PackId>, ClientPortError>> {

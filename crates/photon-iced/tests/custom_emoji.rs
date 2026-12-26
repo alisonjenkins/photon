@@ -21,6 +21,7 @@ use photon_client::fake::FakeClient;
 use photon_core::FakeCore;
 use photon_core::client_port::FakePort;
 use photon_iced::composer::ComposerMsg;
+use photon_iced::emoji_picker::EmojiPickerMsg;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
 use photon_iced::timeline::TimelineMsg;
@@ -112,6 +113,62 @@ fn one_of_a_pack_is_offered_with_its_picture_and_sent_when_picked() {
         matches!(target, Some(MentionTarget::Emoji(emoji)) if emoji.address == CAT),
         "{target:?}"
     );
+}
+
+/// General open in a shell, with one pack of a picture that is an emoji and a sticker.
+fn with_pack() -> (Shell<FakeCore>, FakePort) {
+    let pack = format!(
+        r#"{{"images":{{"party_cat":{{"url":"{CAT}","body":"a cat"}}}},"pack":{{"display_name":"Pets"}}}}"#
+    );
+    let client = client();
+    client.set_media(CAT, png(32));
+    let client = client
+        .with_room(room(GENERAL, "General"), Vec::new())
+        .with_image_pack(GENERAL, "", &pack);
+    let (mut shell, port) = shell_with_port(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::OpenRoom(RoomId::new(GENERAL)));
+    (shell, port)
+}
+
+fn text(shell: &Shell<FakeCore>) -> String {
+    let draft = DraftId::Composer(RoomId::new(GENERAL));
+    shell.core().draft(&draft).text.to_string()
+}
+
+#[test]
+fn the_card_beside_the_field_puts_emoji_where_the_caret_is() {
+    let (mut shell, port) = with_pack();
+    click(&mut shell, "Emoji");
+    assert_eq!(asked(&port), 0, "no picture is on show yet");
+    send(&mut shell, Message::EmojiPicker(EmojiPickerMsg::Query("rocket".to_owned())));
+    send(&mut shell, Message::EmojiPicker(EmojiPickerMsg::Submit));
+    assert_eq!(text(&shell), "\u{1f680}");
+
+    click(&mut shell, "Emoji");
+    click(&mut shell, "Custom");
+    draw(&mut shell);
+    assert!(support::shows(&shell, "Pets"));
+    assert_eq!(asked(&port), 1);
+    click(&mut shell, "a cat");
+    assert_eq!(text(&shell), "\u{1f680}:party_cat: ");
+    assert!(!support::shows(&shell, "Pets"), "the card closed");
+}
+
+#[test]
+fn a_sticker_of_the_card_is_sent_by_a_press() {
+    let (mut shell, port) = with_pack();
+    click(&mut shell, "Emoji");
+    click(&mut shell, "Stickers");
+    // Enter sends none.
+    send(&mut shell, Message::EmojiPicker(EmojiPickerMsg::Submit));
+    assert!(!port.requests().contains(&"send_sticker"));
+    draw(&mut shell);
+    click(&mut shell, "a cat");
+    let sent = port.requests();
+    let sent = sent.iter().filter(|name| **name == "send_sticker");
+    assert_eq!(sent.count(), 1);
+    assert_eq!(text(&shell), "");
 }
 
 fn open_menu(shell: &mut Shell<FakeCore>) {

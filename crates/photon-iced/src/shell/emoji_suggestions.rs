@@ -13,6 +13,7 @@ use super::Message;
 use super::Shell;
 use crate::composer;
 use crate::emoji_suggestions::EmojiSuggestionMsg;
+use crate::send_files::At;
 use crate::thread_window::OwnWindow;
 
 /// `action` types the `:` that may close a name. A pasted one does not, so pasted text stays as
@@ -73,7 +74,7 @@ impl<C: PhotonCore> Shell<C> {
                 Task::none()
             }
         });
-        Task::batch([main, Task::batch(windows)])
+        Task::batch([main, Task::batch(windows), self.show_packs_read(draft)])
     }
 
     /// Act on the list, and put any pick in the draft it was made for.
@@ -86,12 +87,7 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         }
         tracing::info!("emoji picked from the list");
-        if pick.custom.is_none() {
-            self.put_emoji(&pick);
-        } else if let Some(put) = self.core.pick_custom_emoji(&draft, &pick) {
-            self.drafts_changed = true;
-            self.gui.composer_area().apply_pick(&put);
-        }
+        self.put_pick(At::Main, &draft, &pick);
         let caret = self.gui.composer_area().caret();
         Task::batch([
             // A click on a row took the focus; writing goes on in the field.
@@ -99,6 +95,22 @@ impl<C: PhotonCore> Shell<C> {
             self.typing(),
             self.mention_caret(draft, caret),
         ])
+    }
+
+    /// Put `pick` in `draft`, which the field of window `at` shows.
+    pub(super) fn put_pick(&mut self, at: At, draft: &DraftId, pick: &EmojiPick) {
+        if pick.custom.is_some() {
+            if let Some(put) = self.core.pick_custom_emoji(draft, pick) {
+                self.drafts_changed = true;
+                self.composer_at(at).apply_pick(&put);
+                self.show_everywhere(draft);
+            }
+            return;
+        }
+        match at {
+            At::Main => self.put_emoji(pick),
+            At::Window(which) => self.put_emoji_in_window(which, pick),
+        }
     }
 
     /// Put `pick` in the composer and the core's draft.

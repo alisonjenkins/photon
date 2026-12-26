@@ -109,6 +109,7 @@ mod saved;
 mod search;
 mod send_queue;
 mod server_page;
+mod stickers;
 mod session;
 mod session_watch;
 mod sign_in_refusal;
@@ -293,6 +294,8 @@ pub use source::MessageSource;
 pub use server_page::ServerPageError;
 pub use server_page::ServerPageFor;
 pub use server_page::server_page;
+pub use stickers::OutgoingSticker;
+pub use stickers::StickerInfo;
 pub use session::{AccountSession, AuthKind, SessionMeta, SessionSecrets, SignedIn};
 pub use session_watch::{SessionEnded, SessionWatch};
 pub use space_children::{

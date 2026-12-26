@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 
+use photon_client::OutgoingSticker;
 use photon_client::PackId;
 use photon_client::RawPack;
 use photon_client::image_packs;
@@ -15,6 +16,7 @@ use photon_client::used_packs;
 use super::*;
 use crate::client_port::ImagePacksPort;
 use crate::client_port::image_packs::OPERATION;
+use crate::client_port::image_packs::STICKER;
 
 impl ImagePacksPort for RealPort {
     fn image_packs(
@@ -30,6 +32,21 @@ impl ImagePacksPort for RealPort {
                     operation: OPERATION,
                     source: cause(&error),
                 })
+        })
+    }
+
+    fn send_sticker(
+        &self,
+        sticker: OutgoingSticker,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let (room, root) = (&sticker.room_id, sticker.thread_root.as_deref());
+            let sender = live_sender(inner.live().as_ref(), room, root)?;
+            sender
+                .send_sticker(&sticker)
+                .await
+                .map_err(|error| map_timeline(STICKER, room, &error))
         })
     }
 
