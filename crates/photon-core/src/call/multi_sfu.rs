@@ -334,6 +334,10 @@ impl MediaSession for MultiSession {
         self.links.set_deafened(deafened);
     }
 
+    fn hold_share(&self, held: bool) {
+        self.home.hold_share(held);
+    }
+
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         self.home.set_share_volume(user_id, gain);
         self.links.set_share_volume(user_id, gain);

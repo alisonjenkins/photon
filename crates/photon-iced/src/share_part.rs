@@ -94,8 +94,18 @@ pub fn is_open(call: &CallVm) -> bool {
     cut_of(call).is_some_and(|cut| cut.choosing)
 }
 
+/// Whether a part can be shared at all. A browser sends the screen or window itself, which
+/// nothing here can cut.
+pub(crate) const POSSIBLE: bool = !cfg!(target_arch = "wasm32");
+
 /// The share menu's rows: what each says, what it does, and whether it is so now.
 pub(crate) fn menu(call: &CallVm) -> Vec<(String, CallBarMsg, bool)> {
+    let mut rows = every_row(call);
+    rows.retain(|(_, message, _)| POSSIBLE || !matches!(message, CallBarMsg::SharePart));
+    rows
+}
+
+fn every_row(call: &CallVm) -> Vec<(String, CallBarMsg, bool)> {
     let row = |words: &str, message, chosen| (words.to_owned(), message, chosen);
     let Some(cut) = cut_of(call) else {
         return vec![

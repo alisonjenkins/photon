@@ -547,7 +547,24 @@ where
     /// Send nothing new of the local screen share, or go on sending it. Holds through a
     /// reconnect.
     pub fn pause_share(&self, paused: bool) {
-        self.share_pause.set(paused);
+        self.hold_share(|share| share.set(paused));
+    }
+
+    /// Say whether less than the whole share is to go out. The media pipeline cuts the frames it
+    /// writes; a transport that sends the source itself cannot, so it sends none of it. Holds
+    /// through a reconnect.
+    pub fn cut_share(&self, cut: bool) {
+        self.hold_share(|share| share.set_cut(cut));
+    }
+
+    /// Makes `change`, and tells the transport where that changes what it may send.
+    fn hold_share(&self, change: impl FnOnce(&SharePause)) {
+        let before = self.share_pause.holds_source();
+        change(&self.share_pause);
+        let held = self.share_pause.holds_source();
+        if let Some(media) = self.media.as_ref().filter(|_| held != before) {
+            media.hold_share(held);
+        }
     }
 
     /// The tracks that arrived in a form this client cannot show since the last ask, each
@@ -978,6 +995,9 @@ where
         }
         if self.deafened {
             media.set_deafened(true);
+        }
+        if self.share_pause.holds_source() {
+            media.hold_share(true);
         }
         for user_id in self.playback.watching() {
             media.set_share_audio_heard(user_id, true);

@@ -163,6 +163,10 @@ impl MediaSession for SpySession {
         self.inner.set_deafened(deafened);
     }
 
+    fn hold_share(&self, held: bool) {
+        self.inner.hold_share(held);
+    }
+
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         self.inner.set_share_volume(user_id, gain);
     }
@@ -621,4 +625,38 @@ async fn a_preview_ends_with_its_share() {
     assert!(session.forget_ended_shares(), "the preview ended");
     assert_eq!(session.playback().previewing(), None);
     assert!(!session.forget_ended_shares());
+}
+
+/// A browser sends the screen itself, so it has to be told; frames written to the session's
+/// writer are held back there.
+#[tokio::test]
+async fn a_held_share_is_told_to_the_transport_once_and_to_the_next_one() {
+    let (mut session, handles) = rig(Vec::new());
+    session.join(NOW).await.unwrap();
+    let held = || -> Vec<bool> {
+        let changes = handles.fake.playback_changes();
+        let held = changes.into_iter().filter_map(|change| match change {
+            PlaybackChange::ShareHeld(held) => Some(held),
+            _ => None,
+        });
+        held.collect()
+    };
+
+    session.pause_share(false);
+    session.cut_share(true);
+    session.pause_share(true);
+    session.cut_share(false);
+    assert_eq!(held(), [true], "one reason to hold it is enough");
+    session.pause_share(false);
+    assert_eq!(held(), [true, false]);
+
+    session.cut_share(true);
+    session.signalling_lost(NOW).await.unwrap();
+    session.network_changed(NOW).await.unwrap();
+    assert_eq!(
+        held().last(),
+        Some(&true),
+        "the share is held on the new transport before it is published there"
+    );
+    assert!(held().len() > 3, "{:?}", held());
 }

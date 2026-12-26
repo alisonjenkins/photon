@@ -551,6 +551,8 @@ pub enum PlaybackChange {
     ShareVolume { user_id: String, gain: f32 },
     /// Whether nobody is heard.
     Deafened(bool),
+    /// Whether nothing of the own share is sent.
+    ShareHeld(bool),
     /// How much of each remote camera is needed.
     CameraViews(Vec<(ParticipantId, CameraView)>),
 }
@@ -883,6 +885,10 @@ impl MediaSession for FakeMediaSession {
 
     fn set_deafened(&self, deafened: bool) {
         lock(&self.playback).push(PlaybackChange::Deafened(deafened));
+    }
+
+    fn hold_share(&self, held: bool) {
+        lock(&self.playback).push(PlaybackChange::ShareHeld(held));
     }
 
     fn set_share_volume(&self, user_id: &str, gain: f32) {

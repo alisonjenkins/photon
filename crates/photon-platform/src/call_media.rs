@@ -772,6 +772,12 @@ pub trait MediaSession: MaybeSend + MaybeSync {
     /// volumes and the watched shares stay as set, and count again once it is off.
     fn set_deafened(&self, _deafened: bool) {}
 
+    /// Send nothing new of this user's screen share, picture or sound, or go on sending it. The
+    /// tracks stay up, and a share published while this is on is held back from its start. Only
+    /// a transport that takes the source itself needs this: where frames are written to a
+    /// [`MediaWriter`], whoever writes them holds them back.
+    fn hold_share(&self, _held: bool) {}
+
     /// How much of each remote camera is needed, replacing any said before; a camera not named
     /// is needed in full. A transport that can asks the far end to send no more than that.
     /// Audio is never touched.
@@ -904,6 +910,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn set_deafened(&self, deafened: bool) {
         (**self).set_deafened(deafened);
+    }
+
+    fn hold_share(&self, held: bool) {
+        (**self).hold_share(held);
     }
 
     fn set_camera_views(&self, views: Vec<(ParticipantId, CameraView)>) {
