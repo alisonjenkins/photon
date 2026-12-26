@@ -52,6 +52,7 @@ mod groups;
 mod hidden_emoji;
 mod hidden_words;
 mod ignore;
+mod image_packs;
 mod space_rooms;
 mod invite_block;
 mod join;
@@ -297,6 +298,7 @@ pub struct Core<P> {
     replies: Arc<replies::ReplyStore>,
     typing: typing::TypingNotice,
     mentions: Arc<MentionsShared>,
+    image_packs: Arc<image_packs::ImagePacksShared>,
     people: Arc<people::PeopleShared>,
     phone_sign_in: Arc<phone_sign_in::PhoneShared>,
     pins: Arc<pins::PinsShared>,
@@ -485,6 +487,7 @@ impl<P> Core<P> {
             replies: Arc::default(),
             typing: typing::TypingNotice::default(),
             mentions: Arc::new(MentionsShared::new()),
+            image_packs: Arc::default(),
             people: Arc::new(people::PeopleShared::new()),
             phone_sign_in: Arc::new(phone_sign_in::PhoneShared::new()),
             playing,

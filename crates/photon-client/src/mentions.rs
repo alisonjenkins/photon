@@ -42,6 +42,19 @@ pub enum MentionTarget {
     Group(Vec<String>),
     /// Another room, by its `matrix.to` address. It notifies nobody.
     RoomLink(String),
+    /// A picture in the text, not a person. It notifies nobody.
+    Emoji(CustomEmoji),
+}
+
+/// A custom emoji to send in a message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomEmoji {
+    /// The `mxc:` address of its picture.
+    pub address: String,
+    /// Its name in its pack, without colons.
+    pub name: String,
+    /// What it shows, in words.
+    pub says: String,
 }
 
 /// A joined member of a room, to offer when the user types `@`.
@@ -154,11 +167,11 @@ pub fn styled_content(
         .flat_map(|(_, target)| match target {
             Valid::User(user_id) => std::slice::from_ref(user_id),
             Valid::Group(members) => members.as_slice(),
-            Valid::Room | Valid::RoomLink(_) => &[],
+            Valid::Room | Valid::RoomLink(_) | Valid::Emoji(_) => &[],
         })
         .cloned()
         .collect();
-    let links = valid.iter().any(|(_, target)| target.uri().is_some());
+    let links = valid.iter().any(|(_, target)| target.html("").is_some());
     let formatted = (style != MessageStyle::Plain)
         .then(|| markdown::html(body, verbatim(body, &valid)))
         .flatten()
@@ -181,15 +194,16 @@ pub fn styled_content(
 
 /// A mention that can go out: a parsed user id, the room, some of its people, or the address of another.
 #[derive(Debug, PartialEq, Eq)]
-enum Valid {
+enum Valid<'a> {
     User(OwnedUserId),
     Room,
     Group(Vec<OwnedUserId>),
     RoomLink(MatrixToUri),
+    Emoji(&'a CustomEmoji),
 }
 
 /// The mentions that can go out, in body order, each with its parsed target.
-fn valid_mentions<'a>(body: &str, mentions: &'a [Mention]) -> Vec<(&'a Mention, Valid)> {
+fn valid_mentions<'a>(body: &str, mentions: &'a [Mention]) -> Vec<(&'a Mention, Valid<'a>)> {
     let mut sorted: Vec<&Mention> = mentions.iter().collect();
     sorted.sort_by_key(|mention| mention.start);
     let mut valid = Vec::new();
@@ -214,6 +228,8 @@ fn valid_mentions<'a>(body: &str, mentions: &'a [Mention]) -> Vec<(&'a Mention, 
                 Some(room) => Valid::RoomLink(room),
                 None => continue,
             },
+            MentionTarget::Emoji(emoji) if emoji.address.starts_with("mxc://") => Valid::Emoji(emoji),
+            MentionTarget::Emoji(_) => continue,
         };
         if fits {
             taken = mention.end;
@@ -223,33 +239,54 @@ fn valid_mentions<'a>(body: &str, mentions: &'a [Mention]) -> Vec<(&'a Mention, 
     valid
 }
 
-/// The people and rooms in `mentions` as the links they become, kept out of the Markdown around them.
-fn verbatim(body: &str, mentions: &[(&Mention, Valid)]) -> Vec<Verbatim> {
+/// The people, rooms and emoji in `mentions` as the HTML they become, kept out of the Markdown around them.
+fn verbatim(body: &str, mentions: &[(&Mention, Valid<'_>)]) -> Vec<Verbatim> {
     mentions
         .iter()
         .filter_map(|(mention, target)| {
-            let uri = target.uri()?;
-            let mut html = String::new();
             let text = body.get(mention.start..mention.end).unwrap_or_default();
-            push_link(&mut html, &uri, text);
             Some(Verbatim {
                 start: mention.start,
                 end: mention.end,
-                html: Some(html),
+                html: Some(target.html(text)?),
             })
         })
         .collect()
 }
 
-impl Valid {
+impl Valid<'_> {
+    /// What stands for `text` in the HTML, if not the text itself.
+    fn html(&self, text: &str) -> Option<String> {
+        let mut html = String::new();
+        if let Self::Emoji(emoji) = self {
+            push_emoji(&mut html, emoji);
+        } else {
+            push_link(&mut html, &self.uri()?, text);
+        }
+        Some(html)
+    }
+
     /// The address its name links to, if it does.
     fn uri(&self) -> Option<MatrixToUri> {
         match self {
             Self::User(user_id) => Some(user_id.matrix_to_uri()),
-            Self::Room | Self::Group(_) => None,
+            Self::Room | Self::Group(_) | Self::Emoji(_) => None,
             Self::RoomLink(room) => Some(room.clone()),
         }
     }
+}
+
+/// A custom emoji as MSC2545 writes one. The height is for apps that know no such emoji.
+fn push_emoji(html: &mut String, emoji: &CustomEmoji) {
+    for (before, value) in [
+        ("<img data-mx-emoticon src=\"", &emoji.address),
+        ("\" alt=\"", &emoji.says),
+        ("\" title=\"", &emoji.name),
+    ] {
+        html.push_str(before);
+        push_escaped(html, value);
+    }
+    html.push_str("\" height=\"32\" />");
 }
 
 fn push_link(html: &mut String, uri: &MatrixToUri, text: &str) {
@@ -260,15 +297,16 @@ fn push_link(html: &mut String, uri: &MatrixToUri, text: &str) {
     html.push_str("</a>");
 }
 
-/// The HTML body: the text escaped, line breaks as `<br>`, each person and room a `matrix.to` link.
-fn mention_html(body: &str, mentions: &[(&Mention, Valid)]) -> String {
+/// The HTML body: the text escaped, line breaks as `<br>`, each person and room a `matrix.to` link
+/// and each custom emoji a picture.
+fn mention_html(body: &str, mentions: &[(&Mention, Valid<'_>)]) -> String {
     let mut html = String::with_capacity(body.len().saturating_mul(2));
     let mut at = 0;
     for (mention, target) in mentions {
         push_escaped(&mut html, body.get(at..mention.start).unwrap_or_default());
         let text = body.get(mention.start..mention.end).unwrap_or_default();
-        match target.uri() {
-            Some(uri) => push_link(&mut html, &uri, text),
+        match target.html(text) {
+            Some(made) => html.push_str(&made),
             None => push_escaped(&mut html, text),
         }
         at = mention.end;
@@ -502,6 +540,58 @@ pub async fn routed(client: &Client, mentions: &[Mention]) -> Vec<Mention> {
     routed
 }
 
+/// `kept`, and each custom emoji of a message's `formatted` body whose name still stands between
+/// colons in its `new_body`, wherever it does. Sorted by place.
+pub fn with_kept_emoji(new_body: &str, formatted: &str, mut kept: Vec<Mention>) -> Vec<Mention> {
+    let mut found = Vec::new();
+    collect_emoji(Html::parse(formatted).children(), &mut found);
+    for emoji in found {
+        let text = format!(":{}:", emoji.name);
+        for (start, _) in new_body.match_indices(&text) {
+            let end = start.saturating_add(text.len());
+            if kept.iter().all(|k| end <= k.start || start >= k.end) {
+                kept.push(Mention {
+                    target: MentionTarget::Emoji(emoji.clone()),
+                    start,
+                    end,
+                });
+            }
+        }
+    }
+    kept.sort_by_key(|mention| mention.start);
+    kept
+}
+
+/// The custom emoji under `nodes`, those with a name to find them by.
+fn collect_emoji(nodes: impl Iterator<Item = NodeRef>, found: &mut Vec<CustomEmoji>) {
+    for node in nodes {
+        let emoji = node.as_element().and_then(emoji_of);
+        if let Some(emoji) = emoji.filter(|emoji| !found.contains(emoji)) {
+            found.push(emoji);
+        }
+        collect_emoji(node.children(), found);
+    }
+}
+
+fn emoji_of(element: &ElementData) -> Option<CustomEmoji> {
+    if &*element.name.local != "img" {
+        return None;
+    }
+    let attrs = element.attrs.borrow();
+    let value = |name: &str| {
+        let attr = attrs.iter().find(|attr| &*attr.name.local == name)?;
+        Some(attr.value.to_string())
+    };
+    value("data-mx-emoticon")?;
+    let name = value("title").filter(|name| !name.is_empty())?;
+    let name = name.trim_matches(':').to_owned();
+    Some(CustomEmoji {
+        address: value("src").filter(|src| src.starts_with("mxc://"))?,
+        says: value("alt").unwrap_or_else(|| name.clone()),
+        name,
+    })
+}
+
 /// `kept`, and each room linked in a message's `formatted` body whose link text still stands
 /// as a whole word in its `new_body`. Sorted by place.
 pub fn with_kept_rooms(new_body: &str, formatted: &str, mut kept: Vec<Mention>) -> Vec<Mention> {
@@ -567,7 +657,7 @@ mod tests {
     use matrix_sdk::ruma::{OwnedUserId, owned_user_id};
 
     use super::{
-        Mention, MentionTarget, MessageStyle, incoming_mentions, kept_mentions, shown_body,
+        CustomEmoji, Mention, MentionTarget, MessageStyle, incoming_mentions, kept_mentions, shown_body,
         styled_content,
     };
 
@@ -621,6 +711,50 @@ mod tests {
         let html = sent["formatted_body"].as_str().unwrap();
         assert!(html.contains("<em>psst</em>"), "{html}");
         assert!(html.contains(BOB_LINK), "{html}");
+    }
+
+    fn cat(body: &str, address: &str) -> Mention {
+        let start = body.find(":cat:").unwrap();
+        Mention {
+            target: MentionTarget::Emoji(CustomEmoji {
+                address: address.to_owned(),
+                name: "cat".to_owned(),
+                says: "a \"cat\" <3".to_owned(),
+            }),
+            start,
+            end: start + 5,
+        }
+    }
+
+    #[test]
+    fn a_custom_emoji_goes_out_as_a_picture_and_its_name() {
+        let body = "**hi** :cat:";
+        let content = super::mention_content(body, &[cat(body, "mxc://x.org/cat")]);
+        assert_eq!(content.mentions.unwrap().user_ids.len(), 0);
+        let sent = serde_json::to_value(content.msgtype).unwrap();
+        assert_eq!(sent["body"], body);
+        let html = sent["formatted_body"].as_str().unwrap();
+        assert!(html.contains("<strong>hi</strong>"), "{html}");
+        let picture = "<img data-mx-emoticon src=\"mxc://x.org/cat\" \
+                       alt=\"a &quot;cat&quot; &lt;3\" title=\"cat\" height=\"32\" />";
+        assert!(html.contains(picture), "{html}");
+    }
+
+    #[test]
+    fn a_picture_from_the_web_is_not_sent_as_an_emoji() {
+        let content = super::mention_content(":cat:", &[cat(":cat:", "https://x.org/cat")]);
+        let sent = serde_json::to_value(content.msgtype).unwrap();
+        assert!(!sent.to_string().contains("x.org"), "{sent}");
+    }
+
+    #[test]
+    fn an_edit_keeps_the_custom_emoji_still_named() {
+        let html = "<img data-mx-emoticon src=\"mxc://x.org/cat\" alt=\"a &quot;cat&quot; &lt;3\" \
+                    title=\":cat:\"><img data-mx-emoticon src=\"mxc://x.org/dog\" title=\"dog\">\
+                    <img src=\"mxc://x.org/no\" title=\"no\">";
+        let body = "a :cat: no more dog :no:";
+        let kept = super::with_kept_emoji(body, html, Vec::new());
+        assert_eq!(kept, [cat(body, "mxc://x.org/cat")]);
     }
 
     #[test]

@@ -31,6 +31,7 @@ use crate::emoji_picker::EmojiPickerArea;
 use crate::emoji_picker::EmojiPickerMsg;
 use crate::emoji_suggestions::EmojiSuggester;
 use crate::emoji_suggestions::EmojiSuggestionMsg;
+use crate::emoticon::Source;
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::jump::JumpMsg;
@@ -244,9 +245,9 @@ impl ThreadWindowArea {
     }
 
     /// The list that is open over the field.
-    fn list(&self) -> Option<Element<'_, Message>> {
+    fn list(&self, source: Source<'_>) -> Option<Element<'_, Message>> {
         let which = self.which;
-        let emoji = self.emoji.view(self.composer.draft()).map(|list| {
+        let emoji = self.emoji.view(self.composer.draft(), source).map(|list| {
             list.map(move |message| which.message(ThreadWindowMsg::Emoji(message)))
                 .boxed()
         });
@@ -302,7 +303,10 @@ impl ThreadWindowArea {
         let content = column![
             // One column whether a list is open or not, or the field would lose the caret.
             column![container(messages).height(Fill)]
-                .extend(self.list())
+                .extend(self.list(Source {
+                    pictures,
+                    clock: main.emoji_clock.awake(self.focused),
+                }))
                 .spacing(8)
                 .height(Fill),
             field

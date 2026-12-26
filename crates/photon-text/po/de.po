@@ -7581,6 +7581,12 @@ msgstr "Das Archivieren des Raums"
 msgid "Asking for a message's key"
 msgstr "Das Anfordern des Nachrichtenschlüssels"
 
+msgid "Reading custom emoji"
+msgstr "Das Lesen benutzerdefinierter Emojis"
+
+msgid "The pictures of custom emoji are not encrypted."
+msgstr "Die Bilder benutzerdefinierter Emojis sind nicht verschlüsselt."
+
 msgid "Asking for your server's account page"
 msgstr "Das Fragen nach der Kontoseite deines Servers"
 

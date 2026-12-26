@@ -1,0 +1,238 @@
+//! Custom emoji from the packs of a room: offered by name once read, and sent as the picture
+//! that was picked.
+#![cfg(feature = "fake")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use photon_api::DraftId;
+use photon_api::RoomId;
+use photon_api::drafts::DraftEdit;
+use photon_api::drafts::DraftsApi;
+use photon_api::drafts::MentionTarget;
+use photon_api::emoji::EmojiApi;
+use photon_api::emoji::EmojiSuggestions;
+use photon_api::emoji::Suggested;
+use photon_api::hidden_emoji::HiddenEmojiApi;
+use photon_api::image_packs::ImagePacksApi;
+use photon_api::media::MediaKey;
+use photon_api::rooms::RoomsApi;
+use photon_api::session::Session;
+use photon_api::session::SignedIn;
+use photon_client::RoomKind;
+use photon_client::fake::FakeClient;
+use photon_core::FakeCore;
+use support::block_on;
+use support::fake_client;
+use support::room_summary;
+use support::signed_in_core;
+
+const ROOM: &str = "!room:example.org";
+const SECRET: &str = "!secret:example.org";
+const INNER: &str = "!inner:example.org";
+const OUTER: &str = "!outer:example.org";
+const FAR: &str = "!far:example.org";
+
+fn pack(pack: &str, name: &str) -> String {
+    format!(
+        r#"{{"images":{{"{name}":{{"url":"mxc://example.org/{pack}","body":"a {pack}"}}}},"pack":{{"display_name":"{pack}"}}}}"#
+    )
+}
+
+fn space(id: &str, child: &str) -> photon_client::RoomSummary {
+    let mut space = room_summary(id);
+    space.kind = RoomKind::Space {
+        children: vec![child.to_owned()],
+    };
+    space
+}
+
+/// A room in a space in another space, an encrypted room, and one elsewhere.
+fn client() -> FakeClient {
+    let mut secret = room_summary(SECRET);
+    secret.encrypted = true;
+    fake_client()
+        .with_room(room_summary(ROOM), Vec::new())
+        .with_room(secret, Vec::new())
+        .with_room(space(INNER, ROOM), Vec::new())
+        .with_room(space(OUTER, INNER), Vec::new())
+        .with_room(room_summary(FAR), Vec::new())
+}
+
+fn started(client: &FakeClient) -> (FakeCore, Session<SignedIn>) {
+    let (core, session) = signed_in_core(client);
+    block_on(core.start_room_list(&session)).expect("the list opens");
+    core.poll_room_list(&session);
+    (core, session)
+}
+
+fn composer(room: &str) -> DraftId {
+    DraftId::Composer(RoomId::new(room))
+}
+
+fn write(core: &FakeCore, room: &str, text: &str) {
+    let at = core.draft(&composer(room)).text.len();
+    let text = text.to_owned();
+    core.edit_draft(&composer(room), DraftEdit::Insert { at, text })
+        .expect("it is written");
+}
+
+/// Read the packs for what is written in `room`. Whether there was anything to read.
+fn read(core: &FakeCore, session: &Session<SignedIn>, room: &str) -> bool {
+    let text = core.draft(&composer(room)).text;
+    let read = core.read_image_packs(session, &composer(room), &text, text.len());
+    let any = read.is_some();
+    if let Some(read) = read {
+        block_on(read);
+    }
+    any
+}
+
+fn offered(core: &FakeCore, room: &str) -> Option<EmojiSuggestions> {
+    let text = core.draft(&composer(room)).text;
+    core.suggest_emoji(&composer(room), &text, text.len())
+}
+
+/// The packs of the custom emoji offered.
+fn packs(core: &FakeCore, room: &str) -> Vec<String> {
+    let offered = offered(core, room);
+    let results = offered.iter().flat_map(|offered| offered.results.iter());
+    results
+        .filter_map(|one| match &one.shows {
+            Suggested::Custom { pack, .. } => Some(pack.to_string()),
+            Suggested::Glyph(_) => None,
+        })
+        .collect()
+}
+
+/// Pick the custom emoji of `pack` from the list.
+fn choose(core: &FakeCore, room: &str, from: &str) {
+    let offered = offered(core, room).expect("a list");
+    let index = offered
+        .results
+        .iter()
+        .position(|one| matches!(&one.shows, Suggested::Custom { pack: of, .. } if **of == *from));
+    let pick = offered.pick(index.expect("it is offered")).expect("a pick");
+    core.pick_custom_emoji(&composer(room), &pick)
+        .expect("it goes in");
+}
+
+/// The text to send from `room`, and each emoji in it: the words it stands for, and its picture.
+fn sent(core: &FakeCore, room: &str) -> (String, Vec<(String, String)>) {
+    let draft = core.outgoing(&composer(room)).expect("something");
+    let message = draft.message.expect("a message");
+    let emoji = message.mentions.iter().map(|mention| {
+        let MentionTarget::Emoji(emoji) = &mention.target else {
+            panic!("no emoji");
+        };
+        let words = message.body.get(mention.start..mention.end);
+        (
+            words.expect("words").to_owned(),
+            emoji.picture.as_str().to_owned(),
+        )
+    });
+    let emoji = emoji.collect();
+    (message.body, emoji)
+}
+
+#[test]
+fn the_packs_of_the_room_and_its_spaces_are_offered() {
+    let client = client()
+        .with_image_pack(ROOM, "", &pack("room", "blob"))
+        .with_image_pack(INNER, "", &pack("inner", "blob"))
+        .with_image_pack(OUTER, "", &pack("outer", "blob"))
+        .with_image_pack(FAR, "", &pack("far", "blob"));
+    let (core, session) = started(&client);
+    write(&core, ROOM, "a :");
+    assert!(read(&core, &session, ROOM));
+    write(&core, ROOM, "blob");
+    assert_eq!(packs(&core, ROOM), ["room", "inner", "outer"]);
+    assert!(!read(&core, &session, ROOM), "it was read just now");
+}
+
+#[test]
+fn a_pack_that_is_used_everywhere_comes_first_while_its_room_is_joined() {
+    let client = client()
+        .with_image_pack(ROOM, "", &pack("room", "blob"))
+        .with_image_pack(FAR, "on", &pack("far", "blob"))
+        .with_image_pack(FAR, "off", &pack("off", "blob"))
+        .with_image_pack("!left:example.org", "", &pack("left", "blob"))
+        .with_used_pack(FAR, "on")
+        .with_used_pack("!left:example.org", "");
+    let (core, session) = started(&client);
+    write(&core, ROOM, ":blob");
+    assert!(read(&core, &session, ROOM));
+    assert_eq!(packs(&core, ROOM), ["far", "room"]);
+}
+
+#[test]
+fn nothing_is_read_until_a_name_starts() {
+    let (core, session) = started(&client());
+    for text in ["hello ", "at 10:", "30 `:"] {
+        write(&core, ROOM, text);
+        assert!(!read(&core, &session, ROOM), "{text}");
+    }
+}
+
+#[test]
+fn only_a_pick_puts_a_picture_in() {
+    let client = client().with_image_pack(ROOM, "", &pack("room", "blob"));
+    let (core, session) = started(&client);
+    write(&core, ROOM, ":blob: and :blo");
+    assert!(read(&core, &session, ROOM));
+    let (body, emoji) = sent(&core, ROOM);
+    assert_eq!((&*body, emoji.len()), (":blob: and :blo", 0));
+
+    core.clear_draft(&composer(ROOM));
+    write(&core, ROOM, "x:blob: no, :blo");
+    choose(&core, ROOM, "room");
+    let (body, _) = sent(&core, ROOM);
+    assert_eq!(body, "x:blob: no, :blob:");
+}
+
+#[test]
+fn two_pictures_of_one_name_stay_apart() {
+    let client = client()
+        .with_image_pack(ROOM, "", &pack("room", "blob"))
+        .with_image_pack(INNER, "", &pack("inner", "blob"));
+    let (core, session) = started(&client);
+    write(&core, ROOM, ":blob");
+    assert!(read(&core, &session, ROOM));
+    choose(&core, ROOM, "room");
+    for of in ["inner", "room"] {
+        write(&core, ROOM, ":blob");
+        choose(&core, ROOM, of);
+    }
+    let (body, emoji) = sent(&core, ROOM);
+    assert_eq!(body, ":blob: :blob~2: :blob:");
+    let picture = |of: &str| format!("mxc://example.org/{of}");
+    let named = |name: &str, of: &str| (name.to_owned(), picture(of));
+    let expected = [
+        named(":blob:", "room"),
+        named(":blob~2:", "inner"),
+        named(":blob:", "room"),
+    ];
+    assert_eq!(emoji, expected);
+}
+
+#[test]
+fn an_encrypted_room_says_that_the_pictures_are_not() {
+    let client = client().with_image_pack(SECRET, "", &pack("room", "blob"));
+    let (core, session) = started(&client);
+    write(&core, SECRET, ":rocket");
+    assert!(read(&core, &session, SECRET));
+    assert!(!offered(&core, SECRET).expect("a list").unencrypted);
+    core.clear_draft(&composer(SECRET));
+    write(&core, SECRET, ":blob");
+    assert!(offered(&core, SECRET).expect("a list").unencrypted);
+}
+
+#[test]
+fn a_hidden_one_is_not_offered() {
+    let client = client().with_image_pack(ROOM, "", &pack("room", "blob"));
+    let (core, session) = started(&client);
+    write(&core, ROOM, ":blob");
+    assert!(read(&core, &session, ROOM));
+    core.hide_emoji(&MediaKey::new("mxc://example.org/room"));
+    assert!(packs(&core, ROOM).is_empty());
+}

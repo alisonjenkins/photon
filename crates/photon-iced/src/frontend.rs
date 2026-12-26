@@ -487,7 +487,7 @@ impl IcedFrontend {
                 )
                 .extend(
                     self.emoji_suggestions
-                        .view(self.composer.draft())
+                        .view(self.composer.draft(), self.emoji_source())
                         .map(|list| list.map(Message::EmojiSuggestion).boxed()),
                 )
                 .extend(
@@ -713,6 +713,14 @@ impl IcedFrontend {
         &mut self.pictures
     }
 
+    /// Where the main window draws custom emoji from.
+    const fn emoji_source(&self) -> emoticon::Source<'_> {
+        emoticon::Source {
+            pictures: &self.pictures,
+            clock: self.timeline.emoji_clock,
+        }
+    }
+
     /// The pictures the window shows: each message picture's thumbnail, the viewer's
     /// full-size one, and the pictures of the rooms, spaces and people in calls on screen.
     #[must_use]
@@ -721,6 +729,9 @@ impl IcedFrontend {
         wanted.extend(self.room_window.timeline.wanted_pictures());
         wanted.extend(self.thread_window.timeline.wanted_pictures());
         wanted.extend(self.near_emoji.wanted());
+        wanted.extend(self.emoji_suggestions.wanted_pictures());
+        wanted.extend(self.room_window.emoji.wanted_pictures());
+        wanted.extend(self.thread_window.emoji.wanted_pictures());
         wanted.extend(self.switcher.wanted_pictures());
         wanted.extend(self.viewer.wanted());
         wanted.extend(self.rail.wanted_pictures());

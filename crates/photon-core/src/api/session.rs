@@ -48,6 +48,7 @@ impl<P> Core<P> {
         self.moderation.close();
         self.groups.close();
         self.ignore.clear();
+        self.image_packs.clear();
         self.friends.clear();
         self.space_rooms.close();
         self.invite_block.clear();

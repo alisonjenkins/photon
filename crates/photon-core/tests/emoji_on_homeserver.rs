@@ -1,0 +1,116 @@
+//! Packs of custom emoji on a real homeserver: read from a room, its space and wherever the
+//! account uses one, and sent to somebody else.
+//!
+//! It needs the homeserver of `test-env`, so it is ignored by default: run
+//! `just test-homeserver`.
+#![cfg(all(feature = "fake", not(target_arch = "wasm32")))]
+#![allow(clippy::expect_used, clippy::panic)]
+
+mod homeserver;
+
+use homeserver::Person;
+use photon_api::DraftId;
+use photon_api::RoomId;
+use photon_api::drafts::DraftEdit;
+use photon_api::drafts::DraftsApi;
+use photon_api::emoji::EmojiApi;
+use photon_api::emoji::Suggested;
+use photon_api::image_packs::ImagePacksApi;
+use photon_api::rooms::RoomKind;
+use photon_api::rooms::RoomPrivacy;
+use photon_api::timeline::TimelineApi;
+
+fn pack(name: &str) -> String {
+    format!(
+        r#"{{"images":{{"blob_{name}":{{"url":"mxc://example.org/{name}","body":"a {name}"}}}},"pack":{{"display_name":"{name}"}}}}"#
+    )
+}
+
+/// Where the pack `kind` of `room` is.
+fn place(room: &RoomId, kind: &str, key: &str) -> String {
+    format!("rooms/{room}/state/{kind}/{key}")
+}
+
+impl Person {
+    /// The packs that `:blob` offers in `room`, once it was read.
+    async fn packs(&self, room: &RoomId) -> Vec<String> {
+        let id = DraftId::Composer(room.clone());
+        let read = self.core.read_image_packs(&self.session, &id, ":blob", 5);
+        read.expect("it was not read yet").await;
+        let offered = self.core.suggest_emoji(&id, ":blob", 5);
+        let offered = offered.iter().flat_map(|offered| offered.results.iter());
+        offered
+            .filter_map(|one| match &one.shows {
+                Suggested::Custom { pack, .. } => Some(pack.to_string()),
+                Suggested::Glyph(_) => None,
+            })
+            .collect()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn packs_come_from_the_room_its_space_and_where_they_are_used() {
+    let ana = Person::new("ana").await;
+    let space = ana.make_space("Home", RoomPrivacy::Private, &[]).await;
+    let room = ana.make("Chat", RoomPrivacy::Private, &[]).await;
+    let far = ana.make("Far", RoomPrivacy::Private, &[]).await;
+    ana.put_in(&space, &room).await;
+    ana.sees_room("the room in its space", &space, |row| {
+        matches!(&row.kind, RoomKind::Space { children } if children.contains(&room))
+    })
+    .await;
+    ana.puts(&place(&room, "m.room.image_pack", ""), &pack("here"));
+    ana.puts(&place(&room, "im.ponies.room_emotes", ""), &pack("old"));
+    ana.puts(&place(&space, "im.ponies.room_emotes", "a"), &pack("space"));
+    ana.puts(&place(&far, "m.room.image_pack", "on"), &pack("used"));
+    ana.puts(&place(&far, "m.room.image_pack", "off"), &pack("unused"));
+    let used = format!(r#"{{"rooms":{{"{far}":{{"on":{{}}}}}}}}"#);
+    let account = format!("user/{}/account_data/m.image_pack.rooms", ana.user);
+    ana.puts(&account, &used);
+    let mut packs = ana.packs(&room).await;
+    packs.sort();
+    assert_eq!(packs, ["here", "space", "used"]);
+    // What was asked for did not end the room list.
+    let new = ana.make("New", RoomPrivacy::Private, &[]).await;
+    ana.joined(&new).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn a_picked_emoji_reaches_the_other_as_its_picture() {
+    let (ana, bo) = (Person::new("ana").await, Person::new("bo").await);
+    let room = ana.make("Chat", RoomPrivacy::Private, &[&bo]).await;
+    bo.accept(&room).await;
+    ana.puts(&place(&room, "m.room.image_pack", ""), &pack("cat"));
+    ana.opens(&room).await;
+    bo.opens(&room).await;
+    assert_eq!(ana.packs(&room).await, ["cat"]);
+    let id = DraftId::Composer(room.clone());
+    let text = ":blob".to_owned();
+    let written = ana.core.edit_draft(&id, DraftEdit::Insert { at: 0, text });
+    written.expect("it is written");
+    let offered = ana.core.suggest_emoji(&id, ":blob", 5).expect("a list");
+    let picked = offered.pick(0).expect("the first");
+    ana.core
+        .pick_custom_emoji(&id, &picked)
+        .expect("it goes in");
+    let message = ana.core.outgoing(&id).and_then(|draft| draft.message);
+    let sent = ana.core.send(&ana.session, message.expect("a message"));
+    sent.await.expect("it is sent");
+    let address = bo
+        .sees("the emoji", |me| {
+            let timeline = me.core.timeline().snapshot();
+            timeline.rows.iter().find_map(|row| {
+                let mut found = None;
+                row.formatted.as_ref()?.for_each_run(&mut |run| {
+                    if let Some(emoji) = &run.emoticon {
+                        found = Some(emoji.picture.as_str().to_owned());
+                    }
+                });
+                found
+            })
+        })
+        .await;
+    assert_eq!(address, "mxc://example.org/cat");
+}

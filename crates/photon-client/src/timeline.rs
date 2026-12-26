@@ -1939,7 +1939,8 @@ impl TimelineSender {
         let links = crate::mentions::user_links(formatted);
         let links = mention_names::shown_links(self.timeline.room(), body, links).await;
         let kept = crate::mentions::kept_mentions(body, links, &mentioned, room);
-        crate::mentions::with_kept_rooms(body, formatted, kept)
+        let kept = crate::mentions::with_kept_rooms(body, formatted, kept);
+        crate::mentions::with_kept_emoji(body, formatted, kept)
     }
 
     /// Send the message `event_id` on to the room `to`, as it reads now: see

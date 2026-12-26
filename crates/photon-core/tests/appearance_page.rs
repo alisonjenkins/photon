@@ -7,9 +7,12 @@ mod support;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use photon_api::DraftId;
+use photon_api::RoomId;
 use photon_api::accent::Accent;
 use photon_api::emoji::EmojiApi;
 use photon_api::emoji::QUICK_REACTIONS;
+use photon_api::emoji::Suggested;
 use photon_api::looks::Look;
 use photon_api::looks::LookChoice;
 use photon_api::settings::{Appearance, Edit, SettingsApi};
@@ -86,8 +89,8 @@ fn a_skin_tone_is_used_for_emoji_picked_and_typed_also_at_the_next_start() {
     assert_eq!(typed(&core).as_deref(), Some("👋🏽"));
     let found = core.emoji("wave");
     assert!(found.results.iter().any(|cell| cell.glyph == "👋🏽"));
-    let offered = core.suggest_emoji(":wave", 5).expect("a list");
-    assert_eq!(offered.results.first().map(|found| found.glyph), Some("👋🏽"));
+    let offered = core.suggest_emoji(&DraftId::Composer(RoomId::new("!a:x")), ":wave", 5).expect("a list");
+    assert_eq!(offered.results.first().map(|found| &found.shows), Some(&Suggested::Glyph("👋🏽")));
     assert_eq!(typed(&started(&storage)).as_deref(), Some("👋🏽"));
 }
 

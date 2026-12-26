@@ -10,10 +10,13 @@ use iced::widget::text_editor::{Action, Edit, Motion};
 use photon_api::DraftId;
 use photon_api::RoomId;
 use photon_api::drafts::DraftsApi;
-use photon_api::emoji::{EmojiPick, EmojiSuggestion, EmojiSuggestions};
+use photon_api::emoji::{EmojiPick, EmojiSuggestion, EmojiSuggestions, Suggested};
 use photon_core::FakeCore;
 use photon_iced::composer::{ComposerMsg, FIELD_ID};
 use photon_iced::emoji_suggestions::{EmojiSuggester, EmojiSuggestionMsg};
+use photon_iced::emoticon::Source;
+use photon_iced::media::Pictures;
+use photon_iced::playing::Clock;
 use photon_iced::shell::{Message, Shell};
 use support::keyboard::{Key, Keyboard};
 use support::{client, room, send, shell, shows};
@@ -29,10 +32,11 @@ fn list(start: usize, found: &[(&'static str, &str)]) -> EmojiSuggestions {
         start,
         end: start.saturating_add(3),
         spaced: false,
+        unencrypted: false,
         results: found
             .iter()
             .map(|(glyph, code)| EmojiSuggestion {
-                glyph,
+                shows: Suggested::Glyph(glyph),
                 shortcode: (*code).to_owned(),
             })
             .collect(),
@@ -41,6 +45,13 @@ fn list(start: usize, found: &[(&'static str, &str)]) -> EmojiSuggestions {
 
 fn three(start: usize) -> EmojiSuggestions {
     list(start, &[("🎉", "tada"), ("🌮", "taco"), ("🚕", "taxi")])
+}
+
+const fn source(pictures: &Pictures) -> Source<'_> {
+    Source {
+        pictures,
+        clock: Clock::Shared,
+    }
 }
 
 fn open() -> EmojiSuggester {
@@ -59,7 +70,7 @@ fn lit(suggester: &EmojiSuggester) -> Option<&str> {
 fn the_list_shows_each_emoji_beside_its_name_and_a_click_picks_it() {
     let suggester = open();
     let id = draft();
-    let mut ui = iced_test::simulator(suggester.view(Some(&id)).expect("open"));
+    let mut ui = iced_test::simulator(suggester.view(Some(&id), source(&Pictures::default())).expect("open"));
     for shown in ["🎉", ":tada:", "🌮", ":taco:"] {
         assert!(ui.find(shown).is_ok(), "the list does not show {shown}");
     }
@@ -88,7 +99,8 @@ fn the_arrows_move_the_highlight_and_wrap() {
             EmojiPick {
                 start: 0,
                 end: 3,
-                text: "🌮 ".to_owned()
+                text: "🌮 ".to_owned(),
+                custom: None,
             }
         ))
     );
@@ -121,8 +133,8 @@ fn escape_closes_the_list_until_the_next_colon() {
 fn a_list_for_another_draft_is_not_drawn() {
     let suggester = open();
     let other = DraftId::Composer(RoomId::new("!other:example.org"));
-    assert!(suggester.view(Some(&other)).is_none());
-    assert!(suggester.view(None).is_none());
+    assert!(suggester.view(Some(&other), source(&Pictures::default())).is_none());
+    assert!(suggester.view(None, source(&Pictures::default())).is_none());
 }
 
 /// Signed in, with General open.

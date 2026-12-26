@@ -4,6 +4,9 @@
 //! Every glyph, name and shortcode is a `&'static str` from the core's emoji table, so a list
 //! of results copies no text.
 
+use crate::DraftId;
+use crate::drafts::MentionPick;
+use crate::media::MediaKey;
 use photon_text::tr;
 use std::sync::Arc;
 
@@ -118,10 +121,31 @@ pub struct EmojiVm {
 /// The most emoji a typed `:name` offers at once.
 pub const SUGGESTED_EMOJI: usize = 8;
 
+/// A custom emoji chosen for a message.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PickedEmoji {
+    pub picture: MediaKey,
+    /// Its name, which stands between colons in the text.
+    pub name: Arc<str>,
+    /// What it shows, in words.
+    pub says: Arc<str>,
+}
+
+/// What a suggestion puts in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Suggested {
+    Glyph(&'static str),
+    Custom {
+        emoji: PickedEmoji,
+        /// What the pack it is from is called, as two packs can hold the same name.
+        pack: Arc<str>,
+    },
+}
+
 /// One emoji a typed `:name` offers, and the name it matched under.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmojiSuggestion {
-    pub glyph: &'static str,
+    pub shows: Suggested,
     /// The name between the colons of `:arrow_up:`.
     pub shortcode: String,
 }
@@ -134,6 +158,8 @@ pub struct EmojiSuggestions {
     pub end: usize,
     /// A space already follows the name.
     pub spaced: bool,
+    /// Custom emoji are among them, and the room is encrypted, which their pictures are not.
+    pub unencrypted: bool,
     pub results: Arc<[EmojiSuggestion]>,
 }
 
@@ -146,7 +172,14 @@ impl EmojiSuggestions {
         Some(EmojiPick {
             start: self.start,
             end: self.end,
-            text: format!("{}{space}", picked.glyph),
+            text: match &picked.shows {
+                Suggested::Glyph(glyph) => format!("{glyph}{space}"),
+                Suggested::Custom { emoji, .. } => format!(":{}:{space}", emoji.name),
+            },
+            custom: match &picked.shows {
+                Suggested::Glyph(_) => None,
+                Suggested::Custom { emoji, .. } => Some(emoji.clone()),
+            },
         })
     }
 }
@@ -157,6 +190,8 @@ pub struct EmojiPick {
     pub start: usize,
     pub end: usize,
     pub text: String,
+    /// The custom emoji `text` stands for. [`EmojiApi::pick_custom_emoji`] puts it in.
+    pub custom: Option<PickedEmoji>,
 }
 
 /// The reactions offered at one press.
@@ -183,9 +218,16 @@ pub trait EmojiApi: Sized {
     /// the emoji to put over it, if so.
     fn finish_emoji(&self, text: &str, caret: usize) -> Option<EmojiPick>;
 
-    /// The emoji to offer while a `:name` is typed with the caret at byte `caret` of `text`.
-    /// Never at the same place as an `@` of the mention list.
-    fn suggest_emoji(&self, text: &str, caret: usize) -> Option<EmojiSuggestions>;
+    /// Put `pick`, a custom emoji, in draft `id` and remember which picture its name means
+    /// there. A name that means another picture in this draft already gets a number. `None`
+    /// when it is no custom emoji or the text changed under it.
+    fn pick_custom_emoji(&self, id: &DraftId, pick: &EmojiPick) -> Option<MentionPick>;
+
+    /// The emoji to offer while a `:name` is typed with the caret at byte `caret` of `text`, the
+    /// text of draft `id`: the usual ones, and in a message those of the packs read last
+    /// ([`ImagePacksApi`](crate::image_packs::ImagePacksApi)). Never at the same place as an
+    /// `@` of the mention list.
+    fn suggest_emoji(&self, id: &DraftId, text: &str, caret: usize) -> Option<EmojiSuggestions>;
 }
 
 #[cfg(test)]

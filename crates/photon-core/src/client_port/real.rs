@@ -44,6 +44,7 @@ mod direct_files;
 mod drafts;
 mod encryption;
 mod identity_reset;
+mod image_packs;
 mod messages;
 mod profiles;
 mod receipts;

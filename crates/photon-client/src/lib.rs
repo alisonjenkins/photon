@@ -58,6 +58,7 @@ mod http;
 mod identity_changes;
 pub mod identity_reset;
 mod ignore;
+mod image_packs;
 mod invite_block;
 mod invite_user;
 mod invites;
@@ -198,6 +199,11 @@ pub use identity_changes::{
     AcceptIdentityError, ChangedIdentity, IdentityWatch, accept_identity,
 };
 pub use ignore::{IgnoreError, ignored_people, set_ignored};
+pub use image_packs::ImagePacksError;
+pub use image_packs::PackId;
+pub use image_packs::RawPack;
+pub use image_packs::image_packs;
+pub use image_packs::used_packs;
 pub use invite_block::{InviteBlockError, block_invites, invites_blocked};
 pub use invite_user::{InviteUserError, Invited, invite_user};
 pub use invites::{InviteError, Inviter, accept_invite, decline_invite, inviter, invites_from};
@@ -215,7 +221,7 @@ pub use join::{
     FoundRoom, JoinError, JoinRequests, RoomEntry, ask_to_join, join_room, look_up_room, take_back_request,
 };
 pub use mentions::{
-    MembersError, Mention, MentionTarget, MessageStyle, RoomMember, mention_content, room_members,
+    CustomEmoji, MembersError, Mention, MentionTarget, MessageStyle, RoomMember, mention_content, room_members,
 };
 pub use moderation::{
     MemberPowers, Moderation, ModerationError, Standing, banned_members, invited_members,

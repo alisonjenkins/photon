@@ -142,7 +142,7 @@ pub fn read(tag: &Tag, counted: &mut Counted) -> Option<Found> {
 }
 
 /// The `mxc:` address `src`, as the spec writes one. Nothing else is ever fetched.
-fn address(src: &str) -> Option<MediaKey> {
+pub fn address(src: &str) -> Option<MediaKey> {
     /// Longer than any homeserver makes one.
     const LONGEST: usize = 512;
     let (server, id) = src.strip_prefix("mxc://")?.split_once('/')?;
@@ -157,9 +157,14 @@ fn address(src: &str) -> Option<MediaKey> {
     (server_is_one && id_is_one && src.len() <= LONGEST).then(|| MediaKey::new(src))
 }
 
-/// The words of the attribute `name`, on one line and cut to [`LONGEST_NAME`].
+/// The words of the attribute `name`, made fit to show.
 fn words(tag: &Tag, name: &str) -> Option<String> {
-    let words: String = attribute(tag, name)?
+    cleaned(attribute(tag, name)?)
+}
+
+/// `words` from a stranger on one line, cut to [`LONGEST_NAME`]. `None` when none are left.
+pub fn cleaned(words: &str) -> Option<String> {
+    let words: String = words
         .chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
         .filter(|c| !c.is_control() && !turns_text(*c))

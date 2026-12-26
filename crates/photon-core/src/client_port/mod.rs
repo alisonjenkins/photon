@@ -32,6 +32,7 @@ mod direct_files;
 mod drafts;
 mod encryption;
 mod identity_reset;
+mod image_packs;
 mod messages;
 mod profiles;
 mod receipts;
@@ -56,6 +57,7 @@ pub use drafts::DraftsPort;
 pub use encryption::EncryptionPort;
 pub use encryption::ImportedKeys;
 pub use identity_reset::IdentityResetPort;
+pub use image_packs::ImagePacksPort;
 pub use messages::MessagesPort;
 pub use profiles::ProfilesPort;
 pub use receipts::ReceiptsPort;
@@ -362,6 +364,7 @@ pub trait ClientPort:
     + DraftsPort
     + EncryptionPort
     + IdentityResetPort
+    + ImagePacksPort
     + CallsPort
 {
 }
@@ -386,6 +389,7 @@ impl<T> ClientPort for T where
         + DraftsPort
         + EncryptionPort
         + IdentityResetPort
+        + ImagePacksPort
         + CallsPort
 {
 }

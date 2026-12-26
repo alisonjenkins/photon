@@ -28,6 +28,7 @@ fn user_of(target: &MentionTarget) -> &str {
         MentionTarget::User(user) => user.as_str(),
         MentionTarget::Room => "@room",
         MentionTarget::Group(_) => "@group",
+        MentionTarget::Emoji(emoji) => emoji.picture.as_str(),
         MentionTarget::OtherRoom(room) => room.as_str(),
     }
 }

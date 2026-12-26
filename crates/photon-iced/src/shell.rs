@@ -429,6 +429,8 @@ pub enum Message {
     IdentityReset(IdentityResetMsg),
     /// Something about who is ignored.
     Ignore(IgnoreMsg),
+    /// The packs of custom emoji for this draft were read.
+    ImagePacksRead(DraftId),
     /// The mouse or a key moved in a window, at this time: its hidden controls come back.
     Input(window::Id, Instant),
     /// An invite answer ended, or could not.
@@ -1041,6 +1043,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::HideEmoji(picture) => self.hide_emoji(&picture),
             Message::IdentityReset(message) => self.identity_reset(message),
             Message::Ignore(message) => self.ignore(message),
+            Message::ImagePacksRead(draft) => self.image_packs_read(&draft),
             Message::Input(id, at) => self.input(id, at),
             Message::InviteAnswered(result) => self.invite_answered(&result),
             Message::Join(message) => self.join(message),
@@ -1955,9 +1958,9 @@ impl<C: PhotonCore> Shell<C> {
             self.finish_emoji();
         }
         self.suggest_commands();
-        self.suggest_emoji();
+        let suggested = self.suggest_emoji();
         let caret = self.gui.composer_area().caret();
-        Task::batch([self.typing(), self.mention_caret(draft, caret)])
+        Task::batch([suggested, self.typing(), self.mention_caret(draft, caret)])
     }
 
     /// Hand `edits` of the shown draft to the core. A refused one shows the core's draft again.

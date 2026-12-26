@@ -23,6 +23,8 @@ use photon_api::drafts::{
     MENTION_ROWS, MentionCandidate, MentionQuery, MentionSpan, MentionTarget, MentionsVm,
     ROOM_MENTION,
 };
+use photon_api::emoji::PickedEmoji;
+use photon_api::media::MediaKey;
 use photon_api::{DraftId, Observable, RoomId, UserId};
 
 use crate::client_port::ClientPortError;
@@ -187,6 +189,25 @@ impl MentionsShared {
         let next = settle(&state);
         drop(state);
         self.publish(next);
+    }
+
+    /// `emoji` under a name that means no other picture in draft `id`.
+    pub fn emoji_named(&self, id: &DraftId, mut emoji: PickedEmoji) -> PickedEmoji {
+        let picks = self.picks(id);
+        let other = |name: &str, picture: &MediaKey| {
+            picks.iter().any(|pick| {
+                matches!(&pick.target, MentionTarget::Emoji(known)
+                    if *known.name == *name && known.picture != *picture)
+            })
+        };
+        let plain = Arc::clone(&emoji.name);
+        for number in 2..=u32::MAX {
+            if !other(&emoji.name, &emoji.picture) {
+                break;
+            }
+            emoji.name = format!("{plain}~{number}").into();
+        }
+        emoji
     }
 
     /// The mentions in `body`, draft `id`'s text, from the names picked into it.
@@ -354,7 +375,9 @@ pub fn mentions_in(body: &str, picked: &[MentionCandidate]) -> Vec<MentionSpan> 
             let free = found
                 .iter()
                 .all(|taken| end <= taken.start || start >= taken.end);
-            if free && word_edges(body, start, end) {
+            // The colons end an emoji wherever it stands.
+            let is_emoji = matches!(candidate.target, MentionTarget::Emoji(_));
+            if free && (is_emoji || word_edges(body, start, end)) {
                 found.push(MentionSpan {
                     start,
                     end,
@@ -447,7 +470,7 @@ fn matching<'a>(
                     candidate.name.trim_start_matches('@').to_lowercase(),
                     String::new(),
                 ),
-                MentionTarget::Room => return None,
+                MentionTarget::Room | MentionTarget::Emoji(_) => return None,
             };
             let rank = if name.starts_with(&query) {
                 0

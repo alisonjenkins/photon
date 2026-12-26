@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle, TextEdit};
 use bevy::ui_widgets::TextInput;
-use photon_client::{Mention, MentionTarget as ClientMentionTarget};
+use photon_client::{CustomEmoji, Mention, MentionTarget as ClientMentionTarget};
 use photon_api::{DraftId, EventId};
 use photon_core::links::room_link;
 use photon_api::drafts::{DraftVm, DraftsApi, MentionTarget};
@@ -155,6 +155,11 @@ fn sent_mentions(client: &ClientHandle, draft: &DraftId, text: &str) -> Vec<Ment
                 MentionTarget::Group(members) => {
                     ClientMentionTarget::Group(members.iter().map(ToString::to_string).collect())
                 }
+                MentionTarget::Emoji(emoji) => ClientMentionTarget::Emoji(CustomEmoji {
+                    address: emoji.picture.as_str().to_owned(),
+                    name: emoji.name.to_string(),
+                    says: emoji.says.to_string(),
+                }),
                 MentionTarget::OtherRoom(room) => {
                     ClientMentionTarget::RoomLink(room_link(room.as_str(), &[]))
                 }
