@@ -17,12 +17,14 @@ use photon_iced::shell::Shell;
 use photon_iced::sign_in::Field;
 use photon_iced::sign_in::FindServerMsg;
 use photon_iced::spoken::ReaderAsks;
+use photon_iced::spoken::SpokenMsg;
 use photon_platform::screen_reader::Asked;
 use photon_platform::screen_reader::Part;
 use photon_platform::screen_reader::PartId;
 use photon_platform::screen_reader::Role;
 use photon_platform::screen_reader::Screen;
 use photon_platform::screen_reader::ScreenReader;
+use photon_platform::screen_reader::WindowId;
 use support::client;
 use support::keyboard::Keyboard;
 use support::message_from_bob;
@@ -33,21 +35,24 @@ use support::shell_with_port;
 /// A screen reader that keeps what it was last shown, how often it was shown something, and
 /// what it was told to say.
 #[derive(Default)]
-struct Kept(Mutex<(Screen, usize)>, Mutex<Vec<String>>);
+struct Kept(Mutex<(Screen, usize)>, Mutex<Vec<(WindowId, String)>>);
 
 impl ScreenReader for Kept {
-    fn show(&self, screen: &Screen) {
+    fn show(&self, screens: &[Screen]) {
+        let [screen] = screens else {
+            panic!("only the main window is open: {screens:#?}");
+        };
         let mut kept = self.0.lock().expect("no test panics with it");
         kept.0 = screen.clone();
         kept.1 = kept.1.saturating_add(1);
     }
 
-    fn say(&self, words: &str) {
+    fn say(&self, window: WindowId, words: &str) {
         let mut said = self.1.lock().expect("no test panics with it");
-        said.push(words.to_owned());
+        said.push((window, words.to_owned()));
     }
 
-    fn window_focused(&self, _focused: bool) {}
+    fn window_focused(&self, _window: WindowId, _focused: bool) {}
 }
 
 impl Kept {
@@ -59,8 +64,11 @@ impl Kept {
         self.0.lock().expect("no test panics with it").1
     }
 
-    fn said(&self) -> Vec<String> {
-        self.1.lock().expect("no test panics with it").clone()
+    /// What it was told to say in `window`.
+    fn said(&self, window: WindowId) -> Vec<String> {
+        let said = self.1.lock().expect("no test panics with it").clone();
+        let there = said.into_iter().filter(|(at, _)| *at == window);
+        there.map(|(_, words)| words).collect()
     }
 
     fn part(&self, name: &str) -> Part {
@@ -148,6 +156,20 @@ fn a_window_that_stays_the_same_is_told_once() {
     assert_eq!(window.kept.times(), 1);
     window.send(Message::CoreChanged);
     assert_eq!(window.kept.times(), 1);
+}
+
+/// A window that opens while the others are being read asks for all of them again, so they are
+/// read twice.
+#[test]
+fn a_window_read_twice_goes_on_being_told() {
+    let mut window = Window::listening();
+    let screen = window.kept.screen();
+    window.send(Message::Spoken(SpokenMsg::Read(vec![screen])));
+
+    window.send(Message::SignIn(Field::Homeserver, "example.org".to_owned()));
+
+    let parts = window.kept.screen().parts;
+    assert!(parts.iter().any(|part| part.typed.as_deref() == Some("example.org")), "{parts:#?}");
 }
 
 #[test]
@@ -265,12 +287,12 @@ fn arrives(window: &mut Window, port: &FakePort, id: &str, body: &str) {
 #[test]
 fn a_new_message_is_said_once() {
     let (mut window, port) = in_general();
-    assert_eq!(window.kept.said(), [""; 0], "what was there already is not new");
+    assert_eq!(window.kept.said(WindowId::MAIN), [""; 0], "what was there already is not new");
 
     arrives(&mut window, &port, "two", "or later");
     window.send(Message::CoreChanged);
 
-    assert_eq!(window.kept.said(), ["Bob: or later"]);
+    assert_eq!(window.kept.said(WindowId::MAIN), ["Bob: or later"]);
 }
 
 #[test]
@@ -280,5 +302,28 @@ fn a_message_is_not_said_in_a_window_without_the_keyboard() {
     arrives(&mut window, &port, "two", "or later");
     window.send(Message::WindowFocused(true));
     window.send(Message::CoreChanged);
-    assert_eq!(window.kept.said(), [""; 0]);
+    assert_eq!(window.kept.said(WindowId::MAIN), [""; 0]);
+}
+
+#[test]
+fn a_room_in_its_own_window_is_told_and_said_as_that_window() {
+    let (mut window, port) = in_general();
+    support::click(&mut window.shell, "Open in its own window");
+    let id = window.shell.gui().room_window().id().expect("a window");
+    let mut widgets = Keyboard::new();
+    let screens = widgets.read(window.shell.view_of(id));
+    let [own] = screens.as_slice() else {
+        panic!("it is one window: {screens:#?}");
+    };
+    assert_ne!(own.window, WindowId::MAIN);
+    assert!(own.title.contains("General"), "{:?}", own.title);
+    assert!(own.parts.iter().any(|part| part.name.contains("lunch?")), "{own:#?}");
+
+    window.send(Message::WindowFocused(false));
+    window.send(Message::RoomWindowFocused(true));
+    window.send(Message::Spoken(SpokenMsg::Window(id, true)));
+    arrives(&mut window, &port, "two", "or later");
+
+    assert_eq!(window.kept.said(own.window), ["Bob: or later"]);
+    assert_eq!(window.kept.said(WindowId::MAIN), [""; 0]);
 }

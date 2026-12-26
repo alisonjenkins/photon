@@ -38,6 +38,17 @@ pub struct ReadAloudVm {
     pub failure: Option<ReadAloudFailure>,
 }
 
+/// The window with the keyboard, among those that show messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InFront {
+    /// The main window: the open thread, or else the open room.
+    Main,
+    /// The window of a room of its own.
+    Room,
+    /// The window of a thread of its own.
+    Thread,
+}
+
 /// Reading messages aloud, one at a time.
 pub trait ReadAloudApi: Sized {
     /// What is being read.
@@ -47,9 +58,10 @@ pub trait ReadAloudApi: Sized {
     /// being read: who wrote it, then what they wrote.
     fn read_message(&self, event: &EventId);
 
-    /// What others said in the open room since the last call, for a screen reader: who wrote it
-    /// and what, or only how many they are when they are many. A room just opened has nothing.
-    fn newly_said(&self) -> Vec<String>;
+    /// What others said since the last call in what the window in `front` shows, for a screen
+    /// reader: who wrote it and what, or only how many they are when they are many. A room or
+    /// thread just opened has nothing, and what is new in the other windows is passed over.
+    fn newly_said(&self, front: Option<InFront>) -> Vec<String>;
 
     /// Stop reading, and put a failure away.
     fn stop_reading(&self);

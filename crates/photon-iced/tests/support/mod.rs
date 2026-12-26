@@ -144,11 +144,12 @@ pub fn fill(shell: &mut Shell<FakeCore>, password: &str) {
 /// Every control in the window has a name for a screen reader to say: the words on it, or what
 /// `.named(…)` calls one that shows only an icon.
 fn has_names(shell: &Shell<FakeCore>) {
-    let screen = Keyboard::new().read(shell.view());
-    let nameless = screen.parts.iter().position(|part| part.name.is_empty());
+    let screens = Keyboard::new().read(shell.view());
+    let parts: Vec<_> = screens.iter().flat_map(|screen| &screen.parts).collect();
+    let nameless = parts.iter().position(|part| part.name.is_empty());
     let around = nameless.map(|at| {
         let near = at.saturating_sub(3)..at.saturating_add(4);
-        screen.parts.get(near.start..near.end.min(screen.parts.len())).unwrap_or_default()
+        parts.get(near.start..near.end.min(parts.len())).unwrap_or_default()
     });
     assert!(
         around.is_none(),

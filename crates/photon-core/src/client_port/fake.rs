@@ -185,6 +185,12 @@ impl FakePort {
         push_own_echo(&self.open_rooms(), room_id, Some(item));
     }
 
+    /// Deliver `item`, a reply someone else wrote in the thread of `root`, to that thread where
+    /// it is open, as sync does when it arrives.
+    pub fn deliver_reply(&self, room_id: &str, root: &str, item: TimelineItem) {
+        self.push_thread_reply(room_id, root, Some(item));
+    }
+
     /// Report `rooms` as the whole room list, as sync does when a room's counts or membership
     /// change.
     pub fn report_rooms(&self, rooms: Vec<RoomSummary>) {
