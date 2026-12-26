@@ -51,7 +51,7 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> ExportApi for Core<P> {
     fn start_export(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
         let (generation, card, stop) = self.export.start()?;
         let shared = Arc::clone(&self.export);
-        let Some(folder) = self.media.downloads() else {
+        let Some(to) = self.media.save_to() else {
             shared.goes(generation, ExportState::Failed(ExportFailed::NoDownloads));
             return None;
         };
@@ -103,18 +103,17 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> ExportApi for Core<P> {
             let written = crate::media::off_thread(move || -> std::io::Result<_> {
                 let bytes = write(card.format, &card.name, &messages, &clock)?;
                 let name = file_name(card.format, &card.name);
-                crate::saved_file::write_private(&folder, &name, &bytes)
+                to.save_private(&name, &bytes)
             })
             .await;
             let ended = match written {
-                Some(Ok(path)) => {
+                Some(Ok(saved)) => {
                     tracing::info!(count, "chat exported");
-                    let name = path.file_name().unwrap_or_default().to_string_lossy();
                     let mut line = trn!(
                         count,
                         "Saved 1 message to {name} in Downloads.",
                         "Saved {n} messages to {name} in Downloads.",
-                        name = name
+                        name = saved.name()
                     );
                     if full {
                         line.push(' ');

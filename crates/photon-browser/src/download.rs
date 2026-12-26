@@ -1,6 +1,7 @@
-//! "Save diagnostics" in the browser: the redacted lines become a file download.
+//! Saving in the browser: a file goes to it as a download. "Save diagnostics" gives it the
+//! redacted lines.
 
-use js_sys::{Array, Date};
+use js_sys::{Array, Date, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Blob, BlobPropertyBag, HtmlAnchorElement, Url};
 
@@ -41,19 +42,33 @@ pub fn save_diagnostics(lines: &[String]) -> Result<String, DownloadError> {
     let name = file_name(&Date::new_0());
     let mut text = lines.join("\n");
     text.push('\n');
-    save_text(&name, &text)?;
+    let text = Array::of1(&JsValue::from_str(&text));
+    save(&name, &text, "text/plain;charset=utf-8", Blob::new_with_str_sequence_and_options)?;
     Ok(name)
 }
 
-fn save_text(name: &str, text: &str) -> Result<(), DownloadError> {
+/// Offer `bytes` as a download called `name`. The browser is not told what they are, so it
+/// never shows them as a page of this site.
+///
+/// # Errors
+/// Returns [`DownloadError`] naming the step that failed.
+pub fn save_bytes(name: &str, bytes: &[u8]) -> Result<(), DownloadError> {
+    let bytes = Array::of1(&Uint8Array::from(bytes));
+    save(name, &bytes, "application/octet-stream", Blob::new_with_u8_array_sequence_and_options)
+}
+
+fn save(
+    name: &str,
+    parts: &JsValue,
+    kind: &str,
+    blob_of: fn(&JsValue, &BlobPropertyBag) -> Result<Blob, JsValue>,
+) -> Result<(), DownloadError> {
     let document = web_sys::window()
         .and_then(|window| window.document())
         .ok_or_else(|| DownloadError::NoDocument(name.to_owned()))?;
-    let parts = Array::of1(&JsValue::from_str(text));
     let options = BlobPropertyBag::new();
-    options.set_type("text/plain;charset=utf-8");
-    let blob =
-        Blob::new_with_str_sequence_and_options(&parts, &options).map_err(DownloadError::Blob)?;
+    options.set_type(kind);
+    let blob = blob_of(parts, &options).map_err(DownloadError::Blob)?;
     let url = Url::create_object_url_with_blob(&blob).map_err(DownloadError::Link)?;
     let anchor: HtmlAnchorElement = document
         .create_element("a")

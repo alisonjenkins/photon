@@ -5,9 +5,10 @@
 //! gate, so the shell asks for the passphrase before it restores the saved session. Sign-in
 //! by password or SSO (a pop-up, `sso-callback.html`) works as on the desktop.
 //!
-//! Not wired yet: calls (iced has no call wiring on any target so far) and settings kept between
-//! visits (the core's settings are in memory here). `just web-build-iced` builds this into
-//! `target/web-iced/`.
+//! The settings, the recent emoji and the panel sizes hold between visits, in the browser's
+//! `localStorage`.
+//!
+//! Not wired yet: calls. `just web-build-iced` builds this into `target/web-iced/`.
 
 #[cfg(target_arch = "wasm32")]
 #[path = "web/fonts.rs"]
@@ -18,6 +19,10 @@ fn main() {
     use std::sync::Arc;
 
     use photon_core::Core;
+    use photon_core::settings::PlatformStorage;
+    use photon_core::settings::SettingsService;
+    use photon_core::settings::sections::language::speak_as_chosen;
+    use photon_iced::assembly::with_saved_panels;
     use photon_iced::shell::{Handoff, Shell};
 
     // The E2EE worker loads this same module; it only wants the transform exports.
@@ -28,10 +33,14 @@ fn main() {
     let _tracing = photon_browser::tracing_layer::init(filter, 2_000)
         .map_err(|error| web_log(&format!("photon-iced: logging is off: {error}")));
 
-    // Settings are not kept here yet, so the page speaks the browser's language.
+    let settings = SettingsService::new(
+        Arc::new(PlatformStorage),
+        photon_core::paths::default_settings_dir(),
+        photon_core::request_ui_wake,
+    );
+    // Before the core is made, which writes the names of the keys as it starts.
     let locale = web_sys::window().and_then(|window| window.navigator().language());
-    let language = locale.as_deref().and_then(photon_text::Language::of_locale);
-    photon_text::speak(language.unwrap_or_default());
+    speak_as_chosen(&settings, locale.as_deref());
 
     let wired = match photon_web::wire::wire(photon_web::wire::Options::default()) {
         Ok(wired) => wired,
@@ -42,12 +51,21 @@ fn main() {
         }
     };
     let (core, signed_out) = Core::new(Arc::new(wired.port));
+    let core = core.with_settings(settings);
+    let core = match photon_core::paths::default_recent_emoji_path() {
+        Some(file) => core.with_recent_emoji_file(file),
+        None => core,
+    };
     let core = Arc::new(match wired.vault {
         Some(vault) => core.with_vault(vault),
         None => core,
     });
     tracing::info!("starting Photon (iced) in the browser");
 
+    core.use_hand_over(Arc::new(|name, bytes| {
+        photon_browser::download::save_bytes(name, bytes)
+            .map_err(|error| std::io::Error::other(error.to_string()))
+    }));
     let signed_out = Handoff::new(signed_out);
     let result = iced::application(
         move || {
@@ -62,6 +80,7 @@ fn main() {
             );
             let shell = shell.with_alerts(page_alerts(&core));
             let coloured = iced::system::theme().map(photon_iced::shell::Message::SystemTheme);
+            let shell = with_saved_panels(shell);
             let fonts = fonts::load().discard();
             (shell, iced::Task::batch([started, coloured, fonts]))
         },
