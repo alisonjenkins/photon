@@ -112,6 +112,22 @@ fn the_room_moves_to_its_window_and_stays_when_another_opens() {
     assert_eq!(shell.title(id), "General \u{b7} Photon");
 }
 
+/// No room is open in the main window then: its message box and call buttons are not for the
+/// one that left, and what was typed goes with it.
+#[test]
+fn the_main_window_keeps_nothing_of_the_room() {
+    let mut shell = in_a_room();
+    send(&mut shell, Message::Composer(ComposerMsg::Edit(Action::Edit(Edit::Insert('x')))));
+    assert_eq!(shell.gui().composer_area().text(), "x");
+
+    click(&mut shell, OPEN);
+    send(&mut shell, Message::CoreChanged);
+
+    assert_eq!(shell.gui().open_room_id(), None);
+    assert_eq!(shell.gui().composer_area().draft(), None);
+    assert_eq!(shell.gui().room_window().composer.text(), "x");
+}
+
 #[test]
 fn a_message_is_written_and_answered_there() {
     let (mut shell, id) = in_its_window();

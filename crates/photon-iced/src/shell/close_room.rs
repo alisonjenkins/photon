@@ -19,11 +19,16 @@ impl<C: PhotonCore> Shell<C> {
             self.refresh();
             return Task::none();
         }
-        let side = self.close_side();
-        self.gui.open_room = None;
-        self.gui.composer.close();
+        let side = self.take_room_away();
         self.drain();
         self.refresh();
         side
+    }
+
+    /// Take what belongs to the open room out of the main window, as the core shows none now.
+    pub(super) fn take_room_away(&mut self) -> Task<Message> {
+        self.gui.open_room = None;
+        self.gui.composer.close();
+        self.close_side()
     }
 }

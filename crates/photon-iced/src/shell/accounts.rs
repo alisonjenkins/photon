@@ -113,9 +113,7 @@ impl<C: PhotonCore> Shell<C> {
     /// The account in use leaves the screen: its open room, what stood beside it, and the
     /// settings, which would cover the sign-in form.
     pub(super) fn put_room_away(&mut self) -> Task<Message> {
-        let side = self.close_side();
-        self.gui.open_room = None;
-        self.gui.composer.close();
+        let side = self.take_room_away();
         self.gui.emoji.close();
         self.gui.settings_area().close();
         self.going_to = None;
