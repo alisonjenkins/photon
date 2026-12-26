@@ -14,6 +14,8 @@ enum Said {
 }
 
 const FINGER: Finger = Finger(1);
+/// Longer than the hold, as the press comes a little after the times here are made.
+const LONG: Duration = HOLD.saturating_mul(2);
 const AT: Point = Point::new(5.0, 5.0);
 
 fn row<'a>() -> Simulator<'a, Said> {
@@ -58,7 +60,7 @@ fn said(events: &[Event]) -> Vec<Said> {
 
 #[test]
 fn a_finger_held_still_opens_the_menu_and_presses_nothing() {
-    let held = said(&[down(AT), drawn_after(HOLD), drawn_after(HOLD), up()]);
+    let held = said(&[down(AT), drawn_after(LONG), drawn_after(LONG), up()]);
     assert_eq!(held, [Said::Menu], "once, and lifting it is no press");
 }
 
@@ -68,7 +70,7 @@ fn a_tap_is_still_a_press() {
         down(AT),
         drawn_after(Duration::ZERO),
         up(),
-        drawn_after(HOLD),
+        drawn_after(LONG),
     ]);
     assert_eq!(tapped, [Said::Pressed]);
 }
@@ -76,10 +78,10 @@ fn a_tap_is_still_a_press() {
 #[test]
 fn a_finger_that_scrolls_opens_no_menu() {
     let far = Point::new(AT.x, AT.y + STRAY + 1.0);
-    assert!(!said(&[down(AT), moved(far), drawn_after(HOLD)]).contains(&Said::Menu));
+    assert!(!said(&[down(AT), moved(far), drawn_after(LONG)]).contains(&Said::Menu));
     let near = Point::new(AT.x, AT.y + STRAY - 1.0);
     assert_eq!(
-        said(&[down(AT), moved(near), drawn_after(HOLD)]),
+        said(&[down(AT), moved(near), drawn_after(LONG)]),
         [Said::Menu]
     );
 }
@@ -90,12 +92,12 @@ fn two_fingers_open_no_menu() {
         id: Finger(2),
         position: AT,
     });
-    assert!(!said(&[down(AT), second, drawn_after(HOLD)]).contains(&Said::Menu));
+    assert!(!said(&[down(AT), second, drawn_after(LONG)]).contains(&Said::Menu));
 }
 
 #[test]
 fn the_finger_can_tap_again_after_a_menu() {
-    let held = [down(AT), drawn_after(HOLD), up()];
+    let held = [down(AT), drawn_after(LONG), up()];
     let tap = [down(AT), up()];
     assert_eq!(
         said(&[held.as_slice(), &tap].concat()),
