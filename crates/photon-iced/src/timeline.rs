@@ -391,8 +391,6 @@ pub struct TimelineArea {
     landing: Landing,
     /// Messages take as little room as they can.
     compact: bool,
-    /// All of a message's quick actions fit beside its name.
-    actions_fit: bool,
     /// The size of the words of messages, in percent; `None` for the usual.
     message_size: Option<u16>,
     names: Names,
@@ -2188,6 +2186,8 @@ pub struct Look<'a> {
     saved: &'a SavedArea,
     say: Words,
     compact: bool,
+    /// All of a message's quick actions fit beside its name.
+    actions_fit: bool,
     /// The size of the words of messages, in percent; `None` for the usual.
     message_size: Option<u16>,
     names: Names,
