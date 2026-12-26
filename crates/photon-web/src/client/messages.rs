@@ -8,6 +8,8 @@
 use photon_client::LinkedPage;
 
 use super::*;
+use photon_client::NewPoll;
+use photon_client::PlannedCall;
 use photon_client::FetchWatch;
 use photon_client::KeyAsked;
 use photon_core::client_port::MessagesPort;
@@ -185,5 +187,61 @@ impl MessagesPort for WebClientPort {
         self.forward("Fetching media", move |port| {
             port.fetch_media_watched(media, watch)
         })
+    }
+
+    fn keep_room(&self) -> bool {
+        self.here().is_some_and(|port| port.keep_room())
+    }
+
+    fn poll_kept_room(&self) -> Option<TimelineUpdate> {
+        self.here()?.poll_kept_room()
+    }
+
+    fn poll_kept_typing(&self) -> Option<TypingUpdate> {
+        self.here()?.poll_kept_typing()
+    }
+
+    fn load_older_in_kept_room(&self) -> BoxFuture<'static, Result<bool, ClientPortError>> {
+        self.on_page("Loading older messages", |port| port.load_older_in_kept_room())
+    }
+
+    fn let_go_of_room(&self) {
+        if let Some(port) = self.here() {
+            port.let_go_of_room();
+        }
+    }
+
+    fn vote_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+        answers: Vec<String>,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.on_page("Voting in a poll", |port| port.vote_poll(room_id, event_id, answers))
+    }
+
+    fn end_poll(
+        &self,
+        room_id: String,
+        event_id: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.on_page("Ending a poll", |port| port.end_poll(room_id, event_id))
+    }
+
+    fn create_poll(
+        &self,
+        room_id: String,
+        poll: NewPoll,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.on_page("Starting a poll", |port| port.create_poll(room_id, poll))
+    }
+
+    fn plan_call(
+        &self,
+        room_id: String,
+        plan: PlannedCall,
+        words: String,
+    ) -> BoxFuture<'static, Result<(), ClientPortError>> {
+        self.on_page("Planning a call", |port| port.plan_call(room_id, plan, words))
     }
 }

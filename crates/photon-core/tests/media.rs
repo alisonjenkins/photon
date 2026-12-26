@@ -180,3 +180,41 @@ fn a_finished_save_wakes_the_idle_ui() {
     block_on(work).expect("saved");
     assert!(ui_wake::wakes() > before);
 }
+
+/// A page has no folder: it hands each file to the browser, which saves it where it saves
+/// everything. Nothing here can open such a file afterwards.
+#[test]
+fn a_page_hands_a_file_to_the_browser() {
+    type Handed = Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>;
+    let subject = Fake::new();
+    let key = MediaKey::new("mxc://example.org/handed");
+    subject.serve(key.as_str(), b"one".to_vec());
+    let handed = Handed::default();
+    let taken = Arc::clone(&handed);
+    subject.core.use_hand_over(Arc::new(move |name, bytes| {
+        let file = (name.to_owned(), bytes.to_vec());
+        taken.lock().expect("handed lock").push(file);
+        Ok(())
+    }));
+    let work = subject
+        .save_file(&key, "../notes.txt")
+        .expect("the browser takes it");
+    let saved = block_on(work).expect("handed over");
+    let name = saved.name().to_owned();
+    assert!(!name.contains('/'), "{name} is more than a name");
+    assert_eq!(*handed.lock().expect("handed lock"), [(name, b"one".to_vec())]);
+    assert!(!saved.is_in_reach());
+
+    subject
+        .core
+        .use_hand_over(Arc::new(|_, _| Err(std::io::Error::other("refused"))));
+    let work = subject.save_file(&key, "b.txt").expect("it is asked");
+    assert!(matches!(block_on(work), Err(MediaFailed::Write { .. })));
+
+    // A folder comes first where there is one.
+    let folder = subject.use_downloads(Opened::default());
+    let work = subject.save_file(&key, "c.txt").expect("a folder is set");
+    let saved = block_on(work).expect("saved");
+    assert!(saved.is_in_reach());
+    assert_eq!(saved.path(), folder.join("c.txt"));
+}

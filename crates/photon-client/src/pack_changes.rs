@@ -1,8 +1,8 @@
 //! Making and changing a room's packs of custom emoji and stickers (MSC2545), for those with
 //! the power.
 //!
-//! Packs are written under the name in the spec. One under the name clients used before stays as
-//! it is, and what is written here counts in its place.
+//! Packs are written under the name in the spec, and again under the one clients used before, as
+//! some know only that.
 
 use matrix_sdk::Room;
 use matrix_sdk::ruma::events::StateEventType;
@@ -13,6 +13,7 @@ use crate::ModerationError;
 use crate::PackId;
 use crate::RawPack;
 use crate::SignedIn;
+use crate::image_packs::OLD_PACK;
 use crate::image_packs::PACK;
 use crate::image_packs::image_packs;
 use crate::moderation::room_of;
@@ -96,7 +97,12 @@ pub async fn set_pack(
     }
     // An empty pack is none, as no state event can be taken away.
     let gone = Value::Object(serde_json::Map::new());
-    send(&room, &id.key, content.unwrap_or(gone)).await?;
+    let content = content.unwrap_or(gone);
+    send(&room, PACK, &id.key, content.clone()).await?;
+    // The pack is changed by now. Without this only the apps that know the old name miss it.
+    if let Err(error) = send(&room, OLD_PACK, &id.key, content).await {
+        tracing::warn!(%error, "the pack is not kept under its old name");
+    }
     tracing::info!("a pack of the room changed");
     Ok(true)
 }
@@ -113,8 +119,8 @@ fn same(one: Option<&str>, other: Option<&str>) -> bool {
     read(one) == read(other)
 }
 
-async fn send(room: &Room, key: &str, content: Value) -> Result<(), PackChangeError> {
-    room.send_state_event_raw(PACK, key, content)
+async fn send(room: &Room, name: &str, key: &str, content: Value) -> Result<(), PackChangeError> {
+    room.send_state_event_raw(name, key, content)
         .await
         .map(|_| ())
         .map_err(PackChangeError::Request)

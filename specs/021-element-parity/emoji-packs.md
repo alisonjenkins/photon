@@ -65,9 +65,11 @@ in the picture viewer, where the limits for photos hold.
 ## Old names
 
 Packs are read from `m.room.image_pack` and from `im.ponies.room_emotes`; of two with one state
-key the first counts. The account's list is read from `m.image_pack.rooms` or, without that, from
-`im.ponies.emote_rooms`. Photon writes the new names only. Cinny 5.0.3 (December 2026) knows the
-old names alone, so it does not offer a pack made in Photon, though it shows what is sent from one.
+key the one set last counts. Photon writes a pack under both, as Cinny 5.0.3 (December 2026) knows
+the old name alone. Only the one that counts is taken apart, so the limits stay as they are.
+
+The account's list of packs used everywhere is read from `m.image_pack.rooms` or, without that,
+from `im.ponies.emote_rooms`, and written to the first only. The two apps keep that choice apart.
 
 ## In what order
 

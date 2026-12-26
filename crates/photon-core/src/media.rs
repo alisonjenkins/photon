@@ -26,7 +26,8 @@ use crate::moving::decode_moving;
 use crate::picture::DecodeError;
 use crate::picture::decode_bounded;
 use crate::smaller_video::Shrinking;
-use crate::saved_file::{OpenFile, saving_line, write_new};
+use crate::save_to::{HandOver, SaveTo};
+use crate::saved_file::{OpenFile, saving_line};
 use crate::spoken::Voices;
 use crate::videos::Videos;
 use crate::video_recording::VideoRecorder;
@@ -59,6 +60,8 @@ type Held = HashMap<(MediaKey, PictureSize), Weak<Observable<PictureState>>>;
 
 struct Files {
     dir: Option<PathBuf>,
+    /// Takes files where there is no folder, in a page.
+    browser: Option<Arc<HandOver>>,
     opener: Arc<OpenFile>,
     /// Shows a file in the file manager. Without it, its folder is opened.
     shower: Option<Arc<OpenFile>>,
@@ -120,6 +123,7 @@ impl Default for MediaShared {
             held: Mutex::default(),
             files: Mutex::new(Files {
                 dir: None,
+                browser: None,
                 opener: Arc::new(|_| {
                     Err(std::io::Error::new(
                         std::io::ErrorKind::Unsupported,
@@ -140,6 +144,13 @@ impl MediaShared {
     /// The folder files are saved to, when there is one.
     pub(crate) fn downloads(&self) -> Option<PathBuf> {
         self.files().dir.clone()
+    }
+
+    /// Where a file is saved, when it can be.
+    pub(crate) fn save_to(&self) -> Option<SaveTo> {
+        let files = self.files();
+        let browser = files.browser.clone().map(SaveTo::Browser);
+        files.dir.clone().map(SaveTo::Folder).or(browser)
     }
 }
 
@@ -253,6 +264,11 @@ impl<P> Core<P> {
         files.opener = opener;
     }
 
+    /// What takes the files saved in a page, which has no folder.
+    pub fn use_hand_over(&self, browser: Arc<HandOver>) {
+        self.media.files().browser = Some(browser);
+    }
+
     /// What shows a saved file in the desktop's file manager. Without it, the opener opens the
     /// file's folder.
     pub fn use_file_shower(&self, shower: Arc<OpenFile>) {
@@ -339,7 +355,7 @@ impl<P: MessagesPort> MediaApi for Core<P> {
         key: &MediaKey,
         name: &str,
     ) -> Result<BoxFuture<Result<SavedFile, MediaFailed>>, MediaFailed> {
-        let dir = self.media.downloads().ok_or(MediaFailed::NoDownloads)?;
+        let to = self.media.save_to().ok_or(MediaFailed::NoDownloads)?;
         let name: Arc<str> = safe_name(name).into();
         let listed = Downloads::start(&self.media.downloads, Arc::clone(&name));
         let fetch = self
@@ -357,15 +373,10 @@ impl<P: MessagesPort> MediaApi for Core<P> {
                 }
             })?;
             let asked = name.to_string();
-            let written = off_thread(move || write_new(&dir, &asked, &bytes)).await;
+            let written = off_thread(move || to.save(&asked, &bytes)).await;
             request_ui_wake();
             match written {
-                Some(Ok(path)) => {
-                    let saved = path
-                        .file_name()
-                        .map_or_else(|| Arc::clone(&name), |saved| saved.to_string_lossy().into());
-                    Ok(SavedFile::new(saved, path))
-                }
+                Some(Ok(saved)) => Ok(saved),
                 Some(Err(error)) => {
                     tracing::warn!(%error, "file not saved");
                     Err(MediaFailed::Write {

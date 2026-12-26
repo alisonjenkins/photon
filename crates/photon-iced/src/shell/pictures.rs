@@ -96,7 +96,7 @@ impl<C: PhotonCore> Shell<C> {
                 match result {
                     Err(failed) => self.file_notice = Some(failed.to_string()),
                     Ok(file) => {
-                        let line = if open {
+                        let line = if open && file.is_in_reach() {
                             self.open_file(&file)
                         } else {
                             file.saved_line()
@@ -120,6 +120,6 @@ impl<C: PhotonCore> Shell<C> {
     /// Show `line`, which is about `file`, with what can be done with the file.
     fn say_of(&mut self, line: String, file: SavedFile) {
         self.file_notice = Some(line.clone());
-        self.saved = Some((line, file));
+        self.saved = file.is_in_reach().then_some((line, file));
     }
 }

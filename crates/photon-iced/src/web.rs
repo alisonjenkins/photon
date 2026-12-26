@@ -73,6 +73,10 @@ fn main() {
     core.calls().watch_presence(Arc::new(presence));
     tracing::info!("starting Photon (iced) in the browser");
 
+    core.use_hand_over(Arc::new(|name, bytes| {
+        photon_browser::download::save_bytes(name, bytes)
+            .map_err(|error| std::io::Error::other(error.to_string()))
+    }));
     let signed_out = Handoff::new(signed_out);
     let result = iced::application(
         move || {

@@ -90,4 +90,18 @@ impl ThreadsPort for WebClientPort {
             port.send_message(message)
         })
     }
+
+    fn keep_thread(&self) -> bool {
+        self.here().is_some_and(|port| port.keep_thread())
+    }
+
+    fn poll_kept_thread(&self) -> Option<ThreadUpdate> {
+        self.here()?.poll_kept_thread()
+    }
+
+    fn let_go_of_thread(&self) {
+        if let Some(port) = self.here() {
+            port.let_go_of_thread();
+        }
+    }
 }
