@@ -1,7 +1,7 @@
 name: fuzz
 
 # Fuzzes the parsers that read what strangers send (fuzz/), for ten minutes a target every
-# week, and briefly on pull requests that touch the targets. A crash fails the run, and the
+# week, and briefly on pull requests that touch the targets or what they read. A crash fails the run, and the
 # input that caused it is in the log.
 
 on:
@@ -11,6 +11,14 @@ on:
     paths:
       - "fuzz/**"
       - ".github/workflows/fuzz.yml"
+      # Compiled into the targets by fuzz/src/lib.rs.
+      - "crates/photon-core/src/emoticon.rs"
+      - "crates/photon-core/src/formatted.rs"
+      - "crates/photon-core/src/image_packs.rs"
+      - "crates/photon-core/src/link_disguise.rs"
+      - "crates/photon-core/src/links.rs"
+      - "crates/photon-core/src/moving.rs"
+      - "crates/photon-core/src/picture.rs"
   workflow_dispatch:
 
 permissions:
@@ -29,7 +37,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [hostile_child]
+        # The longest input to try, in bytes.
+        include:
+          - { target: hostile_child, longest: 256 }
+          - { target: hostile_message, longest: 2000 }
+          - { target: hostile_pack, longest: 2000 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -46,6 +58,7 @@ jobs:
         env:
           # The sanitizer flags are unstable; this lets the project's own compiler take them.
           RUSTC_BOOTSTRAP: "1"
+          LONGEST: ${{ matrix.longest }}
           TARGET: ${{ matrix.target }}
           SECONDS_EACH: ${{ github.event_name == 'pull_request' && '60' || '600' }}
         # The target is named because the prebuilt cargo-fuzz is a musl program and would build
@@ -54,4 +67,4 @@ jobs:
           mkdir -p "fuzz/corpus/$TARGET"
           nix develop --command cargo fuzz run --target x86_64-unknown-linux-gnu "$TARGET" \
             "fuzz/corpus/$TARGET" "fuzz/seeds/$TARGET" -- \
-            -max_total_time="$SECONDS_EACH" -max_len=256 -print_final_stats=1
+            -max_total_time="$SECONDS_EACH" -max_len="$LONGEST" -print_final_stats=1
