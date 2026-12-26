@@ -81,7 +81,9 @@ fn main() {
             let coloured = iced::system::theme().map(photon_iced::shell::Message::SystemTheme);
             let shell = with_saved_panels(shell);
             let fonts = fonts::load().discard();
-            (shell, iced::Task::batch([started, coloured, fonts]))
+            // The page hears no key until its canvas has the focus.
+            let focused = iced::window::latest().and_then(iced::window::gain_focus);
+            (shell, iced::Task::batch([started, coloured, fonts, focused]))
         },
         Shell::update,
         Shell::view,
