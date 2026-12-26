@@ -8,7 +8,9 @@
 //! The settings, the recent emoji and the panel sizes hold between visits, in the browser's
 //! `localStorage`.
 //!
-//! Not wired yet: calls. `just web-build-iced` builds this into `target/web-iced/`.
+//! Calls run on the page's own thread, over the browser's microphone, camera and WebRTC.
+//!
+//! `just web-build-iced` builds this into `target/web-iced/`.
 
 #[cfg(target_arch = "wasm32")]
 #[path = "web/fonts.rs"]
@@ -19,6 +21,7 @@ fn main() {
     use std::sync::Arc;
 
     use photon_core::Core;
+    use photon_core::call::presence_feed::ClientPresence;
     use photon_core::settings::PlatformStorage;
     use photon_core::settings::SettingsService;
     use photon_core::settings::sections::language::speak_as_chosen;
@@ -50,7 +53,9 @@ fn main() {
             return;
         }
     };
-    let (core, signed_out) = Core::new(Arc::new(wired.port));
+    let port = Arc::new(wired.port);
+    let presence = ClientPresence::new(port.clone());
+    let (core, signed_out) = Core::new(port);
     let core = core.with_settings(settings);
     let core = match photon_core::paths::default_recent_emoji_path() {
         Some(file) => core.with_recent_emoji_file(file),
@@ -60,6 +65,12 @@ fn main() {
         Some(vault) => core.with_vault(vault),
         None => core,
     });
+    core.calls().wire(
+        Arc::new(wired.calls),
+        Arc::new(wasm_bindgen_futures::spawn_local),
+    );
+    // Who is in the open room's call, for its join button.
+    core.calls().watch_presence(Arc::new(presence));
     tracing::info!("starting Photon (iced) in the browser");
 
     core.use_hand_over(Arc::new(|name, bytes| {
