@@ -116,14 +116,12 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
             let over = column![toggle, rooms].spacing(8);
             (stack![chat, drawer(over.boxed())].boxed(), None)
         }
-        Rooms::Hidden | Rooms::Away | Rooms::Rail | Rooms::Alone => (
-            chat_column(Some(toggle), chat, foot),
-            None,
-        ),
-        Rooms::Column(_) | Rooms::Above => (
-            chat_column(Some(toggle), chat, foot),
-            Some(rooms),
-        ),
+        Rooms::Hidden | Rooms::Away | Rooms::Rail | Rooms::Alone => {
+            (chat_column(Some(toggle), chat, foot), None)
+        }
+        Rooms::Column(_) | Rooms::Above => {
+            (chat_column(Some(toggle), chat, foot), Some(rooms))
+        }
     };
     let body: Element<'_, Message> = match (placed.stage, placed.rooms, rooms) {
         (None, Rooms::Above, Some(rooms)) => column![
