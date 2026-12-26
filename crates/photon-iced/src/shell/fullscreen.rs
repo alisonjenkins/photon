@@ -1,6 +1,7 @@
 //! A watched screen filling a whole window: F11 and Escape, and hiding the controls and the
 //! pointer once the mouse rests.
 
+use iced::Size;
 use iced::Subscription;
 use iced::Task;
 use iced::time::Instant;
@@ -10,6 +11,7 @@ use photon_api::PhotonCore;
 use super::Message;
 use super::Shell;
 use crate::cards;
+use crate::panels::PanelMsg;
 use crate::windows::CALM_CHECK;
 
 /// F11 and Escape, from the window they were pressed in, when no widget took them.
@@ -54,6 +56,13 @@ pub fn input_event(event: iced::Event, _: iced::event::Status, id: window::Id) -
     .then(|| Message::Input(id, Instant::now()))
 }
 
+/// Finds the window that was open before the shell: a page has just the one, and it is not for
+/// the shell to open.
+#[must_use]
+pub fn find_main() -> Task<Message> {
+    window::latest().and_then(|id| window::size(id).map(move |size| Message::MainWindow(id, size)))
+}
+
 impl<C: PhotonCore> Shell<C> {
     /// Opens the main window, and remembers it, so a screen can fill it. Asks how the computer
     /// is coloured too, as only a change of that is told.
@@ -68,6 +77,12 @@ impl<C: PhotonCore> Shell<C> {
             open.map(|_| Message::Done),
             iced::system::theme().map(Message::SystemTheme),
         ])
+    }
+
+    /// The main window is `id`, this large. No resize event tells the size a window opened at.
+    pub(super) fn main_found(&mut self, id: window::Id, size: Size) -> Task<Message> {
+        self.gui.call_area().set_main_window(id);
+        self.update(Message::Panels(PanelMsg::Resized(size)))
     }
 
     /// Escape leaves full screen first; otherwise it closes the open card.

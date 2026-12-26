@@ -71,6 +71,19 @@ fn a_narrow_window_keeps_the_list_above_the_chat_where_the_button_hides_it() {
 }
 
 #[test]
+fn a_window_found_open_is_the_main_one_and_lays_out_the_panels() {
+    let mut shell = signed_in_with_room();
+    resize(&mut shell, 1280.0, 800.0);
+    open_general(&mut shell);
+    in_a_call(&mut shell);
+    assert!(shows(&shell, LIST));
+    let page = iced::window::Id::unique();
+    send(&mut shell, Message::MainWindow(page, Size::new(390.0, 780.0)));
+    assert_eq!(shell.main_window(), Some(page));
+    assert!(!shows(&shell, LIST), "still laid out for a wide window");
+}
+
+#[test]
 fn a_narrow_call_keeps_the_list_in_a_drawer_that_a_pick_closes() {
     let mut shell = signed_in_with_room();
     resize(&mut shell, 600.0, 900.0);

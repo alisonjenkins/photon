@@ -112,7 +112,11 @@ fn main() {
             let fonts = fonts::load().discard();
             // The page hears no key until its canvas has the focus.
             let focused = iced::window::latest().and_then(iced::window::gain_focus);
-            (shell, iced::Task::batch([started, coloured, fonts, focused]))
+            let found = photon_iced::shell::find_main();
+            (
+                shell,
+                iced::Task::batch([started, coloured, fonts, focused, found]),
+            )
         },
         Shell::update,
         Shell::view,
