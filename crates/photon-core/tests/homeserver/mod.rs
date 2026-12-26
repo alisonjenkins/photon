@@ -161,24 +161,45 @@ pub fn register(name: &str) -> String {
     let body = format!(
         r#"{{"username":"{name}","password":"{PASSWORD}","auth":{{"type":"m.login.dummy"}},"inhibit_login":true}}"#
     );
+    ask("POST", "register", None, &body);
+    name
+}
+
+/// Ask the homeserver for `path` as another app would, with `token` once signed in.
+fn ask(method: &str, path: &str, token: Option<&str>, body: &str) -> String {
+    let token = token.map(|token| format!("Authorization: Bearer {token}\r\n"));
     let mut server = TcpStream::connect(HOMESERVER).expect("is the homeserver of test-env up?");
     write!(
         server,
-        "POST /_matrix/client/v3/register HTTP/1.1\r\nHost: {HOMESERVER}\r\nConnection: close\r\n\
-         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        "{method} /_matrix/client/v3/{path} HTTP/1.1\r\nHost: {HOMESERVER}\r\nConnection: close\r\n\
+         {}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        token.unwrap_or_default(),
         body.len()
     )
     .expect("the request is sent");
     let mut answer = String::new();
     server.read_to_string(&mut answer).expect("an answer");
     assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
-    name
+    answer
 }
 
 impl Person {
     /// Someone new, signed in, with their room list running.
     pub async fn new(name: &str) -> Self {
         Self::sign_in(register(name)).await
+    }
+
+    /// Do what Photon cannot do yet, as another app of theirs: put `body` at `path`.
+    pub fn puts(&self, path: &str, body: &str) {
+        let name = &self.name;
+        let login = format!(
+            r#"{{"type":"m.login.password","identifier":{{"type":"m.id.user","user":"{name}"}},"password":"{PASSWORD}"}}"#
+        );
+        let answer = ask("POST", "login", None, &login);
+        let token = answer
+            .split_once(r#""access_token":""#)
+            .and_then(|(_, rest)| rest.split('"').next());
+        ask("PUT", path, Some(token.expect("a token")), body);
     }
 
     /// The same person on another device.
