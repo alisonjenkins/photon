@@ -545,9 +545,13 @@ impl TimelineArea {
         self.timeline.rows.iter().find(|row| row.id == *keyed)
     }
 
-    /// Close the open action menu. Returns whether one was open.
+    /// Close the open action menu, and the bar kept open for it. Returns whether one was open.
     pub fn close_menu(&mut self) -> bool {
-        self.menu.take().is_some()
+        let Some(row) = self.menu.take() else {
+            return false;
+        };
+        self.pinned.take_if(|pinned| *pinned == row);
+        true
     }
 
     /// Pick no message any more. Returns whether one was picked.

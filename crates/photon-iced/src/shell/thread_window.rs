@@ -285,6 +285,8 @@ impl<C: PhotonCore> Shell<C> {
         } else if window.reactions.is_open() {
             window.reactions.close();
             Task::none()
+        } else if window.timeline.close_menu() {
+            Task::none()
         } else {
             self.send_files(At::Window(which), SendFilesMsg::Cancel)
         }

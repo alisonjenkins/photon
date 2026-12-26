@@ -4,6 +4,8 @@
 
 mod support;
 
+use std::sync::Arc;
+
 use iced::keyboard::Modifiers;
 use iced::window;
 use photon_api::keymap::Key;
@@ -12,6 +14,7 @@ use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
 use photon_iced::shortcuts::Pressed;
 use photon_iced::timeline::DELETE_TITLE;
+use photon_iced::timeline::TimelineMsg;
 use photon_iced::timeline::VIEW_SOURCE;
 use support::click;
 use support::client;
@@ -90,6 +93,16 @@ fn enter_opens_the_menu_and_s_ticks_messages() {
     assert!(!shows(&shell, VIEW_SOURCE), "the menu stayed");
     press(&mut shell, Key::S);
     assert!(shows(&shell, "2 messages picked"));
+}
+
+#[test]
+fn escape_closes_a_menu_the_mouse_opened() {
+    let mut shell = opened();
+    let row = Arc::from("two");
+    send(&mut shell, Message::Timeline(TimelineMsg::ToggleMenu(row)));
+    assert!(shows(&shell, VIEW_SOURCE), "the menu did not open");
+    send(&mut shell, Message::Escape(window::Id::unique()));
+    assert!(!shows(&shell, VIEW_SOURCE), "Escape left the menu open");
 }
 
 #[test]
