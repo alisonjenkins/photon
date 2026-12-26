@@ -584,9 +584,11 @@ fn obs_share<'a>(call: &CallVm, stream: bool) -> Option<Element<'a, Message>> {
 }
 
 /// Whether the share button has its menu: a sound shared by itself, or a camera, has nothing to
-/// cut.
+/// cut, and where nothing can be cut only another camera is left to choose.
 fn has_share_menu(call: &CallVm) -> bool {
-    !(crate::share_sound::is_live(call) || crate::share_camera::is_live(call))
+    let camera = call.local_share.is_none() && !call.share_cameras.is_empty();
+    let can_change = crate::share_part::POSSIBLE || camera;
+    can_change && !(crate::share_sound::is_live(call) || crate::share_camera::is_live(call))
 }
 
 /// The controls of a live share: pausing it, a clip of its last moments, its audio, when there is a choice, and following

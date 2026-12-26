@@ -18,6 +18,8 @@ use crate::share_clip::Clips;
 #[derive(Default)]
 pub struct SharePause {
     paused: Arc<AtomicBool>,
+    /// Whether less than the whole share is to go out.
+    cut: AtomicBool,
     /// Keeps what goes out of the share, for the user to save the last of it.
     clips: Option<Arc<Clips>>,
     /// Kept so that the same transport is always given out as the same writer.
@@ -32,6 +34,15 @@ impl SharePause {
 
     pub fn set(&self, paused: bool) {
         self.paused.store(paused, Ordering::Release);
+    }
+
+    pub fn set_cut(&self, cut: bool) {
+        self.cut.store(cut, Ordering::Release);
+    }
+
+    /// Whether a transport that sends the source as it is must send nothing of it.
+    pub fn holds_source(&self) -> bool {
+        self.paused.load(Ordering::Acquire) || self.cut.load(Ordering::Acquire)
     }
 
     /// `writer`, with the share's tracks held back while it is paused.

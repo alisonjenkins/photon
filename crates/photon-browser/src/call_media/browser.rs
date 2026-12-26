@@ -420,6 +420,20 @@ pub type TrackProvider = Rc<dyn Fn(TrackKind) -> Option<MediaStreamTrack>>;
 struct LocalTrack {
     kind: TrackKind,
     transceiver: RtcRtpTransceiver,
+    track: MediaStreamTrack,
+}
+
+impl LocalTrack {
+    const fn is_share(&self) -> bool {
+        matches!(self.kind, TrackKind::Screen | TrackKind::ScreenAudio)
+    }
+
+    /// Send nothing of the track, or go on sending it. The capture itself runs on, so this
+    /// user's own view of a held share still moves.
+    fn hold(&self, held: bool) -> Promise {
+        let sent = (!held).then_some(&self.track);
+        self.transceiver.sender().replace_track(sent)
+    }
 }
 
 struct RemoteTrack {
@@ -480,6 +494,8 @@ struct Inner {
     e2ee: Option<E2eeSession>,
     provider: TrackProvider,
     published: RefCell<HashMap<TrackId, LocalTrack>>,
+    /// Whether nothing of the screen share is sent.
+    share_held: Cell<bool>,
     confirms: RefCell<HashMap<String, oneshot::Sender<String>>>,
     slots: RefCell<HashMap<(String, TrackKind), FrameSlot>>,
     remotes: RefCell<Vec<Rc<RemoteTrack>>>,
@@ -1038,9 +1054,24 @@ impl Inner {
                 return Err(transport(e));
             }
         };
-        self.published
-            .borrow_mut()
-            .insert(id.clone(), LocalTrack { kind, transceiver });
+        let local = LocalTrack {
+            kind,
+            transceiver,
+            track,
+        };
+        // Before the offer goes out: nothing is sent until then.
+        let held = (self.share_held.get() && local.is_share()).then(|| local.hold(true));
+        self.published.borrow_mut().insert(id.clone(), local);
+        if let Some(held) = held
+            && let Err(e) = JsFuture::from(held).await
+        {
+            // Never send what the user holds back.
+            if let Some(local) = self.published.borrow_mut().remove(&id) {
+                self.publisher.pc.remove_track(&local.transceiver.sender());
+            }
+            abandon(self);
+            return Err(transport(js_error("holding the share back", &e)));
+        }
         self.negotiate().await.map_err(transport)?;
         Ok(id)
     }
@@ -1055,6 +1086,23 @@ impl Inner {
         self.publisher.pc.remove_track(&local.transceiver.sender());
         self.room.borrow_mut().retract(local.kind);
         self.negotiate().await.map_err(transport)
+    }
+
+    fn hold_share(&self, held: bool) {
+        if self.share_held.replace(held) == held {
+            return;
+        }
+        for local in self.published.borrow().values().filter(|local| local.is_share()) {
+            let kind = local.kind;
+            // The browser runs one sender's changes in the order they were asked for.
+            let changed = local.hold(held);
+            spawn_local(async move {
+                if let Err(e) = JsFuture::from(changed).await {
+                    let reason = js_error("holding the share back or letting it go", &e);
+                    tracing::warn!(?kind, held, %reason, "the screen share did not follow");
+                }
+            });
+        }
     }
 
     // ---- housekeeping ----
@@ -1240,6 +1288,10 @@ impl MediaSession for WebMediaSession {
         }
     }
 
+    fn hold_share(&self, held: bool) {
+        self.inner.hold_share(held);
+    }
+
     /// The browser room does not report remote track mutes yet, so every camera stays shown.
     fn camera_senders(&self) -> Option<Vec<ParticipantId>> {
         None
@@ -1376,6 +1428,7 @@ impl WebCallMedia {
             e2ee,
             provider: Rc::clone(&self.provider),
             published: RefCell::new(HashMap::new()),
+            share_held: Cell::new(false),
             confirms: RefCell::new(HashMap::new()),
             slots: RefCell::new(HashMap::new()),
             remotes: RefCell::new(Vec::new()),

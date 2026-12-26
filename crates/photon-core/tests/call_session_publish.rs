@@ -157,6 +157,10 @@ impl MediaSession for SpySession {
         self.inner.set_deafened(deafened);
     }
 
+    fn hold_share(&self, held: bool) {
+        self.inner.hold_share(held);
+    }
+
     fn set_share_volume(&self, user_id: &str, gain: f32) {
         self.inner.set_share_volume(user_id, gain);
     }

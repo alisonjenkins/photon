@@ -756,13 +756,17 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
     }
 
     /// Send as much of the share as `change` says.
-    fn cut_share(&mut self, change: CutShare)
+    fn cut_share<M, G, S>(&mut self, session: &CallSession<M, G, S>, change: CutShare)
     where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
         X: ShareState,
     {
         let live = self.status().screen_live;
         self.share_cut = change.apply(self.share_cut, live);
         tracing::info!(live, cut = ?self.share_cut, "how much of the screen share goes out");
+        session.cut_share(self.share_cut.sends != ShareSends::Whole);
         if let Some(tap) = &self.media {
             tap.cut_share(self.share_cut);
         }
@@ -780,6 +784,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         // The next share starts running.
         self.share_paused = false;
         session.pause_share(false);
+        session.cut_share(false);
         if let Some(tap) = &self.media {
             tap.share_ended();
         }
@@ -1118,7 +1123,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 started.map_err(ControlsError::Share)
             }
             CallControlRequest::CutShare(change) => {
-                self.cut_share(change);
+                self.cut_share(session, change);
                 Ok(())
             }
             CallControlRequest::StartStreamShare => self.start_stream_share(session).await,
