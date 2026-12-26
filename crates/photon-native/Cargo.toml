@@ -59,11 +59,12 @@ symphonia = { version = "0.6", default-features = false, features = ["flac", "id
 open = "5.4"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-# The page's async Clipboard API, for a pasted picture (clipboard.rs), and its file chooser
-# (page_files.rs).
+# The page's async Clipboard API, for a pasted picture (clipboard.rs), and its file chooser and
+# files dropped on it (page_files.rs, page_files/drops.rs).
+futures-channel = "0.3"
 wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3.107", features = ["Blob", "BlobPropertyBag", "Clipboard", "ClipboardItem", "Document", "File", "FileList", "HtmlInputElement", "Navigator", "Window"] }
+web-sys = { version = "0.3.107", features = ["Blob", "BlobPropertyBag", "Clipboard", "ClipboardItem", "DataTransfer", "Document", "DragEvent", "EventTarget", "File", "FileList", "HtmlInputElement", "Navigator", "Window"] }
 js-sys = "0.3.107"
 
 [target.'cfg(target_os = "linux")'.dependencies]

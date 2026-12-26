@@ -13,6 +13,9 @@
 //! `just web-build-iced` builds this into `target/web-iced/`.
 
 #[cfg(target_arch = "wasm32")]
+#[path = "web/drops.rs"]
+mod drops;
+#[cfg(target_arch = "wasm32")]
 #[path = "web/fonts.rs"]
 mod fonts;
 
@@ -32,6 +35,8 @@ fn main() {
     if photon_browser::e2ee_worker::in_worker() {
         return;
     }
+    // Without this the console says "unreachable executed" and no more.
+    std::panic::set_hook(Box::new(|why| web_log(&format!("photon-iced: {why}"))));
     let filter = "info,wgpu=warn,naga=warn";
     let _tracing = photon_browser::tracing_layer::init(filter, 2_000)
         .map_err(|error| web_log(&format!("photon-iced: logging is off: {error}")));
@@ -40,7 +45,8 @@ fn main() {
         Arc::new(PlatformStorage),
         photon_core::paths::default_settings_dir(),
         photon_core::request_ui_wake,
-    );
+    )
+    .without(photon_core::settings::IN_A_BROWSER);
     // Before the core is made, which writes the names of the keys as it starts.
     let locale = web_sys::window().and_then(|window| window.navigator().language());
     speak_as_chosen(&settings, locale.as_deref());
@@ -93,7 +99,9 @@ fn main() {
             let coloured = iced::system::theme().map(photon_iced::shell::Message::SystemTheme);
             let shell = with_saved_panels(shell);
             let fonts = fonts::load().discard();
-            (shell, iced::Task::batch([started, coloured, fonts]))
+            // The page hears no key until its canvas has the focus.
+            let focused = iced::window::latest().and_then(iced::window::gain_focus);
+            (shell, iced::Task::batch([started, coloured, fonts, focused]))
         },
         Shell::update,
         Shell::view,
@@ -102,7 +110,7 @@ fn main() {
     .scale_factor(Shell::scale_factor)
     .theme(Shell::theme)
     .style(|_, theme| photon_iced::look::window(theme))
-    .subscription(Shell::subscription)
+    .subscription(|shell| iced::Subscription::batch([shell.subscription(), drops::dropped()]))
     .run();
     if let Err(error) = result {
         tracing::error!(%error, "the page's window failed");

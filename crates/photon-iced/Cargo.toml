@@ -54,6 +54,8 @@ web = [
     "dep:web-sys",
     # The browser has no system fonts to fall back to.
     "iced/fira-sans",
+    # Draws where the browser gives no WebGPU, such as Firefox on Linux.
+    "iced/webgl",
 ]
 # A test account's real Matrix connection (`--test-account`), for the measuring harness only.
 # It leaves `fake` out, so a measured build carries no in-memory homeserver.

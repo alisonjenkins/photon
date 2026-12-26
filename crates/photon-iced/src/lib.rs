@@ -38,6 +38,7 @@ pub mod emoji_picker;
 pub mod emoji_suggestions;
 pub mod emoticon;
 pub mod encryption;
+mod entry_card;
 pub mod events;
 pub mod explore;
 pub mod export;
