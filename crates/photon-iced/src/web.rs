@@ -29,6 +29,7 @@ fn main() {
     use photon_core::settings::SettingsService;
     use photon_core::settings::sections::language::speak_as_chosen;
     use photon_iced::assembly::with_saved_panels;
+    use photon_iced::diagnostics::Diagnostics;
     use photon_iced::shell::{Handoff, Shell};
 
     // The E2EE worker loads this same module; it only wants the transform exports.
@@ -38,8 +39,18 @@ fn main() {
     // Without this the console says "unreachable executed" and no more.
     std::panic::set_hook(Box::new(|why| web_log(&format!("photon-iced: {why}"))));
     let filter = "info,wgpu=warn,naga=warn";
-    let _tracing = photon_browser::tracing_layer::init(filter, 2_000)
-        .map_err(|error| web_log(&format!("photon-iced: logging is off: {error}")));
+    let kept = photon_browser::tracing_layer::init(filter, 2_000)
+        .map_err(|error| web_log(&format!("photon-iced: logging is off: {error}")))
+        .map(|log| log.diagnostics().clone());
+    let diagnostics = kept.map_or_else(
+        |()| Diagnostics::default(),
+        |log| {
+            Diagnostics::handed_over(move || {
+                photon_browser::download::save_diagnostics(&log.lines())
+                    .map_err(|error| error.to_string())
+            })
+        },
+    );
 
     let settings = SettingsService::new(
         Arc::new(PlatformStorage),
@@ -97,7 +108,7 @@ fn main() {
             );
             let shell = shell.with_alerts(page_alerts(&core));
             let coloured = iced::system::theme().map(photon_iced::shell::Message::SystemTheme);
-            let shell = with_saved_panels(shell);
+            let shell = with_saved_panels(shell).with_diagnostics(diagnostics.clone());
             let fonts = fonts::load().discard();
             // The page hears no key until its canvas has the focus.
             let focused = iced::window::latest().and_then(iced::window::gain_focus);

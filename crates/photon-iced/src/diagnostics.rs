@@ -4,9 +4,11 @@
 //! The lines are kept by the layers [`crate::logging`] installs, and the file is written by
 //! [`photon_native::diagnostics_export`], which both GUIs share. The settings' telemetry page
 //! and Ctrl+Alt+Shift+D ask for a save; the shell shows the line [`Diagnostics::save`] hands
-//! back.
+//! back. A page writes no files, so there the browser saves it ([`Diagnostics::handed_over`]).
 
+use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use photon_native::diagnostics_buffer::DiagnosticsBuffer;
@@ -23,6 +25,17 @@ pub const NO_DIRECTORY: &str = "This device has no place to save diagnostics";
 pub struct Diagnostics {
     kept: Option<Kept>,
     dir: Option<PathBuf>,
+    hand_over: Option<HandOver>,
+}
+
+/// Hands the lines to something else that saves them; the file's name, or why it was not.
+#[derive(Clone)]
+struct HandOver(Arc<dyn Fn() -> Result<String, String> + Send + Sync>);
+
+impl fmt::Debug for HandOver {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HandOver").finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -43,12 +56,35 @@ impl Diagnostics {
         Self {
             kept: Some(Kept { log, calls }),
             dir,
+            hand_over: None,
+        }
+    }
+
+    /// Let `save` keep the lines and save them, as a browser does. It answers with the file's
+    /// name, or why there is none.
+    #[must_use]
+    pub fn handed_over(save: impl Fn() -> Result<String, String> + Send + Sync + 'static) -> Self {
+        Self {
+            hand_over: Some(HandOver(Arc::new(save))),
+            ..Self::default()
         }
     }
 
     /// Write the file now; the line to show: where it went, or why it was not written.
     #[must_use]
     pub fn save(&self) -> String {
+        if let Some(HandOver(save)) = &self.hand_over {
+            return match save() {
+                Ok(name) => {
+                    tracing::info!("diagnostics handed over");
+                    tr!("Saved {name} to Downloads.", name = name)
+                }
+                Err(cause) => {
+                    tracing::error!(%cause, "diagnostics not saved");
+                    tr!("Could not save diagnostics: {cause}", cause = cause)
+                }
+            };
+        }
         let Some(kept) = &self.kept else {
             tracing::info!("diagnostics not saved: this run keeps none");
             return tr(NOTHING_KEPT).to_owned();
@@ -91,6 +127,14 @@ mod tests {
     #[test]
     fn a_save_with_nothing_kept_says_so() {
         assert_eq!(Diagnostics::default().save(), NOTHING_KEPT);
+    }
+
+    #[test]
+    fn a_save_handed_over_names_the_file_or_the_cause() {
+        let saved = Diagnostics::handed_over(|| Ok("photon.log".to_owned()));
+        assert_eq!(saved.save(), "Saved photon.log to Downloads.");
+        let refused = Diagnostics::handed_over(|| Err("no page".to_owned()));
+        assert_eq!(refused.save(), "Could not save diagnostics: no page");
     }
 
     #[test]

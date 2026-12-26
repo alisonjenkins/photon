@@ -4795,6 +4795,9 @@ msgstr "{name} wartet darauf, eingelassen zu werden."
 msgid "Diagnostics saved to {path}"
 msgstr "Diagnose gespeichert unter {path}"
 
+msgid "Could not save diagnostics: {cause}"
+msgstr "Diagnose konnte nicht gespeichert werden: {cause}"
+
 msgid "Could not save diagnostics: {error}: {cause}"
 msgstr "Diagnose konnte nicht gespeichert werden: {error}: {cause}"
 
