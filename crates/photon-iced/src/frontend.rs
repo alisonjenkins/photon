@@ -566,8 +566,10 @@ impl IcedFrontend {
         let placed = self
             .panels
             .place_folded(self.call.held(), self.watch.chat_folded());
-        !matches!(placed.stage, Some(crate::panels::Stage::Alone))
-            && !(self.panels.is_phone() && matches!(placed.rooms, crate::panels::Rooms::Drawer))
+        let folded = matches!(placed.stage, Some(crate::panels::Stage::Alone));
+        let covered =
+            self.panels.is_phone() && matches!(placed.rooms, crate::panels::Rooms::Drawer);
+        !folded && !covered
     }
 
     /// Whether the composer is drawn, with nothing over it: a card, the room drawer or a side

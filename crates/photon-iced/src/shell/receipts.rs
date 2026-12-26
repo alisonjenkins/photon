@@ -91,7 +91,7 @@ impl<C: PhotonCore> Shell<C> {
     /// Tell the core when the chat goes behind something or comes back, and mark the room read
     /// once it is back, beside what a message has `done`.
     pub(super) fn follow_reading(&mut self, done: Task<Message>) -> Task<Message> {
-        if self.is_read() == self.told_read {
+        if Some(self.is_read()) == self.told_read {
             return done;
         }
         self.tell_focus();
@@ -100,8 +100,9 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Tell the core whether the person can read the open room.
     pub(super) fn tell_focus(&mut self) {
-        self.told_read = self.is_read();
-        self.core.focus_changed(self.told_read);
+        let read = self.is_read();
+        self.told_read = Some(read);
+        self.core.focus_changed(read);
         self.tell_room_window_focus();
     }
 

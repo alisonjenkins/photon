@@ -767,8 +767,8 @@ pub struct Shell<C> {
     events: Arc<Inbox>,
     /// Whether the window has keyboard focus: read receipts go only while it has.
     focused: bool,
-    /// Whether the person can read the open room, as the core was last told.
-    told_read: bool,
+    /// Whether the person can read the open room, as the core was last told, if it was.
+    told_read: Option<bool>,
     /// When a failed read receipt may go again, on [`now`]'s clock; `None` while none waits.
     receipt_due: Option<Millis>,
     /// A draft changed since the drafts were last kept.
@@ -924,7 +924,7 @@ impl<C: PhotonCore> Shell<C> {
             guarded: None,
             events,
             focused: true,
-            told_read: true,
+            told_read: None,
             receipt_due: None,
             drafts_changed: false,
             send_check: None,
