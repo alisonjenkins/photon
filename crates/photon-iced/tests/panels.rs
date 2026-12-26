@@ -141,3 +141,19 @@ fn a_narrow_call_draws_its_stage_above_the_chat() {
     in_a_call(&mut shell);
     assert!(shows(&shell, "In the call.") && shows(&shell, "hello"));
 }
+
+#[test]
+fn a_phone_shows_the_rooms_and_then_the_picked_room_alone() {
+    let mut shell = signed_in_with_room();
+    resize(&mut shell, 390.0, 780.0);
+    assert!(shows(&shell, LIST));
+    assert!(shows(&shell, "Settings"));
+    assert!(!shows(&shell, "Close rooms"), "there is nothing behind the list");
+    open_general(&mut shell);
+    assert!(!shows(&shell, LIST), "the chat has the window");
+    assert!(shows(&shell, "hello"));
+    click(&mut shell, "Open rooms");
+    assert!(shows(&shell, LIST));
+    open_general(&mut shell);
+    assert!(!shows(&shell, LIST), "picking the same room goes back to it");
+}
