@@ -156,6 +156,7 @@ struct Live {
     call_reactions: photon_client::CallReactionWatch,
     /// Reactions to this account's messages, from the first sync on.
     reacted: photon_client::ReactedWatch,
+    unread_threads: photon_client::UnreadThreadsWatch,
     /// Says when a device or an identity changed, for who is verified in a call.
     trust: photon_client::TrustWatch,
     /// What others say of files they hand straight to this account, from the first sync on.
@@ -344,6 +345,7 @@ async fn stop_live(live: Live) -> (SignedIn, SessionWatch, Place) {
         call_alerts,
         call_reactions,
         reacted,
+        unread_threads,
         trust,
         removed,
         notified: _,
@@ -370,7 +372,7 @@ async fn stop_live(live: Live) -> (SignedIn, SessionWatch, Place) {
         pending,
         call_alerts,
         call_reactions,
-        reacted,
+        (reacted, unread_threads),
         trust,
         removed,
     ));
@@ -604,6 +606,7 @@ impl Inner {
         let call_alerts = photon_client::CallAlerts::start(&signed_in.client);
         let call_reactions = photon_client::CallReactionWatch::start(&signed_in.client);
         let reacted = photon_client::ReactedWatch::start(&signed_in.client, &signed_in.push_rules);
+        let unread_threads = photon_client::UnreadThreadsWatch::start(&signed_in.client);
         let trust = photon_client::TrustWatch::start(&signed_in.client);
         let direct_files = photon_client::DirectFileWatch::start(&signed_in.client);
         let removed = photon_client::RemovedWatch::start(&signed_in.client);
@@ -654,6 +657,7 @@ impl Inner {
             call_alerts,
             call_reactions,
             reacted,
+            unread_threads,
             trust,
             removed,
             notified,

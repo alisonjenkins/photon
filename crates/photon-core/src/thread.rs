@@ -45,6 +45,8 @@ struct State {
     rows: present::RowCache,
     /// How the rows tell the time.
     time: TimePrefs,
+    /// The newest message that it was marked read up to.
+    read_to: Option<EventId>,
 }
 
 /// A ticket for an open that is running: which opening of which thread it is for.
@@ -275,6 +277,18 @@ impl ThreadShared {
             state.rows.set_redact_others(redact_others);
             self.publish(&mut state);
         }
+    }
+
+    /// The user sees the open thread. What to mark read, unless it was up to this message.
+    pub fn begin_reading(&self) -> Option<ThreadRef> {
+        let mut state = self.lock();
+        let thread = state.open.clone().filter(|_| !state.loading)?;
+        let newest = crate::timeline::latest_remote_event(&state.items).map(EventId::new)?;
+        if state.read_to.as_ref() == Some(&newest) {
+            return None;
+        }
+        state.read_to = Some(newest);
+        Some(thread)
     }
 
     /// Apply what the client has queued for the open thread. Updates for any other thread are

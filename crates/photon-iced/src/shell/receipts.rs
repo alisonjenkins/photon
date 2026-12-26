@@ -104,7 +104,7 @@ impl<C: PhotonCore> Shell<C> {
             // The talk key's release goes to another window now.
             self.core.push_to_talk(false);
         }
-        self.mark_read()
+        Task::batch([self.mark_read(), self.mark_threads_read()])
     }
 
     /// Look where the "New messages" line is drawn, so the pill shows while it is out of view
