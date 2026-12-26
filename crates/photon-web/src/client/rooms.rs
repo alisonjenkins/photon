@@ -7,6 +7,8 @@
 
 use photon_client::{SpaceChildEdit, SpaceChildren};
 use super::*;
+use photon_client::Reacted;
+use photon_client::Removed;
 use photon_api::account_notify::{AccountNotify, NotifyChange};
 use photon_api::room_menu::Place;
 use photon_api::room_notify::NotifyMode;
@@ -526,6 +528,18 @@ impl RoomsPort for WebClientPort {
     fn leave_room(&self, room_id: String) -> BoxFuture<'static, Result<(), ClientPortError>> {
         self.forward("Leaving the room", move |port| port.leave_room(room_id))
     }
+
+    fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
+        self.here()?.notified_message(room_id, mention)
+    }
+
+    fn poll_reacted(&self) -> Option<Reacted> {
+        self.here()?.poll_reacted()
+    }
+
+    fn poll_removed(&self) -> Option<Removed> {
+        self.here()?.poll_removed()
+    }
 }
 
 // Profiles ride in this slice, not a file of their own: scripts/core-imports.allow only
@@ -655,5 +669,13 @@ impl ProfilesPort for WebClientPort {
         self.forward("Changing which pictures show", move |port| {
             port.set_show_media(choice)
         })
+    }
+
+    fn room_name_of(
+        &self,
+        room_id: String,
+        user_id: String,
+    ) -> BoxFuture<'static, Result<Option<String>, ClientPortError>> {
+        self.on_page("Reading a name", |port| port.room_name_of(room_id, user_id))
     }
 }
