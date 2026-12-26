@@ -11,6 +11,10 @@
 //! Not wired yet: calls. `just web-build-iced` builds this into `target/web-iced/`.
 
 #[cfg(target_arch = "wasm32")]
+#[path = "web/fonts.rs"]
+mod fonts;
+
+#[cfg(target_arch = "wasm32")]
 fn main() {
     use std::sync::Arc;
 
@@ -71,7 +75,9 @@ fn main() {
                 |session| Shell::restoring(Arc::clone(&core), session),
             );
             let coloured = iced::system::theme().map(photon_iced::shell::Message::SystemTheme);
-            (with_saved_panels(shell), iced::Task::batch([started, coloured]))
+            let shell = with_saved_panels(shell);
+            let fonts = fonts::load().discard();
+            (shell, iced::Task::batch([started, coloured, fonts]))
         },
         Shell::update,
         Shell::view,

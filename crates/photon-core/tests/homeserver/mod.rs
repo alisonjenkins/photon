@@ -191,6 +191,15 @@ impl Person {
 
     /// Do what Photon cannot do yet, as another app of theirs: put `body` at `path`.
     pub fn puts(&self, path: &str, body: &str) {
+        ask("PUT", path, Some(&self.token()), body);
+    }
+
+    /// What the homeserver keeps at `path`, as this person may read it.
+    pub fn kept_at(&self, path: &str) -> String {
+        ask("GET", path, Some(&self.token()), "")
+    }
+
+    fn token(&self) -> String {
         let name = &self.name;
         let login = format!(
             r#"{{"type":"m.login.password","identifier":{{"type":"m.id.user","user":"{name}"}},"password":"{PASSWORD}"}}"#
@@ -199,7 +208,7 @@ impl Person {
         let token = answer
             .split_once(r#""access_token":""#)
             .and_then(|(_, rest)| rest.split('"').next());
-        ask("PUT", path, Some(token.expect("a token")), body);
+        token.expect("a token").to_owned()
     }
 
     /// The same person on another device.
