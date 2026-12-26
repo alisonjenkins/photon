@@ -161,12 +161,26 @@ impl SavedFile {
         }
     }
 
+    /// A file the browser took from the page. Where it keeps it is not told.
+    #[cfg(any(test, feature = "implementor"))]
+    #[must_use]
+    pub fn handed_over(name: impl Into<Arc<str>>) -> Self {
+        Self::new(name, PathBuf::new())
+    }
+
+    /// Whether Photon knows where it is, and so can open it or show it in its folder.
+    #[must_use]
+    pub fn is_in_reach(&self) -> bool {
+        !self.path.as_os_str().is_empty()
+    }
+
     /// What it was saved as, which differs from the name asked for when that was taken.
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// Where it is; empty for one out of reach ([`Self::is_in_reach`]).
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
