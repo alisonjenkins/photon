@@ -232,8 +232,8 @@ fn enter_in_the_field_submits_only_when_it_is_the_last_one() {
     let _ = keys.press(create.view(), Key::Tab);
     assert_eq!(
         keys.press(create.view(), Key::Enter),
-        Vec::<Message>::new(),
-        "Enter in the first of two fields submitted"
+        vec![Message::Gate(GateMsg::Repeat)],
+        "Enter in the first of two fields did not go on to the second"
     );
     let _ = keys.press(create.view(), Key::Tab);
     assert_eq!(

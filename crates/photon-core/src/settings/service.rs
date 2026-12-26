@@ -8,6 +8,8 @@ use photon_api::Observable;
 use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError, SettingsVm};
 
 use super::in_language::in_language;
+use super::left_out::LeftOut;
+use super::left_out::without;
 use super::store::{MemoryStorage, Setting, SettingsError, SettingsStorage, read, write};
 use super::transfer::{self, TransferError};
 
@@ -126,6 +128,8 @@ pub struct SettingsService {
     more: Beside,
     /// Rows the core shows above a page's own, as `more` has those below.
     above: Beside,
+    /// What this build has no use for.
+    left_out: &'static [LeftOut],
     vm: Observable<SettingsVm>,
 }
 
@@ -153,6 +157,7 @@ impl SettingsService {
             kept: Mutex::new(Vec::new()),
             more: Mutex::default(),
             above: Mutex::default(),
+            left_out: &[],
             vm: Observable::new(SettingsVm::default(), wake),
         }
     }
@@ -161,6 +166,13 @@ impl SettingsService {
     #[must_use]
     pub fn in_memory(wake: fn()) -> Self {
         Self::new(Arc::new(MemoryStorage::default()), None, wake)
+    }
+
+    /// Never shows `left_out`. The values behind those rows stay as they are.
+    #[must_use]
+    pub const fn without(mut self, left_out: &'static [LeftOut]) -> Self {
+        self.left_out = left_out;
+        self
     }
 
     /// Adds `S`'s page, with its value read from storage. A file that cannot be read leaves
@@ -395,7 +407,7 @@ impl SettingsService {
         let more = self.more.lock().unwrap_or_else(PoisonError::into_inner);
         let pages: Arc<[Page]> = entries
             .iter()
-            .map(|entry| {
+            .filter_map(|entry| {
                 let info = entry.info();
                 let beside = |place: &[RowsFrom]| -> Vec<Row> {
                     let here = place.iter().filter(|shown| shown.page == info.id);
@@ -404,7 +416,7 @@ impl SettingsService {
                 let mut rows = beside(&above);
                 rows.extend(entry.rows());
                 rows.extend(beside(&more));
-                in_language(Page { info, rows })
+                without(Page { info, rows }, self.left_out).map(in_language)
             })
             .collect();
         drop(more);

@@ -117,5 +117,10 @@ a letter pressed with Shift is told as its small letter too (`src/conversion.rs`
 Why: a browser tells the letter whatever is held, where the desktop back-ends tell a control
 character or the plain key. Ctrl+J typed a "j", and shortcuts with Ctrl+Shift were not known.
 
-Drop it when iced has a clipboard on wasm and tells keys there as on a desktop: delete `vendor/iced_winit` and its patch entry, and
-move `photon-iced` to that commit.
+Third change: a window that has no size yet is not given to wgpu (`src/window.rs`).
+
+Why: Firefox tells the canvas's size only after the page has started, and wgpu panics on a
+surface without one. iced checks this everywhere else.
+
+Drop it when iced has a clipboard on wasm, tells keys there as on a desktop and starts in
+Firefox: delete `vendor/iced_winit` and its patch entry, and move `photon-iced` to that commit.

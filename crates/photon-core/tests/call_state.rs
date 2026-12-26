@@ -281,6 +281,44 @@ fn reconnect_gives_up_after_the_last_attempt() {
     );
 }
 
+/// The SFU answers each time, but no sound or picture gets through: the media fails at once.
+#[test]
+fn a_connection_that_never_holds_waits_longer_each_time_and_is_given_up() {
+    let mut m = reconnecting();
+    let mut now = T0;
+    let mut waits = Vec::new();
+    while let CallState::Reconnecting { .. } = m.state() {
+        apply(&mut m, now, CallEvent::Restored);
+        assert_eq!(m.state(), &CallState::Connected);
+        now += secs(1);
+        apply(&mut m, now, CallEvent::SignallingLost);
+        if let CallState::Reconnecting {
+            phase: ReconnectPhase::Waiting { retry_at },
+            ..
+        } = *m.state()
+        {
+            waits.push(retry_at.saturating_sub(now).as_secs());
+            now = retry_at;
+            apply(&mut m, now, CallEvent::Tick);
+        }
+    }
+    assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30, 30, 30, 30, 30]);
+    assert_eq!(
+        m.state(),
+        &CallState::Failed(CallError::ReconnectGaveUp { attempts: 12 })
+    );
+}
+
+#[test]
+fn a_connection_that_held_for_a_while_is_made_again_at_once() {
+    let mut m = reconnecting();
+    apply(&mut m, secs(1), CallEvent::Restored);
+    assert_eq!(
+        apply(&mut m, secs(41), CallEvent::SignallingLost),
+        [CallAction::Reconnect { attempt: 1 }]
+    );
+}
+
 #[test]
 fn a_tick_is_harmless_in_every_state() {
     for mut m in [CallMachine::default(), connected(), reconnecting()] {
