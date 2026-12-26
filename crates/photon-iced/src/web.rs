@@ -111,16 +111,8 @@ fn main() {
                 |session| Shell::restoring(Arc::clone(&core), session),
             );
             let shell = shell.with_alerts(page_alerts(&core));
-            let coloured = iced::system::theme().map(photon_iced::shell::Message::SystemTheme);
             let shell = with_saved_panels(shell).with_diagnostics(diagnostics.clone());
-            let fonts = fonts::load().discard();
-            // The page hears no key until its canvas has the focus.
-            let focused = iced::window::latest().and_then(iced::window::gain_focus);
-            let found = photon_iced::shell::find_main();
-            (
-                shell,
-                iced::Task::batch([started, coloured, fonts, focused, found]),
-            )
+            (shell, iced::Task::batch([started, page_tasks()]))
         },
         Shell::update,
         Shell::page_view,
@@ -146,6 +138,18 @@ fn in_call(core: &impl photon_api::PhotonCore) -> bool {
         status,
         CallStatus::Joining | CallStatus::Connected | CallStatus::Reconnecting { .. }
     )
+}
+
+/// What the app asks its page as it starts.
+#[cfg(target_arch = "wasm32")]
+fn page_tasks() -> iced::Task<photon_iced::shell::Message> {
+    iced::Task::batch([
+        iced::system::theme().map(photon_iced::shell::Message::SystemTheme),
+        fonts::load().discard(),
+        // The page hears no key until its canvas has the focus.
+        iced::window::latest().and_then(iced::window::gain_focus),
+        photon_iced::shell::find_main(),
+    ])
 }
 
 /// Notices as the browser's notifications, with its leave for them told to `core`, and sounds
