@@ -297,7 +297,7 @@ fn a_connection_that_never_holds_waits_longer_each_time_and_is_given_up() {
             ..
         } = *m.state()
         {
-            waits.push((retry_at - now).as_secs());
+            waits.push(retry_at.saturating_sub(now).as_secs());
             now = retry_at;
             apply(&mut m, now, CallEvent::Tick);
         }
