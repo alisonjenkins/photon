@@ -122,5 +122,13 @@ Third change: a window that has no size yet is not given to wgpu (`src/window.rs
 Why: Firefox tells the canvas's size only after the page has started, and wgpu panics on a
 surface without one. iced checks this everywhere else.
 
-Drop it when iced has a clipboard on wasm, tells keys there as on a desktop and starts in
-Firefox: delete `vendor/iced_winit` and its patch entry, and move `photon-iced` to that commit.
+Fourth change: also in a browser, a redraw is asked for once until it has come
+(`src/redraw.rs`, and its callers).
+
+Why: winit 0.30's web back-end cancels the animation frame that is waiting each time a redraw is
+asked for. While pictures came in every frame, as when the screen is shared beside a camera, the
+page was never drawn again and looked frozen.
+
+Drop it when iced has a clipboard on wasm, tells keys there as on a desktop, starts in Firefox
+and draws while redraws are asked for: delete `vendor/iced_winit` and its patch entry, and move
+`photon-iced` to that commit.
