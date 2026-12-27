@@ -13,6 +13,7 @@ use photon_native::logging::redacting_layer;
 use photon_native::otlp::{self, Otlp};
 use tracing::Subscriber;
 use tracing_subscriber::fmt::MakeWriter;
+use tracing_subscriber::fmt::writer::MakeWriterExt as _;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::{EnvFilter, filter::ParseError};
@@ -53,19 +54,24 @@ impl Logging {
     }
 }
 
-/// `subscriber` that also keeps its redacted lines in `log` and the call diagnostics lines in
+/// [`subscriber`] that also keeps its redacted lines in `log` and the call diagnostics lines in
 /// `calls`, for "Save diagnostics".
-pub fn keeping<S>(
-    subscriber: S,
+///
+/// # Errors
+/// [`ParseError`] when `filter` does not parse.
+pub fn keeping<W>(
+    filter: &str,
+    otlp: Option<&Otlp>,
+    console: W,
     log: &DiagnosticsBuffer,
     calls: &CallDiagnosticsLines,
-) -> impl Subscriber + for<'a> LookupSpan<'a> + Send + Sync
+) -> Result<impl Subscriber + for<'a> LookupSpan<'a> + Send + Sync, ParseError>
 where
-    S: Subscriber + for<'a> LookupSpan<'a> + Send + Sync,
+    W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
 {
-    subscriber
-        .with(diagnostics_buffer::layer(log))
-        .with(call_lines_layer(calls))
+    // One layer writes both, so that a line is formatted and redacted once.
+    let lines = console.and(diagnostics_buffer::sink(log));
+    Ok(subscriber(filter, otlp, lines)?.with(call_lines_layer(calls)))
 }
 
 /// The subscriber: `filter` (`EnvFilter` syntax), then `otlp`'s layers when there is an
@@ -103,17 +109,14 @@ pub fn start() -> Logging {
         DiagnosticsBuffer::new(DIAGNOSTICS_LINES),
         CallDiagnosticsLines::default(),
     );
-    let installed = match subscriber(filter, otlp.as_ref(), std::io::stderr) {
-        Ok(subscriber) => {
-            tracing::subscriber::set_global_default(keeping(subscriber, &log, &calls))
-        }
+    let keeping = |filter| keeping(filter, otlp.as_ref(), std::io::stderr, &log, &calls);
+    let installed = match keeping(filter) {
+        Ok(subscriber) => tracing::subscriber::set_global_default(subscriber),
         Err(error) => {
             eprintln!(
                 "photon-iced: RUST_LOG {filter:?} is not valid ({error}); using {DEFAULT_FILTER:?}"
             );
-            subscriber(DEFAULT_FILTER, otlp.as_ref(), std::io::stderr).map_or(Ok(()), |subscriber| {
-                tracing::subscriber::set_global_default(keeping(subscriber, &log, &calls))
-            })
+            keeping(DEFAULT_FILTER).map_or(Ok(()), tracing::subscriber::set_global_default)
         }
     };
     let installed_ok = installed.is_ok();
