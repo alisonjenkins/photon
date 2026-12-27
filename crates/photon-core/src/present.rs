@@ -417,6 +417,13 @@ fn thread_link(event: &EventItem) -> Option<ThreadLink> {
     let EventRef::Remote { event_id } = &event.event_ref else {
         return None;
     };
+    // A room can show the replies in its threads too: each leads to its thread.
+    if let Some(root) = &event.thread_root {
+        return Some(ThreadLink {
+            root: EventId::new(root.as_str()),
+            label: tr!("In a thread").into(),
+        });
+    }
     (event.thread_replies > 0).then(|| ThreadLink {
         root: EventId::new(event_id.as_str()),
         label: replies_label(event.thread_replies).into(),

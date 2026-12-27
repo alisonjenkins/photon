@@ -245,7 +245,7 @@ fn unread_from_one() -> Raw<AnyRoomAccountDataEvent> {
 }
 
 async fn opened_unread_from(alice: &Alice) -> Option<String> {
-    TimelineHandle::open_by_id(&alice.session, ROOM, &alice.session.session_id)
+    TimelineHandle::open_by_id(&alice.session, ROOM, &alice.session.session_id, photon_client::Replies::default())
         .await
         .expect("opened")
         .unread_from

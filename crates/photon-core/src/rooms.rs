@@ -41,6 +41,7 @@ use crate::notifications::NotificationWatch;
 use crate::rail::unread_everywhere;
 use crate::room_habits::Likely;
 use crate::sections::unfolded;
+use crate::settings::sections::appearance;
 use crate::settings::sections::notifications::NotificationPrefs;
 use crate::tray::TrayShared;
 use crate::visits::Visits;
@@ -1145,6 +1146,8 @@ impl<P: DirectFilesPort + RoomsPort> RoomsApi for Core<P> {
         // Who is in the room's call is wanted while it opens: the call button shows by then.
         self.calls.follow_room(Some(&room));
         let calls = Arc::clone(&self.calls);
+        self.port
+            .show_replies_in_rooms(appearance::shows_replies(&self.settings));
         let attempt = self.port.open_room(room.to_string());
         let asked_at = web_time::Instant::now();
         Box::pin(

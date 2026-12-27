@@ -40,6 +40,9 @@ use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, mou
 use crate::arrival::Arrival;
 use crate::arrival::Drawn;
 use crate::look;
+use crate::passing_day;
+use crate::passing_day::Days;
+use crate::passing_day::Passing;
 
 /// How far past the part in view rows are built, in logical pixels.
 const AHEAD: f32 = 200.0;
@@ -188,6 +191,9 @@ pub struct NearRows<'a, Message> {
     first: Option<&'a Cell<Option<u64>>>,
     mark: Option<usize>,
     arrival: Arrival,
+    days: Days,
+    /// How far below the top of the view the passing day stands, under what lies there.
+    day_below: f32,
     /// The indices of the built rows, in order.
     at: Vec<usize>,
     /// The widget of each row in `at`.
@@ -211,6 +217,8 @@ impl<'a, Message> NearRows<'a, Message> {
             first: None,
             mark: None,
             arrival: Arrival::None,
+            days: Days::new(),
+            day_below: 0.0,
             at: Vec::new(),
             built: Vec::new(),
         }
@@ -227,6 +235,15 @@ impl<'a, Message> NearRows<'a, Message> {
     #[must_use]
     pub const fn arriving(mut self, arrival: Arrival) -> Self {
         self.arrival = arrival;
+        self
+    }
+
+    /// Say which of `days` the rows in view are of while the list is scrolled, `below` further
+    /// down than usual.
+    #[must_use]
+    pub fn passing(mut self, days: Days, below: f32) -> Self {
+        self.days = days;
+        self.day_below = below;
         self
     }
 
@@ -347,6 +364,7 @@ struct State {
     keys: Vec<u64>,
     /// How the coming frame shows what arrives.
     drawn: Drawn,
+    passing: Passing,
 }
 
 impl<Message> Meta for NearRows<'_, Message> {}
@@ -513,7 +531,14 @@ impl<Message> Widget<Message, Theme, Renderer> for NearRows<'_, Message> {
         // under the pointer has said so.
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
             self.shed(tree, &needed, layout, viewport, renderer);
+            let height = tree.size.height;
             let state = tree.state.downcast_mut::<State>();
+            if !self.days.is_empty()
+                && let Some(until) =
+                    state.passing.seen(viewport.y - layout.position().y, height, *now)
+            {
+                shell.request_redraw_at(until);
+            }
             state.drawn = self.arrival.at(*now);
             if state.drawn != Drawn::Still {
                 shell.request_redraw();
@@ -568,6 +593,16 @@ impl<Message> Widget<Message, Theme, Renderer> for NearRows<'_, Message> {
                     });
                 }
                 _ => widget.draw(child, renderer, theme, style, layout, cursor, viewport),
+            }
+        }
+        if state.passing.shows() {
+            let down = viewport.y - layout.position().y;
+            let first = state
+                .places
+                .partition_point(|place| place.top + place.height <= down);
+            let top_of = |row: usize| state.places.get(row).map_or(0.0, |place| place.top) - down;
+            if let Some(day) = passing_day::day_of(&self.days, first, top_of) {
+                passing_day::draw(day, self.day_below, *viewport, renderer, theme);
             }
         }
         if let Drawn::Covered(much) = state.drawn {

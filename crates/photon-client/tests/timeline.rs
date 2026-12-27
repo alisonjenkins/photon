@@ -1479,7 +1479,7 @@ async fn open_by_id_opens_a_joined_room_and_sends() {
     server.mock_room_send().ok(event_id!("$sent")).mount().await;
     let account = signed_in(client);
 
-    let mut handle = TimelineHandle::open_by_id(&account, room_id.as_str(), &account.session_id)
+    let mut handle = TimelineHandle::open_by_id(&account, room_id.as_str(), &account.session_id, photon_client::Replies::default())
         .await
         .expect("opens by id");
     handle.send_text("yo").await.expect("queued");
@@ -1509,14 +1509,14 @@ async fn open_by_id_names_a_missing_room_and_a_bad_id() {
     let server = MatrixMockServer::new().await;
     let client = server.client_builder().build().await;
     let account = signed_in(client);
-    let missing = TimelineHandle::open_by_id(&account, "!nope:example.org", &account.session_id)
+    let missing = TimelineHandle::open_by_id(&account, "!nope:example.org", &account.session_id, photon_client::Replies::default())
         .await
         .expect_err("no such room");
     assert!(
         matches!(&missing, TimelineError::UnknownRoom { room_id } if room_id == "!nope:example.org"),
         "{missing:?}"
     );
-    let bad = TimelineHandle::open_by_id(&account, "not a room id", &account.session_id)
+    let bad = TimelineHandle::open_by_id(&account, "not a room id", &account.session_id, photon_client::Replies::default())
         .await
         .expect_err("not an id");
     assert!(
@@ -1537,6 +1537,7 @@ async fn open_by_id_within_waits_for_a_room_the_first_sync_brings() {
         &account,
         room_id.as_str(),
         &account.session_id,
+        photon_client::Replies::default(),
         std::time::Duration::from_secs(30),
     );
     let sync = async {
@@ -1558,6 +1559,7 @@ async fn open_by_id_within_gives_up_on_a_room_that_never_comes() {
         &account,
         "!nope:example.org",
         &account.session_id,
+        photon_client::Replies::default(),
         std::time::Duration::from_millis(100),
     )
     .await

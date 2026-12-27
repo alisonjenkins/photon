@@ -462,6 +462,10 @@ impl RoomsPort for FakePort {
             .pop_front()
     }
 
+    fn show_replies_in_rooms(&self, show: bool) {
+        self.replies.store(show, std::sync::atomic::Ordering::Relaxed);
+    }
+
     fn open_room(
         &self,
         room_id: String,
@@ -470,6 +474,7 @@ impl RoomsPort for FakePort {
         let client = self.client.clone();
         let timeline = Arc::clone(&self.timeline);
         let held = self.open_gate.enter();
+        let replies = self.replies.load(std::sync::atomic::Ordering::Relaxed).into();
         Box::pin(async move {
             if let Some(held) = held {
                 held.await?;
@@ -477,7 +482,7 @@ impl RoomsPort for FakePort {
             // Reading the timeline is the call that fails for a room that does not exist or
             // when nobody is signed in.
             let items = client
-                .open_timeline(&room_id)
+                .open_timeline_with(&room_id, replies)
                 .await
                 .map_err(|error| map_error("Opening the room", error))?;
             *timeline.lock().unwrap_or_else(PoisonError::into_inner) = OpenTimeline {
