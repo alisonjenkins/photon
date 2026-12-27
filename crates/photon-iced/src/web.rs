@@ -75,6 +75,7 @@ fn main() {
     let presence = ClientPresence::new(port.clone());
     let (core, signed_out) = Core::new(port);
     let core = core.with_settings(settings);
+    core.offer_text_shortcuts();
     let core = match photon_core::paths::default_recent_emoji_path() {
         Some(file) => core.with_recent_emoji_file(file),
         None => core,

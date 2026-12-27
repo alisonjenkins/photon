@@ -56,6 +56,7 @@ fn moved() -> impl Iterator<Item = Moved> {
         Moved::whole::<sections::time::TimePrefs>(),
         crate::room_filter::moved(),
         crate::spelling::moved(),
+        crate::text_shortcuts::moved(),
         crate::translations::moved(),
         sections::voice::moved(),
     ])
