@@ -4693,9 +4693,6 @@ msgstr "{line} {rest} Min."
 msgid "{line} {hours} h {rest} min"
 msgstr "{line} {hours} Std. {rest} Min."
 
-msgid "Not in a call."
-msgstr "Nicht in einem Anruf."
-
 msgid "Joining the call…"
 msgstr "Dem Anruf wird beigetreten…"
 

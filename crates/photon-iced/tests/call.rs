@@ -66,9 +66,8 @@ fn low_bandwidth_says_why_nobodys_camera_shows() {
 }
 
 #[test]
-fn every_call_status_has_its_own_line() {
+fn every_status_of_a_call_has_its_own_line() {
     let lines = [
-        (CallStatus::Idle, "Not in a call."),
         (CallStatus::Joining, "Joining the call…"),
         (CallStatus::Connected, "In the call."),
         (

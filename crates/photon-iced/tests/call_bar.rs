@@ -129,7 +129,7 @@ fn joining_shows_the_control_bar_and_leaving_takes_it_away() {
     );
 
     click(&mut shell, "Leave");
-    settle_shows(&mut shell, "Not in a call.");
+    settle_hides(&mut shell, "Leave");
     assert!(shows(&shell, "Join call"));
     assert!(!shows(&shell, "Leave"));
     assert_eq!(port.call_commands().last(), Some(&FakeCallCommand::Leave));
@@ -620,7 +620,7 @@ fn a_call_that_ended_by_itself_leaves_the_way_free_for_the_next() {
     settle_shows(&mut shell, "In the call.");
 
     port.end_call();
-    settle_shows(&mut shell, "Not in a call.");
+    settle_hides(&mut shell, "Leave");
     click(&mut shell, "Join call");
     settle_shows(&mut shell, "In the call.");
 }

@@ -8,7 +8,7 @@ use iced::Size;
 use iced::Task;
 use iced::Widget as _;
 use iced::time::Instant;
-use iced::widget::{column, row, shader, text};
+use iced::widget::{Row, column, shader, text};
 use iced::window;
 use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::{CallPrefs, CallStatus, CallVm, MissingServerVm};
@@ -563,12 +563,14 @@ impl CallArea {
             crate::look::faint_text
         };
         let line = waiting.map_or_else(|| line_of(&self.call), OutgoingCallVm::line);
-        let status = row![
+        // Out of a call there is nothing to say: the buttons under the chat start or join one.
+        let line = (self.call.status != CallStatus::Idle).then(|| {
             text(crate::call_reactions::beside_status(line, self.reactions()))
                 .size(crate::look::size::SMALL)
-                .style(style),
-            connector
-        ];
+                .style(style)
+                .boxed()
+        });
+        let status = Row::with_children(line).push(connector.boxed());
         let rooms = self.breakout.view(&self.call);
         let status = if self.breakout.fills_the_line() {
             status.extend(rooms)
@@ -628,12 +630,12 @@ pub fn with_length(line: String, minutes: Option<u64>) -> String {
     }
 }
 
-/// The line the area shows for `status`. Every state is named here, with no catch-all arm,
+/// The line the area shows for `status`: none out of a call. Every state is named here, with no catch-all arm,
 /// so a new state does not compile until this GUI says how to draw it (spec 016 SC-004).
 #[must_use]
 pub fn status_line(status: &CallStatus) -> String {
     match status {
-        CallStatus::Idle => tr!("Not in a call.").to_owned(),
+        CallStatus::Idle => String::new(),
         CallStatus::Joining => tr!("Joining the call…").to_owned(),
         CallStatus::Connected => tr!("In the call.").to_owned(),
         CallStatus::Reconnecting { attempt } => tr!("Reconnecting (try {attempt})…", attempt = attempt),

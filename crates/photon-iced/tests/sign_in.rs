@@ -29,7 +29,7 @@ fn a_signed_out_window_asks_for_an_account() {
 #[test]
 fn the_form_stands_alone_until_somebody_is_signed_in() {
     let mut shell = shell(client());
-    for label in ["Hide rooms", "Home", "Pick a room.", "Not in a call."] {
+    for label in ["Hide rooms", "Home", "Pick a room."] {
         assert!(!shows(&shell, label), "{label:?} shows with nobody signed in");
     }
     assert!(shows(&shell, "Settings"), "a proxy cannot be set");
