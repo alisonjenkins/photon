@@ -23,8 +23,7 @@ use photon_text::tr;
 
 use crate::Core;
 use crate::rail::{
-    Inside, add_favourites, every_chat, filtered_rooms, in_order, is_space, rail_entries,
-    rail_moved, rail_title, rail_unread, visible_rooms,
+    Inside, RoomTree, add_favourites, every_chat, in_order, is_space, rail_moved,
 };
 use crate::room_habits::Likely;
 use crate::room_label::can_be_marked;
@@ -44,30 +43,31 @@ pub fn nav_of(
     kept: Option<&RoomId>,
     loaded: bool,
 ) -> NavVm {
-    let entries = rail_entries(rows);
+    let tree = RoomTree::of(rows);
+    let entries = tree.entries();
     if !entries.contains(shown) {
         *shown = RailEntry::Home;
     }
     let rail: Arc<[RailItem]> = entries
         .into_iter()
         .map(|entry| RailItem {
-            title: rail_title(rows, &entry).into(),
-            avatar: space_avatar(rows, &entry),
-            unread: rail_unread(rows, &entry),
+            title: tree.title(&entry),
+            avatar: tree.avatar(&entry),
+            unread: tree.unread(&entry),
             entry,
         })
         .collect();
-    let mut listed = filtered_rooms(rows, shown, how.filter, kept);
+    let mut listed = tree.filtered(shown, how.filter, kept);
     if how.favourites_everywhere && how.filter == RoomFilter::All && *shown != RailEntry::People {
         add_favourites(&mut listed, rows);
     }
-    let inside = Inside::of(rows, shown);
+    let inside = Inside::of(&tree, shown);
     in_order(&mut listed, &inside, how.sort);
     let sections = sections_of(rows, &listed, &inside, how, open).into();
     let unread = listed.iter().any(|row| can_be_marked(row));
     let visible: Arc<[RoomId]> = listed.into_iter().map(|row| row.id.clone()).collect();
     NavVm {
-        title: rail_title(rows, shown).into(),
+        title: tree.title(shown),
         empty: empty_text(rows, shown, how.filter, loaded, visible.is_empty()),
         shown: shown.clone(),
         filter: how.filter,
@@ -116,13 +116,6 @@ pub fn nav_without_rail(
     }
 }
 
-fn space_avatar(rows: &[RoomRow], entry: &RailEntry) -> Option<Arc<str>> {
-    let RailEntry::Space(id) = entry else {
-        return None;
-    };
-    rows.iter().find(|row| &row.id == id)?.avatar.clone()
-}
-
 /// What the list says in place of rows, or `None` when it has rows to show.
 const fn empty_text(
     rows: &[RoomRow],
@@ -150,9 +143,11 @@ const fn empty_text(
 
 /// The spaces of `rail` that hold `room`, itself or through a subspace.
 pub fn spaces_of(rows: &[RoomRow], rail: &[RailItem], room: &RoomId) -> Vec<RailItem> {
+    let tree = RoomTree::of(rows);
     let holds = |item: &&RailItem| {
         matches!(item.entry, RailEntry::Space(_))
-            && visible_rooms(rows, &item.entry)
+            && tree
+                .visible(&item.entry)
                 .iter()
                 .any(|row| row.id == *room)
     };
@@ -176,7 +171,7 @@ fn moved(nav: &NavVm, folders: &[SpaceFolder], down: bool) -> RailEntry {
 
 /// Whether `entry` is on the rail of `rows`.
 pub fn on_rail(rows: &[RoomRow], entry: &RailEntry) -> bool {
-    rail_entries(rows).contains(entry)
+    RoomTree::of(rows).entries().contains(entry)
 }
 
 /// The room on screen, open or on its way, refused or an invite.

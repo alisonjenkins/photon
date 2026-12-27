@@ -84,8 +84,8 @@ pub struct RoomListArea {
     /// The rows the rail picks and the headings over them, in list order, each with the row as
     /// the list places it.
     visible: Vec<(Line, Row)>,
-    /// The version of each of `rows`.
-    versions: Vec<u64>,
+    /// Each of `rows` as the list places it, kept for when the rail picks others.
+    placed: HashMap<RoomId, (Line, Row)>,
     counter: Versions,
     /// The menu open on one of the rows.
     menu: Option<OpenMenu>,
@@ -108,24 +108,31 @@ pub struct RoomListArea {
 }
 
 impl RoomListView for RoomListArea {
-    fn show_rooms(&mut self, rows: &[RoomRow], state: &RoomsVm) {
-        self.versions = self
-            .counter
-            .update(&self.rows, rows, |row| key(&row.id), looks_the_same);
-        self.rows = rows.into();
+    fn show_rooms(&mut self, rows: &Arc<[RoomRow]>, state: &RoomsVm) {
         self.state.clone_from(state);
+        // Only the state moved, as when a room opens.
+        if Arc::ptr_eq(&self.rows, rows) {
+            return;
+        }
+        let versions = self
+            .counter
+            .update(&self.rows, rows, |row| key(&row.id), PartialEq::eq);
+        self.placed = rows
+            .iter()
+            .zip(versions)
+            .enumerate()
+            .map(|(index, (row, version))| {
+                let place = Row {
+                    key: key(&row.id),
+                    version,
+                    gap: 2,
+                };
+                (row.id.clone(), (Line::Room(index), place))
+            })
+            .collect();
+        self.rows = Arc::clone(rows);
         self.pick_visible();
     }
-}
-
-/// Whether two states of a room draw the same row. Its place in the list, which moves with
-/// every message in any room, is not drawn.
-fn looks_the_same(old: &RoomRow, new: &RoomRow) -> bool {
-    let moved = RoomRow {
-        order_key: new.order_key,
-        ..old.clone()
-    };
-    moved == *new
 }
 
 impl RoomListArea {
@@ -137,7 +144,7 @@ impl RoomListArea {
             state: RoomsVm::default(),
             nav: Arc::default(),
             visible: Vec::new(),
-            versions: Vec::new(),
+            placed: HashMap::new(),
             counter: Versions::default(),
             menu: None,
             dragged: None,
@@ -269,21 +276,7 @@ impl RoomListArea {
 
     /// Find the rows the rail picks, once for all the frames that draw them.
     fn pick_visible(&mut self) {
-        let at: HashMap<&RoomId, usize> = self
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(index, row)| (&row.id, index))
-            .collect();
-        let room = |id: &RoomId| {
-            let index = *at.get(id)?;
-            let row = Row {
-                key: key(id),
-                version: *self.versions.get(index)?,
-                gap: 2,
-            };
-            Some((Line::Room(index), row))
-        };
+        let room = |id: &RoomId| self.placed.get(id).copied();
         let sections = &self.nav.sections;
         self.visible = if sections.is_empty() {
             self.nav.visible.iter().filter_map(room).collect()
@@ -780,7 +773,7 @@ mod tests {
     /// `rows` shown under an entry that lists them all.
     fn shown(rows: &[RoomRow]) -> RoomListArea {
         let mut area = RoomListArea::new(words);
-        area.show_rooms(rows, &RoomsVm::default());
+        area.show_rooms(&rows.into(), &RoomsVm::default());
         area.show_nav(Arc::new(NavVm {
             visible: rows.iter().map(|row| row.id.clone()).collect(),
             empty: None,
@@ -1026,24 +1019,22 @@ mod tests {
     #[test]
     fn a_room_that_only_moves_is_not_measured_again() {
         let general = row("!a:example.org", "General");
-        let moved = RoomRow {
-            order_key: 7,
-            ..general.clone()
-        };
+        let other = row("!b:example.org", "Plans");
         let called = RoomRow {
             call: Arc::from([CallPerson {
                 user: UserId::new("@ana:example.org"),
                 name: "Ana".into(),
                 avatar: None,
             }]),
-            ..moved.clone()
+            ..general.clone()
         };
-        let mut area = shown(std::slice::from_ref(&general));
-        let first = area.visible.clone();
-        area.show_rooms(&[moved], &RoomsVm::default());
-        assert_eq!(area.visible, first);
-        area.show_rooms(&[called], &RoomsVm::default());
-        assert_ne!(area.visible, first, "a call under the row did not count");
+        let mut area = shown(&[general.clone(), other.clone()]);
+        let version = |area: &RoomListArea| area.visible.first().map(|(_, row)| row.version);
+        let first = version(&area);
+        area.show_rooms(&Arc::from([other.clone(), general]), &RoomsVm::default());
+        assert_eq!(version(&area), first);
+        area.show_rooms(&Arc::from([other, called]), &RoomsVm::default());
+        assert_ne!(version(&area), first, "a call under the row did not count");
     }
 
     #[test]

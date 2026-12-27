@@ -9,6 +9,7 @@
 //! Room names and counts only: no message text passes through here.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use photon_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use photon_api::RoomId;
@@ -71,11 +72,23 @@ impl NotificationWatch {
 
     /// What is new in `rooms` since the last call, leaving out the room the user is `reading`.
     /// Every room's counts become the baseline for the next call, the one being read included.
-    pub fn observe(&mut self, rooms: &[RoomSummary], reading: Option<&str>) -> Vec<NotificationVm> {
+    pub fn observe<'a>(
+        &mut self,
+        rooms: impl IntoIterator<Item = &'a RoomSummary, IntoIter: Clone>,
+        reading: Option<&str>,
+    ) -> Vec<NotificationVm> {
+        let rooms = rooms.into_iter();
         let mut notices = Vec::new();
-        let mut seen = HashMap::with_capacity(rooms.len());
-        for room in rooms {
-            let before = self.seen.get(&room.room_id).copied();
+        let mut listed = 0_usize;
+        for room in rooms.clone() {
+            listed = listed.saturating_add(1);
+            let now = Seen::of(room);
+            // Nearly every room is as it was, so only a new one costs a copy of its id.
+            let before = if let Some(seen) = self.seen.get_mut(&room.room_id) {
+                Some(std::mem::replace(seen, now))
+            } else {
+                self.seen.insert(room.room_id.clone(), now)
+            };
             if self.primed
                 && reading != Some(room.room_id.as_str())
                 && let Some(kind) = notice(before, room)
@@ -88,9 +101,11 @@ impl NotificationWatch {
                     kind,
                 });
             }
-            seen.insert(room.room_id.clone(), Seen::of(room));
         }
-        self.seen = seen;
+        if self.seen.len() > listed {
+            let listed: HashSet<&str> = rooms.map(|room| room.room_id.as_str()).collect();
+            self.seen.retain(|room, _| listed.contains(room.as_str()));
+        }
         self.primed = true;
         notices
     }

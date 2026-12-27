@@ -138,6 +138,22 @@ struct ListInner<T> {
     log: VecDeque<(u64, ListDiff<T>)>,
 }
 
+#[cfg(any(test, feature = "implementor"))]
+impl<T> ListInner<T> {
+    /// Count `diff` as one more version, and keep it while there is room.
+    fn log(&mut self, diff: ListDiff<T>) {
+        self.version = self.version.saturating_add(1);
+        if matches!(diff, ListDiff::Reset { .. }) {
+            // A reader from before it reads the snapshot, which is no longer than the `Reset`.
+            self.log.clear();
+        }
+        self.log.push_back((self.version, diff));
+        while self.log.len() > MAX_RETAINED_DIFFS {
+            self.log.pop_front();
+        }
+    }
+}
+
 /// A long list whose changes arrive as diffs. Building the next snapshot clones the rows
 /// once per edit; readers share the result.
 pub struct ObservableList<T> {
@@ -219,12 +235,8 @@ impl<T: Clone> ObservableList<T> {
             let mut next = inner.items.to_vec();
             apply(&mut next)?;
             inner.items = next.into();
-            inner.version = inner.version.saturating_add(1);
+            inner.log(diff);
             let version = inner.version;
-            inner.log.push_back((version, diff));
-            while inner.log.len() > MAX_RETAINED_DIFFS {
-                inner.log.pop_front();
-            }
             drop(inner);
             version
         };
@@ -307,12 +319,27 @@ impl<T: Clone> ObservableList<T> {
 
 impl<T: Clone + PartialEq> ObservableList<T> {
     /// Make the list equal `items`, logging as few diffs as it can: nothing when they are
-    /// equal, one `Set` per changed row when the length holds and at most half the rows
-    /// changed, otherwise one `Reset`. Unchanged rows keep the values they had, so a reader
+    /// equal; one `Remove` and one `Insert` when one row moved, changed or not; one `Set` per
+    /// changed row when the length holds and at most half the rows changed; otherwise one
+    /// `Reset`. Except after a `Reset`, unchanged rows keep the values they had, so a reader
     /// holding the old snapshot shares them. Wakes the UI once. Returns the new version.
     #[cfg(any(test, feature = "implementor"))]
     pub fn reconcile(&self, items: Vec<T>) -> u64 {
         let mut inner = self.lock();
+        if let Some((from, to)) = moved(&inner.items, &items) {
+            let mut next = inner.items.to_vec();
+            next.remove(from);
+            if let Some(item) = items.into_iter().nth(to) {
+                next.insert(to, item.clone());
+                inner.items = next.into();
+                inner.log(ListDiff::Remove { index: from });
+                inner.log(ListDiff::Insert { index: to, item });
+            }
+            let version = inner.version;
+            drop(inner);
+            (self.wake)();
+            return version;
+        }
         let changed: Vec<usize> = if inner.items.len() == items.len() {
             inner
                 .items
@@ -347,17 +374,34 @@ impl<T: Clone + PartialEq> ObservableList<T> {
             diffs
         };
         for diff in diffs {
-            inner.version = inner.version.saturating_add(1);
-            let version = inner.version;
-            inner.log.push_back((version, diff));
-        }
-        while inner.log.len() > MAX_RETAINED_DIFFS {
-            inner.log.pop_front();
+            inner.log(diff);
         }
         let version = inner.version;
         drop(inner);
         (self.wake)();
         version
+    }
+}
+
+/// Where the one row that moved was in `old` and is in `new`, when they are otherwise equal.
+/// The row itself may have changed. `None` when it only changed, or more is different.
+#[cfg(any(test, feature = "implementor"))]
+fn moved<T: PartialEq>(old: &[T], new: &[T]) -> Option<(usize, usize)> {
+    if old.len() != new.len() {
+        return None;
+    }
+    let first = old.iter().zip(new).position(|(old, new)| old != new)?;
+    let last = old.iter().zip(new).rposition(|(old, new)| old != new)?;
+    let (was, is) = (old.get(first..=last)?, new.get(first..=last)?);
+    if first == last {
+        return None;
+    }
+    if was.split_last()?.1 == is.split_first()?.1 {
+        Some((last, first))
+    } else if was.split_first()?.1 == is.split_last()?.1 {
+        Some((first, last))
+    } else {
+        None
     }
 }
 
@@ -565,6 +609,36 @@ mod tests {
                 }][..]
             )
         );
+    }
+
+    /// Reconciles `old` into `new`, and gives the diffs that took it there.
+    fn diffs_of(old: &[u8], new: &[u8]) -> Vec<ListDiff<u8>> {
+        let list = ObservableList::new(old.to_vec(), no_wake);
+        list.reconcile(new.to_vec());
+        assert_eq!(&*list.snapshot(), new);
+        list.diffs_since(0).map(|diffs| diffs.to_vec()).unwrap_or_default()
+    }
+
+    #[test]
+    fn reconciling_one_moved_row_takes_it_out_and_puts_it_back_even_when_it_changed() {
+        let moved = |from, to, item| {
+            [ListDiff::Remove { index: from }, ListDiff::Insert { index: to, item }]
+        };
+        assert_eq!(diffs_of(&[1, 2, 3, 4, 5], &[1, 4, 2, 3, 5]), moved(3, 1, 4));
+        assert_eq!(diffs_of(&[1, 2, 3, 4, 5], &[1, 40, 2, 3, 5]), moved(3, 1, 40));
+        assert_eq!(diffs_of(&[1, 2, 3, 4, 5], &[2, 3, 4, 10, 5]), moved(0, 3, 10));
+        assert_eq!(diffs_of(&[1, 2, 3], &[1, 20, 3]), [ListDiff::Set { index: 1, item: 20 }]);
+    }
+
+    #[test]
+    fn a_reset_lets_go_of_the_edits_before_it() {
+        let list = ObservableList::new(vec![1_u8, 2], no_wake);
+        list.reconcile(vec![1, 3]);
+        let before = list.version();
+        list.reconcile(vec![7, 8, 9]);
+        assert!(list.diffs_since(0).is_none(), "a reader this far behind reads the snapshot");
+        let reset = ListDiff::Reset { items: vec![7, 8, 9] };
+        assert_eq!(list.diffs_since(before).as_deref(), Some(&[reset][..]));
     }
 
     #[test]

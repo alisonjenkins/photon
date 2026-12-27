@@ -90,6 +90,10 @@ tracing-subscriber = { workspace = true }
 photon-platform = { workspace = true, features = ["fake"] }
 photon-api = { workspace = true, features = ["implementor", "contract-tests"] }
 
+[[example]]
+name = "room_list_cost"
+required-features = ["fake"]
+
 [lints]
 workspace = true
 

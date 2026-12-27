@@ -739,13 +739,13 @@ mod tests {
 
         let mut gui = BevyFrontend::new();
         let before = gui.shown_rooms().generation();
-        let rows = [RoomRow::new(RoomId::new("!a:example.org"), "General")];
+        let rows = std::sync::Arc::from([RoomRow::new(RoomId::new("!a:example.org"), "General")]);
         let state = RoomsVm {
             loaded: true,
             ..RoomsVm::default()
         };
         gui.room_list().show_rooms(&rows, &state);
-        assert_eq!(gui.shown_rooms().rows(), &rows);
+        assert_eq!(gui.shown_rooms().rows(), &*rows);
         assert_eq!(gui.shown_rooms().state(), &state);
         assert_ne!(
             gui.shown_rooms().generation(),

@@ -211,13 +211,17 @@ impl FakePort {
         unread.1 |= changed;
     }
 
-    /// Report `rooms` as the whole room list, as sync does when a room's counts or membership
-    /// change.
+    /// Report `rooms` as the whole room list, as the real list does when it opens.
     pub fn report_rooms(&self, rooms: Vec<RoomSummary>) {
+        self.report_room_changes(vec![ListDiff::Reset { values: rooms }]);
+    }
+
+    /// Report `changes` to the room list, as sync does when a message moves its room up.
+    pub fn report_room_changes(&self, changes: Vec<ListDiff<RoomSummary>>) {
         self.diffs
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push_back(vec![ListDiff::Reset { values: rooms }]);
+            .push_back(changes);
     }
 }
 

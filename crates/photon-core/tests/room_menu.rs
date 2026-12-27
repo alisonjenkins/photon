@@ -51,9 +51,6 @@ fn listed() -> (FakeCore, Session<SignedIn>, FakeClient) {
 
 fn order(core: &FakeCore) -> Vec<String> {
     let rows = core.room_list().snapshot();
-    for (index, row) in rows.iter().enumerate() {
-        assert_eq!(usize::try_from(row.order_key), Ok(index));
-    }
     rows.iter()
         .map(|row| row.id.to_string())
         .filter(|id| id != INVITE)

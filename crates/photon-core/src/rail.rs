@@ -40,121 +40,211 @@ const fn is_listed_chat(room: &RoomRow) -> bool {
     !is_space(room) && !room.replaced
 }
 
-/// The rail's entries: People, Home, then the top-level spaces.
-///
-/// Those the user put in order come first, in that order, and then the rest in room-list order.
-/// A space that is a child of another joined space is not top level, unless a cycle leaves no
-/// space above it.
-#[must_use]
-pub fn rail_entries(rooms: &[RoomRow]) -> Vec<RailEntry> {
-    let nested: HashSet<&str> = rooms
-        .iter()
-        .filter(|room| is_space(room))
-        .flat_map(|space| children(space).iter().map(RoomId::as_str))
-        .collect();
-    let spaces = || {
-        rooms
-            .iter()
-            .filter(|room| is_space(room) && !room.replaced)
-    };
-    let mut top: Vec<&str> = spaces()
-        .map(|space| space.id.as_str())
-        .filter(|id| !nested.contains(id))
-        .collect();
-    // Spaces that only name each other have no top: the first of each such group, in
-    // room-list order, stands for the rest so none drops off the rail.
-    let mut covered: HashSet<&str> = top.iter().flat_map(|id| reachable(rooms, id)).collect();
-    for space in spaces() {
-        let id = space.id.as_str();
-        if !covered.contains(id) {
-            covered.extend(reachable(rooms, id));
-            top.push(id);
-        }
-    }
-    let mut shown: Vec<&RoomRow> = spaces()
-        .filter(|space| top.contains(&space.id.as_str()))
-        .collect();
-    shown.sort_by_key(|space| (space.space_order.is_none(), space.space_order.as_deref()));
-    let mut entries = vec![RailEntry::People, RailEntry::Home];
-    entries.extend(
-        shown
-            .into_iter()
-            .map(|space| RailEntry::Space(space.id.clone())),
-    );
-    entries
+/// The rooms of the list and which of them each space holds, found once for everything that
+/// asks.
+#[derive(Debug)]
+pub struct RoomTree<'a> {
+    rows: &'a [RoomRow],
+    /// Where each room is in `rows`.
+    at: HashMap<&'a str, usize>,
+    /// For each of `rows`, where the rooms it names as its children are. A child the account is
+    /// not in is left out: nothing shows it.
+    children: Vec<Vec<usize>>,
 }
 
-/// Every room id reachable from `space_id` through `m.space.child`, the space itself and
-/// subspaces included. A cycle stops at a space already seen.
-fn reachable<'a>(rooms: &'a [RoomRow], space_id: &'a str) -> HashSet<&'a str> {
-    let mut seen = HashSet::from([space_id]);
-    let mut queue = vec![space_id];
-    while let Some(id) = queue.pop() {
-        let Some(space) = rooms.iter().find(|room| room.id.as_str() == id) else {
-            continue;
-        };
-        for child in children(space) {
-            if seen.insert(child.as_str()) {
-                queue.push(child.as_str());
+impl<'a> RoomTree<'a> {
+    #[must_use]
+    pub fn of(rows: &'a [RoomRow]) -> Self {
+        let at: HashMap<&str, usize> = rows
+            .iter()
+            .enumerate()
+            .map(|(index, room)| (room.id.as_str(), index))
+            .collect();
+        let children = rows
+            .iter()
+            .map(|room| {
+                let named = children(room).iter();
+                named.filter_map(|id| at.get(id.as_str()).copied()).collect()
+            })
+            .collect();
+        Self { rows, at, children }
+    }
+
+    fn room(&self, id: &RoomId) -> Option<&'a RoomRow> {
+        self.rows.get(*self.at.get(id.as_str())?)
+    }
+
+    /// Whether each of the rows is the child of a space.
+    fn nested(&self) -> Vec<bool> {
+        let mut nested = vec![false; self.rows.len()];
+        for &child in self.children.iter().flatten() {
+            if let Some(nested) = nested.get_mut(child) {
+                *nested = true;
+            }
+        }
+        nested
+    }
+
+    /// Every room reachable from `space` through `m.space.child` and not in `seen` yet, the
+    /// space itself and subspaces included. A cycle stops at a space already seen.
+    fn reach(&self, space: usize, seen: &mut [bool]) -> Vec<usize> {
+        let mut found = Vec::new();
+        let mut queue = vec![space];
+        while let Some(room) = queue.pop() {
+            let Some(seen) = seen.get_mut(room).filter(|seen| !**seen) else {
+                continue;
+            };
+            *seen = true;
+            found.push(room);
+            queue.extend(self.children.get(room).into_iter().flatten());
+        }
+        found
+    }
+
+    /// Where every room is that `space` holds, itself included, in no order.
+    fn held_by(&self, space: &RoomId) -> Vec<usize> {
+        self.at.get(space.as_str()).map_or_else(Vec::new, |&space| {
+            self.reach(space, &mut vec![false; self.rows.len()])
+        })
+    }
+
+    /// The rail's entries: People, Home, then the top-level spaces.
+    ///
+    /// Those the user put in order come first, in that order, and then the rest in room-list
+    /// order. A space that is a child of another joined space is not top level, unless a cycle
+    /// leaves no space above it.
+    #[must_use]
+    pub fn entries(&self) -> Vec<RailEntry> {
+        let nested = self.nested();
+        let spaces: Vec<(usize, &RoomRow)> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, room)| is_space(room) && !room.replaced)
+            .collect();
+        let mut covered = vec![false; self.rows.len()];
+        let mut top: HashSet<usize> = HashSet::new();
+        for &(at, _) in &spaces {
+            if nested.get(at) == Some(&false) {
+                self.reach(at, &mut covered);
+                top.insert(at);
+            }
+        }
+        // Spaces that only name each other have no top: the first of each such group, in
+        // room-list order, stands for the rest so none drops off the rail.
+        for &(at, _) in &spaces {
+            if covered.get(at) == Some(&false) {
+                self.reach(at, &mut covered);
+                top.insert(at);
+            }
+        }
+        let mut shown: Vec<&RoomRow> = spaces
+            .into_iter()
+            .filter_map(|(at, space)| top.contains(&at).then_some(space))
+            .collect();
+        shown.sort_by_key(|space| (space.space_order.is_none(), space.space_order.as_deref()));
+        let mut entries = vec![RailEntry::People, RailEntry::Home];
+        entries.extend(
+            shown
+                .into_iter()
+                .map(|space| RailEntry::Space(space.id.clone())),
+        );
+        entries
+    }
+
+    /// The rows `entry` shows, in room-list order. Spaces and archived rooms are never rows.
+    #[must_use]
+    pub fn visible(&self, entry: &RailEntry) -> Vec<&'a RoomRow> {
+        let mut rows = self.under(entry);
+        rows.retain(|room| !room.archived);
+        rows
+    }
+
+    /// The rooms under `entry`, archived ones too, in room-list order.
+    fn under(&self, entry: &RailEntry) -> Vec<&'a RoomRow> {
+        match entry {
+            RailEntry::People => self
+                .rows
+                .iter()
+                .filter(|room| room.kind == RoomKind::Direct && is_listed_chat(room))
+                .collect(),
+            RailEntry::Home => self
+                .rows
+                .iter()
+                .zip(self.nested())
+                .filter(|(room, nested)| {
+                    !nested && room.kind == RoomKind::Room && is_listed_chat(room)
+                })
+                .map(|(room, _)| room)
+                .collect(),
+            RailEntry::Space(space) => {
+                let mut held = self.held_by(space);
+                held.sort_unstable();
+                self.chats_at(&held).collect()
             }
         }
     }
-    seen
-}
 
-/// The rows `entry` shows, in room-list order. Spaces and archived rooms are never rows.
-#[must_use]
-pub fn visible_rooms<'a>(rooms: &'a [RoomRow], entry: &RailEntry) -> Vec<&'a RoomRow> {
-    let mut rows = rooms_of(rooms, entry);
-    rows.retain(|room| !room.archived);
-    rows
-}
+    /// The chats among the rows at these places.
+    fn chats_at(&self, places: &[usize]) -> impl Iterator<Item = &'a RoomRow> {
+        places
+            .iter()
+            .filter_map(|&at| self.rows.get(at))
+            .filter(|room| is_listed_chat(room))
+    }
 
-/// The rooms under `entry`, archived ones too, in room-list order.
-fn rooms_of<'a>(rooms: &'a [RoomRow], entry: &RailEntry) -> Vec<&'a RoomRow> {
-    let chats = rooms.iter().filter(|room| is_listed_chat(room));
-    match entry {
-        RailEntry::People => chats.filter(|room| room.kind == RoomKind::Direct).collect(),
-        RailEntry::Home => {
-            let in_a_space: HashSet<&str> = rooms
-                .iter()
-                .flat_map(|room| children(room).iter().map(RoomId::as_str))
-                .collect();
-            chats
-                .filter(|room| {
-                    room.kind == RoomKind::Room && !in_a_space.contains(room.id.as_str())
-                })
-                .collect()
+    /// The rows `entry` shows through `filter`, in room-list order; `kept` is one the filter
+    /// lets through whatever it is.
+    ///
+    /// On Home a filter looks through every chat, so that a favourite or an unread room is
+    /// found without knowing which space holds it.
+    #[must_use]
+    pub fn filtered(
+        &self,
+        entry: &RailEntry,
+        filter: RoomFilter,
+        kept: Option<&RoomId>,
+    ) -> Vec<&'a RoomRow> {
+        if *entry == RailEntry::Home && filter != RoomFilter::All {
+            return every_chat(self.rows, filter, kept);
         }
-        RailEntry::Space(id) => {
-            let members = reachable(rooms, id.as_str());
-            chats
-                .filter(|room| members.contains(room.id.as_str()))
-                .collect()
+        let mut rows = self.under(entry);
+        rows.retain(|room| kept == Some(&room.id) || lets_through(filter, room));
+        rows
+    }
+
+    /// The unread state over the rooms `entry` shows, for the rail's badge.
+    #[must_use]
+    pub fn unread(&self, entry: &RailEntry) -> RailUnread {
+        match entry {
+            RailEntry::Space(space) => {
+                let held = self.held_by(space);
+                unread_over(self.chats_at(&held).filter(|room| !room.archived))
+            }
+            RailEntry::People | RailEntry::Home => unread_over(self.visible(entry)),
         }
     }
-}
 
-/// The rows `entry` shows through `filter`, in room-list order; `kept` is one the filter lets
-/// through whatever it is.
-///
-/// On Home a filter looks through every chat, so that a favourite or an
-/// unread room is found without knowing which space holds it.
-#[must_use]
-pub fn filtered_rooms<'a>(
-    rooms: &'a [RoomRow],
-    entry: &RailEntry,
-    filter: RoomFilter,
-    kept: Option<&RoomId>,
-) -> Vec<&'a RoomRow> {
-    let mut rows = match (entry, filter) {
-        (RailEntry::Home, filter) if filter != RoomFilter::All => {
-            return every_chat(rooms, filter, kept);
+    /// The list's heading for `entry`: "People", "Home", or the space's name.
+    #[must_use]
+    pub fn title(&self, entry: &RailEntry) -> Arc<str> {
+        match entry {
+            RailEntry::People => strings::text(MessageId::RailPeople).into(),
+            RailEntry::Home => strings::text(MessageId::RailHome).into(),
+            RailEntry::Space(id) => self
+                .room(id)
+                .map_or_else(|| id.as_str().into(), |space| Arc::clone(&space.name)),
         }
-        _ => rooms_of(rooms, entry),
-    };
-    rows.retain(|room| kept == Some(&room.id) || lets_through(filter, room));
-    rows
+    }
+
+    /// The picture of the space `entry` is, if it has one.
+    #[must_use]
+    pub fn avatar(&self, entry: &RailEntry) -> Option<Arc<str>> {
+        match entry {
+            RailEntry::Space(id) => self.room(id)?.avatar.clone(),
+            RailEntry::People | RailEntry::Home => None,
+        }
+    }
 }
 
 /// Every chat `filter` lets through, whichever spaces it is in, and the `kept` one.
@@ -171,22 +261,20 @@ pub fn every_chat<'a>(
         .collect()
 }
 
-/// Add to `listed` the favourites of `rooms` that it leaves out.
+/// Add to `listed`, which is in room-list order, the favourites of `rooms` that it leaves out,
+/// each at its place.
 pub fn add_favourites<'a>(listed: &mut Vec<&'a RoomRow>, rooms: &'a [RoomRow]) {
+    let is_favourite = |room: &RoomRow| {
+        room.tag == RoomTag::Favourite
+            && room.membership == Membership::Joined
+            && is_listed_chat(room)
+            && !room.archived
+    };
     let have: HashSet<&RoomId> = listed.iter().map(|room| &room.id).collect();
-    let more: Vec<&RoomRow> = rooms
+    *listed = rooms
         .iter()
-        .filter(|room| {
-            room.tag == RoomTag::Favourite
-                && room.membership == Membership::Joined
-                && is_listed_chat(room)
-                && !room.archived
-                && !have.contains(&room.id)
-        })
+        .filter(|room| is_favourite(room) || have.contains(&room.id))
         .collect();
-    listed.extend(more);
-    // Back in room-list order, which the sections keep.
-    listed.sort_by_key(|room| room.order_key);
 }
 
 /// Where the user's own heading `name` comes among theirs: by its letters, and two that
@@ -206,22 +294,32 @@ impl<'a> Inside<'a> {
     /// The spaces inside the one `entry` shows, in the order it gives them. An entry that is no
     /// space has none.
     #[must_use]
-    pub fn of(rooms: &'a [RoomRow], entry: &RailEntry) -> Self {
+    pub fn of(tree: &RoomTree<'a>, entry: &RailEntry) -> Self {
         let RailEntry::Space(shown) = entry else {
             return Self::default();
         };
-        let Some(shown) = rooms.iter().find(|room| room.id == *shown) else {
-            return Self::default();
-        };
-        let own: HashSet<&str> = children(shown).iter().map(RoomId::as_str).collect();
+        let own = tree
+            .at
+            .get(shown.as_str())
+            .and_then(|&shown| tree.children.get(shown))
+            .map_or(&[][..], Vec::as_slice);
+        let mut directly = vec![false; tree.rows.len()];
+        for &child in own {
+            if let Some(directly) = directly.get_mut(child) {
+                *directly = true;
+            }
+        }
         let mut places = HashMap::new();
-        let spaces = children(shown)
+        let spaces = own
             .iter()
-            .filter(|child| rooms.iter().any(|room| is_space(room) && room.id == **child));
-        for (place, space) in spaces.enumerate() {
-            for room in reachable(rooms, space.as_str()) {
-                if !own.contains(room) {
-                    places.entry(room).or_insert((place, space));
+            .filter_map(|&child| Some((child, tree.rows.get(child)?)))
+            .filter(|(_, room)| is_space(room));
+        for (place, (at, space)) in spaces.enumerate() {
+            for held in tree.reach(at, &mut vec![false; tree.rows.len()]) {
+                if directly.get(held) == Some(&false)
+                    && let Some(room) = tree.rows.get(held)
+                {
+                    places.entry(room.id.as_str()).or_insert((place, &space.id));
                 }
             }
         }
@@ -297,12 +395,6 @@ fn lets_through(filter: RoomFilter, room: &RoomRow) -> bool {
     }
 }
 
-/// The unread state over the rooms `entry` shows, for the rail's badge.
-#[must_use]
-pub fn rail_unread(rooms: &[RoomRow], entry: &RailEntry) -> RailUnread {
-    unread_over(visible_rooms(rooms, entry))
-}
-
 /// The unread state over every room, for the tray icon.
 #[must_use]
 pub fn unread_everywhere(rooms: &[RoomRow]) -> RailUnread {
@@ -321,19 +413,6 @@ pub fn unread_over<'a>(rooms: impl IntoIterator<Item = &'a RoomRow>) -> RailUnre
         count: counts.max(mentions),
         mentioned: mentions > 0,
         unread,
-    }
-}
-
-/// The list's heading for `entry`: "People", "Home", or the space's name.
-#[must_use]
-pub fn rail_title(rooms: &[RoomRow], entry: &RailEntry) -> String {
-    match entry {
-        RailEntry::People => strings::text(MessageId::RailPeople).to_owned(),
-        RailEntry::Home => strings::text(MessageId::RailHome).to_owned(),
-        RailEntry::Space(id) => rooms
-            .iter()
-            .find(|room| &room.id == id)
-            .map_or_else(|| id.to_string(), |space| space.name.to_string()),
     }
 }
 

@@ -112,8 +112,6 @@ pub struct RoomRow {
     /// The room was upgraded and the account is in the one that took its place. Lists leave it
     /// out; the new room's first notice links to it.
     pub replaced: bool,
-    /// The row's place in the list, from 0. The list is already in this order.
-    pub order_key: u32,
     /// Present when the user may kick and ban people in the room.
     pub moderate: Option<CanModerate>,
     /// Present when the user may change the room's name and topic.
@@ -146,7 +144,6 @@ impl RoomRow {
             call_kind: None,
             missed_call: false,
             replaced: false,
-            order_key: 0,
             moderate: None,
             edit_room: None,
             public: false,
@@ -519,7 +516,6 @@ mod tests {
         assert_eq!(row.mentions, 0);
         assert_eq!(row.avatar, None);
         assert!(!row.in_call());
-        assert_eq!(row.order_key, 0);
         assert_eq!(row.moderate, None);
         assert_eq!(row.edit_room, None);
     }
