@@ -166,7 +166,7 @@ pub enum DataChannelWriteError {
 
 /// Which of the three call sites sharing the [`IoLoopError`] failure surface produced it.
 ///
-/// Not one variant per function: `recv_and_feed` is itself called from two different
+/// Not one variant per function: a datagram is read and fed in from two different
 /// places with two different meanings -- once directly, waiting for the next datagram, and
 /// again in a tight loop from `drain_backlog`, pulling datagrams already queued behind a
 /// burst. A failure partway through draining a backlog (kernel buffer already had several
@@ -178,10 +178,10 @@ pub enum IoLoopOperation {
     /// [`crate::peer_connection::poll_once`] draining str0m's output queue or handing it a
     /// timeout tick.
     PollOnce,
-    /// [`crate::peer_connection::recv_and_feed`] called directly, waiting for the next UDP
+    /// [`crate::peer_connection::wait_for_datagram`] and feeding in what it read, waiting for the next UDP
     /// datagram.
     Receive,
-    /// [`crate::peer_connection::recv_and_feed`] called repeatedly by
+    /// The non-blocking reads made by
     /// [`crate::peer_connection::drain_backlog`] to pull further datagrams already queued in
     /// the kernel receive buffer.
     DrainBacklog,
@@ -191,13 +191,13 @@ impl std::fmt::Display for IoLoopOperation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::PollOnce => "poll_once",
-            Self::Receive => "recv_and_feed",
+            Self::Receive => "receive",
             Self::DrainBacklog => "drain_backlog",
         })
     }
 }
 
-/// Failure surface shared by `poll_once`, `recv_and_feed` and the backlog drain they share.
+/// Failure surface shared by `poll_once`, `feed_received` and the backlog drain they share.
 ///
 /// Sharing is permitted here under constitution principle I: all three are the same io loop
 /// at different points in one iteration, and a caller who cannot advance the loop for one
@@ -373,7 +373,7 @@ pub enum WebRtcError {
     /// SCTP.
     #[error(transparent)]
     DataChannelWrite(#[from] DataChannelWriteError),
-    /// The io loop (`poll_once`/`recv_and_feed`/backlog drain) failed.
+    /// The io loop (`poll_once`/`feed_received`/backlog drain) failed.
     #[error(transparent)]
     IoLoop(#[from] IoLoopError),
     /// A peer-connection or transport mutex was poisoned by a panic in another thread.

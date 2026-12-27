@@ -35,6 +35,11 @@ httparse = { workspace = true, optional = true }
 subtle = { workspace = true, optional = true }
 h264-reader = { workspace = true, optional = true }
 
+[target.'cfg(unix)'.dependencies]
+# Reads of a socket that do not wait and say when the kernel took the datagram in, which the
+# standard library cannot ask for.
+nix = { version = "0.32", default-features = false, features = ["net", "poll", "socket", "uio"] }
+
 [features]
 whip-ingest = ["dep:httparse", "dep:subtle", "dep:h264-reader"]
 

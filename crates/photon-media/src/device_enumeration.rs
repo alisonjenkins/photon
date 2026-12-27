@@ -216,7 +216,11 @@ const DEFAULT_DEVICE: &str = "default";
 /// How long a capture or playback thread may take to open its device.
 const START_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// How long a pump sleeps when no buffer is waiting.
+/// How long a capture pump waits for a buffer before it looks whether to stop. Whoever stops
+/// a capture waits for its pump, so this is short; buffers come more often than this.
+pub(crate) const PUMP_LOOK: Duration = Duration::from_millis(50);
+
+/// How often a held playback stream looks whether to stop.
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
 /// Why a [`pump`] stopped.
@@ -230,7 +234,8 @@ pub(crate) enum PumpEnd {
 
 /// Deliver items from `next` to `deliver` until `stop` is set or the source reports `failed`.
 ///
-/// Sleeps for [`POLL_INTERVAL`] while `next` has nothing waiting. Shared by the capture pumps
+/// `next` waits for an item, for up to [`PUMP_LOOK`], and answers `None` if none came.
+/// Shared by the capture pumps
 /// so that their loops can be tested without a device.
 pub(crate) fn pump<T>(
     stop: &AtomicBool,
@@ -242,7 +247,7 @@ pub(crate) fn pump<T>(
         match next() {
             Some(item) => deliver(item),
             None if failed() => return PumpEnd::Failed,
-            None => std::thread::sleep(POLL_INTERVAL),
+            None => {}
         }
     }
     PumpEnd::Stopped
@@ -302,7 +307,7 @@ fn start_capture_thread(
             };
             pump(
                 &thread_stop,
-                || capturer.try_recv(),
+                || capturer.recv_timeout(PUMP_LOOK),
                 || false,
                 |frame| (*sink)(frame),
             );

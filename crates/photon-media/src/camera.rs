@@ -9,7 +9,7 @@ use std::time::Duration;
 use photon_platform::{BoxFuture, CaptureHandle, VideoFrameSink};
 use photon_types::{I420Frame, MediaDevice, MediaDeviceKind};
 
-use crate::device_enumeration::{PumpEnd, pump, stop_thread};
+use crate::device_enumeration::{PUMP_LOOK, PumpEnd, pump, stop_thread};
 use crate::device_holders::{DeviceHolder, holders_of};
 use crate::pipewire_capture::{
     CaptureRequest, DEFAULT_CAPTURE_FPS, DEFAULT_CAPTURE_SIZE, PipewireCapturer, SourceProfile,
@@ -209,7 +209,7 @@ fn start_camera_thread(
             (*sink)(frame.into_picture());
             let end = pump(
                 &thread_stop,
-                || capturer.try_recv(),
+                || capturer.recv_timeout(PUMP_LOOK),
                 || capturer.failed(),
                 |frame| (*sink)(frame.into_picture()),
             );

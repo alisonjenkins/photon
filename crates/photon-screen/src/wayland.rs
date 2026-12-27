@@ -14,7 +14,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use photon_media::captured_frame::CapturedFrame;
 use photon_platform::{CaptureStartError, CaptureStopError, PickError};
 use photon_types::{CaptureSource, I420Frame};
 
@@ -132,10 +131,8 @@ impl ScreenCapturer for WaylandCapturer {
                     // Screen capture is always pixels: the portal hands back raw buffers,
                     // never MJPEG, so the compressed variant cannot arise here. Decoding
                     // rather than asserting keeps that true even if it ever changes.
-                    if let Some(frame) = capture.try_recv().and_then(CapturedFrame::into_planar) {
+                    if let Some(frame) = next_picture(&capture, &running) {
                         callback(frame);
-                    } else {
-                        std::thread::sleep(std::time::Duration::from_millis(2));
                     }
                 }
                 capture.stop();
@@ -270,6 +267,20 @@ pub const CAPS: photon_platform::ScreenCaptureCaps = photon_platform::ScreenCapt
 /// portal is contacted.
 const fn asks_for_nothing(request: photon_platform::PickRequest) -> bool {
     !request.monitors && !request.windows
+}
+
+/// How long a pump waits for a picture before it looks whether to stop, or whether the
+/// source ended. A still screen sends none.
+const PUMP_LOOK: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// The next picture, or `None` if none came for a while or `running` was cleared meanwhile:
+/// nothing is handed over once stopped.
+fn next_picture(
+    capture: &photon_media::pipewire_capture::PipewireCapturer,
+    running: &AtomicBool,
+) -> Option<I420Frame> {
+    let frame = capture.recv_timeout(PUMP_LOOK)?;
+    running.load(Ordering::SeqCst).then(|| frame.into_planar()).flatten()
 }
 
 /// Connect to a portal-granted node with the screencast parameters.
@@ -454,11 +465,8 @@ impl photon_platform::ScreenCaptureBackend for WaylandScreenBackend {
                             crate::source_end::signal(&pump_end, reason);
                             break;
                         }
-                        if let Some(frame) = capture.try_recv().and_then(CapturedFrame::into_planar)
-                        {
+                        if let Some(frame) = next_picture(&capture, &pump_running) {
                             sink(frame.into());
-                        } else {
-                            std::thread::sleep(std::time::Duration::from_millis(2));
                         }
                     }
                     capture.stop();

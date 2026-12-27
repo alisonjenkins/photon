@@ -4,6 +4,7 @@ pub mod audio_events;
 pub mod audio_playback;
 pub mod auto_gain;
 pub mod camera;
+mod capture_queue;
 pub mod captured_frame;
 pub mod device_enumeration;
 pub mod device_holders;

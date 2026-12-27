@@ -27,6 +27,7 @@ use photon_types::{
     CorrelationId, MediaTrackKey, PeerConnectionState, SdpType, SessionDescription, TrackKind,
 };
 
+use crate::blocking_recv::{recv_within, this_thread};
 use crate::e2ee_io::EncryptionPolicy;
 use crate::engine::IoCommand;
 use crate::livekit::inbound::{Heard, InboundAudio, InboundVideo};
@@ -1785,6 +1786,9 @@ fn count_decoded_audio(
     }
 }
 
+/// How often shares paused for a while are looked at. The shortest pause is half a minute.
+const LOOK_AT_PAUSES: std::time::Duration = std::time::Duration::from_secs(1);
+
 fn process_transport_events(
     event_rx: &Arc<Mutex<mpsc::Receiver<TransportEvent>>>,
     room_id: &str,
@@ -1806,10 +1810,10 @@ fn process_transport_events(
     // video and the whole call down with the speaker. Audio plays once it is open.
     let mut player = Speaker::new();
     let mut looked_at_pauses = std::time::Instant::now();
+    let waker = this_thread();
 
     loop {
-        // The shortest pause is half a minute.
-        if looked_at_pauses.elapsed() >= std::time::Duration::from_secs(1) {
+        if looked_at_pauses.elapsed() >= LOOK_AT_PAUSES {
             looked_at_pauses = std::time::Instant::now();
             subscriptions.resume_due();
         }
@@ -1817,14 +1821,14 @@ fn process_transport_events(
             let Ok(mut rx) = event_rx.lock() else {
                 return;
             };
-            match rx.try_recv() {
-                Ok(event) => Some(event),
-                Err(mpsc::error::TryRecvError::Empty) => None,
+            let most = LOOK_AT_PAUSES.saturating_sub(looked_at_pauses.elapsed());
+            match recv_within(&mut rx, &waker, most) {
+                Ok(event) => event,
+                Err(mpsc::error::TryRecvError::Empty) => continue,
                 // The transport is gone, so nothing will ever arrive here again. Ending
                 // the thread matters beyond tidiness: this runs on `spawn_blocking`, and
                 // a blocking task that never returns is one the tokio runtime can never
-                // shut down. `try_recv().ok()` used to fold this case into `Empty`, so the
-                // loop polled a dead channel at 200Hz for the life of the process.
+                // shut down.
                 Err(mpsc::error::TryRecvError::Disconnected) => {
                     tracing::info!("subscriber transport closed; ending media processing");
                     return;
@@ -1832,16 +1836,14 @@ fn process_transport_events(
             }
         };
 
-        if let Some(event) = event.as_ref() {
-            report_failed_peer_connection(event, room_id, event_tx);
-        }
+        report_failed_peer_connection(&event, room_id, event_tx);
 
         match event {
-            Some(TransportEvent::SubscriberEvent(PcEvent::AudioData {
+            TransportEvent::SubscriberEvent(PcEvent::AudioData {
                 mid,
                 data: opus_data,
                 contiguous: _,
-            })) => {
+            }) => {
                 let decoded = audio.play(
                     &mid,
                     || video_router.stream_of(&mid),
@@ -1853,17 +1855,17 @@ fn process_transport_events(
                 video_router.count_inbound(&mid, false, decoded);
                 count_decoded_audio(diagnostics, &mid, decoded);
             }
-            Some(TransportEvent::SubscriberEvent(PcEvent::VideoData {
+            TransportEvent::SubscriberEvent(PcEvent::VideoData {
                 mid,
                 data,
                 codec,
                 contiguous: _,
-            })) => video.show(mid, codec, data),
-            Some(TransportEvent::SubscriberEvent(PcEvent::RemoteTrackAdded {
+            }) => video.show(mid, codec, data),
+            TransportEvent::SubscriberEvent(PcEvent::RemoteTrackAdded {
                 mid,
                 kind,
                 stream_id,
-            })) => {
+            }) => {
                 audio.forget(&mid);
                 video.forget(&mid);
                 video_router.note_mid(&mid, stream_id.as_deref());
@@ -1894,16 +1896,13 @@ fn process_transport_events(
                     },
                 );
             }
-            Some(TransportEvent::PublisherEvent(PcEvent::IceCandidate(candidate))) => {
+            TransportEvent::PublisherEvent(PcEvent::IceCandidate(candidate)) => {
                 tracing::debug!("Publisher ICE candidate (local): {candidate}");
             }
-            Some(TransportEvent::SubscriberEvent(PcEvent::IceCandidate(candidate))) => {
+            TransportEvent::SubscriberEvent(PcEvent::IceCandidate(candidate)) => {
                 tracing::debug!("Subscriber ICE candidate (local): {candidate}");
             }
-            Some(_) => {}
-            None => {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
+            _ => {}
         }
     }
 }

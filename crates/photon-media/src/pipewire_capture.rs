@@ -910,6 +910,12 @@ impl PipewireCapturer {
         self.frame_rx.try_recv().ok()
     }
 
+    /// The next frame, waiting up to `most` for it.
+    #[must_use]
+    pub fn recv_timeout(&self, most: std::time::Duration) -> Option<CapturedFrame> {
+        crate::capture_queue::next_within(&self.frame_rx, most)
+    }
+
     /// Whether the stream has given up.
     ///
     /// Distinct from "no frames yet": a camera can take a moment to start, and a stream

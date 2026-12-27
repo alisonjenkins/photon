@@ -11,6 +11,7 @@ use str0m::media::{Direction, MediaKind, MediaTime, Mid};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
 
+use crate::socket_reader::{Datagram, SocketRead, SocketReader};
 use photon_types::{
     IceConnectionState as IceState, MediaTrackKey, PeerConnectionState, PlaintextMedia, SdpType,
     SessionDescription, WireMedia,
@@ -128,36 +129,6 @@ impl<P> PcEvent<P> {
 /// A [`PcEvent`] whose media payload came straight off the network and may still be
 /// encrypted. Cannot reach a decoder: decoders only accept [`PlaintextMedia`].
 pub type WirePcEvent = PcEvent<WireMedia>;
-
-/// One data-channel event, queued for the caller to drain and forward.
-///
-/// Deliberately not folded into [`PcEvent`], even though both ultimately reach the
-/// frontend. `PcEvent<P>` exists to make the E2EE boundary visible in the type, and every
-/// `WirePcEvent` the I/O loop produces is pushed through
-/// [`crate::e2ee_io::maybe_decrypt_event`], whose `passthrough` match is written out
-/// arm-by-arm on purpose so the compiler catches a forgotten variant. Data-channel bytes
-/// are SCTP payload, not RTP media -- there is no decoder to feed and nothing for that
-/// boundary to mean for them. Routing them through it anyway would mean either silently
-/// dropping them in `passthrough` (repeating the exact bug this feature exists to fix, one
-/// layer further down) or teaching that unrelated module about data channels for a
-/// distinction that does not apply to them.
-#[derive(Debug, Clone)]
-pub enum DataChannelEvent {
-    /// The DCEP handshake for the channel named `label` completed; str0m will now hand
-    /// back a writable [`str0m::channel::Channel`] for it (see
-    /// [`PeerConnectionInner::data_channels`] for why not sooner).
-    Open { label: String },
-    /// A message arrived on the channel named `label`. `binary` distinguishes the DOM
-    /// `ArrayBuffer` case from the string case, which `RTCDataChannel.onmessage` must
-    /// reconstruct differently.
-    Message {
-        label: String,
-        binary: bool,
-        data: Vec<u8>,
-    },
-    /// The channel named `label` closed, locally or by the remote peer.
-    Close { label: String },
-}
 
 /// Shared state for a single peer connection.
 pub struct PeerConnectionInner {
@@ -282,6 +253,10 @@ pub struct PeerConnectionInner {
     /// `livekit::write_wake`). A datagram from here is a wake, not media, and is discarded
     /// unread.
     pub wake_source: Option<SocketAddr>,
+    /// The address this connection receives on, as its local ICE candidate names it: str0m
+    /// takes a datagram only if it came to one of the candidates' addresses. Looked up once,
+    /// as the lookup opens a socket.
+    pub local_address: Option<SocketAddr>,
     /// Cached remote ICE candidate SDP strings, re-added after SDP renegotiation.
     /// str0m's `accept_offer` may clear remote candidates, so we re-add them.
     pub remote_candidates: Vec<String>,
@@ -311,14 +286,9 @@ pub struct PeerConnectionInner {
     /// side which called `add_channel_with_config` start writing immediately; it has to
     /// wait for the DCEP handshake to complete like the far end does.
     pub data_channels: HashMap<String, ChannelId>,
-    /// Reverse of `data_channels`. `Event::ChannelData` and `Event::ChannelClose` carry
-    /// only a `ChannelId`, not the label, so this is what turns one back into the name the
-    /// application (and the shim's `RTCDataChannel` objects) actually key on.
+    /// Reverse of `data_channels`: `Event::ChannelClose` carries only a `ChannelId`, not the
+    /// label.
     data_channel_labels: HashMap<ChannelId, String>,
-    /// Data-channel events queued since the last drain, for the caller to forward. See
-    /// [`DataChannelEvent`] for why this is a separate queue rather than more `PcEvent`
-    /// variants.
-    pub data_channel_events: Vec<DataChannelEvent>,
     /// Events produced as a side effect of handling another one, drained by `poll_once`.
     ///
     /// `handle_str0m_event` returns at most one event, but a single ICE transition produces
@@ -397,13 +367,13 @@ pub fn create_peer_connection(id: String) -> PeerConnectionInner {
         recv_log_count: 0,
         recv_refused_log_count: 0,
         wake_source: None,
+        local_address: None,
         remote_candidates: Vec::new(),
         egress_stats: HashMap::new(),
         ingress_stats: HashMap::new(),
         peer_stats: None,
         data_channels: HashMap::new(),
         data_channel_labels: HashMap::new(),
-        data_channel_events: Vec::new(),
         pending_events: Vec::new(),
         connection_state: PeerConnectionState::New,
     }
@@ -447,7 +417,24 @@ pub fn add_local_candidate(pc: &mut PeerConnectionInner, addr: SocketAddr) {
     } else {
         addr
     };
+    pc.local_address = Some(addr);
     add_host_candidate(pc, addr);
+}
+
+/// The address `socket` receives on: that of the local candidate, or found out now and kept.
+fn local_address(pc: &mut PeerConnectionInner, socket: &UdpSocket) -> std::io::Result<SocketAddr> {
+    if let Some(address) = pc.local_address {
+        return Ok(address);
+    }
+    let mut address = socket.local_addr()?;
+    if address.ip().is_unspecified() {
+        let Some(real_ip) = get_local_ip() else {
+            return Ok(address);
+        };
+        address.set_ip(real_ip);
+    }
+    pc.local_address = Some(address);
+    Ok(address)
 }
 
 fn add_host_candidate(pc: &mut PeerConnectionInner, addr: SocketAddr) {
@@ -1455,13 +1442,6 @@ pub fn request_keyframe_on_mid(
     Ok(())
 }
 
-/// Take every data-channel event queued since the last call, for the caller to forward.
-/// See [`DataChannelEvent`].
-#[must_use]
-pub fn drain_data_channel_events(pc: &mut PeerConnectionInner) -> Vec<DataChannelEvent> {
-    std::mem::take(&mut pc.data_channel_events)
-}
-
 /// Run one iteration of the I/O loop. Returns events and next deadline.
 ///
 /// # Errors
@@ -1599,55 +1579,6 @@ const fn is_routine_icmp_refusal(kind: std::io::ErrorKind) -> bool {
     matches!(kind, std::io::ErrorKind::ConnectionRefused)
 }
 
-/// Try to receive a UDP packet and feed it to str0m.
-///
-/// # Errors
-///
-/// Returns an error if setting the socket read timeout fails, or if str0m fails to process
-/// the input. A routine ICE-probe error from the OS -- a genuine timeout, or a refused
-/// connection (see [`is_routine_icmp_refusal`]) -- is not an error return; it comes back as
-/// `Ok(false)`, same as a genuine timeout.
-/// Receive and feed a single UDP datagram into str0m, or wait up to `timeout` for one.
-///
-/// Returns `Ok(true)` if a datagram was actually received (the caller should immediately
-/// try again with a near-zero timeout to drain any further backlog before going back to
-/// `poll_once` -- audio, video, RTCP, and STUN all share one socket, and a single video
-/// keyframe/motion burst can queue several datagrams in the kernel receive buffer within
-/// one 20ms audio period; only pulling one per caller iteration lets that backlog build up
-/// behind bursty video, and once the kernel buffer fills the OS drops silently before
-/// str0m ever sees the packet). Returns `Ok(false)` on a genuine timeout, or on a routine
-/// ICE-probe error, neither of which means a datagram was waiting.
-pub fn recv_and_feed(
-    pc: &mut PeerConnectionInner,
-    socket: &UdpSocket,
-    recv_buf: &mut [u8],
-    timeout: Duration,
-) -> Result<bool, crate::error::IoLoopError> {
-    recv_and_feed_as(pc, socket, recv_buf, timeout, crate::error::IoLoopOperation::Receive)
-}
-
-/// The actual body of `recv_and_feed`, parameterised on the operation to attribute a
-/// failure to.
-///
-/// `drain_backlog` calls this directly with [`crate::error::IoLoopOperation::DrainBacklog`]
-/// instead of calling the public `recv_and_feed` (which always attributes to `Receive`) --
-/// same read, different call site, and the whole reason `IoLoopError` grew an `operation`
-/// field was so a failure mid-burst-drain reads differently in a log from a failure on an
-/// otherwise-idle connection's very first read.
-fn recv_and_feed_as(
-    pc: &mut PeerConnectionInner,
-    socket: &UdpSocket,
-    recv_buf: &mut [u8],
-    timeout: Duration,
-    operation: crate::error::IoLoopOperation,
-) -> Result<bool, crate::error::IoLoopError> {
-    let received = wait_for_datagram_as(socket, recv_buf, timeout, operation)?;
-    feed_received_as(pc, socket, recv_buf, received, operation)
-}
-
-/// What one blocking read of the socket produced: a datagram, or the reason there was none.
-pub type SocketRead = std::io::Result<(usize, std::net::SocketAddr)>;
-
 /// Block on the socket for up to `timeout`, touching no connection state.
 ///
 /// The wait is the whole point of this being separate from [`feed_received`]: the io loops
@@ -1660,28 +1591,17 @@ pub type SocketRead = std::io::Result<(usize, std::net::SocketAddr)>;
 ///
 /// # Errors
 ///
-/// Returns an error only if the socket's read timeout cannot be set; the read's own outcome,
+/// Returns an error only if the socket cannot be waited for; the read's own outcome,
 /// including a timeout, is the `Ok` value for [`feed_received`] to interpret.
 pub fn wait_for_datagram(
-    socket: &UdpSocket,
+    reader: &mut SocketReader<'_>,
     recv_buf: &mut [u8],
     timeout: Duration,
 ) -> Result<SocketRead, crate::error::IoLoopError> {
-    wait_for_datagram_as(socket, recv_buf, timeout, crate::error::IoLoopOperation::Receive)
-}
-
-fn wait_for_datagram_as(
-    socket: &UdpSocket,
-    recv_buf: &mut [u8],
-    timeout: Duration,
-    operation: crate::error::IoLoopOperation,
-) -> Result<SocketRead, crate::error::IoLoopError> {
-    use crate::error::{IoLoopError as Error, IoLoopErrorKind as Kind};
-
-    socket
-        .set_read_timeout(Some(timeout.max(Duration::from_millis(1))))
-        .map_err(|e| Error { operation, kind: Kind::Socket(e) })?;
-    Ok(socket.recv_from(recv_buf))
+    reader.wait(recv_buf, timeout).map_err(|e| crate::error::IoLoopError {
+        operation: crate::error::IoLoopOperation::Receive,
+        kind: crate::error::IoLoopErrorKind::Socket(e),
+    })
 }
 
 /// Hand what [`wait_for_datagram`] read to the connection. Returns `true` when a datagram
@@ -1712,8 +1632,8 @@ fn feed_received_as(
     match received {
         // A wake: something is queued for the loop, which should go and take it rather than
         // keep draining the socket.
-        Ok((_, source)) if pc.wake_source == Some(source) => return Ok(false),
-        Ok((len, source)) => {
+        Ok(datagram) if pc.wake_source == Some(datagram.source) => return Ok(false),
+        Ok(Datagram { len, source, arrived }) => {
             // Saturating: this counter only decides when to throttle the log line below,
             // so overflowing it costs a resumed throttle window, not a lost packet -- an
             // error here would kill the receive loop over a diagnostic counter.
@@ -1744,15 +1664,9 @@ fn feed_received_as(
                 // shapes what a developer sees once they turn this back on with `RUST_LOG`.
                 tracing::debug!(pc_id = %pc.id, %source, len, count = pc.recv_log_count, pkt_type, "UDP received");
             }
-            // Resolve 0.0.0.0 → actual interface IP so str0m can match
-            // the destination to our registered ICE candidate and generate
-            // STUN Binding Responses.
-            let mut dest = socket.local_addr().map_err(|e| Error { operation, kind: Kind::Socket(e) })?;
-            if dest.ip().is_unspecified()
-                && let Some(real_ip) = get_local_ip()
-            {
-                dest.set_ip(real_ip);
-            }
+            // Not 0.0.0.0, which the socket is bound to, but the address of our registered
+            // ICE candidate, so that str0m matches the two and answers STUN Binding Requests.
+            let dest = local_address(pc, socket).map_err(|e| Error { operation, kind: Kind::Socket(e) })?;
 
             // A datagram that fails to demultiplex as STUN/DTLS/RTP/RTCP is indistinguish-
             // able from line noise, not a fault in this loop -- treated the same as the
@@ -1773,7 +1687,7 @@ fn feed_received_as(
             };
 
             let input = Input::Receive(
-                Instant::now(),
+                arrived,
                 Receive {
                     proto: Protocol::Udp,
                     source,
@@ -1815,32 +1729,37 @@ fn feed_received_as(
     Ok(false)
 }
 
-/// Drain any further backlogged UDP datagrams beyond the one `recv_and_feed` already
-/// consumed, instead of going back to `poll_once` and waiting up to the caller's normal
-/// deadline again.
+/// How many datagrams a loop that also has frames to send takes in at once.
+pub const SHORT_BACKLOG: u32 = 64;
+
+/// Feed in the datagrams already queued behind the one the caller just fed, instead of going
+/// back to `poll_once` for each.
 ///
 /// Audio, video, RTCP, and STUN all share one socket per connection; a burst on one (e.g.
 /// a video keyframe) can queue several datagrams in the kernel receive buffer within a
 /// single audio frame period. Only pulling one datagram per caller loop iteration lets
 /// that backlog build up behind the burst, and once the kernel buffer fills, the OS drops
-/// silently before str0m ever sees the packet. Bounded to 64 so a pathological flood can't
+/// silently before str0m ever sees the packet. Bounded to `most` so a pathological flood can't
 /// starve the rest of the caller's loop (command draining, policy refresh) indefinitely.
+/// Does not wait for more to arrive, as the caller holds the connection's lock.
 /// Logs (at debug) how many were drained beyond the first, when more than one -- direct
 /// observability into how often/how bad this bursting actually is in practice.
-pub fn drain_backlog(pc: &mut PeerConnectionInner, socket: &UdpSocket, recv_buf: &mut [u8]) {
+pub fn drain_backlog(
+    pc: &mut PeerConnectionInner,
+    reader: &mut SocketReader<'_>,
+    recv_buf: &mut [u8],
+    most: u32,
+) {
     let mut drained = 1u32;
-    while drained < 64 {
-        match recv_and_feed_as(
-            pc,
-            socket,
-            recv_buf,
-            Duration::from_millis(1),
-            crate::error::IoLoopOperation::DrainBacklog,
-        ) {
+    while drained < most {
+        let operation = crate::error::IoLoopOperation::DrainBacklog;
+        let received = reader.take_waiting(recv_buf);
+        let fed = feed_received_as(pc, reader.socket(), recv_buf, received, operation);
+        match fed {
             Ok(true) => drained = drained.saturating_add(1),
             Ok(false) => break,
             Err(e) => {
-                tracing::debug!(pc_id = %pc.id, error = %e, "recv_and_feed (drain) failed");
+                tracing::debug!(pc_id = %pc.id, error = %e, "draining the socket failed");
                 break;
             }
         }
@@ -2383,37 +2302,28 @@ fn handle_str0m_event(pc: &mut PeerConnectionInner, event: Event) -> Option<Wire
                 mid: req.mid.to_string(),
             })
         }
-        // Data-channel events are queued on `pc.data_channel_events` rather than
-        // returned as a `PcEvent` -- see `DataChannelEvent` for why. `None` here means
-        // "handled", not "unhandled".
         Event::ChannelOpen(id, label) => {
             tracing::info!(pc_id = %pc.id, %label, "Data channel open");
             pc.data_channels.insert(label.clone(), id);
-            pc.data_channel_labels.insert(id, label.clone());
-            pc.data_channel_events.push(DataChannelEvent::Open { label });
+            pc.data_channel_labels.insert(id, label);
             None
         }
+        // Nothing reads messages from a call's data channels, so they are not kept: a queue
+        // of them would grow for as long as anybody in the call sends any. A feature that
+        // wants them has to take them from here, with a limit on how many may wait.
         Event::ChannelData(data) => {
-            if let Some(label) = pc.data_channel_labels.get(&data.id).cloned() {
-                pc.data_channel_events.push(DataChannelEvent::Message {
-                    label,
-                    binary: data.binary,
-                    data: data.data,
-                });
-            } else {
-                tracing::warn!(
-                    pc_id = %pc.id,
-                    id = ?data.id,
-                    "Data channel message for an unrecognised channel id, dropping"
-                );
-            }
+            tracing::trace!(
+                pc_id = %pc.id,
+                label = pc.data_channel_labels.get(&data.id),
+                len = data.data.len(),
+                "Data channel message dropped; nothing reads them"
+            );
             None
         }
         Event::ChannelClose(id) => {
             if let Some(label) = pc.data_channel_labels.remove(&id) {
                 pc.data_channels.remove(&label);
                 tracing::info!(pc_id = %pc.id, %label, "Data channel closed");
-                pc.data_channel_events.push(DataChannelEvent::Close { label });
             }
             None
         }
@@ -3081,7 +2991,46 @@ mod tests {
         }
     }
 
-    /// Regression test for the `recv_and_feed` return-value contract that `drain_backlog`
+    /// One read of the socket and what it brought fed in, as the io loops do it.
+    fn receive(
+        pc: &mut PeerConnectionInner,
+        socket: &UdpSocket,
+        timeout: Duration,
+    ) -> Result<bool, crate::error::IoLoopError> {
+        let mut recv_buf = vec![0u8; 2000];
+        let received = wait_for_datagram(&mut SocketReader::new(socket), &mut recv_buf, timeout)?;
+        feed_received(pc, socket, &recv_buf, received)
+    }
+
+    /// The address is looked up once per connection, not per datagram, and is the one the
+    /// candidate names: a datagram said to have come to any other is ignored.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn datagrams_are_said_to_arrive_at_the_candidates_address() {
+        let socket = UdpSocket::bind("0.0.0.0:0").expect("bind");
+        let bound = socket.local_addr().expect("address");
+        let mut pc = create_peer_connection("address-test-pc".to_string());
+        add_local_candidate(&mut pc, bound);
+
+        let named = pc.local_address.expect("the candidate's address is kept");
+        assert!(!named.ip().is_unspecified());
+        assert_eq!(named.port(), bound.port());
+        // Another socket's address would be found by asking; the kept one is not asked for.
+        let other = UdpSocket::bind("127.0.0.1:0").expect("bind");
+        assert_eq!(local_address(&mut pc, &other).expect("address"), named);
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn without_a_candidate_the_address_is_asked_for_and_kept() {
+        let socket = UdpSocket::bind("127.0.0.1:0").expect("bind");
+        let bound = socket.local_addr().expect("address");
+        let mut pc = create_peer_connection("no-candidate-test-pc".to_string());
+        assert_eq!(local_address(&mut pc, &socket).expect("address"), bound);
+        assert_eq!(pc.local_address, Some(bound));
+    }
+
+    /// Regression test for the `feed_received` return-value contract that `drain_backlog`
     /// (and both call sites' loop pacing) now depend on: with nothing waiting on the
     /// socket, it must return `Ok(false)` (a genuine timeout), not `Ok(true)` or hang past
     /// the requested timeout. This is the steady-state case (no backlog) that both io
@@ -3089,13 +3038,12 @@ mod tests {
     /// `Ok(true)`, every caller would spin `drain_backlog` needlessly on every idle tick.
     #[test]
     #[allow(clippy::unwrap_used, clippy::expect_used)]
-    fn recv_and_feed_returns_false_on_a_genuine_timeout() {
+    fn receiving_returns_false_on_a_genuine_timeout() {
         let socket = UdpSocket::bind("127.0.0.1:0").expect("bind test socket");
         let mut pc = create_peer_connection("timeout-test-pc".to_string());
-        let mut recv_buf = vec![0u8; 2000];
 
         let start = Instant::now();
-        let received = recv_and_feed(&mut pc, &socket, &mut recv_buf, Duration::from_millis(20))
+        let received = receive(&mut pc, &socket, Duration::from_millis(20))
             .expect("timeout is not an error");
         let elapsed = start.elapsed();
 
@@ -3109,10 +3057,10 @@ mod tests {
         );
     }
 
-    /// `is_routine_icmp_refusal` is the pure classification `recv_and_feed` uses to decide
+    /// `is_routine_icmp_refusal` is the pure classification `feed_received` uses to decide
     /// whether a `recv_from` error is the routine "a dead ICE candidate's ICMP
     /// port-unreachable landed on the next call" case, versus a real fault. Before this fix,
-    /// `recv_and_feed` treated `ConnectionRefused` as fatal and returned `Err`, ending the
+    /// `feed_received` treated `ConnectionRefused` as fatal and returned `Err`, ending the
     /// caller's io loop -- on Linux this happens continuously while ICE is still probing
     /// candidates that never answer, which is completely routine.
     #[test]
@@ -3125,13 +3073,13 @@ mod tests {
     }
 
     /// End-to-end version of the same regression: a real ICMP port-unreachable, produced by
-    /// sending a datagram to a closed loopback port, must come back from `recv_and_feed` as
+    /// sending a datagram to a closed loopback port, must come back from `feed_received` as
     /// `Ok(false)` ("no datagram this time"), not `Err`. This is inherently dependent on the
     /// OS delivering the ICMP promptly, so a short retry loop tolerates the (rare) case where
     /// it has not landed by the first poll -- what must never happen is `Err`.
     #[test]
     #[allow(clippy::expect_used)]
-    fn recv_and_feed_treats_a_refused_connection_as_no_datagram() {
+    fn receiving_treats_a_refused_connection_as_no_datagram() {
         // A bound-but-unconnected socket on a port nobody is listening on: sending to it
         // provokes the kernel to deliver ICMP port-unreachable back to our own socket once
         // it is `connect()`-ed, which is what turns a future `recv_from` into
@@ -3145,11 +3093,10 @@ mod tests {
         socket.send(b"probe").expect("send provokes the ICMP");
 
         let mut pc = create_peer_connection("icmp-refused-test-pc".to_string());
-        let mut recv_buf = vec![0u8; 2000];
 
         let mut result = Ok(false);
         for _ in 0..20 {
-            result = recv_and_feed(&mut pc, &socket, &mut recv_buf, Duration::from_millis(20));
+            result = receive(&mut pc, &socket, Duration::from_millis(20));
             if matches!(result, Ok(true)) || result.is_err() {
                 break;
             }
@@ -3172,7 +3119,7 @@ mod tests {
         let mut recv_buf = vec![0u8; 2000];
 
         let start = Instant::now();
-        drain_backlog(&mut pc, &socket, &mut recv_buf);
+        drain_backlog(&mut pc, &mut SocketReader::new(&socket), &mut recv_buf, SHORT_BACKLOG);
         let elapsed = start.elapsed();
 
         assert!(
@@ -3390,33 +3337,6 @@ mod tests {
             "writing to a label with no completed DCEP handshake must fail with \
              NotOpenYet, not silently succeed or fail some other way: {result:?}"
         );
-    }
-
-    /// `drain_data_channel_events` must hand back everything queued and leave the queue
-    /// empty, so the forwarding loop's next poll does not re-deliver the same message
-    /// twice.
-    #[test]
-    fn drain_data_channel_events_takes_and_clears_the_queue() {
-        let mut pc = create_peer_connection("dc-drain-test-pc".to_string());
-        pc.data_channel_events.push(DataChannelEvent::Open {
-            label: "matrix".to_string(),
-        });
-        pc.data_channel_events.push(DataChannelEvent::Message {
-            label: "matrix".to_string(),
-            binary: false,
-            data: b"hi".to_vec(),
-        });
-
-        let drained = drain_data_channel_events(&mut pc);
-        assert_eq!(drained.len(), 2);
-        assert!(
-            pc.data_channel_events.is_empty(),
-            "the queue must be empty after draining, or the next poll re-delivers stale events"
-        );
-
-        // A second drain with nothing new queued must come back empty, not repeat the
-        // first drain's contents.
-        assert!(drain_data_channel_events(&mut pc).is_empty());
     }
 }
 

@@ -211,7 +211,7 @@ impl PipewireAudioCapture {
     /// The next audio buffer, waiting up to `most` for it.
     #[must_use]
     pub fn recv_timeout(&self, most: std::time::Duration) -> Option<AudioFrame> {
-        self.frame_rx.recv_timeout(most).ok()
+        crate::capture_queue::next_within(&self.frame_rx, most)
     }
 
     /// Whether the stream has given up.

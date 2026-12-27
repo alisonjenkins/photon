@@ -7965,6 +7965,7 @@ dependencies = [
  "cfg-if 1.0.5",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
@@ -9949,6 +9950,7 @@ dependencies = [
  "if-addrs",
  "jsonwebtoken",
  "livekit-protocol",
+ "nix 0.32.0",
  "photon-codec",
  "photon-e2ee",
  "photon-media",

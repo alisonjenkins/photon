@@ -7,6 +7,7 @@
 //! Each PC has its own UDP socket and I/O loop, reusing the str0m engine pattern
 //! from `engine.rs`.
 
+use std::convert::Infallible;
 use std::net::UdpSocket;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -26,6 +27,7 @@ use crate::livekit::write_wake::{WakeReceipt, WriteWake};
 use crate::peer_connection::{
     self, PcEvent, PeerConnectionHandle, WirePcEvent, discover_and_add_srflx, lock_pc,
 };
+use crate::socket_reader::SocketReader;
 
 /// Events from the transport layer to the room.
 #[derive(Debug)]
@@ -139,11 +141,10 @@ impl Transport {
 
         // Transport command/event channels
         let (cmd_tx, cmd_rx) = mpsc::channel::<TransportCommand>(256);
-        let (event_tx, event_rx) = mpsc::channel::<TransportEvent>(256);
-
-        // Internal channels for per-PC events
-        let (pub_event_tx, pub_event_rx) = mpsc::channel::<PcEvent>(256);
-        let (sub_event_tx, sub_event_rx) = mpsc::channel::<PcEvent>(256);
+        let (event_tx, event_rx) = mpsc::channel::<TransportEvent>(EVENTS_WAITING);
+        let (pub_events, pub_ended) =
+            LoopEvents::new(event_tx.clone(), TransportEvent::PublisherEvent);
+        let (sub_events, sub_ended) = LoopEvents::new(event_tx, TransportEvent::SubscriberEvent);
         let (pub_cmd_tx, pub_cmd_rx) = mpsc::channel::<PcCommand>(256);
         // See `Transport::sub_cmd_tx`: the subscriber's only use for a command channel is
         // learning when to stop.
@@ -167,7 +168,7 @@ impl Transport {
                 pub_h,
                 pub_s,
                 Some(pub_cmd_rx),
-                pub_event_tx,
+                pub_events,
                 pub_e2ee,
                 Some(pub_keyframes),
                 wake_receipt,
@@ -184,22 +185,21 @@ impl Transport {
                 sub_h,
                 sub_s,
                 Some(sub_cmd_rx),
-                sub_event_tx,
+                sub_events,
                 sub_e2ee,
                 None,
                 None,
             );
         });
 
-        // Spawn dispatcher: routes TransportCommands to Publisher and merges events
+        // Spawn dispatcher: routes TransportCommands to Publisher
         tokio::spawn(
             transport_dispatch(
                 cmd_rx,
                 pub_cmd_tx,
                 wake,
-                pub_event_rx,
-                sub_event_rx,
-                event_tx,
+                pub_ended,
+                sub_ended,
             )
             .instrument(Span::current()),
         );
@@ -442,8 +442,44 @@ impl KeyframeRecovery {
     }
 }
 
+/// How many events may wait for the room's media thread.
+const EVENTS_WAITING: usize = 512;
+
+/// Where one I/O loop's events go: straight to the room's media thread, as each thread
+/// between the two would be woken for every packet of sound.
+struct LoopEvents {
+    tx: mpsc::Sender<TransportEvent>,
+    /// Which of the two connections the loop runs.
+    side: fn(PcEvent) -> TransportEvent,
+    /// Never sent on. Its end tells the dispatcher that the loop ended.
+    _running: mpsc::Sender<Infallible>,
+}
+
+impl LoopEvents {
+    /// The events of the connection `side` names, sent on `tx`, and a channel that closes when
+    /// the loop holding them ends.
+    fn new(
+        tx: mpsc::Sender<TransportEvent>,
+        side: fn(PcEvent) -> TransportEvent,
+    ) -> (Self, mpsc::Receiver<Infallible>) {
+        let (running, ended) = mpsc::channel(1);
+        let events = Self {
+            tx,
+            side,
+            _running: running,
+        };
+        (events, ended)
+    }
+
+    /// Hand `event` over without waiting. `false` if it was lost: the queue is full, or the
+    /// room is gone.
+    fn send(&self, event: PcEvent) -> bool {
+        self.tx.try_send((self.side)(event)).is_ok()
+    }
+}
+
 /// Blocking I/O loop for a single `PeerConnection`.
-// `handle`/`socket`/`event_tx`/`e2ee` must be owned: this function runs for the
+// `handle`/`socket`/`events`/`e2ee` must be owned: this function runs for the
 // lifetime of a dedicated `spawn_blocking` thread (see call sites in `new_with_e2ee`),
 // which requires `'static` captures, so references are not viable here.
 // `significant_drop_tightening` proposes dropping the connection's lock inside the loop
@@ -453,12 +489,15 @@ fn pc_io_loop(
     handle: PeerConnectionHandle,
     socket: Arc<UdpSocket>,
     cmd_rx: Option<mpsc::Receiver<PcCommand>>,
-    event_tx: mpsc::Sender<PcEvent>,
+    events: LoopEvents,
     e2ee: EncryptionPolicy,
     keyframes: Option<Arc<KeyframeRequests>>,
     wake: Option<WakeReceipt>,
 ) {
     let mut recv_buf = vec![0u8; 2000];
+    let mut reader = SocketReader::new(&socket);
+    // The loop that sends has frames to send on time, and receives little.
+    let gather = if wake.is_none() { GATHER } else { Duration::ZERO };
     let mut cmd_rx = cmd_rx;
     tracing::info!(
         e2ee_active = e2ee.as_context().is_some(),
@@ -524,20 +563,20 @@ fn pc_io_loop(
         let deadline = {
             let mut pc = lock_pc(&handle);
             match peer_connection::poll_once(&mut pc, &socket, &mut recv_buf) {
-                Ok((events, deadline)) => {
-                    for event in events {
+                Ok((produced, deadline)) => {
+                    for event in produced {
                         note_keyframe_event(keyframes.as_deref(), &event, &pc.send_mids);
                         if let Some(event) = log_and_decrypt_event(
                             &mut pc,
                             event,
                             e2ee.as_context(),
                             &mut inbound_audio_count,
-                        ) && event_tx.try_send(event).is_err()
+                        ) && !events.send(event)
                         {
                             dropped_events = dropped_events.saturating_add(1);
                             tracing::warn!(
                                 dropped_events,
-                                "PcEvent dropped: event_tx to room.rs full"
+                                "PcEvent dropped: the queue to room.rs is full"
                             );
                         }
                     }
@@ -557,39 +596,81 @@ fn pc_io_loop(
             .max(Duration::from_millis(1));
         let wait = wait.min(Duration::from_millis(20));
 
-        if !receive_phase(&handle, &socket, &mut recv_buf, wait) {
+        if !receive_phase(&handle, &mut reader, &mut recv_buf, wait, gather) {
             return;
         }
     }
 }
 
+/// How long the loop that receives everybody's sound and pictures lets datagrams gather
+/// after the first.
+///
+/// Handling each on its own wakes this thread, the media thread and the decoders for every
+/// one, each time with cold caches, and costs more processor time than it saves; gathered,
+/// a call of five wakes the processor about a third less often. The wait is no longer than
+/// the one it replaced: the media thread used to look for events every 5 ms.
+const GATHER: Duration = Duration::from_millis(5);
+
+/// How many datagrams the loop takes in at once after they gathered: more than a full gigabit
+/// link brings in twice [`GATHER`].
+const GATHERED_AT_MOST: u32 = 1100;
+
 /// Wait for inbound UDP and feed it to the connection. Returns `false` when the connection
 /// is no longer alive and the loop should end.
 ///
-/// The wait for a datagram is the one long step of the loop, so it happens with the
-/// connection unlocked (see `wait_for_datagram`); only feeding the result in needs the lock.
+/// The waits are the long steps of the loop, so they happen with the connection unlocked (see
+/// `wait_for_datagram`); only feeding the result in needs the lock.
+///
+/// Once something came, the loop goes on for `gather` before its events are looked at. It
+/// sleeps through that if the socket can be left alone for so long, and otherwise takes each
+/// datagram as it comes.
 fn receive_phase(
     handle: &PeerConnectionHandle,
-    socket: &UdpSocket,
+    reader: &mut SocketReader<'_>,
     recv_buf: &mut [u8],
     wait: Duration,
+    gather: Duration,
 ) -> bool {
-    let received = peer_connection::wait_for_datagram(socket, recv_buf, wait);
-    let mut pc = lock_pc(handle);
-    if !pc.alive {
-        tracing::info!(pc_id = %pc.id, "Transport PC no longer alive");
-        return false;
-    }
-    match received
-        .and_then(|received| peer_connection::feed_received(&mut pc, socket, recv_buf, received))
-    {
-        Ok(true) => peer_connection::drain_backlog(&mut pc, socket, recv_buf),
-        Ok(false) => {}
-        Err(e) => {
-            tracing::debug!(reason = %e, "recv_and_feed failed");
+    // What gathered is taken in whole, or the socket would fill up a little more each time.
+    let most = if gather.is_zero() {
+        peer_connection::SHORT_BACKLOG
+    } else {
+        GATHERED_AT_MOST
+    };
+    let mut wait = wait;
+    let mut first_came: Option<Instant> = None;
+    loop {
+        let received = peer_connection::wait_for_datagram(reader, recv_buf, wait);
+        if first_came.is_none()
+            && !gather.is_zero()
+            && gather <= reader.longest_pause()
+            && matches!(received, Ok(Ok(_)))
+        {
+            first_came = Some(Instant::now());
+            std::thread::sleep(gather);
+        }
+        let mut pc = lock_pc(handle);
+        if !pc.alive {
+            tracing::info!(pc_id = %pc.id, "Transport PC no longer alive");
+            return false;
+        }
+        match received.and_then(|received| {
+            peer_connection::feed_received(&mut pc, reader.socket(), recv_buf, received)
+        }) {
+            Ok(true) => peer_connection::drain_backlog(&mut pc, reader, recv_buf, most),
+            Ok(false) => return true,
+            Err(e) => {
+                tracing::debug!(reason = %e, "receiving failed");
+                return true;
+            }
+        }
+        drop(pc);
+        let gathered = first_came.get_or_insert_with(Instant::now).elapsed();
+        wait = gather.saturating_sub(gathered);
+        if wait.is_zero() {
+            return true;
         }
     }
-    true
 }
 
 /// What happened to the frames we tried to publish, per media kind.
@@ -764,14 +845,13 @@ fn log_and_decrypt_event(
     decrypted
 }
 
-/// Async dispatcher: routes `TransportCommands` to the Publisher and merges PC events.
+/// Async dispatcher: routes `TransportCommands` to the Publisher.
 async fn transport_dispatch(
     mut cmd_rx: mpsc::Receiver<TransportCommand>,
     pub_cmd_tx: mpsc::Sender<PcCommand>,
     wake: Option<WriteWake>,
-    mut pub_event_rx: mpsc::Receiver<PcEvent>,
-    mut sub_event_rx: mpsc::Receiver<PcEvent>,
-    event_tx: mpsc::Sender<TransportEvent>,
+    mut pub_ended: mpsc::Receiver<Infallible>,
+    mut sub_ended: mpsc::Receiver<Infallible>,
 ) {
     // Reported once: a gone publisher stays gone, and the failure repeats per frame.
     let mut publisher_gone_reported = false;
@@ -826,19 +906,10 @@ async fn transport_dispatch(
                     None => break,
                 }
             }
-            // A `None` here means that I/O loop has ended, which only happens when the
-            // transport is being torn down. Breaking rather than ignoring it matters:
-            // `recv` on a closed channel returns immediately and forever, so an ignored
-            // `None` turns this select into a busy loop that spins a core until the
-            // process exits.
-            ev = pub_event_rx.recv() => {
-                let Some(ev) = ev else { break };
-                let _ = event_tx.send(TransportEvent::PublisherEvent(ev)).await;
-            }
-            ev = sub_event_rx.recv() => {
-                let Some(ev) = ev else { break };
-                let _ = event_tx.send(TransportEvent::SubscriberEvent(ev)).await;
-            }
+            // An I/O loop has ended, which only happens when the transport is being torn
+            // down or a connection failed for good. Ending here ends the publisher's too.
+            _ = pub_ended.recv() => break,
+            _ = sub_ended.recv() => break,
         }
     }
     tracing::info!("Transport dispatch ended");
@@ -880,7 +951,8 @@ mod subscriber_offer_error_tests {
 #[allow(clippy::expect_used)]
 mod publish_loop_tests {
     use super::{
-        KeyframeRecovery, KeyframeRequests, PcCommand, PlatformTrack, PublishCounters, WriteKind,
+        KeyframeRecovery, KeyframeRequests, LoopEvents, PcCommand, PlatformTrack, PublishCounters,
+        TransportEvent, WriteKind,
         log_and_decrypt_event, pc_io_loop, write_encrypted_or_drop,
     };
     use crate::e2ee_io::EncryptionPolicy;
@@ -986,6 +1058,7 @@ mod publish_loop_tests {
         let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").expect("loopback bind"));
         let (cmd_tx, cmd_rx) = mpsc::channel::<PcCommand>(4);
         let (event_tx, _event_rx) = mpsc::channel(4);
+        let (events, mut ended) = LoopEvents::new(event_tx, TransportEvent::PublisherEvent);
         cmd_tx
             .try_send(PcCommand::WriteVideo(
                 MediaTrackKey::camera(),
@@ -1001,13 +1074,18 @@ mod publish_loop_tests {
             Arc::clone(&handle),
             socket,
             Some(cmd_rx),
-            event_tx,
+            events,
             EncryptionPolicy::default(),
             None,
             None,
         );
 
         assert_eq!(video_write_failures(&handle), 1);
+        assert_eq!(
+            ended.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected),
+            "the dispatcher is told that the loop ended"
+        );
     }
 
     /// Publishing waited seconds for the connection because the io loop held its lock for the
@@ -1020,6 +1098,7 @@ mod publish_loop_tests {
         let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").expect("loopback bind"));
         let (cmd_tx, cmd_rx) = mpsc::channel::<PcCommand>(4);
         let (event_tx, _event_rx) = mpsc::channel(4);
+        let (events, _ended) = LoopEvents::new(event_tx, TransportEvent::PublisherEvent);
         let io = {
             let handle = Arc::clone(&handle);
             std::thread::spawn(move || {
@@ -1027,7 +1106,7 @@ mod publish_loop_tests {
                     handle,
                     socket,
                     Some(cmd_rx),
-                    event_tx,
+                    events,
                     EncryptionPolicy::default(),
                     None,
                     None,
@@ -1060,6 +1139,7 @@ mod publish_loop_tests {
     fn a_wake_ends_the_loops_wait_without_reaching_the_connection() {
         use super::receive_phase;
         use crate::livekit::write_wake::WriteWake;
+        use crate::socket_reader::SocketReader;
         use std::time::{Duration, Instant};
 
         let socket = UdpSocket::bind("0.0.0.0:0").expect("bind");
@@ -1072,9 +1152,10 @@ mod publish_loop_tests {
         let started = Instant::now();
         assert!(receive_phase(
             &handle,
-            &socket,
+            &mut SocketReader::new(&socket),
             &mut recv_buf,
-            Duration::from_secs(10)
+            Duration::from_secs(10),
+            Duration::ZERO,
         ));
 
         assert!(
@@ -1087,6 +1168,47 @@ mod publish_loop_tests {
             0,
             "the wake was not fed to the connection"
         );
+    }
+
+    /// What comes shortly after the first datagram is fed in with it, before the loop looks at
+    /// the events: the first alone would wake everything behind the loop, and so would the next.
+    #[test]
+    fn datagrams_that_come_close_together_are_fed_in_together() {
+        use super::receive_phase;
+        use crate::socket_reader::SocketReader;
+        use std::time::Duration;
+
+        /// Enough of an RTP packet to be taken for one.
+        const RTP: [u8; 16] = [0x80, 111, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+
+        for gather in [Duration::from_millis(5), Duration::from_millis(400)] {
+            let socket = UdpSocket::bind("127.0.0.1:0").expect("bind");
+            let mut reader = SocketReader::new(&socket);
+            // The first is slept through where the kernel allows it; the second never is.
+            let sfu = UdpSocket::bind("127.0.0.1:0").expect("bind");
+            sfu.connect(socket.local_addr().expect("address")).expect("connect");
+            let handle = handle();
+            let mut recv_buf = vec![0u8; 2000];
+            let later = gather / 4;
+            sfu.send(&RTP).expect("send");
+            let sender = std::thread::spawn(move || {
+                for _ in 0..100 {
+                    sfu.send(&RTP).expect("send");
+                }
+                std::thread::sleep(later);
+                sfu.send(&RTP).expect("send");
+            });
+            let wait = Duration::from_secs(10);
+            assert!(receive_phase(&handle, &mut reader, &mut recv_buf, wait, gather));
+            sender.join().expect("sent");
+            let fed = handle.lock().expect("pc lock").recv_log_count;
+            // A busy machine may send late in the shorter time.
+            if gather > Duration::from_millis(100) {
+                assert_eq!(fed, 102);
+            } else {
+                assert!(fed > 1, "only the first was fed in");
+            }
+        }
     }
 
     /// A frame lost after the writer took it leaves the frames behind it undecodable. The
