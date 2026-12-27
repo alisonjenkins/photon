@@ -25,6 +25,7 @@ use photon_platform::fake::FakeCallEncoders;
 use photon_platform::fake::FakeCamera;
 use support::click;
 use support::client;
+use support::has_button;
 use support::room;
 use support::send;
 use support::shows;
@@ -58,12 +59,12 @@ fn record_stop_and_send() {
     let mut shell = opened(Some(FakeAudioDevices::default()));
     click(&mut shell, RECORD);
     assert!(shows(&shell, STOP));
-    assert!(!shows(&shell, RECORD), "it would throw this one away");
+    assert!(!has_button(&shell, RECORD), "it would throw this one away");
     click(&mut shell, STOP);
     assert!(!shows(&shell, STOP));
     click(&mut shell, SEND);
     assert!(!shows(&shell, SEND));
-    assert!(shows(&shell, RECORD));
+    assert!(has_button(&shell, RECORD));
     // No player here, so it is drawn as the file it is.
     assert!(shows(&shell, "Voice message.ogg"));
 }
@@ -74,7 +75,7 @@ fn discard_leaves_nothing() {
     click(&mut shell, RECORD);
     click(&mut shell, DISCARD);
     assert!(!shows(&shell, SEND));
-    assert!(shows(&shell, RECORD));
+    assert!(has_button(&shell, RECORD));
 }
 
 #[test]
@@ -109,12 +110,12 @@ fn a_microphone_that_is_refused_says_why() {
     assert!(shows(&shell, why));
     click(&mut shell, CLOSE);
     assert!(!shows(&shell, why));
-    assert!(shows(&shell, RECORD));
+    assert!(has_button(&shell, RECORD));
 }
 
 #[test]
 fn nothing_is_offered_without_a_microphone_to_ask_for() {
     let shell = opened(None);
     assert!(!shell.core().records_voice());
-    assert!(!shows(&shell, RECORD));
+    assert!(!has_button(&shell, RECORD));
 }

@@ -252,9 +252,14 @@ pub fn settle_hides(shell: &mut Shell<FakeCore>, text: &str) {
     });
 }
 
-/// Whether the window shows exactly `text` somewhere, or a button with an icon called that.
+/// Whether the window shows exactly `text` somewhere.
 pub fn shows(shell: &Shell<FakeCore>, text: &str) -> bool {
-    simulator(shell.view()).find(text).is_ok() || named_button(shell.view(), text).is_some()
+    simulator(shell.view()).find(text).is_ok()
+}
+
+/// Whether the window has a button with an icon called `name`.
+pub fn has_button(shell: &Shell<FakeCore>, name: &str) -> bool {
+    named_button(shell.view(), name).is_some()
 }
 
 pub fn room(id: &str, name: &str) -> RoomSummary {

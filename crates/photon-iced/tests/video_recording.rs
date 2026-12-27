@@ -22,6 +22,7 @@ use photon_platform::fake::FakeCamera;
 use photon_platform::fake::FakeScreenCapture;
 use support::click;
 use support::client;
+use support::has_button;
 use support::room;
 use support::send;
 use support::shows;
@@ -64,11 +65,11 @@ fn a_voice_message_just_begun_becomes_a_video_that_waits_on_the_draft() {
     click(&mut shell, FILM);
     assert!(shows(&shell, ATTACH));
     assert!(!shows(&shell, STOP), "the voice message is gone");
-    assert!(!shows(&shell, RECORD), "it would take the microphone twice");
+    assert!(!has_button(&shell, RECORD), "it would take the microphone twice");
     click(&mut shell, ATTACH);
     assert!(attached(&mut shell));
     assert!(!shows(&shell, ATTACH));
-    assert!(shows(&shell, RECORD));
+    assert!(has_button(&shell, RECORD));
 }
 
 #[test]
@@ -78,7 +79,7 @@ fn a_discarded_video_leaves_nothing() {
     click(&mut shell, FILM);
     click(&mut shell, DISCARD);
     assert!(!attached(&mut shell));
-    assert!(shows(&shell, RECORD));
+    assert!(has_button(&shell, RECORD));
 }
 
 #[test]
