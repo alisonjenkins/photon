@@ -50,6 +50,8 @@ const ACTIONS_BESIDE: f32 = 560.0;
 pub const STACK_BELOW: f32 = 760.0;
 /// Narrower than this, as on a phone held upright, the room list and the chat take turns.
 pub const PHONE_BELOW: f32 = 500.0;
+/// Lower than this, a window has no room for a logo over the sign-in form.
+const LOW_BELOW: f32 = 600.0;
 /// The window's edge left clear around the panels: the shell's padding.
 pub const MARGIN: f32 = 16.0;
 /// Both edges' margins together.
@@ -483,6 +485,12 @@ impl PanelsArea {
     #[must_use]
     pub fn place_folded(&self, in_call: bool, folded: bool) -> Placed {
         self.place(in_call).with_chat_folded(folded, self.drawer)
+    }
+
+    /// Whether the window is too low for more than what it is for.
+    #[must_use]
+    pub fn is_low(&self) -> bool {
+        self.size.height < LOW_BELOW
     }
 
     /// Whether the window is a phone's, where one thing at a time fits.
