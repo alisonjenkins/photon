@@ -4,7 +4,8 @@
 //! freed into them for the next allocation instead of handing it back. A call's threads fill
 //! about thirty of them with codec state and pictures; after the call that memory is free, but
 //! it still counts as Photon's. [`cap_arenas`] keeps the heaps few, and [`release_soon`] hands
-//! the free pages back once a call is over.
+//! the free pages back once a call is over, and when the user leaves the computer: the pictures
+//! they looked at leave the same behind.
 //!
 //! Only glibc has these calls. Everywhere else the functions do nothing.
 #![cfg_attr(
@@ -50,8 +51,8 @@ pub fn in_use_bytes() -> Option<u64> {
     sys::in_use_bytes()
 }
 
-/// Release the free memory a call leaves behind, on a thread of its own once the call's own
-/// threads have wound down, and log what is resident after it.
+/// Release the free memory that a call or the pictures looked at leave behind: on a thread of its
+/// own, once a call's own threads have wound down. Logs what is resident after it.
 pub fn release_soon(moment: &'static str) {
     if !sys::SUPPORTED {
         return;

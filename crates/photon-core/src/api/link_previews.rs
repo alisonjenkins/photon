@@ -28,10 +28,10 @@ impl<P: MessagesPort> LinkPreviewsApi for Core<P> {
         let rows = (timeline.version(), thread.version());
         let timeline = timeline.snapshot();
         // The client asks the room itself too before it tells the homeserver of a link.
-        let encrypted = timeline.room.as_ref().is_some_and(|room| {
-            self.rooms
-                .with_encrypted(|rooms| rooms.encrypted.contains(room.as_str()))
-        });
+        let encrypted = timeline
+            .room
+            .as_ref()
+            .is_some_and(|room| self.rooms.is_encrypted(room.as_str()));
         let even_encrypted = prefs.link_previews_encrypted;
         let showing = Showing {
             room: timeline.room.clone(),

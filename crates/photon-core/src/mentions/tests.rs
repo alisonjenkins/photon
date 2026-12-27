@@ -376,3 +376,53 @@ fn a_group_is_offered_with_its_people_who_are_in_the_room() {
 fn a_bare_at_offers_no_group() {
     assert_eq!(names(&names_offered("@")), ["Amy", "Ray"]);
 }
+
+#[test]
+fn a_name_two_people_share_is_told_apart_and_padding_does_not_hide_that() {
+    let members = [
+        member("@a:x", Some("Sam")),
+        member("@b:x", Some(" Sam ")),
+        member("@c:x", Some("Kim")),
+    ];
+    let offered = candidates(&members, &UserId::new("@c:x"));
+    assert_eq!(names(&offered), ["@a:x", "@b:x"]);
+}
+
+#[test]
+fn the_people_of_the_rooms_read_longest_ago_are_dropped_but_not_of_the_one_typed_in() {
+    let shared = MentionsShared::new();
+    let own = UserId::new("@me:x");
+    let room = |n: usize| RoomId::new(format!("!{n}:x").as_str());
+    let read = |n: usize| {
+        shared.members_read(&room(n), &own, Ok(vec![member("@bob:x", Some("Bob"))]));
+        shared.groups_read(&room(n), Vec::new());
+    };
+    let kept = || {
+        let state = shared.state();
+        let groups: HashSet<RoomId> = state.groups.keys().cloned().collect();
+        let members: HashSet<RoomId> = state.members.keys().cloned().collect();
+        assert_eq!(groups, members);
+        members
+    };
+    shared.caret(&DraftId::Composer(room(0)), "@b".into(), 2, false, Vec::new);
+    (0..ROOMS_KEPT).for_each(read);
+    assert_eq!(kept().len(), ROOMS_KEPT);
+
+    // Read again, so it is not the oldest any more.
+    read(1);
+    read(ROOMS_KEPT);
+
+    let left = kept();
+    assert_eq!(left.len(), ROOMS_KEPT);
+    assert!(left.contains(&room(0)), "the user types there");
+    assert!(left.contains(&room(1)));
+    assert!(!left.contains(&room(2)));
+    assert_eq!(names(&shared.vm().snapshot().results), ["Bob"]);
+}
+
+#[test]
+fn groups_that_arrive_after_their_people_were_dropped_are_not_kept() {
+    let shared = MentionsShared::new();
+    shared.groups_read(&RoomId::new("!a:x"), Vec::new());
+    assert!(shared.state().groups.is_empty());
+}
