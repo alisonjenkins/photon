@@ -142,39 +142,47 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         .spacing(GAP)
         .height(Fill)
         .boxed(),
-        (place, _, rooms) => {
-            // Always five places, some of them empty: the chat keeps its own in the widget
-            // tree, so hiding the rooms or joining a call does not lose where its messages
-            // were scrolled to.
-            let nothing = || Space::new().boxed();
-            let (rooms, rooms_edge) = match (rooms, placed.rooms) {
-                (Some(rooms), Rooms::Column(width)) => (
-                    container(rooms).width(width).height(Fill).boxed(),
-                    handle(Divider::Rooms),
-                ),
-                _ => (nothing(), nothing()),
-            };
-            let wide_stage = || container(stage()).width(Fill).height(Fill).boxed();
-            let chat = container(chat).height(Fill);
-            let (stage, stage_edge, chat) = match (place, placed.chat_handle()) {
-                (Some(Stage::Beside { .. }), Some(width)) => {
-                    (wide_stage(), handle(Divider::Chat), chat.width(width))
-                }
-                (Some(Stage::Beside { chat_width }), None) => (
-                    wide_stage(),
-                    Space::new().width(GAP).boxed(),
-                    chat.width(chat_width),
-                ),
-                _ => (nothing(), nothing(), chat.width(Fill)),
-            };
-            row![rooms, rooms_edge, stage, stage_edge, chat]
-                .height(Fill)
-                .boxed()
-        }
+        (_, _, rooms) => in_a_row(placed, rooms, stage, chat),
     };
     column![areas.banner]
         .push(body)
         .spacing(GAP)
+        .boxed()
+}
+
+/// The room list, the stage and the chat side by side, as far as there are any.
+fn in_a_row<'a>(
+    placed: Placed,
+    rooms: Option<Element<'a, Message>>,
+    stage: impl FnOnce() -> Element<'a, Message>,
+    chat: Element<'a, Message>,
+) -> Element<'a, Message> {
+    // Always five places, some of them empty: the chat keeps its own in the widget
+    // tree, so hiding the rooms or joining a call does not lose where its messages
+    // were scrolled to.
+    let nothing = || Space::new().boxed();
+    let (rooms, rooms_edge) = match (rooms, placed.rooms) {
+        (Some(rooms), Rooms::Column(width)) => (
+            container(rooms).width(width).height(Fill).boxed(),
+            handle(Divider::Rooms),
+        ),
+        _ => (nothing(), nothing()),
+    };
+    let wide_stage = || container(stage()).width(Fill).height(Fill).boxed();
+    let chat = container(chat).height(Fill);
+    let (stage, stage_edge, chat) = match (placed.stage, placed.chat_handle()) {
+        (Some(Stage::Beside { .. }), Some(width)) => {
+            (wide_stage(), handle(Divider::Chat), chat.width(width))
+        }
+        (Some(Stage::Beside { chat_width }), None) => (
+            wide_stage(),
+            Space::new().width(GAP).boxed(),
+            chat.width(chat_width),
+        ),
+        _ => (nothing(), nothing(), chat.width(Fill)),
+    };
+    row![rooms, rooms_edge, stage, stage_edge, chat]
+        .height(Fill)
         .boxed()
 }
 
