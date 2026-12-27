@@ -191,7 +191,7 @@ impl<T: Clone> Shares<T> {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use browser::{WebScreenCapture, WebShareAudio, web_screen_backends};
+pub use browser::{WebScreenCapture, WebShareAudio, has_display_media, web_screen_backends};
 
 /// The `getDisplayMedia` calls. Wasm32 only; checked by building it, not by running it.
 #[cfg(target_arch = "wasm32")]
@@ -246,7 +246,9 @@ mod browser {
         value.dyn_into().ok()
     }
 
-    fn has_display_media() -> bool {
+    /// Whether this browser can share a screen. Those of phones cannot.
+    #[must_use]
+    pub fn has_display_media() -> bool {
         media_devices().is_some_and(|devices| {
             Reflect::has(&devices, &JsValue::from_str("getDisplayMedia")).unwrap_or(false)
         })

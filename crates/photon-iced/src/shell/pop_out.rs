@@ -10,13 +10,14 @@ use photon_api::PhotonCore;
 use super::Message;
 use super::Shell;
 use crate::call_window;
+use crate::long_press::long_press;
 
 impl<C: PhotonCore> Shell<C> {
     /// What window `id` shows: the screen it was popped out for, the call in small, or else
     /// the main window.
     #[must_use]
     pub fn view_of(&self, id: window::Id) -> Element<'_, Message> {
-        self.named_window(id, self.shown_in(id))
+        long_press(self.named_window(id, self.shown_in(id)))
     }
 
     fn shown_in(&self, id: window::Id) -> Element<'_, Message> {

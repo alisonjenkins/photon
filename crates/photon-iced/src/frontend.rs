@@ -471,6 +471,7 @@ impl IcedFrontend {
             .place_folded(self.call.held(), self.watch.chat_folded());
         let side = self.side_page();
         let tools_fit = self.panels.tools_fit(&placed, side.is_some());
+        let actions_fit = self.panels.actions_fit(&placed, side.is_some());
         let base = layout::arrange(Areas {
             banner: column![
                 self.banner.view(),
@@ -482,7 +483,7 @@ impl IcedFrontend {
             rail: (!self.rail.is_hidden()).then(|| self.rail.view(&self.pictures)),
             rooms: self.room_list.view(&self.pictures),
             // The command, emoji or mention list sits between the timeline and the composer it fills.
-            timeline: column![self.open_room()]
+            timeline: column![self.open_room(actions_fit)]
                 .extend(
                     self.commands
                         .view(self.composer.draft())
@@ -829,11 +830,11 @@ impl IcedFrontend {
     }
 
     /// The open room: its invite card while it is an unanswered invite, else its timeline.
-    fn open_room(&self) -> Element<'_, Message> {
+    fn open_room(&self, actions_fit: bool) -> Element<'_, Message> {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
             .unwrap_or_else(|| {
                 let timeline = self.posts().unwrap_or_else(|| {
-                    let timeline = self.timeline.view(&self.pictures, self.say);
+                    let timeline = self.timeline.view_in(&self.pictures, self.say, actions_fit);
                     match self.forum.back(self.timeline.room()) {
                         Some(back) if !self.timeline.shows_thread() => {
                             column![back, timeline].spacing(4).boxed()
