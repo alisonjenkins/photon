@@ -300,6 +300,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let mut waiting = Waiting::default();
     // `known` with each device's join, so a device that left and came back is told apart.
     let mut joined = Vec::<Joined>::new();
+    let mut watch = ParticipantsWatch::new(&participants);
     let mut speakers = Speakers::default();
     let mut speaking = Speaking::default();
     let mut weak_links = WeakLinks::default();
@@ -370,7 +371,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             let heard = {
                 let next = hear(
                     &mut requests,
-                    &participants,
+                    &mut watch,
                     &joined,
                     &mut incoming,
                     &mut sent,
@@ -994,17 +995,46 @@ enum Heard {
     Tick,
 }
 
+/// Waits for the participants to change across many turns of the call's loop. Reading who is in
+/// a large call can take longer than one turn, and started anew each time it would never end.
+struct ParticipantsWatch<'a, P> {
+    participants: &'a P,
+    change: Option<BoxFuture<'a, Vec<Joined>>>,
+}
+
+impl<'a, P: ParticipantsPort> ParticipantsWatch<'a, P> {
+    const fn new(participants: &'a P) -> Self {
+        Self {
+            participants,
+            change: None,
+        }
+    }
+
+    /// The participants once they differ from `known`, which has to be what this last gave.
+    /// Dropping the future loses nothing: the next one goes on with the same reading.
+    async fn changed(&mut self, known: &[Joined]) -> Vec<Joined> {
+        let participants = self.participants;
+        let change = self.change.get_or_insert_with(|| {
+            let known = known.to_vec();
+            Box::pin(async move { participants.changed(&known).await })
+        });
+        let now = change.await;
+        self.change = None;
+        now
+    }
+}
+
 /// Waits for whatever the connected call hears first.
 async fn hear<P: ParticipantsPort>(
     requests: &mut UnboundedReceiver<CallControlRequest>,
-    participants: &P,
+    participants: &mut ParticipantsWatch<'_, P>,
     known: &[Joined],
     incoming: &mut Option<UnboundedReceiver<ReceivedToDevice>>,
     sent: &mut UnboundedReceiver<KeySent>,
     keys: &KeyState,
 ) -> Heard {
     let next = Box::pin(requests.next());
-    let changed = participants.changed(known);
+    let changed = Box::pin(participants.changed(known));
     let key = Box::pin(select(Box::pin(next_key(incoming)), Box::pin(next_sent(sent))));
     let wait = keys
         .timer_wait()
