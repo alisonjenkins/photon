@@ -1841,6 +1841,7 @@ async fn signal_processing_loop(
                         active: s.active,
                     })
                     .collect();
+                video_router.follow_speakers(&changes);
                 send_room_event(
                     &event_tx,
                     RoomEvent::ActiveSpeakersChanged {
@@ -1962,12 +1963,17 @@ fn process_transport_events(
                 data: opus_data,
                 contiguous: _,
             }) => {
+                let heard = Heard::of(&mid, video_router);
+                if !audio.makes_room(&mid, heard, std::time::Instant::now()) {
+                    // Not counted either: nothing was lost.
+                    continue;
+                }
                 let decoded = audio.play(
                     &mid,
                     || video_router.stream_of(&mid),
                     &opus_data,
                     player.sink(),
-                    Heard::of(&mid, video_router),
+                    heard,
                     || video_router.speaker(&mid),
                 );
                 video_router.count_inbound(&mid, false, decoded);

@@ -24,6 +24,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
+use crate::livekit::SpeakerChange;
 use crate::locked_tracks::LockedTracks;
 use photon_platform::FrameSlot;
 use photon_platform::loudness::EvenLoudness;
@@ -66,6 +67,8 @@ struct Inner {
     even_loudness: EvenLoudness,
     /// From where between the speakers each voice comes.
     voice_places: VoicePlaces,
+    /// The sids of the participants who speak, as the SFU hears them.
+    speaking: HashSet<String>,
     /// Nobody is heard, whatever the volumes say.
     deafened: bool,
     /// Track sid -> whether the SFU was last told to send it. The room joins
@@ -188,9 +191,34 @@ impl RemoteVideoRouter {
     pub fn forget_participant(&self, info: &ParticipantInfo) {
         let mut inner = self.lock();
         inner.identities.remove(&info.sid);
+        inner.speaking.remove(&info.sid);
         inner
             .tracks
             .retain(|_, known| known.participant != info.sid);
+    }
+
+    /// Take in who began to speak and who stopped.
+    pub fn follow_speakers(&self, changes: &[SpeakerChange]) {
+        let mut inner = self.lock();
+        for change in changes {
+            if change.active {
+                inner.speaking.insert(change.sid.clone());
+            } else {
+                inner.speaking.remove(&change.sid);
+            }
+        }
+    }
+
+    /// Whether the person whose microphone `mid` carries speaks; `None` when it carries
+    /// something else, or it is not known what.
+    #[must_use]
+    pub fn speaks(&self, mid: &str) -> Option<bool> {
+        let inner = self.lock();
+        let (participant, track) = inner.mids.get(mid)?;
+        let microphone = inner.tracks.get(track)?.source == TrackSource::Microphone;
+        let speaks = inner.speaking.contains(participant);
+        drop(inner);
+        microphone.then_some(speaks)
     }
 
     /// The identities of the participants publishing an unmuted screen share, sorted.
@@ -557,6 +585,7 @@ fn set_gain(gains: &mut HashMap<String, f32>, user_id: &str, gain: f32) {
 
 #[cfg(test)]
 mod tests {
+    use crate::livekit::SpeakerChange;
     use crate::locked_tracks::LockedTracks;
     use std::sync::Arc;
     use std::time::Instant;
@@ -596,6 +625,33 @@ mod tests {
 
     fn screen() -> i32 {
         i32::from(livekit_protocol::TrackSource::ScreenShare)
+    }
+
+    #[test]
+    fn only_a_microphone_speaks_and_only_while_its_person_does() {
+        let router = RemoteVideoRouter::default();
+        let microphone = i32::from(livekit_protocol::TrackSource::Microphone);
+        let person = participant("PA_a", "@a:x:A", &[("TR_m", microphone), ("TR_s", screen())]);
+        router.note_participant(&person);
+        router.note_mid("0", Some("PA_a|TR_m"));
+        router.note_mid("1", Some("PA_a|TR_s"));
+        let say = |active| {
+            router.follow_speakers(&[SpeakerChange {
+                sid: "PA_a".to_owned(),
+                active,
+            }]);
+        };
+        assert_eq!(router.speaks("0"), Some(false));
+        say(true);
+        assert_eq!(router.speaks("0"), Some(true));
+        assert_eq!(router.speaks("1"), None);
+        assert_eq!(router.speaks("2"), None);
+        say(false);
+        assert_eq!(router.speaks("0"), Some(false));
+        say(true);
+        router.forget_participant(&person);
+        router.note_participant(&person);
+        assert_eq!(router.speaks("0"), Some(false), "somebody back is not still speaking");
     }
 
     #[test]

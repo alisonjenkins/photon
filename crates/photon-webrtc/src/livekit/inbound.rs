@@ -26,6 +26,7 @@ use photon_types::{AudioFrame, PlaintextMedia};
 use crate::keyframe_needs::{DecodeWatch, KeyframeNeeds};
 use crate::livekit::room::ShareSubscriptions;
 use crate::livekit::video_router::{RemoteVideoRouter, Stream};
+use crate::livekit::voice_seats::{Seated, VoiceSeats};
 use crate::video_pipeline::is_keyframe;
 
 /// Packets of one video track waiting for its decoder: a few seconds of video. Beyond that
@@ -57,6 +58,8 @@ pub struct Heard {
     gain: f32,
     /// Where between the speakers: -1 is the far left, 1 the far right.
     place: f32,
+    /// Whether it is somebody's microphone, and the SFU says they speak.
+    speaks: Option<bool>,
 }
 
 impl Heard {
@@ -66,6 +69,7 @@ impl Heard {
             even: router.evens_loudness(mid),
             gain: router.audio_gain(mid),
             place: router.voice_place(mid),
+            speaks: router.speaks(mid),
         }
     }
 }
@@ -75,6 +79,7 @@ pub struct InboundAudio {
     decoders: Arc<dyn RemoteDecoders>,
     subscriptions: ShareSubscriptions,
     tracks: HashMap<String, AudioTrack>,
+    seats: VoiceSeats,
 }
 
 struct AudioTrack {
@@ -107,6 +112,7 @@ impl InboundAudio {
             decoders,
             subscriptions,
             tracks: HashMap::new(),
+            seats: VoiceSeats::default(),
         }
     }
 
@@ -116,6 +122,24 @@ impl InboundAudio {
     /// altogether. A first announcement finds nothing to drop.
     pub fn forget(&mut self, mid: &str) {
         self.tracks.remove(mid);
+        self.seats.forget(mid);
+    }
+
+    /// Whether what `mid` sent now is to be played: not a microphone past those that can be
+    /// heard at once ([`VoiceSeats`]). The sound of a shared screen always is.
+    pub fn makes_room(&mut self, mid: &str, heard: Heard, now: Instant) -> bool {
+        let Some(speaks) = heard.speaks else {
+            return true;
+        };
+        match self.seats.sent(mid, speaks && heard.gain > 0.0, now) {
+            Seated::Yes => true,
+            Seated::InPlaceOf(other) => {
+                tracing::debug!(mid, other, "a voice is heard in place of a quiet one");
+                self.tracks.remove(&other);
+                true
+            }
+            Seated::No => false,
+        }
     }
 
     /// Decode one Opus packet and play it as `heard` says. Returns whether it decoded.
@@ -178,6 +202,8 @@ impl InboundAudio {
             }
         };
         track.decoded = track.decoded.saturating_add(1);
+        self.seats
+            .decoded(mid, &frame.data, heard.gain > 0.0, Instant::now());
         // Per frame, at TRACE so it costs nothing in production: the throttled line below
         // cannot show what fraction of a sender's frames arrived.
         tracing::trace!(
@@ -586,6 +612,7 @@ mod tests {
     use photon_platform::call_media::CameraView;
 
     use super::*;
+    use crate::livekit::voice_seats::SEATS;
 
     const SOON: Duration = Duration::from_secs(10);
 
@@ -709,6 +736,7 @@ mod tests {
         even: false,
         gain: 1.0,
         place: 0.0,
+        speaks: None,
     };
 
     #[test]
@@ -865,6 +893,37 @@ mod tests {
             2,
             "AV1 has none, H.264 does"
         );
+    }
+
+    /// Whoever speaks takes the seat of somebody quiet, whose decoder goes; a shared screen is
+    /// always heard.
+    #[test]
+    fn a_speaker_past_the_seats_is_heard_in_place_of_somebody_quiet() {
+        let microphone = |speaks| Heard {
+            speaks: Some(speaks),
+            ..AS_SENT
+        };
+        let start = Instant::now();
+        let mut audio = InboundAudio::new(
+            Arc::new(GivesUp::default()),
+            ShareSubscriptions::for_test(Arc::default()).0,
+        );
+        for n in 0..SEATS {
+            assert!(audio.makes_room(&n.to_string(), microphone(false), start));
+        }
+        assert!(!audio.makes_room("late", microphone(true), start));
+        assert!(audio.makes_room("share", AS_SENT, start));
+        let later = start.checked_add(Duration::from_secs(1)).unwrap();
+        let muted_here = Heard {
+            gain: 0.0,
+            ..microphone(true)
+        };
+        for n in 0..SEATS {
+            assert!(audio.makes_room(&n.to_string(), microphone(false), later));
+        }
+        assert!(!audio.makes_room("late", muted_here, later));
+        assert!(audio.makes_room("late", microphone(true), later));
+        assert!(audio.makes_room("late", microphone(false), later));
     }
 
     #[test]
