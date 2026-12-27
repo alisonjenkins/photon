@@ -12,6 +12,8 @@ use std::collections::HashMap;
 use matrix_sdk::Room;
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 
+use crate::known_members::KnownMember;
+use crate::known_members::KnownMembers;
 use crate::media::Media;
 use crate::timeline::{ItemBody, ItemContent, TimelineItem};
 use crate::{ListDiff, Mention, MentionTarget, apply_diffs};
@@ -73,21 +75,26 @@ fn text_of(item: &mut TimelineItem) -> Option<(&mut String, &mut Vec<Mention>)> 
     }
 }
 
-/// The name `user_id` set in `room`, from what the store knows. `None` when they are not known
-/// or set none, or when someone else in the room has the same name: the id tells them apart.
-async fn name_in(room: &Room, user_id: &UserId) -> Option<String> {
-    let member = match room.get_member_no_sync(user_id).await {
-        Ok(member) => member?,
-        Err(error) => {
-            tracing::debug!(%error, "a mentioned member could not be read");
-            return None;
-        }
-    };
-    if member.name_ambiguous() {
+/// The name `member` set in the room. `None` when they are not known or set none, or when
+/// someone else in the room has the same name: the id tells them apart.
+fn own_name(member: Option<&KnownMember>) -> Option<String> {
+    let member = member?;
+    if member.ambiguous {
         return None;
     }
-    let name = member.display_name()?.trim();
+    let name = member.display_name.as_deref()?.trim();
     (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// The [`own_name`] of `user_id`, from what the store knows.
+async fn name_in(members: &mut KnownMembers, user_id: &UserId) -> Option<String> {
+    match members.get(user_id).await {
+        Ok(member) => own_name(member),
+        Err(error) => {
+            tracing::debug!(%error, "a mentioned member could not be read");
+            None
+        }
+    }
 }
 
 /// The most people a room can have for its members to be fetched only to name who reacted or
@@ -96,7 +103,7 @@ async fn name_in(room: &Room, user_id: &UserId) -> Option<String> {
 const SMALL_ROOM: u64 = 500;
 
 /// Puts names to who reacted to `item`, or voted in it. Whether the members should be fetched to name the rest.
-async fn name_reactors(room: &Room, item: &mut TimelineItem) -> bool {
+async fn name_reactors(members: &mut KnownMembers, item: &mut TimelineItem) -> bool {
     let ItemBody::Event(event) = &mut item.body else {
         return false;
     };
@@ -110,15 +117,15 @@ async fn name_reactors(room: &Room, item: &mut TimelineItem) -> bool {
     let mut unnamed = false;
     for reactor in reactors.chain(voters) {
         if let Ok(user_id) = UserId::parse(reactor.user_id.as_str()) {
-            reactor.display_name = name_in(room, &user_id).await;
+            reactor.display_name = name_in(members, &user_id).await;
             unnamed |= reactor.display_name.is_none();
         }
     }
-    unnamed && room.joined_members_count() <= SMALL_ROOM
+    unnamed && members.room().joined_members_count() <= SMALL_ROOM
 }
 
 /// Fills in the names and pictures of who has read up to `item`. Whether someone is unknown.
-async fn name_readers(room: &Room, item: &mut TimelineItem) -> bool {
+async fn name_readers(members: &mut KnownMembers, item: &mut TimelineItem) -> bool {
     let ItemBody::Event(event) = &mut item.body else {
         return false;
     };
@@ -127,28 +134,28 @@ async fn name_readers(room: &Room, item: &mut TimelineItem) -> bool {
         let Ok(user_id) = UserId::parse(reader.user_id.as_str()) else {
             continue;
         };
-        match room.get_member_no_sync(&user_id).await {
+        match members.get(&user_id).await {
             Ok(Some(member)) => {
-                reader.display_name = member.display_name().map(ToOwned::to_owned);
-                reader.avatar = member.avatar_url().map(|uri| Media::plain(uri.as_str()));
+                reader.display_name.clone_from(&member.display_name);
+                reader.avatar = member.avatar.as_deref().map(Media::plain);
             }
             Ok(None) => unknown = true,
             Err(error) => tracing::debug!(%error, "a reader could not be read from the store"),
         }
     }
-    unknown && room.joined_members_count() <= SMALL_ROOM
+    unknown && members.room().joined_members_count() <= SMALL_ROOM
 }
 
 /// Shows names for the bare ids `item` mentions, for who reacted to it and for its readers.
 /// Whether some are still missing.
-async fn name_item(room: &Room, item: &mut TimelineItem) -> bool {
-    let reactors = name_reactors(room, item).await;
-    let readers = name_readers(room, item).await;
-    name_mentions(room, item).await || reactors || readers
+async fn name_item(members: &mut KnownMembers, item: &mut TimelineItem) -> bool {
+    let reactors = name_reactors(members, item).await;
+    let readers = name_readers(members, item).await;
+    name_mentions(members, item).await || reactors || readers
 }
 
 /// Shows names for the bare ids `item` mentions. Whether it still shows a bare id.
-async fn name_mentions(room: &Room, item: &mut TimelineItem) -> bool {
+async fn name_mentions(members: &mut KnownMembers, item: &mut TimelineItem) -> bool {
     let Some((body, mentions)) = text_of(item) else {
         return false;
     };
@@ -160,7 +167,7 @@ async fn name_mentions(room: &Room, item: &mut TimelineItem) -> bool {
     let mut unnamed = false;
     for id in ids {
         let name = match UserId::parse(id.as_str()) {
-            Ok(user_id) => name_in(room, &user_id).await,
+            Ok(user_id) => name_in(members, &user_id).await,
             Err(_) => None,
         };
         match name {
@@ -181,10 +188,11 @@ pub async fn shown_links(
     new_body: &str,
     links: Vec<(OwnedUserId, String)>,
 ) -> Vec<(OwnedUserId, String)> {
+    let mut members = KnownMembers::new(room.clone());
     let mut shown = Vec::with_capacity(links.len());
     for (user_id, text) in links {
         let named = if text == user_id.as_str() && !new_body.contains(&text) {
-            name_in(room, &user_id).await
+            name_in(&mut members, &user_id).await
         } else {
             None
         };
@@ -197,7 +205,7 @@ pub async fn shown_links(
 /// bare id until the room's members are fetched.
 #[derive(Debug)]
 pub struct MentionNamer {
-    room: Room,
+    members: KnownMembers,
     /// One entry for each item of the timeline: the item, if it still shows a bare id. `None`
     /// once every member is known, when nothing is left to wait for.
     waiting: Option<Vec<Option<TimelineItem>>>,
@@ -208,7 +216,7 @@ impl MentionNamer {
     pub fn new(room: Room) -> Self {
         let waiting = (!room.are_members_synced()).then(Vec::new);
         Self {
-            room,
+            members: KnownMembers::new(room),
             waiting,
             fetch_asked: false,
         }
@@ -220,7 +228,7 @@ impl MentionNamer {
         for diff in diffs {
             let mut unnamed = Vec::new();
             for item in diff.values_mut() {
-                let bare = name_item(&self.room, item).await;
+                let bare = name_item(&mut self.members, item).await;
                 unnamed.push(bare);
             }
             let Some(waiting) = &mut self.waiting else {
@@ -250,7 +258,7 @@ impl MentionNamer {
                 continue;
             };
             let mut value = before.clone();
-            name_item(&self.room, &mut value).await;
+            name_item(&mut self.members, &mut value).await;
             if value != before {
                 named.push(ListDiff::Set { index, value });
             }

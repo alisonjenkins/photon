@@ -17,6 +17,7 @@ use matrix_sdk::attachment::Thumbnail;
 use matrix_sdk::room::Receipts;
 use matrix_sdk::room::edit::EditedContent;
 use matrix_sdk::ruma::api::client::receipt::create_receipt::v3::ReceiptType;
+use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::events::room::ImageInfo;
 use matrix_sdk::ruma::events::sticker::StickerEventContent;
 use matrix_sdk::ruma::events::room::MediaSource;
@@ -41,6 +42,7 @@ use matrix_sdk_ui::timeline::{
 use tokio::sync::mpsc;
 
 use crate::delete::Edits;
+use crate::key_backfill::MissedKeys;
 use crate::media::Media;
 use crate::room_marks::{forget_unread_from, unread_from};
 use crate::rooms::{TaskGuard, spawn_guarded};
@@ -1274,18 +1276,20 @@ impl TimelineHandle {
     /// # Errors
     /// Returns [`TimelineError::Open`] when the SDK cannot build the timeline.
     pub async fn open(room: &Room, session_id: &CorrelationId) -> Result<Self, TimelineError> {
-        Self::open_with(room, session_id, Replies::InTheirThreads).await
+        Self::open_with(room, session_id, Replies::InTheirThreads, &MissedKeys::default()).await
     }
 
-    /// [`Self::open`], with the replies in threads where `replies` says.
+    /// [`Self::open`], with the replies in threads where `replies` says, and without asking the
+    /// key backup for what `missed_keys` says it lacks.
     ///
     /// # Errors
     /// As [`Self::open`].
     #[tracing::instrument(name = "timeline.open", skip_all, fields(room_id = %room.room_id(), session_id = %session_id))]
-    pub async fn open_with(
+    async fn open_with(
         room: &Room,
         session_id: &CorrelationId,
         replies: Replies,
+        missed_keys: &MissedKeys,
     ) -> Result<Self, TimelineError> {
         let room_id = room.room_id().to_string();
         let timeline = room
@@ -1300,7 +1304,7 @@ impl TimelineHandle {
                 room_id: room_id.clone(),
                 source,
             })?;
-        let mut handle = Self::subscribe(timeline, room_id, session_id).await;
+        let mut handle = Self::subscribe(timeline, room_id, session_id, missed_keys).await;
         handle.unread_from = unread_from(room).await;
         Ok(handle)
     }
@@ -1313,11 +1317,20 @@ impl TimelineHandle {
     /// # Errors
     /// [`TimelineError::InvalidEventId`], or [`TimelineError::Open`] when the SDK cannot build
     /// the timeline.
-    #[tracing::instrument(name = "timeline.open_thread", skip_all, fields(room_id = %room.room_id(), root = root_event_id, session_id = %session_id))]
     pub async fn open_thread(
         room: &Room,
         root_event_id: &str,
         session_id: &CorrelationId,
+    ) -> Result<Self, TimelineError> {
+        Self::open_thread_with(room, root_event_id, session_id, &MissedKeys::default()).await
+    }
+
+    #[tracing::instrument(name = "timeline.open_thread", skip_all, fields(room_id = %room.room_id(), root = root_event_id, session_id = %session_id))]
+    async fn open_thread_with(
+        room: &Room,
+        root_event_id: &str,
+        session_id: &CorrelationId,
+        missed_keys: &MissedKeys,
     ) -> Result<Self, TimelineError> {
         let thread_root =
             EventId::parse(root_event_id).map_err(|source| TimelineError::InvalidEventId {
@@ -1336,7 +1349,7 @@ impl TimelineHandle {
                 room_id: room_id.clone(),
                 source,
             })?;
-        let handle = Self::subscribe(timeline, room_id, session_id).await;
+        let handle = Self::subscribe(timeline, room_id, session_id, missed_keys).await;
         if let Err(error) = handle.paginate_back(THREAD_FIRST_PAGE).await {
             tracing::warn!(error = %error, "loading the thread's first page failed");
         }
@@ -1364,7 +1377,7 @@ impl TimelineHandle {
             .ok_or_else(|| TimelineError::UnknownRoom {
                 room_id: room_id.to_owned(),
             })?;
-        Self::open_thread(&room, root_event_id, session_id).await
+        Self::open_thread_with(&room, root_event_id, session_id, &signed_in.missed_keys).await
     }
 
     /// Open the timeline of the room `room_id` around `event_id`: that event with about
@@ -1423,7 +1436,7 @@ impl TimelineHandle {
                 room_id: room_id.to_owned(),
                 source,
             })?;
-        let handle = Self::subscribe(timeline, room_id.to_owned(), session_id).await;
+        let handle = Self::subscribe(timeline, room_id.to_owned(), session_id, &signed_in.missed_keys).await;
         Ok((handle, thread_root.map(|root| root.to_string())))
     }
 
@@ -1439,7 +1452,12 @@ impl TimelineHandle {
         crate::IdentityWatch::watch(self.timeline.room())
     }
 
-    async fn subscribe(timeline: Timeline, room_id: String, session_id: &CorrelationId) -> Self {
+    async fn subscribe(
+        timeline: Timeline,
+        room_id: String,
+        session_id: &CorrelationId,
+        missed_keys: &MissedKeys,
+    ) -> Self {
         #[cfg_attr(
             target_arch = "wasm32",
             allow(
@@ -1456,7 +1474,7 @@ impl TimelineHandle {
         let origins = quotes::Origins::new(Arc::clone(&timeline));
         let task = spawn_guarded(forward_timeline(items, stream, origins.clone(), tx, key_tx, quote_tx));
         let quotes = spawn_guarded(quotes::fetch(quote_rx, origins));
-        let key_backfill = spawn_guarded(key_backfill::fetch_sessions(key_rx, move |id| {
+        let key_backfill = spawn_guarded(key_backfill::fetch_sessions(key_rx, missed_keys.clone(), move |id| {
             let room = room.clone();
             async move { fetch_room_key(&room, &id).await }
         }));
@@ -1493,7 +1511,7 @@ impl TimelineHandle {
             .ok_or_else(|| TimelineError::UnknownRoom {
                 room_id: room_id.to_owned(),
             })?;
-        Self::open_with(&room, session_id, replies).await
+        Self::open_with(&room, session_id, replies, &signed_in.missed_keys).await
     }
 
     /// [`Self::open_by_id`], but a room the account has not synced yet is waited for, up to
@@ -1538,7 +1556,7 @@ impl TimelineHandle {
             .ok_or_else(|| TimelineError::UnknownRoom {
                 room_id: room_id.to_owned(),
             })?;
-        Self::open_with(&room, session_id, replies).await
+        Self::open_with(&room, session_id, replies, &signed_in.missed_keys).await
     }
 
     /// Load up to `events` older events. Returns `true` when the start of the room is reached.
@@ -2219,6 +2237,9 @@ pub async fn fetch_room_key(room: &Room, session_id: &str) -> key_backfill::Fetc
     {
         Ok(true) => key_backfill::Fetched::Imported,
         Ok(false) => key_backfill::Fetched::NoBackupKey,
+        Err(error) if matches!(error.client_api_error_kind(), Some(ErrorKind::NotFound)) => {
+            key_backfill::Fetched::NotInBackup
+        }
         Err(_) => key_backfill::Fetched::Failed,
     }
 }

@@ -18,7 +18,7 @@ use rand::Rng as _;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use crate::to_device::{ToDeviceMessage, ToDevicePort};
+use crate::to_device::{ToDeviceBatch, ToDeviceError};
 
 /// The to-device event type. Never `m.rtc.encryption_key` (research R15).
 pub const EVENT_TYPE: &str = "io.element.call.encryption_keys";
@@ -248,6 +248,11 @@ fn verify_claimed_sender(content: &Value, sender: &Recipient) -> Result<(), KeyE
     }
 }
 
+/// The homeserver a user id names.
+fn server_of(user_id: &str) -> &str {
+    user_id.split_once(':').map_or("", |(_, server)| server)
+}
+
 /// Whether a pending switch is due. Pure so the boundary is testable.
 #[must_use]
 pub const fn switch_due(switch_at_ms: u64, now_ms: u64) -> bool {
@@ -268,6 +273,26 @@ struct Unsent {
     at_ms: u64,
 }
 
+/// A key send whose outcome is not known yet.
+#[derive(Debug, Clone, Copy)]
+struct Out {
+    send: u64,
+    failures: u32,
+}
+
+/// One key for some devices, ready to be sent. The ring wants to hear how it went, through
+/// [`CallKeyRing::sent`], so that whoever missed it is tried again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeySend {
+    /// Tells this send apart from every other of the same ring.
+    pub id: u64,
+    pub index: u8,
+    pub batch: ToDeviceBatch,
+    /// Names the call and the key. Send the batch inside it, so that whatever is logged on the
+    /// way says which call it was for.
+    pub span: tracing::Span,
+}
+
 /// Our keys by index, the keys of everyone else, and the rotation state.
 pub struct CallKeyRing<S: KeySource = OsKeySource> {
     room_id: String,
@@ -280,6 +305,9 @@ pub struct CallKeyRing<S: KeySource = OsKeySource> {
     remote_keys: BTreeMap<Recipient, BTreeMap<u8, CallKey>>,
     /// Key sends that failed, by recipient and key index, waiting for their next try.
     unsent: BTreeMap<(Recipient, u8), Unsent>,
+    /// The last send of a key to a recipient that is still out, and how often it failed before.
+    out: BTreeMap<(Recipient, u8), Out>,
+    next_send: u64,
     call_id: Option<CorrelationId>,
 }
 
@@ -314,6 +342,8 @@ impl<S: KeySource> CallKeyRing<S> {
             pending: None,
             remote_keys: BTreeMap::new(),
             unsent: BTreeMap::new(),
+            out: BTreeMap::new(),
+            next_send: 0,
             call_id: None,
         }
     }
@@ -377,13 +407,14 @@ impl<S: KeySource> CallKeyRing<S> {
     /// retry.
     pub fn forget(&mut self, sender: &Recipient) {
         self.remote_keys.remove(sender);
-        self.unsent.retain(|(recipient, _), _| recipient != sender);
+        self.stop_sending_to(sender);
     }
 
     /// Gives up the sends still waiting to be tried again for `recipient`, who is not in the
-    /// call any more. What they sent us stays.
+    /// call any more, those that are out now too. What they sent us stays.
     pub fn stop_sending_to(&mut self, recipient: &Recipient) {
         self.unsent.retain(|(unsent, _), _| unsent != recipient);
+        self.out.retain(|(out, _), _| out != recipient);
     }
 
     /// Every key `sender` gave us, by index.
@@ -408,42 +439,24 @@ impl<S: KeySource> CallKeyRing<S> {
         self.unsent.values().map(|unsent| unsent.at_ms).min()
     }
 
-    /// Whether key `index` is the one in use or the one about to be. No other key is worth
-    /// sending to anyone.
-    fn in_use_or_pending(&self, index: u8) -> bool {
-        index == self.current_index || self.pending_index() == Some(index)
-    }
-
-    /// Tries again every failed key send whose back-off has passed, and reports how many
-    /// messages went out. A send that fails again waits twice as long, up to
-    /// [`RETRY_MAX_DELAY_MS`]. Sends of a key that is no longer in use or pending are dropped:
-    /// a rotation has replaced it. Sends to someone who left were dropped by [`Self::forget`].
-    /// The caller runs this from the timer it already has; [`Self::retry_at_ms`] says when.
-    pub async fn retry_unsent<P: ToDevicePort>(&mut self, port: &P, now_ms: u64) -> usize {
-        if self.unsent.is_empty() {
-            return 0;
-        }
-        let stale: Vec<(Recipient, u8)> = self
-            .unsent
-            .keys()
-            .filter(|(_, index)| !self.in_use_or_pending(*index))
-            .cloned()
-            .collect();
-        for key in &stale {
-            self.unsent.remove(key);
-        }
+    /// Every failed key send whose back-off has passed, to be tried again. One that fails again
+    /// waits twice as long, up to [`RETRY_MAX_DELAY_MS`]. Sends of a key that is no longer in use
+    /// or pending are dropped: a rotation has replaced it. Sends to someone who left were dropped
+    /// by [`Self::stop_sending_to`]. The caller runs this from the timer it already has;
+    /// [`Self::retry_at_ms`] says when.
+    pub fn retries(&mut self, now_ms: u64) -> Vec<KeySend> {
+        let (current, pending) = (self.current_index, self.pending_index());
+        self.unsent
+            .retain(|(_, index), _| *index == current || pending == Some(*index));
         let mut due = BTreeMap::<u8, Vec<Recipient>>::new();
         for ((recipient, index), unsent) in &self.unsent {
             if switch_due(unsent.at_ms, now_ms) {
                 due.entry(*index).or_default().push(recipient.clone());
             }
         }
-        let mut sent = 0_usize;
-        for (index, recipients) in due {
-            let report = self.send_index(port, index, &recipients, now_ms).await;
-            sent = sent.saturating_add(report.sent);
-        }
-        sent
+        due.into_iter()
+            .flat_map(|(index, recipients)| self.prepare(index, &recipients))
+            .collect()
     }
 
     /// Generates the next key after a leave and schedules the switch to it. The key is not used
@@ -480,131 +493,125 @@ impl<S: KeySource> CallKeyRing<S> {
         Some(key_content(&self.room_id, &self.own, index, key))
     }
 
-    /// A participant joined: send them the current key, and nobody else. A send that fails is
-    /// kept for [`Self::retry_unsent`].
-    pub async fn send_current_to_joiner<P: ToDevicePort>(
-        &mut self,
-        port: &P,
-        joiner: &Recipient,
-        now_ms: u64,
-    ) -> DeliveryReport {
-        self.send_index(
-            port,
-            self.current_index,
-            std::slice::from_ref(joiner),
-            now_ms,
-        )
-        .await
+    /// The current key for `joiners`, who just joined, and for nobody else.
+    pub fn current_for(&mut self, joiners: &[Recipient]) -> Vec<KeySend> {
+        self.prepare(self.current_index, joiners)
     }
 
-    /// A participant joined while a rotated key waits for its switch: send them that key too,
-    /// and nobody else. Without it they hold only the key the switch is about to retire, and
-    /// cannot decrypt our media from the switch until the next rotation. `None` with no switch
-    /// pending, when the current key is all there is to send. A send that fails is kept for
-    /// [`Self::retry_unsent`].
-    pub async fn send_pending_to_joiner<P: ToDevicePort>(
-        &mut self,
-        port: &P,
-        joiner: &Recipient,
-        now_ms: u64,
-    ) -> Option<DeliveryReport> {
-        let index = self.pending_index()?;
-        Some(
-            self.send_index(port, index, std::slice::from_ref(joiner), now_ms)
-                .await,
-        )
+    /// The rotated key that waits for its switch, for `joiners`, who joined in the meantime.
+    /// Without it they hold only the key the switch is about to retire, and cannot decrypt our
+    /// media from the switch until the next rotation. Empty with no switch pending, when the
+    /// current key is all there is to send.
+    pub fn pending_for(&mut self, joiners: &[Recipient]) -> Vec<KeySend> {
+        self.pending_index()
+            .map(|index| self.prepare(index, joiners))
+            .unwrap_or_default()
     }
 
-    /// A participant left: make a new key, send it to everyone who remains, and schedule the
-    /// switch. The leaver is not in `remaining`. A send that fails is kept for
-    /// [`Self::retry_unsent`].
-    pub async fn rotate_and_send<P: ToDevicePort>(
-        &mut self,
-        port: &P,
-        remaining: &[Recipient],
-        now_ms: u64,
-    ) -> DeliveryReport {
+    /// A participant left: makes a new key for everyone who remains, and schedules the switch.
+    /// The leaver is not in `remaining`.
+    pub fn rotate_for(&mut self, remaining: &[Recipient], now_ms: u64) -> Vec<KeySend> {
         let index = self.rotate(now_ms);
-        self.send_index(port, index, remaining, now_ms).await
+        self.prepare(index, remaining)
     }
 
-    #[tracing::instrument(
-        name = "call_key.send",
-        skip_all,
-        fields(
+    /// Key `index` for `to`, in one send for the people of our own homeserver and one for
+    /// everybody else: the second can wait long for a homeserver that does not answer, and must
+    /// not hold up the first.
+    fn prepare(&mut self, index: u8, to: &[Recipient]) -> Vec<KeySend> {
+        let Some(content) = self.content_for(index) else {
+            let call_id = self.call_id.as_ref().map(tracing::field::display);
+            tracing::warn!(call_id, index, "no own key at index, nothing sent");
+            return Vec::new();
+        };
+        let ours = server_of(&self.own.user_id);
+        let (near, far): (Vec<Recipient>, Vec<Recipient>) = to
+            .iter()
+            .cloned()
+            .partition(|recipient| server_of(&recipient.user_id) == ours);
+        std::iter::once(near)
+            .chain(std::iter::once(far))
+            .filter(|recipients| !recipients.is_empty())
+            .map(|recipients| self.start_send(index, recipients, content.clone()))
+            .collect()
+    }
+
+    fn start_send(&mut self, index: u8, recipients: Vec<Recipient>, content: Value) -> KeySend {
+        let id = self.next_send;
+        self.next_send = self.next_send.wrapping_add(1);
+        for recipient in &recipients {
+            let key = (recipient.clone(), index);
+            let failures = self.unsent.remove(&key).map_or(0, |unsent| unsent.failures);
+            self.out.insert(key, Out { send: id, failures });
+        }
+        let span = tracing::info_span!(
+            "call_key.send",
             call_id = self.call_id.as_ref().map(tracing::field::display),
             key_index = index,
-            recipients = to.len(),
-        )
-    )]
-    async fn send_index<P: ToDevicePort>(
+            recipients = recipients.len(),
+        );
+        KeySend {
+            id,
+            index,
+            span,
+            batch: ToDeviceBatch {
+                event_type: EVENT_TYPE.into(),
+                recipients,
+                content,
+            },
+        }
+    }
+
+    /// `send` is over: `outcome` names the devices that did not get it, or is an error when
+    /// nobody did. Each of them is kept for [`Self::retries`]: a device the SDK has not learned
+    /// yet, or a transport error, would otherwise leave this peer without our key for the whole
+    /// call. Someone who left since, or was sent the same key again, is not.
+    pub fn sent(
         &mut self,
-        port: &P,
-        index: u8,
-        to: &[Recipient],
+        send: &KeySend,
+        outcome: &Result<Vec<Recipient>, ToDeviceError>,
         now_ms: u64,
     ) -> DeliveryReport {
+        let index = send.index;
         let mut report = DeliveryReport {
             index,
             sent: 0,
             failed: 0,
         };
-        let Some(content) = self.content_for(index) else {
-            report.failed = to.len();
-            tracing::warn!(
-                index,
-                recipients = to.len(),
-                "no own key at index, nothing sent"
-            );
-            return report;
-        };
-        for target in to {
-            let message = ToDeviceMessage {
-                event_type: EVENT_TYPE.into(),
-                user_id: target.user_id.clone(),
-                device_id: target.device_id.clone(),
-                content: content.clone(),
+        for recipient in &send.batch.recipients {
+            let missed = outcome
+                .as_ref()
+                .map_or(true, |missed| missed.contains(recipient));
+            if missed {
+                report.failed = report.failed.saturating_add(1);
+            } else {
+                report.sent = report.sent.saturating_add(1);
+            }
+            let key = (recipient.clone(), index);
+            let Some(out) = self.out.get(&key).copied().filter(|out| out.send == send.id) else {
+                continue;
             };
-            let unsent = (target.clone(), index);
-            match port.send(message).await {
-                Ok(()) => {
-                    report.sent = report.sent.saturating_add(1);
-                    self.unsent.remove(&unsent);
-                }
-                Err(e) => {
-                    report.failed = report.failed.saturating_add(1);
-                    // Kept and tried again: a device the SDK has not learned yet, or a
-                    // transport error, would otherwise leave this peer without our key for
-                    // the whole call.
-                    let failures = self
-                        .unsent
-                        .get(&unsent)
-                        .map_or(1, |earlier| earlier.failures.saturating_add(1));
-                    let retry_in_ms = retry_delay_ms(failures);
-                    self.unsent.insert(
-                        unsent,
-                        Unsent {
-                            failures,
-                            at_ms: now_ms.saturating_add(retry_in_ms),
-                        },
-                    );
-                    tracing::warn!(
-                        index,
-                        failures,
-                        retry_in_ms,
-                        error = %e,
-                        "call key to-device send failed, will retry"
-                    );
-                }
+            self.out.remove(&key);
+            if missed {
+                let failures = out.failures.saturating_add(1);
+                let at_ms = now_ms.saturating_add(retry_delay_ms(failures));
+                self.unsent.insert(key, Unsent { failures, at_ms });
             }
         }
-        tracing::info!(
-            index,
-            recipients = to.len(),
-            sent = report.sent,
-            failed = report.failed,
-            "call key sent"
-        );
+        let _said_of_the_send = send.span.enter();
+        if report.failed > 0 {
+            let error = outcome.as_ref().err().map(tracing::field::display);
+            tracing::warn!(
+                index,
+                recipients = send.batch.recipients.len(),
+                sent = report.sent,
+                failed = report.failed,
+                error,
+                "a call key did not reach every device, will retry"
+            );
+        } else {
+            tracing::info!(index, recipients = report.sent, "call key sent");
+        }
         report
     }
 

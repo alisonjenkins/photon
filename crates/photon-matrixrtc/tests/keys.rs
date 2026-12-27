@@ -16,7 +16,7 @@ use std::io;
 use std::sync::Once;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{FakeToDevice, entry};
+use common::{FakeToDevice, SendNow as _, entry};
 use photon_matrixrtc::keys::{
     CallKey, CallKeyRing, DEFAULT_KEY_SWITCH_DELAY_MS, EVENT_TYPE, KeyError, KeySource,
     RETRY_BASE_DELAY_MS, RETRY_MAX_DELAY_MS, Recipient, retry_delay_ms,
@@ -744,4 +744,115 @@ fn receives_the_shape_element_call_sends_over_the_homeserver() {
         KeyError::SenderMismatch,
         "a claimed device other than the Olm-authenticated sender's"
     );
+}
+
+fn abroad() -> Recipient {
+    Recipient::new("@erin:elsewhere.test", "ERINDEV")
+}
+
+#[test]
+fn everyone_on_our_homeserver_is_sent_a_key_in_one_request() {
+    let mut ring = ring_for_a();
+
+    let sends = ring.rotate_for(&[b(), abroad(), carol(), dave()], 0);
+
+    let to: Vec<Vec<Recipient>> = sends
+        .iter()
+        .map(|send| send.batch.recipients.clone())
+        .collect();
+    assert_eq!(
+        to,
+        [vec![b(), carol(), dave()], vec![abroad()]],
+        "those of other homeservers wait for their own"
+    );
+    assert!(sends.iter().all(|send| send.index == 1));
+    assert_ne!(sends[0].id, sends[1].id);
+}
+
+#[test]
+fn a_key_for_nobody_is_no_send() {
+    let mut ring = ring_for_a();
+
+    assert_eq!(ring.rotate_for(&[], 0), []);
+    assert_eq!(ring.pending_index(), Some(1), "the switch is scheduled still");
+}
+
+fn unreachable() -> ToDeviceError {
+    ToDeviceError {
+        reason: "device unknown".into(),
+    }
+}
+
+#[test]
+fn a_request_that_fails_as_a_whole_is_retried_for_everyone_in_it() {
+    let mut ring = ring_for_a();
+    let send = ring.rotate_for(&[b(), carol()], 0).remove(0);
+
+    let report = ring.sent(&send, &Err(unreachable()), 0);
+
+    assert_eq!((report.sent, report.failed), (0, 2));
+    let again = ring.retries(RETRY_BASE_DELAY_MS);
+    assert_eq!(again.len(), 1);
+    // The ring orders them by user id.
+    assert_eq!(again[0].batch.recipients, [carol(), b()]);
+}
+
+#[test]
+fn a_send_still_out_is_not_sent_a_second_time() {
+    let mut ring = ring_for_a();
+    let send = ring.current_for(&[b()]).remove(0);
+    ring.sent(&send, &Ok(vec![b()]), 0);
+    let retry = ring.retries(RETRY_BASE_DELAY_MS);
+    assert_eq!(retry.len(), 1);
+
+    assert_eq!(ring.retry_at_ms(), None);
+    assert_eq!(ring.retries(RETRY_MAX_DELAY_MS), []);
+
+    // It fails again, so the wait goes on from where it was.
+    ring.sent(&retry[0], &Ok(vec![b()]), 10_000);
+    assert_eq!(ring.retry_at_ms(), Some(10_000 + retry_delay_ms(2)));
+}
+
+#[test]
+fn a_send_that_fails_after_its_recipient_left_is_not_retried() {
+    let mut ring = ring_for_a();
+    let send = ring.current_for(&[b(), carol()]).remove(0);
+
+    ring.stop_sending_to(&b());
+    ring.sent(&send, &Err(unreachable()), 0);
+
+    let again = ring.retries(RETRY_BASE_DELAY_MS);
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0].batch.recipients, [carol()]);
+}
+
+/// They left and came back while the first send was out: what became of that one says nothing
+/// about the second.
+#[test]
+fn only_the_last_send_of_a_key_to_somebody_counts() {
+    let mut ring = ring_for_a();
+    let first = ring.current_for(&[b()]).remove(0);
+    ring.stop_sending_to(&b());
+    let second = ring.current_for(&[b()]).remove(0);
+
+    ring.sent(&first, &Ok(vec![]), 0);
+    ring.sent(&second, &Ok(vec![b()]), 0);
+    assert_eq!(ring.retry_at_ms(), Some(RETRY_BASE_DELAY_MS));
+
+    let third = ring.retries(RETRY_BASE_DELAY_MS).remove(0);
+    ring.sent(&second, &Err(unreachable()), 0);
+    assert_eq!(ring.unsent_count(), 0, "the third is out and decides");
+    ring.sent(&third, &Ok(vec![]), 0);
+    assert_eq!(ring.unsent_count(), 0);
+}
+
+#[test]
+fn a_batch_never_prints_its_key() {
+    let mut ring = ring_for_a();
+    let send = ring.current_for(&[b()]).remove(0);
+
+    let printed = format!("{send:?}");
+
+    assert!(printed.contains("<redacted>"));
+    assert!(!printed.contains(&b64(&key_bytes(0))));
 }

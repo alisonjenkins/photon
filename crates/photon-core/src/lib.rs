@@ -109,6 +109,7 @@ mod picture_edit;
 pub mod planned_calls;
 pub mod polls;
 mod presence;
+mod presence_asks;
 mod poster;
 pub mod present;
 mod private_file;
@@ -319,6 +320,7 @@ pub struct Core<P> {
     room_info: Arc<room_info::RoomInfoShared>,
     mark_all_read: Arc<mark_all_read::MarkAllReadShared>,
     room_menu: Arc<room_menu::RoomMenuShared>,
+    looking: presence_asks::Looking,
     presence: Arc<presence::PresenceShared>,
     reminders: Arc<reminders::RemindersShared>,
     timeouts: Arc<timeouts::TimeoutsShared>,
@@ -515,6 +517,7 @@ impl<P> Core<P> {
             timeouts: Arc::new(timeouts::TimeoutsShared::new()),
             scheduled: Arc::new(scheduled::ScheduledShared::new()),
             search: Arc::new(search::SearchShared::new()),
+            looking: presence_asks::Looking::default(),
             presence: Arc::new(presence::PresenceShared::new()),
             events,
             account,

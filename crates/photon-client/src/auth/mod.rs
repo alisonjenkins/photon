@@ -51,6 +51,7 @@ pub async fn sign_out(
         session,
         client,
         session_id,
+        missed_keys: _,
         push_rules,
     } = signed_in;
     // It holds a client of its own.

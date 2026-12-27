@@ -79,6 +79,54 @@ async fn a_message_names_who_read_up_to_it_but_not_its_sender_or_this_account() 
 }
 
 #[tokio::test]
+async fn a_reader_who_changed_their_name_shows_with_the_new_one_from_then_on() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let bob = user_id!("@bob:example.org");
+    let room_id = room_id!("!room:example.org");
+    let f = EventFactory::new()
+        .room(room_id)
+        .sender(user_id!("@alice:example.org"));
+    let called = |name: &str| {
+        f.member(bob)
+            .membership(MembershipState::Join)
+            .display_name(name)
+    };
+    let read = |event| {
+        f.read_receipts()
+            .add(event, bob, ReceiptType::Read, ReceiptThread::Unthreaded)
+            .into_event()
+    };
+    let room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_state_event(called("Bob"))
+                .add_timeline_event(f.text_msg("one").event_id(event_id!("$1")))
+                .add_timeline_event(f.text_msg("two").event_id(event_id!("$2")))
+                .add_receipt(read(event_id!("$1"))),
+        )
+        .await;
+    let mut handle = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    let mut items = Vec::new();
+    while readers(&items) != [vec![Some("Bob".to_owned())], vec![]] {
+        let batch = common::next_batch(&mut handle.updates).await;
+        apply_diffs(&mut items, batch).expect("diffs fit");
+    }
+
+    let renamed = JoinedRoomBuilder::new(room_id).add_state_event(called("Robert"));
+    server.sync_room(&client, renamed).await;
+    let moved = JoinedRoomBuilder::new(room_id).add_receipt(read(event_id!("$2")));
+    server.sync_room(&client, moved).await;
+    while readers(&items) != [vec![], vec![Some("Robert".to_owned())]] {
+        let batch = common::next_batch(&mut handle.updates).await;
+        apply_diffs(&mut items, batch).expect("diffs fit");
+    }
+}
+
+#[tokio::test]
 async fn a_private_receipt_names_nobody_publicly() {
     let server = MatrixMockServer::new().await;
     let client = server.client_builder().build().await;

@@ -10,6 +10,7 @@
 )]
 
 use photon_matrixrtc::http::{HttpError, HttpPort, HttpRequest, HttpResponse};
+use photon_matrixrtc::keys::{CallKeyRing, DeliveryReport, KeySend, KeySource, Recipient};
 use photon_matrixrtc::to_device::{ToDeviceError, ToDeviceMessage, ToDevicePort};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -97,6 +98,92 @@ impl ToDevicePort for FakeToDevice {
         }
         self.messages.lock().unwrap().push(message);
         Ok(())
+    }
+}
+
+/// Sends what the ring hands out through `port` at once, and tells the ring how it went.
+pub async fn deliver<S: KeySource, P: ToDevicePort>(
+    ring: &mut CallKeyRing<S>,
+    port: &P,
+    sends: Vec<KeySend>,
+    now_ms: u64,
+) -> Option<DeliveryReport> {
+    let mut whole: Option<DeliveryReport> = None;
+    for send in sends {
+        let outcome = port.send_batch(send.batch.clone()).await;
+        let mut report = ring.sent(&send, &outcome, now_ms);
+        if let Some(earlier) = whole {
+            report.sent += earlier.sent;
+            report.failed += earlier.failed;
+        }
+        whole = Some(report);
+    }
+    whole
+}
+
+/// The ring and a port as one, for tests of who gets which key.
+pub trait SendNow {
+    async fn send_current_to_joiner<P: ToDevicePort>(
+        &mut self,
+        port: &P,
+        joiner: &Recipient,
+        now_ms: u64,
+    ) -> DeliveryReport;
+
+    async fn send_pending_to_joiner<P: ToDevicePort>(
+        &mut self,
+        port: &P,
+        joiner: &Recipient,
+        now_ms: u64,
+    ) -> Option<DeliveryReport>;
+
+    async fn rotate_and_send<P: ToDevicePort>(
+        &mut self,
+        port: &P,
+        remaining: &[Recipient],
+        now_ms: u64,
+    ) -> DeliveryReport;
+
+    /// How many retried messages went out.
+    async fn retry_unsent<P: ToDevicePort>(&mut self, port: &P, now_ms: u64) -> usize;
+}
+
+impl<S: KeySource> SendNow for CallKeyRing<S> {
+    async fn send_current_to_joiner<P: ToDevicePort>(
+        &mut self,
+        port: &P,
+        joiner: &Recipient,
+        now_ms: u64,
+    ) -> DeliveryReport {
+        let sends = self.current_for(std::slice::from_ref(joiner));
+        deliver(self, port, sends, now_ms).await.expect("a send")
+    }
+
+    async fn send_pending_to_joiner<P: ToDevicePort>(
+        &mut self,
+        port: &P,
+        joiner: &Recipient,
+        now_ms: u64,
+    ) -> Option<DeliveryReport> {
+        let sends = self.pending_for(std::slice::from_ref(joiner));
+        deliver(self, port, sends, now_ms).await
+    }
+
+    async fn rotate_and_send<P: ToDevicePort>(
+        &mut self,
+        port: &P,
+        remaining: &[Recipient],
+        now_ms: u64,
+    ) -> DeliveryReport {
+        let sends = self.rotate_for(remaining, now_ms);
+        deliver(self, port, sends, now_ms).await.expect("a send")
+    }
+
+    async fn retry_unsent<P: ToDevicePort>(&mut self, port: &P, now_ms: u64) -> usize {
+        let sends = self.retries(now_ms);
+        deliver(self, port, sends, now_ms)
+            .await
+            .map_or(0, |report| report.sent)
     }
 }
 

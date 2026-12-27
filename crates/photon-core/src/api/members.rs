@@ -5,9 +5,9 @@ use crate::client_port::ClientPortError;
 use crate::client_port::ProfilesPort;
 use crate::client_port::RoomsPort;
 use crate::members::RefreshEnds;
+use crate::presence_asks::ask_presences;
 use crate::runtime;
 use photon_client::RoomMember;
-use photon_client::SeenPresence;
 use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::UserId;
@@ -17,7 +17,6 @@ use photon_api::members::MembersVm;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
-use std::future::Future;
 use std::sync::Arc;
 use tracing::Instrument;
 
@@ -64,7 +63,7 @@ impl<P: RoomsPort + ProfilesPort + Clone + Send + 'static> MembersApi for Core<P
                 shared.arrived(generation, answer, others, &own);
                 // Then the presences of the members at the top of the list.
                 if let Some(targets) = shared.presence_targets(generation) {
-                    let answers = ask_presences(&port, targets).await;
+                    let answers = ask_presences(port, targets).await;
                     shared.presences_arrived(generation, answers);
                 }
             }
@@ -80,6 +79,7 @@ impl<P: RoomsPort + ProfilesPort + Clone + Send + 'static> MembersApi for Core<P
     fn members_presence_refresh(&self) -> Option<BoxFuture<()>> {
         let generation = self.members.start_refresh()?;
         let every = self.members.refresh_every();
+        let looking = self.looking.clone();
         let shared = Arc::clone(&self.members);
         let port = self.port.clone();
         // Ends the refresh however the future goes, run to the end or dropped before it.
@@ -88,8 +88,9 @@ impl<P: RoomsPort + ProfilesPort + Clone + Send + 'static> MembersApi for Core<P
             async move {
                 let _ended = ended;
                 runtime::sleep(every).await;
+                looking.wait().await;
                 if let Some(targets) = shared.presence_targets(generation) {
-                    let answers = ask_presences(&port, targets).await;
+                    let answers = ask_presences(port, targets).await;
                     shared.presences_arrived(generation, answers);
                 }
             }
@@ -108,19 +109,4 @@ fn under(
         Vec::new()
     });
     people.into_iter().map(|person| (group, person)).collect()
-}
-
-/// Ask `users`' servers for their presence, all at once.
-fn ask_presences<P: ProfilesPort>(
-    port: &P,
-    users: Vec<UserId>,
-) -> impl Future<Output = Vec<(UserId, Result<SeenPresence, ClientPortError>)>> + use<P> {
-    let asks: Vec<_> = users
-        .into_iter()
-        .map(|user| {
-            let ask = port.fetch_presence(user.as_str().to_owned());
-            async move { (user, ask.await) }
-        })
-        .collect();
-    futures_util::future::join_all(asks)
 }

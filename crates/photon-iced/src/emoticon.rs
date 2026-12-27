@@ -5,6 +5,7 @@
 //! the picture there. What is copied, picked or read aloud is the emoji's words, as with any
 //! other text.
 
+use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -66,14 +67,14 @@ const PLACE: char = '\u{a0}';
 /// What ends its place: the line may go on below after it.
 const END: char = '\u{200b}';
 
-/// The memory the pictures may take together.
+/// The memory the emoji and stickers may take together.
 const MOST_BYTES: usize = 24 * 1024 * 1024;
 /// How many pictures are kept, whatever they take.
 const KEPT: usize = 1536;
 /// How far past the part in view pictures are asked for, in logical pixels.
 const AHEAD: f32 = 200.0;
 
-/// The custom emoji and stickers of the messages that came into view, the last seen at the end.
+/// The pictures of the messages that came into view, the last seen at the end.
 #[derive(Debug, Default)]
 pub struct Near(VecDeque<Wanted>);
 
@@ -86,11 +87,16 @@ impl Near {
         self.0.drain(..over);
     }
 
-    /// Let go of those not seen for longest, until the rest fit their share of memory as they
-    /// are in `pictures`.
+    /// Let go of those not seen for longest, until the rest fit the share of memory of emoji
+    /// and stickers as they are in `pictures`.
     pub fn fit(&mut self, pictures: &Pictures) {
+        self.fit_in(MOST_BYTES, pictures);
+    }
+
+    /// As [`Self::fit`], in `most` bytes.
+    pub fn fit_in(&mut self, most: usize, pictures: &Pictures) {
         let bytes = self.0.iter().map(|wanted| pictures.bytes(wanted));
-        let over = past_room(bytes.rev(), MOST_BYTES);
+        let over = past_room(bytes.rev(), most);
         let over = over.map_or(0, |kept| self.0.len().saturating_sub(kept));
         self.0.drain(..over);
     }
@@ -98,6 +104,17 @@ impl Near {
     /// What to want of them.
     pub fn wanted(&self) -> impl Iterator<Item = Wanted> + '_ {
         self.0.iter().cloned()
+    }
+
+    /// Them all, to look many up.
+    #[must_use]
+    pub fn all(&self) -> HashSet<&Wanted> {
+        self.0.iter().collect()
+    }
+
+    /// Let go of them all.
+    pub fn clear(&mut self) {
+        self.0.clear();
     }
 }
 
@@ -135,6 +152,14 @@ pub fn named(body: &FormattedBody, open: impl Fn(u32) -> bool) -> Vec<(MediaKey,
     found
 }
 
+/// Whether `body` has any custom emoji.
+#[must_use]
+pub fn has_any(body: &FormattedBody) -> bool {
+    let mut any = false;
+    body.for_each_run(&mut |run| any |= run.emoticon.is_some());
+    any
+}
+
 /// How many of `wanted` have come: what the height of their message hangs on.
 #[must_use]
 pub fn come(wanted: &[Wanted], pictures: &Pictures) -> usize {
@@ -148,13 +173,24 @@ pub fn come(wanted: &[Wanted], pictures: &Pictures) -> usize {
 /// `message`, which asks for the pictures `wanted` once it comes near the view.
 #[must_use]
 pub fn asking(message: Element<'_, Message>, wanted: Arc<[Wanted]>) -> Element<'_, Message> {
+    asking_in(message, wanted, 0)
+}
+
+/// As [`asking`], and again when `opened`, which counts the rooms shown in its place, has
+/// changed.
+#[must_use]
+pub fn asking_in(
+    message: Element<'_, Message>,
+    wanted: Arc<[Wanted]>,
+    opened: u64,
+) -> Element<'_, Message> {
     if wanted.is_empty() {
         return message;
     }
     let asked = Arc::clone(&wanted);
     sensor(message)
-        .key(wanted)
-        .on_show(move |_| Message::Timeline(TimelineMsg::EmojiNear(Arc::clone(&asked))))
+        .key((wanted, opened))
+        .on_show(move |_| Message::Timeline(TimelineMsg::PicturesNear(Arc::clone(&asked))))
         .anticipate(AHEAD)
         .boxed()
 }
