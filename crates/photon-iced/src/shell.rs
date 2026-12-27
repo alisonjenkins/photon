@@ -2423,6 +2423,7 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Show `room`'s timeline now and ask the core to open it, which fills the timeline.
     fn open_room(&mut self, room: RoomId) -> Task<Message> {
+        self.leave_place();
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!(%room, "room ignored: nobody is signed in");
             return Task::none();

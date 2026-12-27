@@ -63,6 +63,7 @@ mod key_check;
 pub mod keymap;
 mod keys;
 mod leave;
+mod left_places;
 mod link_device;
 mod link_disguise;
 mod link_names;
@@ -279,6 +280,7 @@ pub struct Core<P> {
     watch: watch_calm::WatchShared,
     encryption: Arc<EncryptionShared>,
     vault: Arc<VaultShared>,
+    left_places: left_places::LeftPlaces,
     timeline: Arc<timeline::TimelineShared>,
     /// The room that stays open whichever other one is.
     kept_room: Arc<timeline::TimelineShared>,
@@ -469,6 +471,7 @@ impl<P> Core<P> {
             text_file: Arc::new(text_file::TextFileShared::new()),
             space_folders: space_folders::SpaceFoldersShared::new(),
             vault: Arc::new(VaultShared::new()),
+            left_places: left_places::LeftPlaces::default(),
             timeline: Arc::new(timeline::TimelineShared::new()),
             kept_room: Arc::new(timeline::TimelineShared::new()),
             thread: Arc::new(thread::ThreadShared::new()),

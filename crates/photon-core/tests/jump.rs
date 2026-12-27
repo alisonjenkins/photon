@@ -400,3 +400,47 @@ fn an_answered_message_that_is_gone_leaves_no_way_back() {
     );
     assert!(!vm(&core).back);
 }
+
+/// Go back to where `room` was left: `None` when there is nowhere to go.
+fn resume(core: &FakeCore, session: &Session<SignedIn>, room: &str) -> Option<Result<(), JumpFailed>> {
+    core.back_to_place(session, &RoomId::new(room)).map(block_on)
+}
+
+#[test]
+fn a_room_opens_again_where_it_was_left() {
+    let (core, _client, session) = subject();
+    open(&core, &session, ROOM);
+    let (room, left) = (RoomId::new(ROOM), EventId::new("$m4"));
+    core.leave_at(&room, Some(&left));
+    open(&core, &session, OTHER);
+    assert_eq!(resume(&core, &session, OTHER), None, "that room was never left");
+
+    open(&core, &session, ROOM);
+    assert_eq!(resume(&core, &session, ROOM), Some(Ok(())));
+
+    let vm = vm(&core);
+    let jump = vm.jump.as_ref().expect("it goes to the message");
+    assert_eq!(jump.event, left);
+    assert!(jump.resumed, "the message is lit as one the user looked for");
+    assert!(bodies(&core).contains(&"message 4".to_owned()));
+    assert_eq!(resume(&core, &session, ROOM), None, "it goes back once");
+}
+
+#[test]
+fn a_room_left_at_its_newest_messages_opens_there() {
+    let (core, _client, session) = subject();
+    open(&core, &session, ROOM);
+    let room = RoomId::new(ROOM);
+    core.leave_at(&room, Some(&EventId::new("$m4")));
+    core.leave_at(&room, None);
+    assert_eq!(resume(&core, &session, ROOM), None);
+}
+
+#[test]
+fn a_place_that_is_gone_leaves_the_newest_messages() {
+    let (core, _client, session) = subject();
+    open(&core, &session, ROOM);
+    core.leave_at(&RoomId::new(ROOM), Some(&EventId::new("$gone")));
+    assert_eq!(resume(&core, &session, ROOM), Some(Err(JumpFailed::NotFound)));
+    assert_eq!(bodies(&core), messages(8..=9));
+}
