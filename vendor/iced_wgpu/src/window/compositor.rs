@@ -213,13 +213,62 @@ impl Compositor {
 }
 
 /// Creates a [`Compositor`] with the given [`Settings`] and window.
+///
+/// OpenGL is started only when no other backend in the [`Settings`] gives a [`Compositor`].
+// Photon change (vendor/README.md): iced starts every backend at once.
 pub async fn new(
     settings: Settings,
-    display: impl compositor::Display,
-    compatible_window: impl compositor::Window,
+    display: impl compositor::Display + Clone,
+    compatible_window: impl compositor::Window + Clone,
     shell: Shell,
 ) -> Result<Compositor, Error> {
-    Compositor::request(settings, display, compatible_window, shell).await
+    let (first, fallback) = backend_attempts(settings.backends);
+
+    let attempt = Compositor::request(
+        Settings {
+            backends: first,
+            ..settings
+        },
+        display.clone(),
+        compatible_window.clone(),
+        shell.clone(),
+    )
+    .await;
+
+    match (attempt, fallback) {
+        (Err(error), Some(backends)) => {
+            log::info!("No compositor with {first:?} ({error}), trying {backends:?}");
+
+            Compositor::request(
+                Settings {
+                    backends,
+                    ..settings
+                },
+                display,
+                compatible_window,
+                shell,
+            )
+            .await
+        }
+        (attempt, _) => attempt,
+    }
+}
+
+/// The backends to start first, and the ones to start only when those give no [`Compositor`].
+///
+/// wgpu lists OpenGL's adapters last and, with no power preference, takes the first that fits,
+/// so it never picks OpenGL while another backend has an adapter that fits. Starting it anyway
+/// loads the whole OpenGL driver for nothing. In a browser the two are left together: wgpu
+/// itself decides there between WebGPU and WebGL.
+// Photon change (vendor/README.md).
+fn backend_attempts(backends: wgpu::Backends) -> (wgpu::Backends, Option<wgpu::Backends>) {
+    let others = backends.difference(wgpu::Backends::GL);
+
+    if cfg!(target_arch = "wasm32") || others.is_empty() || others == backends {
+        (backends, None)
+    } else {
+        (others, Some(wgpu::Backends::GL))
+    }
 }
 
 /// Presents the given primitives with the given [`Compositor`].
@@ -265,8 +314,8 @@ impl graphics::Compositor for Compositor {
 
     async fn new(
         settings: backend::Settings,
-        display: impl compositor::Display,
-        compatible_window: impl compositor::Window,
+        display: impl compositor::Display + Clone,
+        compatible_window: impl compositor::Window + Clone,
         shell: Shell,
     ) -> Result<Self, backend::Error> {
         if settings.backend.hardware().is_none() && !settings.backend.matches("wgpu") {
@@ -459,7 +508,27 @@ fn optional_features(adapter: wgpu::Features) -> wgpu::Features {
 
 #[cfg(test)]
 mod tests {
-    use super::optional_features;
+    use super::{backend_attempts, optional_features};
+
+    #[test]
+    fn opengl_waits_until_the_other_backends_have_failed() {
+        let all = wgpu::Backends::all();
+
+        assert_eq!(
+            backend_attempts(all),
+            (
+                all.difference(wgpu::Backends::GL),
+                Some(wgpu::Backends::GL)
+            )
+        );
+    }
+
+    #[test]
+    fn a_choice_of_one_backend_is_kept() {
+        for backends in [wgpu::Backends::GL, wgpu::Backends::VULKAN] {
+            assert_eq!(backend_attempts(backends), (backends, None));
+        }
+    }
 
     #[test]
     fn an_adapter_without_optional_features_gets_none() {

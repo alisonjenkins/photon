@@ -95,6 +95,12 @@ needs a device created with that feature, and iced's compositor creates the devi
 photon-iced copies every video frame through the CPU. Bevy already asks for it
 (`photon-bevy/src/call/gpu_import.rs`).
 
+Second change: OpenGL is started only when no other backend gives a compositor (`new` and
+`backend_attempts` in the same file).
+
+Why: iced starts Vulkan and OpenGL together and wgpu then takes Vulkan, so the OpenGL driver was
+loaded into every Photon and never drew anything. `WGPU_BACKEND` still picks one by hand.
+
 Drop it when an iced release requests the feature (or lets an app ask for device
 features), the change having been offered upstream: delete `vendor/iced_wgpu` and its patch
 entry, move `photon-iced` to that release, and run `cargo update -p iced`.
