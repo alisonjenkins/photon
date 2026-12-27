@@ -1,4 +1,4 @@
-//! Windows: a child that is started inside an AppContainer and a job object, reached over a
+//! Windows: a child that is started inside an `AppContainer` and a job object, reached over a
 //! named pipe and a piece of shared memory.
 //!
 //! The child is a small program of its own, `photon-decoder.exe`, which has to lie next to

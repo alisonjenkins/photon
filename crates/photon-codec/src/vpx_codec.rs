@@ -493,7 +493,7 @@ impl Vp8Encoder {
                 self.pts,
                 c_ulong::try_from(self.frame_duration_ticks).unwrap_or(3_000),
                 c_long::from(flags.cast_signed()),
-                VPX_DL_REALTIME.into(),
+                c_ulong::from(VPX_DL_REALTIME),
             );
             if ret != VPX_CODEC_OK {
                 tracing::error!(

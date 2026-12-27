@@ -23,7 +23,7 @@ const KILL_PATIENCE: Duration = Duration::from_secs(1);
 /// The decoder child's program, next to Photon's own.
 const PROGRAM: &str = "photon-decoder.exe";
 
-/// Starts `photon-decoder.exe` confined by an AppContainer, a job object and the system's own
+/// Starts `photon-decoder.exe` confined by an `AppContainer`, a job object and the system's own
 /// restrictions on what a process may do.
 #[derive(Debug, Clone)]
 pub struct WindowsSandbox {

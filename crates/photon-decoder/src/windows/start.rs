@@ -92,7 +92,7 @@ pub fn start(
     };
     let inherited = handles.map(raw);
     let jobs = [raw(&job)];
-    let mut attributes = Attributes::<6>::new()?;
+    let mut attributes = Attributes::new(6)?;
     attributes.set(PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &capabilities)?;
     // Else what every AppContainer may open would be open to this one too.
     attributes.set(
@@ -113,8 +113,7 @@ pub fn start(
 
     let numbers = handles.map(|handle| OsString::from(handle.as_raw_handle().addr().to_string()));
     let mut line = command_line(
-        [program.as_os_str()]
-            .into_iter()
+        std::iter::once(program.as_os_str())
             .chain(arguments.iter().map(OsString::as_os_str))
             .chain([OsStr::new(kind.as_argument())])
             .chain(numbers.iter().map(OsString::as_os_str)),
@@ -191,7 +190,7 @@ fn job(kind: MediaKind) -> windows::core::Result<OwnedHandle> {
     }
 }
 
-/// The identity of an AppContainer.
+/// The identity of an `AppContainer`.
 struct Container(PSID);
 
 impl Container {
@@ -217,16 +216,16 @@ impl Drop for Container {
     }
 }
 
-/// Up to `N` settings for a new process. They are borrowed for `'a`, as the list points to them.
-struct Attributes<'a, const N: usize> {
+/// Settings for a new process. They are borrowed for `'a`, as the list points to them.
+struct Attributes<'a> {
     /// Aligned for the pointers in it.
     list: Vec<usize>,
     borrowed: std::marker::PhantomData<&'a c_void>,
 }
 
-impl<'a, const N: usize> Attributes<'a, N> {
-    fn new() -> io::Result<Self> {
-        let count = u32::try_from(N).map_err(io::Error::other)?;
+impl<'a> Attributes<'a> {
+    /// Room for `count` of them.
+    fn new(count: u32) -> io::Result<Self> {
         let mut bytes = 0;
         #[allow(unsafe_code, reason = "attribute lists have no safe wrapper")]
         // SAFETY: the first call only says how much room is needed, which it calls a failure;
@@ -268,7 +267,7 @@ impl<'a, const N: usize> Attributes<'a, N> {
     }
 }
 
-impl<const N: usize> Drop for Attributes<'_, N> {
+impl Drop for Attributes<'_> {
     fn drop(&mut self) {
         #[allow(unsafe_code, reason = "attribute lists have no safe wrapper")]
         // SAFETY: initialised in `new`, and deleted once.
