@@ -153,9 +153,7 @@ impl RemindArea {
         let close = focusable_button(text(tr!("Close")), send(RemindMsg::Close)).style(look::ghost);
         Some(
             container(lines.push(buttons.push(close).boxed()))
-                .padding(16)
                 .width(Fit.max(520))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

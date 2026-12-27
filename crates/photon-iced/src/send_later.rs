@@ -171,7 +171,7 @@ impl SendLaterArea {
             }
             lines = lines
                 .push(text(tr(WAITING)).size(look::size::BODY).boxed())
-                .push(scrollable(waiting).height(Fit.max(LIST_HEIGHT)).boxed());
+                .push(scrollable(waiting).height(Fit.max(LIST_HEIGHT)).spacing(look::space::BESIDE_BAR).boxed());
         }
         lines = lines.push(
             focusable_button(text(tr!("Close")), send(SendLaterMsg::Close))
@@ -180,9 +180,7 @@ impl SendLaterArea {
         );
         Some(
             container(lines)
-                .padding(16)
                 .width(Fit.max(520))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

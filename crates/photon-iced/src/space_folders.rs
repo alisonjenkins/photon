@@ -161,9 +161,7 @@ impl SpaceFoldersArea {
         );
         Some(
             container(lines)
-                .padding(16)
                 .width(Fit.max(480))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

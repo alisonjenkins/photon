@@ -151,9 +151,7 @@ impl ReportArea {
         }
         Some(
             container(lines)
-                .padding(16)
                 .width(Fit.max(460))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

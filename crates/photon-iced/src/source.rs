@@ -98,7 +98,7 @@ impl SourceArea {
                 } else {
                     parts = parts.push(json("", original));
                 }
-                scrollable(parts).height(Fit.max(HEIGHT)).boxed()
+                scrollable(parts).height(Fit.max(HEIGHT)).spacing(look::space::BESIDE_BAR).boxed()
             }
         };
         let lines = column![
@@ -109,9 +109,7 @@ impl SourceArea {
         .spacing(10);
         Some(
             container(lines)
-                .padding(16)
                 .width(Fit.max(640))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

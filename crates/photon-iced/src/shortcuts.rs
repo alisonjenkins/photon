@@ -264,15 +264,13 @@ impl ShortcutsArea {
             text(tr!("Keyboard shortcuts")).size(24),
             text(self.hint()),
             search,
-            scrollable(lines).height(Fit.max(480)),
+            scrollable(lines).height(Fit.max(480)).spacing(look::space::BESIDE_BAR),
             focusable_button(text(tr!("Close")), close),
         ]
         .spacing(8);
         Some(
             container(card)
-                .padding(16)
                 .width(Fit.max(560))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

@@ -144,7 +144,7 @@ impl TextFileArea {
                     .padding(iced::Padding::ZERO.right(14));
                 let copy = send(TextFileMsg::Copy(Arc::clone(shown)));
                 buttons = buttons.push(focusable_button(text(tr!("Copy")), copy).style(look::secondary).boxed());
-                lines = lines.push(scrollable(written).height(Fit.max(HEIGHT)).boxed());
+                lines = lines.push(scrollable(written).height(Fit.max(HEIGHT)).spacing(look::space::BESIDE_BAR).boxed());
                 if *more {
                     lines = lines.push(quiet(tr(MORE)));
                 }
@@ -155,9 +155,7 @@ impl TextFileArea {
         buttons = buttons.push(focusable_button(text(tr!("Save")), save).style(look::secondary).boxed());
         Some(
             container(lines.push(buttons.boxed()))
-                .padding(16)
                 .width(Fit.max(720))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

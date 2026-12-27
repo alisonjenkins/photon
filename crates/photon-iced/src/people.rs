@@ -142,7 +142,7 @@ impl PeoplePicker {
                     .map(|person| person_row(person, sends, pictures, there)),
             )
             .spacing(2);
-            lines = lines.push(scrollable(rows).height(Fit.max(LIST_HEIGHT)).boxed());
+            lines = lines.push(scrollable(rows).height(Fit.max(LIST_HEIGHT)).spacing(look::space::BESIDE_BAR).boxed());
         }
         let status = if self.unclear && !self.people.people.is_empty() {
             Some(tr(PICK_ONE))

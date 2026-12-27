@@ -123,15 +123,13 @@ impl ForwardArea {
             text_input(tr!("Find a room"), &self.query)
                 .id(SEARCH_FIELD)
                 .on_input(|value| send(ForwardMsg::Query(value))),
-            scrollable(rooms).height(Fit.max(LIST_HEIGHT)),
+            scrollable(rooms).height(Fit.max(LIST_HEIGHT)).spacing(look::space::BESIDE_BAR),
             focusable_button(text(tr!("Done")), send(ForwardMsg::Close)),
         ]
         .spacing(10);
         Some(
             container(lines)
-                .padding(16)
                 .width(Fit.max(460))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

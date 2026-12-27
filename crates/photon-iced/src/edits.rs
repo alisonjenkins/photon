@@ -75,7 +75,7 @@ impl EditsArea {
                 for (at, version) in versions.iter().enumerate() {
                     parts = parts.push(drawn(version, at == first));
                 }
-                scrollable(parts).height(Fit.max(HEIGHT)).boxed()
+                scrollable(parts).height(Fit.max(HEIGHT)).spacing(look::space::BESIDE_BAR).boxed()
             }
         };
         let lines = column![
@@ -86,9 +86,7 @@ impl EditsArea {
         .spacing(10);
         Some(
             container(lines)
-                .padding(16)
                 .width(Fit.max(520))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

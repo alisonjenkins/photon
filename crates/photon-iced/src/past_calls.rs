@@ -89,7 +89,7 @@ impl PastCallsArea {
                 .fold(Column::new().spacing(4).width(Fill), |rows, call| {
                     rows.push(call_row(call))
                 });
-            scrollable(rows).height(Fit.max(LIST_HEIGHT)).boxed()
+            scrollable(rows).height(Fit.max(LIST_HEIGHT)).spacing(look::space::BESIDE_BAR).boxed()
         };
         let card = column![text(tr(CALLS)).size(20), calls, buttons].spacing(10);
         Some(container(card).padding(16).width(Fit.max(560)).boxed())
