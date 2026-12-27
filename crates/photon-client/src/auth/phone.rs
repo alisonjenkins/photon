@@ -278,6 +278,7 @@ async fn attempt(
         session,
         client,
         session_id,
+        missed_keys: crate::MissedKeys::default(),
         push_rules: crate::PushRules::default(),
     })
 }

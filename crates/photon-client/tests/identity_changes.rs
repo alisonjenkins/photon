@@ -7,6 +7,9 @@ use std::time::Duration;
 
 use matrix_sdk::Client;
 use matrix_sdk::Room;
+use matrix_sdk::encryption::LocalTrust;
+use matrix_sdk::encryption::identities::Device;
+use matrix_sdk::ruma::device_id;
 use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 use matrix_sdk::ruma::{RoomId, event_id, owned_device_id, owned_user_id, room_id, user_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -222,6 +225,7 @@ fn signed_in(client: matrix_sdk::Client) -> SignedIn {
         ),
         client,
         session_id: CorrelationId::new(),
+        missed_keys: photon_client::MissedKeys::default(),
         push_rules: PushRules::default(),
     }
 }
@@ -298,6 +302,65 @@ async fn an_unverified_device_of_someone_verified_holds_nothing() {
             assert_eq!(pair.messages_sent().await, 0, "the SDK alone holds it back");
         }
     }
+}
+
+/// Bob's unverified device, as Alice's store has it.
+async fn unverified_device(alice: &Client) -> Device {
+    let bob = user_id!("@bob:example.org");
+    let device = alice.encryption().get_device(bob, device_id!("UNVERIFIED")).await;
+    device.expect("the store").expect("bob's second device")
+}
+
+/// Wait until messages may go to [`unverified_device`].
+async fn allowed(alice: &Client) {
+    for _ in 0..500 {
+        if unverified_device(alice).await.local_trust_state() == LocalTrust::Ignored {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("not allowed within 5 s");
+}
+
+#[tokio::test]
+async fn the_devices_known_before_are_looked_at_once_and_not_at_every_start() {
+    let pair = Pair::new().await;
+    pair.verify_bob().await;
+    pair.bob_adds_an_unverified_device().await;
+    let first = UnsignedDevices::allow(&pair.alice);
+    allowed(&pair.alice).await;
+    // The look is noted once it is over, and nothing says when that is.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    drop(first);
+
+    let device = unverified_device(&pair.alice).await;
+    device.set_local_trust(LocalTrust::Unset).await.expect("set back");
+    let _second = UnsignedDevices::allow(&pair.alice);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let device = unverified_device(&pair.alice).await;
+    assert_eq!(device.local_trust_state(), LocalTrust::Unset, "nobody was looked at again");
+    // A device that was missed still holds nothing.
+    pair.say_hello().await;
+    pair.sent(1).await;
+}
+
+#[tokio::test]
+async fn a_new_identity_has_everyone_looked_at_again() {
+    let pair = Pair::new().await;
+    pair.verify_bob().await;
+    pair.bob_adds_an_unverified_device().await;
+    let watch = UnsignedDevices::allow(&pair.alice);
+    allowed(&pair.alice).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    drop(watch);
+
+    let reset = pair.alice.encryption().reset_cross_signing().await;
+    assert!(reset.expect("a new identity").is_none(), "no password asked");
+    pair.verify_bob().await;
+    let device = unverified_device(&pair.alice).await;
+    device.set_local_trust(LocalTrust::Unset).await.expect("set back");
+    let _watch = UnsignedDevices::allow(&pair.alice);
+    allowed(&pair.alice).await;
 }
 
 #[tokio::test]
