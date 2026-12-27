@@ -119,7 +119,7 @@ impl<P: RoomsPort + TimelinePort + Clone + Send + 'static> Core<P> {
             self.timeline.jump_in_thread(event, root);
             return Box::pin(std::future::ready(Ok(())));
         }
-        match self.timeline.begin_jump(&room, event) {
+        match self.timeline.begin_jump(&room, event, false) {
             Jumping::Loaded => {
                 self.close_thread();
                 Box::pin(std::future::ready(Ok(())))
@@ -192,6 +192,27 @@ impl<P: RoomsPort + TimelinePort + Clone + Send + 'static> JumpApi for Core<P> {
         self.port
             .notified_message(room.as_str(), mention)
             .map(EventId::new)
+    }
+
+    fn leave_at(&self, room: &RoomId, event: Option<&EventId>) {
+        self.left_places.leave(room, event);
+    }
+
+    fn back_to_place(
+        &self,
+        _: &Session<SignedIn>,
+        room: &RoomId,
+    ) -> Option<BoxFuture<Result<(), JumpFailed>>> {
+        let event = self.left_places.take(room)?;
+        match self.timeline.begin_jump(room, &event, true) {
+            Jumping::Loaded => Some(Box::pin(std::future::ready(Ok(())))),
+            Jumping::Find(asked) => {
+                let span = tracing::info_span!("jump.back_to_place", %room);
+                Some(Box::pin(self.journey().find(asked, event).instrument(span)))
+            }
+            // The user is in another room by now.
+            Jumping::OtherRoom => None,
+        }
     }
 
     fn load_newer(&self) -> Option<BoxFuture<()>> {

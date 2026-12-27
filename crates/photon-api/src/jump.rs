@@ -26,6 +26,9 @@ pub struct Jump {
     pub thread: Option<EventId>,
     /// Grows with each jump, so going to the same message twice scrolls to it twice.
     pub seq: u64,
+    /// The user is back where they left the room: the message goes to the top of the view, and
+    /// is not lit up.
+    pub resumed: bool,
 }
 
 impl Jump {
@@ -99,6 +102,17 @@ pub trait JumpApi: Sized {
     /// newest message that notified. `None` when it was not about a message, or is not known.
     fn notified_message(&self, room: &RoomId, kind: NotificationKind) -> Option<EventId>;
 
+    /// The user leaves `room` with `event` the first message in view, or at its newest messages.
+    fn leave_at(&self, room: &RoomId, event: Option<&EventId>);
+
+    /// Go to where the user left `room`, which is open again. `None` when they left it at its
+    /// newest messages.
+    fn back_to_place(
+        &self,
+        session: &Session<SignedIn>,
+        room: &RoomId,
+    ) -> Option<BoxFuture<Result<(), JumpFailed>>>;
+
     /// Load the messages after the newest one shown. Reaching the newest of the room makes the
     /// timeline live again. `None` while the timeline is live or already loading.
     fn load_newer(&self) -> Option<BoxFuture<()>>;
@@ -118,6 +132,7 @@ mod tests {
             event: EventId::new("$reply"),
             thread: None,
             seq: 1,
+            resumed: false,
         };
         assert_eq!(jump.in_room().as_str(), "$reply");
         jump.thread = Some(EventId::new("$root"));

@@ -101,6 +101,9 @@ impl<C: PhotonCore> Shell<C> {
         // A forum shows its posts, not its messages.
         self.gui.forum.show_as_chat(Some(room.clone()));
         let other_room = self.gui.open_room_id() != Some(&room);
+        if other_room {
+            self.leave_place();
+        }
         let shown = Task::perform(shown, |result| Message::Jump(JumpMsg::Shown(result)));
         let follow = if other_room {
             self.core.forget_invite_failure();
@@ -165,8 +168,36 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn go_on(&mut self, room: &RoomId) -> Task<Message> {
         match self.going_to.take_if(|(going, _)| going == room) {
             Some((room, event)) => self.show_message(room, &event),
-            None => self.go_on_to_thread(room),
+            None if self.thread_to_open.is_some() => self.go_on_to_thread(room),
+            None => self.back_to_place(room),
         }
+    }
+
+    /// The open room is about to go: remember where in it the user is.
+    pub(super) fn leave_place(&mut self) {
+        let left = self.gui.timeline_area().left_at();
+        if let Some(room) = self.gui.open_room_id() {
+            self.core.leave_at(room, left.as_ref());
+        }
+    }
+
+    /// Go to where the user left `room`, which has opened at its newest messages.
+    fn back_to_place(&mut self, room: &RoomId) -> Task<Message> {
+        let (Held::SignedIn(session), Some(open)) = (&self.session, self.gui.open_room_id())
+        else {
+            return Task::none();
+        };
+        if open != room {
+            return Task::none();
+        }
+        let Some(shown) = self.core.back_to_place(session, room) else {
+            return Task::none();
+        };
+        tracing::info!(%room, "going back to where the room was left");
+        // Where they were may be gone; the newest messages show then, which says enough.
+        let shown = Task::perform(shown, |_| Message::Jump(JumpMsg::Shown(Ok(()))));
+        self.refresh();
+        Task::batch([shown, self.land()])
     }
 
     fn message_shown(&mut self, result: Result<(), JumpFailed>) -> Task<Message> {

@@ -10,6 +10,7 @@
 //! A row that holds the keyboard focus or selected text stays built wherever it scrolls to.
 //! Tab reaches every row: [`focus_next`] and [`focus_previous`] build them all first.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::hash::DefaultHasher;
@@ -183,6 +184,8 @@ impl Operation for InUse {
 pub struct NearRows<'a, Message> {
     rows: Vec<Row>,
     build: Box<dyn Fn(usize) -> Element<'a, Message> + 'a>,
+    /// Told the key of the first row that is whole in view.
+    first: Option<&'a Cell<Option<u64>>>,
     mark: Option<usize>,
     arrival: Arrival,
     /// The indices of the built rows, in order.
@@ -192,11 +195,20 @@ pub struct NearRows<'a, Message> {
 }
 
 impl<'a, Message> NearRows<'a, Message> {
+    /// Keep the key of the first row that is whole in view in `first`, whenever the list is
+    /// drawn.
+    #[must_use]
+    pub const fn first_in(mut self, first: Option<&'a Cell<Option<u64>>>) -> Self {
+        self.first = first;
+        self
+    }
+
     #[must_use]
     pub fn new(rows: Vec<Row>, build: impl Fn(usize) -> Element<'a, Message> + 'a) -> Self {
         Self {
             rows,
             build: Box::new(build),
+            first: None,
             mark: None,
             arrival: Arrival::None,
             at: Vec::new(),
@@ -538,6 +550,12 @@ impl<Message> Widget<Message, Theme, Renderer> for NearRows<'_, Message> {
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<State>();
+        if let Some(first) = self.first {
+            let down = viewport.y - layout.position().y;
+            // A pixel is given away: an offset set to a row's top may be rounded past it.
+            let at = state.places.partition_point(|place| place.top + 1.0 < down);
+            first.set(self.rows.get(at).map(|row| row.key));
+        }
         let rows = self.built.iter().zip(layout.iter(&tree.children));
         for ((widget, (layout, child)), key) in rows.zip(&state.keys) {
             if !layout.bounds().intersects(viewport) {

@@ -2424,6 +2424,7 @@ impl<C: PhotonCore> Shell<C> {
         };
         self.going_to = None;
         self.thread_to_open = None;
+        self.leave_place();
         // The card a public room was picked from is done.
         self.core.close_explore();
         // An invite answer's failure belongs to the invite it was about.

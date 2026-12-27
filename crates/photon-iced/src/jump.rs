@@ -134,9 +134,11 @@ impl Landing {
         let seq = now.jump.as_ref().map(|jump| jump.seq);
         if seq != self.seen {
             self.seen = seq;
+            let resumed = now.jump.as_ref().is_some_and(|jump| jump.resumed);
+            let place = if resumed { Place::Top } else { Place::Middle };
             let target = |event: &EventId| Target {
                 event: event.clone(),
-                place: Place::Middle,
+                place,
             };
             self.room = now.jump.as_ref().map(|jump| target(jump.in_room()));
             self.thread = now
@@ -225,6 +227,7 @@ impl Landing {
 pub fn is_target(vm: &TimelineVm, event: Option<&EventId>) -> bool {
     vm.jump
         .as_ref()
+        .filter(|jump| !jump.resumed)
         .zip(event)
         .is_some_and(|(jump, event)| jump.event == *event || jump.in_room() == event)
 }
@@ -350,6 +353,7 @@ mod tests {
                 event: EventId::new(event),
                 thread: thread.map(EventId::new),
                 seq,
+                resumed: false,
             }),
             ..vm(events)
         }
@@ -373,6 +377,18 @@ mod tests {
 
         landing.follow(&first, &jumped(&["$1", "$2"], "$1", None, 2));
         assert_eq!(target(&landing, false), Some("$1"));
+    }
+
+    #[test]
+    fn a_room_the_user_is_back_in_reads_on_from_its_top_with_nothing_lit() {
+        let mut landing = Landing::default();
+        let mut back = jumped(&["$1", "$2"], "$1", None, 1);
+        if let Some(jump) = &mut back.jump {
+            jump.resumed = true;
+        }
+        landing.follow(&vm(&[]), &back);
+        assert_eq!(landing.room.map(|target| target.place), Some(Place::Top));
+        assert!(!is_target(&back, Some(&EventId::new("$1"))));
     }
 
     #[test]

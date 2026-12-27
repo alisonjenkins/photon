@@ -34,6 +34,8 @@ pub(super) struct Next {
 pub struct Asked {
     pub room: String,
     asked: u64,
+    /// The user goes back to where they left the room.
+    resumed: bool,
 }
 
 /// Whether a `Reset` of the timeline around `around` is the first of the one asked for.
@@ -75,12 +77,13 @@ pub fn has_event(items: &[TimelineItem], event: &EventId) -> bool {
 /// How many replies back a user can go.
 const MOST_REPLIES: usize = 50;
 
-fn jump_to(state: &mut State, event: EventId, thread: Option<EventId>) {
+fn jump_to(state: &mut State, event: EventId, thread: Option<EventId>, resumed: bool) {
     state.asked = state.asked.saturating_add(1);
     state.jump = Some(Jump {
         event,
         thread,
         seq: state.asked,
+        resumed,
     });
 }
 
@@ -100,19 +103,22 @@ pub enum Jumping {
     reason = "the view-model is published under the lock, so a stale snapshot never overwrites a newer one"
 )]
 impl TimelineShared {
-    /// Start going to `event` of `room`, from wherever the user is.
-    pub fn begin_jump(&self, room: &RoomId, event: &EventId) -> Jumping {
+    /// Start going to `event` of `room`, from wherever the user is; `resumed` when that is where
+    /// they left the room.
+    pub fn begin_jump(&self, room: &RoomId, event: &EventId, resumed: bool) -> Jumping {
         let mut state = self.lock();
-        if state.room.as_deref() != Some(room.as_str()) || !state.synced {
+        // A room the user is back in has just opened, so it needs no rows yet.
+        if state.room.as_deref() != Some(room.as_str()) || !(state.synced || resumed) {
             return Jumping::OtherRoom;
         }
         // With another timeline on its way, the rows shown now are about to go.
         if state.next.is_none() && has_event(&state.items, event) {
-            jump_to(&mut state, event.clone(), None);
+            jump_to(&mut state, event.clone(), None, resumed);
             self.publish(&mut state);
             return Jumping::Loaded;
         }
-        Jumping::Find(self.ask(&mut state, room.to_string(), Some(event.to_string())))
+        let asked = self.ask(&mut state, room.to_string(), Some(event.to_string()));
+        Jumping::Find(Asked { resumed, ..asked })
     }
 
     /// The user goes from `reply` of `room` to what it answers.
@@ -164,7 +170,7 @@ impl TimelineShared {
     /// Point at `event`, which the open thread that starts at `root` shows.
     pub fn jump_in_thread(&self, event: &EventId, root: EventId) {
         let mut state = self.lock();
-        jump_to(&mut state, event.clone(), Some(root));
+        jump_to(&mut state, event.clone(), Some(root), false);
         self.publish(&mut state);
     }
 
@@ -175,6 +181,7 @@ impl TimelineShared {
         Asked {
             room,
             asked: state.asked,
+            resumed: false,
         }
     }
 
@@ -201,7 +208,7 @@ impl TimelineShared {
             Ok(opened) => {
                 let thread = opened.thread_root.map(EventId::new);
                 tracing::info!(room_id = %asked.room, in_thread = thread.is_some(), "message found");
-                jump_to(&mut state, event.clone(), thread.clone());
+                jump_to(&mut state, event.clone(), thread.clone(), asked.resumed);
                 Ok(thread)
             }
             Err(error) => {
