@@ -320,9 +320,9 @@ const AWAY: f32 = 200.0;
 
 /// The action bar button that opens the emoji picker, to react with any emoji.
 pub const MORE_REACTIONS: &str = "+";
-/// The menu line that opens the thread of a message, or starts it.
 /// The height of the pill to the new messages, which the passing day stands under.
 const UNDER_THE_PILL: f32 = 34.0;
+/// The menu line that opens the thread of a message, or starts it.
 pub const REPLY_IN_THREAD: &str = "Reply in thread";
 /// The label of the button that leaves a thread.
 pub const CLOSE_THREAD: &str = "Back to the room";

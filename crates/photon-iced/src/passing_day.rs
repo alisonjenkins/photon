@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use iced::Font;
 use iced::Rectangle;
 use iced::Renderer;
 use iced::Size;
@@ -88,7 +89,7 @@ pub fn draw(day: &str, below: f32, view: Rectangle, renderer: &mut Renderer, the
         bounds: view.size(),
         size: look::size::SMALL.into(),
         line_height: text::LineHeight::default(),
-        font: renderer.default_font(),
+        font: Font::DEFAULT,
         align_x: text::Alignment::Center,
         align_y: Vertical::Top,
         shaping: text::Shaping::Advanced,
