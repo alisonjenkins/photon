@@ -89,6 +89,11 @@ impl TrayShared {
         drop(state);
     }
 
+    /// Photon's name with what is unread before it, as pages in a browser's tab are named.
+    pub(crate) fn window_title(&self) -> String {
+        title_of(self.lock().unread)
+    }
+
     /// Whether the icon is there to bring a closed window back.
     pub(crate) fn is_visible(&self) -> bool {
         let state = self.lock();
@@ -98,6 +103,11 @@ impl TrayShared {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+fn title_of(unread: RailUnread) -> String {
+    badge_text(u64::from(unread.count))
+        .map_or_else(|| "Photon".to_owned(), |count| format!("({count}) Photon"))
 }
 
 fn state_of(unread: RailUnread) -> TrayState {
@@ -110,5 +120,24 @@ fn state_of(unread: RailUnread) -> TrayState {
         label,
         mentioned: unread.mentioned,
         unread: unread.unread || unread.count > 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_title_counts_what_is_unread_before_the_name() {
+        let title = |count| {
+            title_of(RailUnread {
+                count,
+                mentioned: false,
+                unread: true,
+            })
+        };
+        assert_eq!(title(0), "Photon", "nothing that notifies");
+        assert_eq!(title(3), "(3) Photon");
+        assert_eq!(title(120), "(99+) Photon");
     }
 }

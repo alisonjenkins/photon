@@ -803,6 +803,12 @@ impl<P> Core<P> {
         self.startup.use_matrix_links(desktop, &self.settings);
     }
 
+    /// The name for a window or a browser's tab: what is unread over every room, then Photon's.
+    #[must_use]
+    pub fn window_title(&self) -> String {
+        self.tray.window_title()
+    }
+
     /// Offer an icon in `tray`, and show it if the user switched it on before.
     pub fn use_tray(&self, tray: Arc<dyn photon_platform::tray::Tray>) {
         self.tray.use_tray(tray);
