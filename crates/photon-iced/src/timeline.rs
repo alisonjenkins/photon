@@ -321,6 +321,8 @@ const AWAY: f32 = 200.0;
 /// The action bar button that opens the emoji picker, to react with any emoji.
 pub const MORE_REACTIONS: &str = "+";
 /// The menu line that opens the thread of a message, or starts it.
+/// The height of the pill to the new messages, which the passing day stands under.
+const UNDER_THE_PILL: f32 = 34.0;
 pub const REPLY_IN_THREAD: &str = "Reply in thread";
 /// The label of the button that leaves a thread.
 pub const CLOSE_THREAD: &str = "Back to the room";
@@ -1410,7 +1412,20 @@ impl TimelineArea {
             Place::Room => self.arrival,
             _ => Arrival::None,
         };
-        let rows = NearRows::new(sized, build).mark(mark).arriving(arrival);
+        let days = of_rows.placed.iter().enumerate().filter_map(|(index, &(line, _))| {
+            let Line::Day(at) = line else { return None };
+            Some((index, Arc::clone(rows.get(at)?.day.as_ref()?)))
+        });
+        // The pill to the new messages has the place at the top.
+        let below = if place == Place::Room && self.pill().is_some() {
+            UNDER_THE_PILL
+        } else {
+            0.0
+        };
+        let rows = NearRows::new(sized, build)
+            .mark(mark)
+            .arriving(arrival)
+            .passing(days.collect(), below);
         lines.push(rows.boxed())
     }
 
