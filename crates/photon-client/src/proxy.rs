@@ -180,10 +180,7 @@ pub fn client_builder(
         proxy: connection.proxy.to_string(),
         source,
     })?;
-    Ok(match http {
-        Some(http) => builder.http_client(http),
-        None => builder,
-    })
+    Ok(builder.http_client(http))
 }
 
 /// Start building a client. A page in a browser cannot choose how it connects.
@@ -201,24 +198,32 @@ pub fn client_builder(
     }
 }
 
-/// The HTTP client for `connection`, or `None` to let the SDK build its own, which does as the
-/// system says.
+/// The HTTP client for `connection`. The SDK would build one that sends something every ten
+/// seconds while nothing happens, which wakes a laptop's or a phone's radio each time.
 ///
 /// # Errors
 /// Whatever the HTTP library says of the proxy, a certificate or its own set-up.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn http_client(connection: &Connection) -> Result<Option<reqwest::Client>, reqwest::Error> {
+pub fn http_client(connection: &Connection) -> Result<reqwest::Client, reqwest::Error> {
     use std::time::Duration;
 
     // The SDK's own values: it applies them only to a client it builds itself.
     const USER_AGENT: &str = "matrix-rust-sdk";
     const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-    const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(10);
     const KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(5);
+    #[cfg(not(any(target_os = "android", target_os = "linux")))]
+    const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(10);
 
-    if *connection == Connection::default() {
-        return Ok(None);
-    }
+    // Not the SDK's: longer than a sync the server holds open while nothing happens (30 s), whose
+    // answer shows the connection to be alive, so only one that has gone quiet is asked.
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(35);
+    // What finds a dead connection as soon as the SDK's pings do, and costs nothing while idle:
+    // how long something sent may go unconfirmed. Other systems do not offer it, so there the
+    // pings stay.
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    const UNCONFIRMED: Duration = Duration::from_secs(10);
+
     let authorities = connection
         .authorities
         .der()
@@ -237,15 +242,19 @@ pub fn http_client(connection: &Connection) -> Result<Option<reqwest::Client>, r
         ProxyChoice::Through(address) => builder
             .proxy(reqwest::Proxy::all(address.url.clone()).map_err(reqwest::Error::without_url)?),
     };
-    builder
+    let builder = builder
         .user_agent(USER_AGENT)
         .timeout(REQUEST_TIMEOUT)
         .tls_version_min(reqwest::tls::Version::TLS_1_2)
         .http2_keep_alive_interval(KEEP_ALIVE_INTERVAL)
         .http2_keep_alive_timeout(KEEP_ALIVE_TIMEOUT)
-        .http2_keep_alive_while_idle(true)
+        .http2_keep_alive_while_idle(true);
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    let builder = builder
+        .tcp_keepalive(KEEP_ALIVE_INTERVAL)
+        .tcp_user_timeout(UNCONFIRMED);
+    builder
         .build()
-        .map(Some)
         .map_err(reqwest::Error::without_url)
 }
 

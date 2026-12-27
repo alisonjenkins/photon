@@ -57,17 +57,25 @@ impl DiagnosticsBuffer {
     }
 }
 
+/// Where a [`redacting_layer`] also writes its lines for `buffer` to keep them. The lines are
+/// kept as they come, so nothing but a redacting layer may write here.
+#[must_use]
+pub fn sink(buffer: &DiagnosticsBuffer) -> BufferSink {
+    BufferSink(buffer.clone())
+}
+
 /// A layer that records every event into `buffer`, redacted.
 #[must_use]
 pub fn layer<S>(buffer: &DiagnosticsBuffer) -> impl Layer<S>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
-    redacting_layer(BufferSink(buffer.clone()))
+    redacting_layer(sink(buffer))
 }
 
+/// Keeps each event's line in a [`DiagnosticsBuffer`]; made by [`sink`].
 #[derive(Debug, Clone)]
-struct BufferSink(DiagnosticsBuffer);
+pub struct BufferSink(DiagnosticsBuffer);
 
 impl MakeWriter<'_> for BufferSink {
     type Writer = LineWriter;
@@ -82,7 +90,7 @@ impl MakeWriter<'_> for BufferSink {
 
 /// Collects one event's bytes and stores them as a single buffer entry.
 #[derive(Debug)]
-struct LineWriter {
+pub struct LineWriter {
     buffer: DiagnosticsBuffer,
     pending: Vec<u8>,
 }
@@ -92,10 +100,10 @@ impl LineWriter {
         if self.pending.is_empty() {
             return;
         }
-        let bytes = std::mem::take(&mut self.pending);
-        let text = String::from_utf8_lossy(&bytes);
-        self.buffer
-            .push(text.trim_end_matches(['\r', '\n']).to_owned());
+        let mut line = String::from_utf8(std::mem::take(&mut self.pending))
+            .unwrap_or_else(|bad| String::from_utf8_lossy(bad.as_bytes()).into_owned());
+        line.truncate(line.trim_end_matches(['\r', '\n']).len());
+        self.buffer.push(line);
     }
 }
 

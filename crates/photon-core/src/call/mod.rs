@@ -11,6 +11,7 @@ pub mod door;
 pub mod frames;
 pub mod heard_first;
 pub mod indicator;
+pub mod key_delivery;
 pub mod keys;
 pub mod locked_media;
 #[cfg(not(target_arch = "wasm32"))]

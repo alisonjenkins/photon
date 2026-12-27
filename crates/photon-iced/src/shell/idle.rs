@@ -21,6 +21,11 @@ impl<C: PhotonCore> Shell<C> {
         let Some(change) = self.desktop_idle.as_ref().and_then(|idle| idle()) else {
             return Task::none();
         };
+        // Nobody is waiting for a frame now. A call's threads would be: it hands its memory
+        // back when it ends.
+        if change && self.idle.is_some() {
+            photon_native::allocator::release_soon("released memory while idle");
+        }
         let Held::SignedIn(session) = &self.session else {
             return Task::none();
         };

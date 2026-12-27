@@ -17,8 +17,8 @@ use crate::Core;
 use crate::client_port::ProfilesPort;
 use crate::friends::FriendsShared;
 use crate::friends::Named;
+use crate::presence_asks;
 use crate::profile::Profile;
-use crate::profiles::presence_of;
 use crate::rooms::failure_of;
 use crate::runtime;
 
@@ -64,12 +64,14 @@ impl<P: ProfilesPort + Clone + Send + 'static> FriendsApi for Core<P> {
     fn friends_refresh(&self) -> Option<BoxFuture<()>> {
         let ends = self.friends.start_refresh()?;
         let every = self.friends.refresh_every();
+        let looking = self.looking.clone();
         let shared = Arc::clone(&self.friends);
         let port = self.port.clone();
         Some(Box::pin(
             async move {
                 let _ends = ends;
                 runtime::sleep(every).await;
+                looking.wait().await;
                 ask_presences(port, &shared).await;
             }
             .instrument(tracing::info_span!("friends.presence_refresh")),
@@ -125,12 +127,7 @@ async fn ask_names<P: ProfilesPort + Send>(port: P, shared: &FriendsShared) {
     shared.named(answers);
 }
 
-/// Ask the friends' servers for their presence, all at once.
+/// Ask the friends' servers for their presence.
 async fn ask_presences<P: ProfilesPort + Send>(port: P, shared: &FriendsShared) {
-    let asks = shared.to_ask().into_iter().map(|user| {
-        let ask = port.fetch_presence(user.to_string());
-        async move { (user, ask.await.ok().map(presence_of)) }
-    });
-    let answers = join_all(asks.collect::<Vec<_>>()).await;
-    shared.seen(answers);
+    shared.seen(presence_asks::ask_presences(port, shared.to_ask()).await);
 }

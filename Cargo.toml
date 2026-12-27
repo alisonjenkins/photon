@@ -183,6 +183,71 @@ inherits = "release"
 lto = "thin"
 codegen-units = 1
 
+# Crates that are large and seldom run (Matrix's event types, D-Bus, telemetry export, model
+# loading) are built for size: `.text` went from 135 to 123 MB, and Photon used about 9 MB less
+# memory just after start. What encrypts, stores, draws or handles media stays at full speed;
+# building matrix-sdk's crypto, base and sqlite crates for size too saved 7 MB more, but slowed
+# sync (measured 2026-12-27).
+[profile.dist.package.accesskit_atspi_common]
+opt-level = "s"
+
+[profile.dist.package.accesskit_unix]
+opt-level = "s"
+
+[profile.dist.package.ashpd]
+opt-level = "s"
+
+[profile.dist.package.matrix-sdk]
+opt-level = "s"
+
+[profile.dist.package.matrix-sdk-common]
+opt-level = "s"
+
+[profile.dist.package.matrix-sdk-search]
+opt-level = "s"
+
+[profile.dist.package.matrix-sdk-ui]
+opt-level = "s"
+
+[profile.dist.package.opentelemetry-otlp]
+opt-level = "s"
+
+[profile.dist.package.opentelemetry-proto]
+opt-level = "s"
+
+[profile.dist.package.opentelemetry_sdk]
+opt-level = "s"
+
+[profile.dist.package.ruma-client-api]
+opt-level = "s"
+
+[profile.dist.package.ruma-common]
+opt-level = "s"
+
+[profile.dist.package.ruma-events]
+opt-level = "s"
+
+[profile.dist.package.ruma-federation-api]
+opt-level = "s"
+
+[profile.dist.package.ruma-html]
+opt-level = "s"
+
+[profile.dist.package.secret-service]
+opt-level = "s"
+
+[profile.dist.package.tract-hir]
+opt-level = "s"
+
+[profile.dist.package.zbus]
+opt-level = "s"
+
+[profile.dist.package.zbus_names]
+opt-level = "s"
+
+[profile.dist.package.zvariant]
+opt-level = "s"
+
 # Media code is unusable at `opt-level = 0`.
 #
 # `just dev` builds the dev profile, and an unoptimised pixel loop is not slow by a
@@ -211,6 +276,7 @@ opt-level = 3
 str0m = { path = "vendor/str0m" }
 bevy_winit = { path = "vendor/bevy_winit" }
 ruma-html = { path = "vendor/ruma-html" }
+zbus = { path = "vendor/zbus" }
 
 # iced is a git dependency (crates/photon-iced/Cargo.toml), so its patch names the git source.
 [patch."https://github.com/iced-rs/iced"]

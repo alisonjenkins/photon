@@ -9671,6 +9671,7 @@ dependencies = [
  "iced",
  "iced_test",
  "image",
+ "log",
  "photon-api",
  "photon-browser",
  "photon-client",
@@ -9822,6 +9823,7 @@ dependencies = [
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "web-sys",
+ "zbus 5.19.0",
  "zbus 6.9.0",
 ]
 
@@ -15543,8 +15545,6 @@ dependencies = [
 [[package]]
 name = "zbus"
 version = "5.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
 dependencies = [
  "async-broadcast",
  "async-executor",

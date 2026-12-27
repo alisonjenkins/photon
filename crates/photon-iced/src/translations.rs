@@ -104,6 +104,12 @@ impl TranslationsArea {
         })
     }
 
+    /// Whether no message is translated.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.vm.messages.is_empty()
+    }
+
     /// The translation of `event`, by which its row is measured anew.
     #[must_use]
     pub fn of(&self, event: &EventId) -> Option<&Translation> {

@@ -8,22 +8,24 @@
 //!
 //! Decided overnight, review: the exchange is driven from the call task's own loop, not a task of
 //! its own. A second task would need a second owner and a way to stop it with the call; the loop
-//! already wakes for every event the exchange cares about.
+//! already wakes for every event the exchange cares about. Only the sending itself runs beside
+//! the loop ([`super::key_delivery`]).
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
-use photon_matrixrtc::keys::{CallKey, CallKeyRing, KeySource, Recipient};
+use photon_matrixrtc::keys::{CallKey, CallKeyRing, KeySend, KeySource, Recipient};
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_matrixrtc::to_device::{
-    ReceivedToDevice, ToDeviceError, ToDeviceMessage, ToDevicePort,
+    ReceivedToDevice, ToDeviceBatch, ToDeviceError, ToDeviceMessage, ToDevicePort,
 };
 use photon_platform::BoxFuture;
 use photon_platform::call_media::{CallMediaBackend, FrameKey, ParticipantId};
-use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use futures_util::future::{Either, select};
 
+use super::key_delivery::KeySent;
 use super::session::{CallSession, MembershipPort};
 
 pub use crate::runtime::KeyClock;
@@ -44,11 +46,15 @@ pub struct KeyExchange<T> {
 }
 
 impl<T> KeyExchange<T> {
-    /// Splits off the feed, so the call loop can wait on it while the rest is in use.
+    /// Splits off the feed, so the call loop can wait on it while the rest is in use. The keys
+    /// to send go on `queue`.
     #[must_use]
-    pub fn split(self) -> (UnboundedReceiver<ReceivedToDevice>, KeyState<T>) {
+    pub fn split(
+        self,
+        queue: UnboundedSender<KeySend>,
+    ) -> (UnboundedReceiver<ReceivedToDevice>, KeyState) {
         let Self {
-            port,
+            port: _,
             incoming,
             ring,
             own,
@@ -58,11 +64,13 @@ impl<T> KeyExchange<T> {
         (
             incoming,
             KeyState {
-                port,
+                queue,
                 ring,
                 own,
                 clock,
                 in_call: Vec::new(),
+                holders: Vec::new(),
+                rotate_again: false,
                 outside: VecDeque::new(),
                 _hold: hold,
             },
@@ -71,13 +79,19 @@ impl<T> KeyExchange<T> {
 }
 
 /// The exchange without its feed.
-pub struct KeyState<T> {
-    port: Arc<T>,
+pub struct KeyState {
+    /// Takes the keys to send. What sends them runs beside the call.
+    queue: UnboundedSender<KeySend>,
     ring: CallKeyRing<Box<dyn KeySource>>,
     own: ParticipantId,
     clock: Arc<dyn KeyClock>,
     /// Who is in the call. Only their keys reach the media session.
     in_call: Vec<ParticipantId>,
+    /// Whom our keys were last sent to, or are being sent to.
+    holders: Vec<ParticipantId>,
+    /// Somebody who was sent the key that waits for its switch has left, so one more has to
+    /// follow it.
+    rotate_again: bool,
     /// Who sent us a key but is not in the call, oldest first: a key can outrun the membership
     /// of the device that sent it, and a membership can lapse and come back without its keys
     /// being sent again. At most [`MAX_OUTSIDE`].
@@ -89,15 +103,19 @@ pub struct KeyState<T> {
 /// this device a message can send it a key, so there has to be a limit.
 const MAX_OUTSIDE: usize = 256;
 
-/// Longest one key send may take before it counts as failed. The sends run on the call's own
-/// loop, one after another, so a request the homeserver never answers would otherwise stop the
-/// call from hearing anything else: no control request, no key, no reconnect.
+/// Longest the send of one message may take before it counts as failed.
 ///
 /// Decided overnight, review: 10 s. An encrypted send can need a one-time-key claim first, so
-/// it is two requests on a slow homeserver; a send given up here is retried like any other.
+/// it is two requests on a slow homeserver.
 const SEND_TIMEOUT_MS: u64 = 10_000;
 
-/// A [`ToDevicePort`] that gives a send up after [`SEND_TIMEOUT_MS`] on the call's clock.
+/// The same for a message to many devices. Our homeserver asks the others for one-time keys and
+/// waits 10 s for one that is down. Given up before that answer, the send would learn nothing of
+/// which homeserver it was, and the next try would wait for it again with everybody else's keys.
+const BATCH_TIMEOUT_MS: u64 = 30_000;
+
+/// A [`ToDevicePort`] that gives a send up after [`SEND_TIMEOUT_MS`] or [`BATCH_TIMEOUT_MS`] on
+/// the call's clock.
 pub(super) struct Timed<'a, T> {
     port: &'a T,
     clock: &'a dyn KeyClock,
@@ -111,13 +129,27 @@ impl<'a, T> Timed<'a, T> {
 
 impl<T: ToDevicePort> ToDevicePort for Timed<'_, T> {
     async fn send(&self, message: ToDeviceMessage) -> Result<(), ToDeviceError> {
-        let attempt = std::pin::pin!(self.port.send(message));
-        match select(attempt, self.clock.sleep(SEND_TIMEOUT_MS)).await {
-            Either::Left((outcome, _)) => outcome,
-            Either::Right(((), _)) => Err(ToDeviceError {
-                reason: "the send timed out".to_owned(),
-            }),
-        }
+        within(self.clock.sleep(SEND_TIMEOUT_MS), self.port.send(message)).await
+    }
+
+    async fn send_batch(&self, batch: ToDeviceBatch) -> Result<Vec<Recipient>, ToDeviceError> {
+        within(
+            self.clock.sleep(BATCH_TIMEOUT_MS),
+            self.port.send_batch(batch),
+        )
+        .await
+    }
+}
+
+async fn within<R>(
+    limit: BoxFuture<'static, ()>,
+    attempt: impl Future<Output = Result<R, ToDeviceError>>,
+) -> Result<R, ToDeviceError> {
+    match select(std::pin::pin!(attempt), limit).await {
+        Either::Left((outcome, _)) => outcome,
+        Either::Right(((), _)) => Err(ToDeviceError {
+            reason: "the send timed out".to_owned(),
+        }),
     }
 }
 
@@ -125,7 +157,7 @@ fn recipient(participant: &ParticipantId) -> Recipient {
     Recipient::new(&participant.user_id, &participant.device_id)
 }
 
-impl<T: ToDevicePort> KeyState<T> {
+impl KeyState {
     /// Tags the exchange with the call it belongs to, for its spans.
     pub fn tag(&mut self, call_id: photon_types::CorrelationId) {
         self.ring.set_call_id(call_id);
@@ -210,21 +242,23 @@ impl<T: ToDevicePort> KeyState<T> {
     }
 
     /// The call's participants changed from `known` to `now_in_call`. Someone who left means a
-    /// new key for everyone who remains; someone who joined gets the key we use now, and the
-    /// rotated key too when a switch to it is still pending. A send that fails is kept and tried
-    /// again by [`Self::retry_unsent`] for as long as its recipient stays in the call.
-    pub async fn participants_changed(
+    /// new key for everyone who remains, at most one per switch delay: when many leave close
+    /// together, those after the first share the next one. Someone who joined gets the key we use
+    /// now, and the rotated key too when a switch to it is still pending. A send that fails is
+    /// kept and tried again by [`Self::retry_unsent`] for as long as its recipient stays in the
+    /// call.
+    pub fn participants_changed(
         &mut self,
         known: &[ParticipantId],
         now_in_call: &[ParticipantId],
     ) {
-        self.participants_let_in(known, now_in_call, &[]).await;
+        self.participants_let_in(known, now_in_call, &[]);
     }
 
     /// As [`Self::participants_changed`], where the joiners in `let_in` waited at the door of a locked call, where the media server may
     /// have handed them our media already. They get a new key, like everyone, and never the one
     /// of that time.
-    pub async fn participants_let_in(
+    pub fn participants_let_in(
         &mut self,
         known: &[ParticipantId],
         now_in_call: &[ParticipantId],
@@ -242,28 +276,47 @@ impl<T: ToDevicePort> KeyState<T> {
         for participant in &left {
             self.ring.stop_sending_to(&recipient(participant));
         }
-        let port = Timed::new(&*self.port, &*self.clock);
-        let rotated = !left.is_empty() || !let_in.is_empty();
-        if rotated {
-            let remaining: Vec<Recipient> = now_in_call.iter().map(recipient).collect();
-            let now_ms = self.clock.now_ms();
-            // Leavers first: the new key reaches a joiner too, then the joiner gets the current one.
-            self.ring.rotate_and_send(&port, &remaining, now_ms).await;
-        }
-        for joiner in &joined {
-            let now_ms = self.clock.now_ms();
-            self.ring
-                .send_current_to_joiner(&port, joiner, now_ms)
-                .await;
+        self.holders = now_in_call.to_vec();
+        let current = self.ring.current_for(&joined);
+        self.send(current);
+        if self.ring.pending_index().is_some() {
             // A joiner inside the switch delay of an earlier leave was not among those the
-            // rotated key went to. Without it they lose our media at the switch.
-            if !rotated {
-                let now_ms = self.clock.now_ms();
-                self.ring
-                    .send_pending_to_joiner(&port, joiner, now_ms)
-                    .await;
+            // rotated key went to. Without it they lose our media at the switch. No media used
+            // that key yet, so those who were let in may have it too.
+            let newcomers: Vec<Recipient> = now_in_call
+                .iter()
+                .filter(|participant| !known.contains(participant))
+                .map(recipient)
+                .collect();
+            let pending = self.ring.pending_for(&newcomers);
+            self.send(pending);
+            // Another key now would put the switch off, for as long as people go on leaving.
+            self.rotate_again |= !left.is_empty();
+        } else if !left.is_empty() || !let_in.is_empty() {
+            // The joiners are among those the new key goes to.
+            self.rotate();
+        }
+    }
+
+    /// Makes a new key for everyone in the call.
+    fn rotate(&mut self) {
+        let holders: Vec<Recipient> = self.holders.iter().map(recipient).collect();
+        let next = self.ring.rotate_for(&holders, self.clock.now_ms());
+        self.send(next);
+    }
+
+    fn send(&self, sends: Vec<KeySend>) {
+        for send in sends {
+            if self.queue.unbounded_send(send).is_err() {
+                tracing::warn!("nothing sends the call's keys any more");
             }
         }
+    }
+
+    /// Takes in how a key send went.
+    pub fn sent(&mut self, sent: &KeySent) {
+        self.ring
+            .sent(&sent.send, &sent.outcome, self.clock.now_ms());
     }
 
     /// Time left until the exchange next has timed work: the switch to a rotated key or the
@@ -284,12 +337,9 @@ impl<T: ToDevicePort> KeyState<T> {
     /// failed send (a device not known yet, a transport error) leaves that peer unable to
     /// decrypt our media for the rest of the call. Does nothing, and sends nothing, when no
     /// retry is due.
-    pub async fn retry_unsent(&mut self) {
-        let now_ms = self.clock.now_ms();
-        if self.ring.retry_at_ms().is_some_and(|at_ms| at_ms <= now_ms) {
-            let port = Timed::new(&*self.port, &*self.clock);
-            self.ring.retry_unsent(&port, now_ms).await;
-        }
+    pub fn retry_unsent(&mut self) {
+        let due = self.ring.retries(self.clock.now_ms());
+        self.send(due);
     }
 
     /// The call's monotonic time, for the session's reconnect back-off.
@@ -312,9 +362,19 @@ impl<T: ToDevicePort> KeyState<T> {
         G: SfuGrantProvider,
         S: MembershipPort,
     {
-        if let Some(index) = self.ring.poll_switch(self.clock.now_ms()) {
+        if let Some(index) = self.switch() {
             self.install_own_at(session, index);
         }
+    }
+
+    /// Takes the rotated key into use if its delay has passed, and returns its index. Whoever
+    /// left in the meantime has that key as well, so the next one goes out at once.
+    pub fn switch(&mut self) -> Option<u8> {
+        let index = self.ring.poll_switch(self.clock.now_ms())?;
+        if std::mem::take(&mut self.rotate_again) {
+            self.rotate();
+        }
+        Some(index)
     }
 
     /// Takes in a key a peer sent. It goes to the media session if they are in the call, and

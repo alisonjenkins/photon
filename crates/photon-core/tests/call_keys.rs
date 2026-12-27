@@ -17,14 +17,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_channel::mpsc::UnboundedReceiver;
 use photon_matrixrtc::keys::{
-    CallKey, CallKeyRing, EVENT_TYPE, KeySource, OsKeySource, Recipient, key_content,
+    CallKey, CallKeyRing, EVENT_TYPE, KeySend, KeySource, OsKeySource, Recipient, key_content,
 };
 use photon_matrixrtc::to_device::{
     ReceivedToDevice, ToDeviceError, ToDeviceMessage, ToDevicePort,
 };
 use photon_platform::BoxFuture;
 use photon_platform::call_media::ParticipantId;
+use photon_core::call::controls::CallControlRequest;
+use photon_core::call::key_delivery::deliver;
 use photon_core::call::keys::{KeyClock, KeyExchange, KeyState};
 use photon_core::call::owner::fake::FakeCallHarness;
 
@@ -370,23 +373,65 @@ impl ToDevicePort for Recorder {
 
 const SWITCH_DELAY_MS: u64 = 5_000;
 
-/// The key exchange alone, on a clock the test moves, sending through `port`.
-fn exchange<T: ToDevicePort>(port: T, clock: &Arc<ManualClock>) -> KeyState<T> {
+/// The key exchange alone, on a clock the test moves, with what it wants sent.
+struct Exchange<T> {
+    keys: KeyState,
+    port: T,
+    clock: Arc<ManualClock>,
+    queued: UnboundedReceiver<KeySend>,
+}
+
+impl<T: ToDevicePort> Exchange<T> {
+    async fn participants_changed(&mut self, known: &[ParticipantId], now: &[ParticipantId]) {
+        self.keys.participants_changed(known, now);
+        self.deliver().await;
+    }
+
+    async fn switch_at(&mut self, now_ms: u64) -> Option<u8> {
+        self.clock.0.store(now_ms, Ordering::SeqCst);
+        let switched = self.keys.switch();
+        self.deliver().await;
+        switched
+    }
+
+    async fn retry_unsent(&mut self) {
+        self.keys.retry_unsent();
+        self.deliver().await;
+    }
+
+    async fn deliver(&mut self) {
+        while let Ok(send) = self.queued.try_recv() {
+            let sent = deliver(&self.port, &*self.clock, send).await;
+            self.keys.sent(&sent);
+        }
+    }
+
+    fn timer_wait(&self) -> Option<Duration> {
+        self.keys.timer_wait()
+    }
+}
+
+fn exchange<T: ToDevicePort>(port: T, clock: &Arc<ManualClock>) -> Exchange<T> {
     let own = peer("me", "OWNDEVICE");
     let source: Box<dyn KeySource> = Box::new(OsKeySource);
     let ring = CallKeyRing::new(ROOM, &own.user_id, &own.device_id, source, SWITCH_DELAY_MS);
     let (_feed, incoming) = futures_channel::mpsc::unbounded();
-    let clock: Arc<dyn KeyClock> = clock.clone();
-    KeyExchange {
-        port: Arc::new(port),
+    let (queue, queued) = futures_channel::mpsc::unbounded();
+    let (_, keys) = KeyExchange {
+        port: Arc::new(()),
         incoming,
         ring,
         own,
-        clock,
+        clock: clock.clone(),
         hold: None,
     }
-    .split()
-    .1
+    .split(queue);
+    Exchange {
+        keys,
+        port,
+        clock: Arc::clone(clock),
+        queued,
+    }
 }
 
 fn block_on<F: Future>(future: F) -> F::Output {
@@ -576,4 +621,127 @@ fn a_key_send_that_never_returns_is_given_up_and_kept_for_a_retry() {
         Some(Duration::from_secs(1)),
         "the send that was given up is retried like a failed one"
     );
+}
+
+#[test]
+fn a_mute_is_heard_while_a_key_send_hangs() {
+    let harness = FakeCallHarness::new(vec![peer("peer", "PEERDEVICE")]);
+    harness.hang_sends();
+    let call = Call::connected(&harness);
+    assert!(wait_for(|| !harness.subscribed().is_empty()));
+
+    assert!(call.detail().controls.microphone_live);
+    call.send(CallControlRequest::SetMuted(true));
+
+    assert!(
+        call.run_until(|detail| !detail.controls.microphone_live),
+        "the mute waited for the homeserver"
+    );
+}
+
+#[test]
+fn a_joiner_gets_the_key_while_the_send_to_somebody_else_hangs() {
+    let hangs = peer("peer", "PEERDEVICE");
+    let harness = FakeCallHarness::new(vec![hangs.clone()]);
+    harness.hang_sends();
+    let _call = Call::connected(&harness);
+    assert!(wait_for(|| !harness.subscribed().is_empty()));
+    harness.answer_sends();
+
+    let joiner = peer("late", "LATEDEVICE");
+    harness.set_participants(vec![hangs, joiner.clone()]);
+
+    assert!(wait_for(|| {
+        harness
+            .sent()
+            .iter()
+            .any(|message| message.device_id == joiner.device_id)
+    }));
+}
+
+#[test]
+fn leaves_close_together_share_one_key_and_do_not_put_the_switch_off() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let people: Vec<ParticipantId> = (0..6)
+        .map(|n| peer(&format!("p{n}"), &format!("DEVICE{n}")))
+        .collect();
+    let stays = &people[0].device_id;
+
+    block_on(async {
+        keys.participants_changed(&[], &people).await;
+        for gone in 1..=4_u32 {
+            clock.0.store(u64::from(gone) * 1_000, Ordering::SeqCst);
+            let left = people.len() - usize::try_from(gone).unwrap();
+            keys.participants_changed(&people[..=left], &people[..left])
+                .await;
+        }
+        assert_eq!(port.indices_to(stays), [0, 1], "one key for the first leave");
+
+        // The first leave was at 1 s.
+        let switch = 1_000 + SWITCH_DELAY_MS;
+        assert_eq!(keys.switch_at(switch - 1).await, None);
+        assert_eq!(keys.switch_at(switch).await, Some(1), "the later leaves did not delay it");
+        assert_eq!(port.indices_to(stays), [0, 1, 2], "one key for the other three");
+        assert_eq!(keys.switch_at(switch + SWITCH_DELAY_MS).await, Some(2));
+        assert_eq!(keys.switch_at(switch + 3 * SWITCH_DELAY_MS).await, None);
+    });
+
+    assert_eq!(port.indices_to(stays), [0, 1, 2]);
+    // The first to go has no key made after they went, nor has the last of them the third.
+    assert_eq!(port.indices_to("DEVICE5"), [0]);
+    assert_eq!(port.indices_to("DEVICE2"), [0, 1]);
+}
+
+#[test]
+fn somebody_who_joins_before_the_second_key_is_sent_that_one_too() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let [stays, first, second, joins] =
+        ["stays", "first", "second", "joins"].map(|name| peer(name, name));
+
+    block_on(async {
+        let all = [stays.clone(), first, second.clone()];
+        keys.participants_changed(&[], &all).await;
+        let rest = [stays.clone(), second];
+        keys.participants_changed(&all, &rest).await;
+        keys.participants_changed(&rest, &[stays, joins]).await;
+        assert_eq!(port.indices_to("joins"), [0, 1]);
+        assert_eq!(keys.switch_at(SWITCH_DELAY_MS).await, Some(1));
+    });
+
+    assert_eq!(port.indices_to("joins"), [0, 1, 2]);
+}
+
+/// The media server may have handed them media under the key in use while they waited.
+#[test]
+fn somebody_let_in_during_a_switch_gets_the_next_key_and_never_the_one_in_use() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let [stays, leaves, waits, later] =
+        ["stays", "leaves", "waits", "later"].map(|name| peer(name, name));
+
+    block_on(async {
+        let all = [stays.clone(), leaves];
+        keys.participants_changed(&[], &all).await;
+        keys.participants_changed(&all, std::slice::from_ref(&stays))
+            .await;
+        let with_first = [stays.clone(), waits.clone()];
+        keys.keys
+            .participants_let_in(std::slice::from_ref(&stays), &with_first, &[waits]);
+        keys.deliver().await;
+        assert_eq!(port.indices_to("waits"), [1]);
+
+        assert_eq!(keys.switch_at(SWITCH_DELAY_MS).await, Some(1));
+        let with_both = [with_first.as_slice(), std::slice::from_ref(&later)].concat();
+        keys.keys
+            .participants_let_in(&with_first, &with_both, &[later]);
+        keys.deliver().await;
+    });
+
+    assert_eq!(port.indices_to("later"), [2], "nor when no switch waits");
+    assert_eq!(port.indices_to("waits"), [1, 2]);
 }

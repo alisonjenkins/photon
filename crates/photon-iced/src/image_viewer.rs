@@ -209,6 +209,14 @@ impl ViewerArea {
             .map(|viewed| (viewed.key.clone(), viewed.size()))
     }
 
+    /// The small picture of the message shown, for until the full-size one has come. Its message
+    /// may be far from the view, so the timeline does not want it.
+    #[must_use]
+    pub fn wanted_still(&self) -> Option<Wanted> {
+        let viewed = self.viewed.as_ref()?;
+        (self.among == Among::Timeline).then(|| (viewed.key.clone(), PictureSize::Thumbnail))
+    }
+
     pub fn update(&mut self, message: ViewerMsg) -> Option<ViewerRequest> {
         match message {
             ViewerMsg::Open { key, name } => self.open(key, name, Among::Timeline),

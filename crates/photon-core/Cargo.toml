@@ -54,6 +54,8 @@ qrcode = { version = "0.15", default-features = false }
 emojis = "0.9.1"
 # The time in a profile's zone (local_time.rs). Already in the lock through matrix-sdk-ui.
 jiff = "1"
+# Whether the user looks at the window (presence_asks.rs); in the browser too, which has no runtime.
+tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The executor: one tokio runtime natively; wasm uses the page's event loop.

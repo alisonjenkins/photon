@@ -111,6 +111,8 @@ struct HarnessState {
     /// How far a test moved the call's clock past real time, in milliseconds.
     clock_skip_ms: u64,
     peers: Vec<ParticipantId>,
+    /// How long it takes to read who is in the call, in milliseconds.
+    peers_read_ms: u64,
     /// The lock on the call.
     lock: Option<CallLock>,
     /// The next change of the lock is refused.
@@ -177,6 +179,10 @@ impl ParticipantsPort for HarnessPeers {
     fn changed<'a>(&'a self, known: &'a [Joined]) -> BoxFuture<'a, Vec<Joined>> {
         Box::pin(async move {
             loop {
+                let reading = lock(&self.0).peers_read_ms;
+                if reading > 0 {
+                    fake_clock().sleep(reading).await;
+                }
                 let now = joined_now(&lock(&self.0));
                 if now != known {
                     return now;
@@ -555,6 +561,11 @@ impl FakeCallHarness {
         }
     }
 
+    /// Makes every reading of who is in the call take this long, as in a large call.
+    pub fn set_participants_read_ms(&self, reading_ms: u64) {
+        lock(&self.state).peers_read_ms = reading_ms;
+    }
+
     /// Replaces who else is in the call.
     pub fn set_participants(&self, participants: Vec<ParticipantId>) {
         lock(&self.state).peers = participants;
@@ -734,6 +745,11 @@ impl FakeCallHarness {
     /// the request and does not answer does.
     pub fn hang_sends(&self) {
         lock(&self.state).hang_sends = true;
+    }
+
+    /// Lets the sends from now on through again. Those that hang do so still.
+    pub fn answer_sends(&self) {
+        lock(&self.state).hang_sends = false;
     }
 
     /// Drops the transport, as [`Self::drop_transport`], and makes the SFU the call

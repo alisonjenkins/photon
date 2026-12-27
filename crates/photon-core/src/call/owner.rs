@@ -39,7 +39,7 @@ use photon_platform::devices::{AudioDevices, CameraBackend};
 use photon_platform::{BoxFuture, MaybeSend};
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
-use futures_util::future::{Either, join3, select};
+use futures_util::future::{Either, join4, select};
 
 use super::connection::ConnectionReader;
 use super::connection::Reading;
@@ -47,6 +47,7 @@ use super::controls::{
     CallControlRequest, CallControls, ControlsStatus, ShareControl, error_chain,
 };
 use super::diagnostics::DiagnosticsReporter;
+use super::key_delivery::{self, KeyLines, KeySent};
 use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
 use super::mic_muted::MicMuted;
@@ -146,8 +147,12 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
         acts,
     );
     let control = ScreenControl::new(room_id.clone(), tell.clone(), act);
-    let beside = Box::pin(join3(keep_alive, telling, acting));
-    let call = Box::pin(drive_call(parts, room_id, requests, status, tell, control));
+    let (lines, sending_keys) =
+        key_delivery::start(Arc::clone(&parts.keys.port), Arc::clone(&parts.keys.clock));
+    let beside = Box::pin(join4(keep_alive, telling, acting, sending_keys));
+    let call = Box::pin(drive_call(
+        parts, room_id, requests, status, tell, control, lines,
+    ));
     if let Either::Right((_, call)) = select(call, beside).await {
         call.await;
     }
@@ -162,6 +167,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     status: Arc<CallShared>,
     tell: UnboundedSender<ToDeviceMessage>,
     control: ScreenControl,
+    lines: KeyLines,
 ) where
     M: CallMediaBackend,
     G: SfuGrantProvider,
@@ -182,7 +188,8 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let own = keys.own.clone();
     let quality = status.video_quality();
     session.follow_quality(Arc::clone(&quality));
-    let (incoming, mut keys) = keys.split();
+    let KeyLines { queue, mut sent } = lines;
+    let (incoming, mut keys) = keys.split(queue);
     let mut incoming = Some(incoming);
     keys.tag(session.call_id().clone());
     // The camera senders the last report drew tiles for, so a tick spots a change since then.
@@ -293,6 +300,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let mut waiting = Waiting::default();
     // `known` with each device's join, so a device that left and came back is told apart.
     let mut joined = Vec::<Joined>::new();
+    let mut watch = ParticipantsWatch::new(&participants);
     let mut speakers = Speakers::default();
     let mut speaking = Speaking::default();
     let mut weak_links = WeakLinks::default();
@@ -361,7 +369,14 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             let look_until = *look_for_own_until
                 .get_or_insert_with(|| keys.now().saturating_add(LOOK_FOR_OWN_DEVICES));
             let heard = {
-                let next = hear(&mut requests, &participants, &joined, &mut incoming, &keys);
+                let next = hear(
+                    &mut requests,
+                    &mut watch,
+                    &joined,
+                    &mut incoming,
+                    &mut sent,
+                    &keys,
+                );
                 let mut next = Box::pin(next);
                 loop {
                     if !status.listens_closely() {
@@ -421,8 +436,6 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     session.set_participant_identities(participants.identities().await);
                     session.set_participant_sfus(sfus_of(&inside(&joined)));
                     keys.follow_participants(&session, &now_in_call);
-                    // Media before keys: the key sends are one homeserver request per device,
-                    // and a slow one must not hold back the newcomers' tiles.
                     let before = known.clone();
                     subscribe_new(
                         &mut session,
@@ -433,7 +446,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     )
                     .await;
                     report(&session, &controls);
-                    keys.participants_let_in(&before, &known, &let_in).await;
+                    keys.participants_let_in(&before, &known, &let_in);
                     continue;
                 }
                 Heard::Key(Some(event)) => {
@@ -504,6 +517,10 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     }
                     continue;
                 }
+                Heard::KeySent(sent) => {
+                    keys.sent(&sent);
+                    continue;
+                }
                 Heard::Key(None) => {
                     tracing::warn!("the call key feed ended; no more keys will arrive");
                     incoming = None;
@@ -512,7 +529,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 Heard::Tick => {
                     tick_media(&session, &controls, &mut keys, &mut diagnostics);
                     connection.follow(keys.now(), || reading_of(&session));
-                    keys.retry_unsent().await;
+                    keys.retry_unsent();
                     status.topic().tick(unix_now_ms());
                     session.renew_membership(keys.now()).await;
                     session.hear_first(&status.heard_first(), &speakers, &known, keys.now());
@@ -705,10 +722,10 @@ async fn send_nothing<M, G, S, A, C, X>(
 
 /// The connected call's periodic work that needs no await: key switch, media binding and
 /// the diagnostics line. Not async so the controls are never held across a suspension.
-fn tick_media<M, G, S, A, C, X, T>(
+fn tick_media<M, G, S, A, C, X>(
     session: &CallSession<M, G, S>,
     controls: &CallControls<A, C, X>,
-    keys: &mut KeyState<T>,
+    keys: &mut KeyState,
     diagnostics: &mut DiagnosticsReporter,
 ) where
     M: CallMediaBackend,
@@ -717,7 +734,6 @@ fn tick_media<M, G, S, A, C, X, T>(
     A: AudioDevices,
     C: CameraBackend,
     X: ShareControl<M, G, S>,
-    T: ToDevicePort,
 {
     keys.switch_if_due(session);
     controls.sync_media(session);
@@ -910,10 +926,10 @@ where
 
 /// Joins, then starts local capture. A failed join leaves the session `Failed`; the user leaves
 /// to clean up and try again.
-async fn join_and_begin<M, G, S, A, C, X, T>(
+async fn join_and_begin<M, G, S, A, C, X>(
     session: &mut CallSession<M, G, S>,
     controls: &mut CallControls<A, C, X>,
-    keys: &KeyState<T>,
+    keys: &KeyState,
     room_id: &str,
 ) where
     M: CallMediaBackend,
@@ -922,7 +938,6 @@ async fn join_and_begin<M, G, S, A, C, X, T>(
     A: AudioDevices,
     C: CameraBackend,
     X: ShareControl<M, G, S>,
-    T: ToDevicePort,
 {
     // Our key goes on the media session between the SFU connect and the first publish.
     keys.seed_own(session);
@@ -941,9 +956,9 @@ async fn join_and_begin<M, G, S, A, C, X, T>(
 
 /// Waits for a control request or for the reconnect back-off to end. `Some(request)` is a
 /// request (`None` inside: Bevy hung up); `None` is the end of the back-off.
-async fn wait_back_off<T: ToDevicePort>(
+async fn wait_back_off(
     requests: &mut UnboundedReceiver<CallControlRequest>,
-    keys: &KeyState<T>,
+    keys: &KeyState,
     retry_at: Duration,
 ) -> Option<Option<CallControlRequest>> {
     let back_off = keys.wait(retry_at.saturating_sub(keys.now()));
@@ -975,20 +990,52 @@ enum Heard {
     Request(Option<CallControlRequest>),
     Participants(Vec<Joined>),
     Key(Option<ReceivedToDevice>),
+    /// One of this device's key sends is over.
+    KeySent(KeySent),
     Tick,
 }
 
+/// Waits for the participants to change across many turns of the call's loop. Reading who is in
+/// a large call can take longer than one turn, and started anew each time it would never end.
+struct ParticipantsWatch<'a, P> {
+    participants: &'a P,
+    change: Option<BoxFuture<'a, Vec<Joined>>>,
+}
+
+impl<'a, P: ParticipantsPort> ParticipantsWatch<'a, P> {
+    const fn new(participants: &'a P) -> Self {
+        Self {
+            participants,
+            change: None,
+        }
+    }
+
+    /// The participants once they differ from `known`, which has to be what this last gave.
+    /// Dropping the future loses nothing: the next one goes on with the same reading.
+    async fn changed(&mut self, known: &[Joined]) -> Vec<Joined> {
+        let participants = self.participants;
+        let change = self.change.get_or_insert_with(|| {
+            let known = known.to_vec();
+            Box::pin(async move { participants.changed(&known).await })
+        });
+        let now = change.await;
+        self.change = None;
+        now
+    }
+}
+
 /// Waits for whatever the connected call hears first.
-async fn hear<P: ParticipantsPort, T: ToDevicePort>(
+async fn hear<P: ParticipantsPort>(
     requests: &mut UnboundedReceiver<CallControlRequest>,
-    participants: &P,
+    participants: &mut ParticipantsWatch<'_, P>,
     known: &[Joined],
     incoming: &mut Option<UnboundedReceiver<ReceivedToDevice>>,
-    keys: &KeyState<T>,
+    sent: &mut UnboundedReceiver<KeySent>,
+    keys: &KeyState,
 ) -> Heard {
     let next = Box::pin(requests.next());
-    let changed = participants.changed(known);
-    let key = Box::pin(next_key(incoming));
+    let changed = Box::pin(participants.changed(known));
+    let key = Box::pin(select(Box::pin(next_key(incoming)), Box::pin(next_sent(sent))));
     let wait = keys
         .timer_wait()
         .map_or(TRANSPORT_POLL, |wait| wait.min(TRANSPORT_POLL));
@@ -996,7 +1043,8 @@ async fn hear<P: ParticipantsPort, T: ToDevicePort>(
     match select(select(next, changed), select(key, tick)).await {
         Either::Left((Either::Left((request, _)), _)) => Heard::Request(request),
         Either::Left((Either::Right((now_in_call, _)), _)) => Heard::Participants(now_in_call),
-        Either::Right((Either::Left((event, _)), _)) => Heard::Key(event),
+        Either::Right((Either::Left((Either::Left((event, _)), _)), _)) => Heard::Key(event),
+        Either::Right((Either::Left((Either::Right((sent, _)), _)), _)) => Heard::KeySent(sent),
         Either::Right((Either::Right(((), _)), _)) => Heard::Tick,
     }
 }
@@ -1031,6 +1079,14 @@ async fn next_key(
 ) -> Option<ReceivedToDevice> {
     match incoming {
         Some(feed) => feed.next().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// The next key send that is over; waits forever when nothing sends keys any more.
+async fn next_sent(sent: &mut UnboundedReceiver<KeySent>) -> KeySent {
+    match sent.next().await {
+        Some(sent) => sent,
         None => std::future::pending().await,
     }
 }

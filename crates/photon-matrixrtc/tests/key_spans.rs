@@ -11,7 +11,7 @@ mod common;
 
 use std::sync::OnceLock;
 
-use common::FakeToDevice;
+use common::{FakeToDevice, SendNow as _};
 use photon_matrixrtc::keys::{CallKey, CallKeyRing, EVENT_TYPE, KeySource, Recipient};
 use photon_observability_test::{CapturedSpan, LogCapture};
 use photon_types::CorrelationId;

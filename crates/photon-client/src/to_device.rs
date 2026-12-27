@@ -13,12 +13,12 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use photon_matrixrtc::keys::EVENT_TYPE;
+use photon_matrixrtc::keys::{EVENT_TYPE, Recipient};
 use photon_matrixrtc::peer_word::PeerWord;
 use photon_matrixrtc::screen_control::ControlWord;
 use photon_matrixrtc::share_mark::ShareMark;
 use photon_matrixrtc::to_device::{
-    ReceivedToDevice, ToDeviceError, ToDeviceMessage, ToDevicePort,
+    ReceivedToDevice, ToDeviceBatch, ToDeviceError, ToDeviceMessage, ToDevicePort,
 };
 use photon_matrixrtc::watch_word::WatchWord;
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -31,7 +31,7 @@ use matrix_sdk::ruma::to_device::DeviceIdOrAllDevices;
 use matrix_sdk::ruma::{OwnedDeviceId, OwnedUserId};
 use serde_json::Value;
 
-/// Sends one Olm-encrypted to-device message per call with the SDK.
+/// Sends Olm-encrypted to-device messages with the SDK.
 #[derive(Clone)]
 pub struct ClientToDevice {
     client: Client,
@@ -58,28 +58,56 @@ fn refused(reason: &str) -> ToDeviceError {
 
 impl ToDevicePort for ClientToDevice {
     async fn send(&self, message: ToDeviceMessage) -> Result<(), ToDeviceError> {
-        let user_id = OwnedUserId::try_from(message.user_id.as_str())
-            .map_err(|_| refused("the recipient user id is not valid"))?;
-        let device_id = OwnedDeviceId::from(message.device_id.as_str());
-        let content = Raw::new(&message.content)
+        if OwnedUserId::try_from(message.user_id.as_str()).is_err() {
+            return Err(refused("the recipient user id is not valid"));
+        }
+        let missed = self
+            .send_batch(ToDeviceBatch {
+                event_type: message.event_type,
+                recipients: vec![Recipient::new(&message.user_id, &message.device_id)],
+                content: message.content,
+            })
+            .await?;
+        if missed.is_empty() {
+            Ok(())
+        } else {
+            Err(refused("the device is unknown or could not be reached"))
+        }
+    }
+
+    async fn send_batch(&self, batch: ToDeviceBatch) -> Result<Vec<Recipient>, ToDeviceError> {
+        let content = Raw::new(&batch.content)
             .map_err(|_| refused("the content is not valid JSON"))?
             .cast_unchecked();
-        let recipients =
-            BTreeMap::from([(user_id, vec![DeviceIdOrAllDevices::DeviceId(device_id)])]);
+        let mut recipients = BTreeMap::<OwnedUserId, Vec<DeviceIdOrAllDevices>>::new();
+        let mut missed = Vec::new();
+        for recipient in batch.recipients {
+            if let Ok(user_id) = OwnedUserId::try_from(recipient.user_id.as_str()) {
+                let device_id = OwnedDeviceId::from(recipient.device_id.as_str());
+                recipients
+                    .entry(user_id)
+                    .or_default()
+                    .push(DeviceIdOrAllDevices::DeviceId(device_id));
+            } else {
+                missed.push(recipient);
+            }
+        }
         let failed = self
             .client
             .send_encrypted_to_device(
-                &ToDeviceEventType::from(message.event_type.as_str()),
+                &ToDeviceEventType::from(batch.event_type.as_str()),
                 recipients,
                 content,
             )
             .await
             // The SDK's error text can name the homeserver; the port's contract allows no content.
             .map_err(|_| refused("the encrypted send failed"))?;
-        if failed.values().any(|devices| !devices.is_empty()) {
-            return Err(refused("the device is unknown or could not be reached"));
-        }
-        Ok(())
+        missed.extend(failed.iter().flat_map(|(user_id, devices)| {
+            devices
+                .iter()
+                .map(|device_id| Recipient::new(user_id.as_str(), device_id.as_str()))
+        }));
+        Ok(missed)
     }
 }
 

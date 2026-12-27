@@ -79,6 +79,15 @@ fn the_card_shows_their_presence_and_keeps_it_fresh_while_open() {
         shows(&shell, "● Online"),
         "a refresh did not fetch their presence again"
     );
+
+    // Not while another window has the keyboard, and again once this one does.
+    server.set_seen_presence("@bob:example.org", photon_client::SeenPresence::Unavailable);
+    send(&mut shell, Message::WindowFocused(false));
+    send(&mut shell, Message::PresenceRefreshed);
+    assert!(shows(&shell, "● Online"), "it asked with nobody looking");
+    send(&mut shell, Message::WindowFocused(true));
+    send(&mut shell, Message::PresenceRefreshed);
+    assert!(!shows(&shell, "● Online"), "it did not ask on return");
 }
 
 #[test]
