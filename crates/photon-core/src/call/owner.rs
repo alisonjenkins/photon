@@ -317,6 +317,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             _ => None,
         };
         let connected = matches!(session.state(), CallState::Connected);
+        keys.follow_sending(&session, controls.sends());
         retry_resubscribes(&mut session, &known, &mut waiting, keys.now());
         if session.hold_cameras(quality.low_bandwidth()) {
             report(&session, &controls);
@@ -679,6 +680,10 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         let leaving = request == CallControlRequest::Leave;
         if leaving {
             diagnostics.finish(&call_stats(&session, &controls));
+        }
+        if stage::sends_something(&request) || request == CallControlRequest::SetDeafened(false) {
+            // Before the device opens, so the key is there by the first word.
+            keys.follow_sending(&session, true);
         }
         match controls.apply(&mut session, request, keys.now()).await {
             Ok(Some(left)) => {

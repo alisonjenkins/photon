@@ -515,6 +515,17 @@ impl<S: KeySource> CallKeyRing<S> {
         self.prepare(index, remaining)
     }
 
+    /// As [`Self::rotate_for`], for media that is not being sent: the switch is due now, as no
+    /// frame under the old key is on its way to anybody.
+    pub fn rotate_at_once(&mut self, to: &[Recipient], now_ms: u64) -> Vec<KeySend> {
+        let index = self.rotate(now_ms);
+        self.pending = Some(PendingSwitch {
+            index,
+            at_ms: now_ms,
+        });
+        self.prepare(index, to)
+    }
+
     /// Key `index` for `to`, in one send for the people of our own homeserver and one for
     /// everybody else: the second can wait long for a homeserver that does not answer, and must
     /// not hold up the first.

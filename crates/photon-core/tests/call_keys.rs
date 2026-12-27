@@ -352,6 +352,10 @@ impl KeyClock for ManualClock {
 struct Recorder(Arc<Mutex<Vec<ToDeviceMessage>>>);
 
 impl Recorder {
+    fn count(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+
     /// The key indices sent to `device`, in order.
     fn indices_to(&self, device: &str) -> Vec<u64> {
         self.0
@@ -744,4 +748,159 @@ fn somebody_let_in_during_a_switch_gets_the_next_key_and_never_the_one_in_use() 
 
     assert_eq!(port.indices_to("later"), [2], "nor when no switch waits");
     assert_eq!(port.indices_to("waits"), [1, 2]);
+}
+
+/// More than a device that sends nothing hands its key to.
+fn crowd(size: usize) -> Vec<ParticipantId> {
+    (0..size)
+        .map(|n| peer(&format!("p{n}"), &format!("DEVICE{n}")))
+        .collect()
+}
+
+/// A device that is muted keeps its key until it speaks. A joiner and a leaver cost it nothing.
+#[test]
+fn who_sends_nothing_in_a_large_call_hands_out_a_key_only_once_they_do() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let people = crowd(22);
+
+    block_on(async {
+        assert!(!keys.keys.sending(false));
+        keys.participants_changed(&[], &people[..21]).await;
+        keys.participants_changed(&people[..21], &people).await;
+        keys.participants_changed(&people, &people[1..]).await;
+        assert_eq!(port.count(), 0);
+        assert_eq!(keys.timer_wait(), None);
+
+        assert!(keys.keys.sending(true));
+        keys.deliver().await;
+        assert_eq!(port.count(), 21, "everybody there, in one go");
+        assert!(port.indices_to("DEVICE0").is_empty());
+        assert_eq!(port.indices_to("DEVICE1"), [0], "nobody had the first key");
+        assert!(!keys.keys.sending(true), "once");
+    });
+}
+
+#[test]
+fn whoever_left_with_the_key_cannot_open_what_is_sent_after_a_silence() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let people = crowd(30);
+
+    block_on(async {
+        keys.participants_changed(&[], &people).await;
+        assert_eq!(port.count(), 30);
+        keys.keys.sending(true);
+        keys.keys.sending(false);
+
+        // Shortly after, a leave is dealt with as if something was sent still.
+        clock.0.store(119_999, Ordering::SeqCst);
+        keys.participants_changed(&people, &people[1..]).await;
+        assert_eq!(port.indices_to("DEVICE1"), [0, 1]);
+        assert_eq!(keys.switch_at(119_999 + SWITCH_DELAY_MS).await, Some(1));
+
+        keys.participants_changed(&people[1..], &people[2..]).await;
+        assert_eq!(port.indices_to("DEVICE2"), [0, 1], "nothing is sent, nor any key");
+        assert_eq!(keys.switch_at(500_000).await, None);
+
+        keys.keys.sending(true);
+        assert_eq!(keys.switch_at(500_000).await, Some(2), "the new key is used at once");
+    });
+    assert_eq!(port.indices_to("DEVICE2"), [0, 1, 2]);
+    assert_eq!(port.indices_to("DEVICE1"), [0, 1]);
+}
+
+/// Two leaves, and silence before the switch to the key made for the first.
+#[test]
+fn a_second_key_that_is_due_is_held_back_too() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let people = crowd(30);
+
+    block_on(async {
+        keys.participants_changed(&[], &people).await;
+        keys.participants_changed(&people, &people[1..]).await;
+        keys.participants_changed(&people[1..], &people[2..]).await;
+        keys.keys.sending(false);
+        assert_eq!(keys.switch_at(SWITCH_DELAY_MS).await, Some(1));
+        assert_eq!(port.indices_to("DEVICE2"), [0, 1]);
+        keys.keys.sending(true);
+        assert_eq!(keys.switch_at(SWITCH_DELAY_MS).await, Some(2));
+    });
+    assert_eq!(port.indices_to("DEVICE2"), [0, 1, 2]);
+    assert_eq!(port.indices_to("DEVICE1"), [0, 1]);
+}
+
+#[test]
+fn a_call_that_becomes_small_is_sent_the_key_at_once() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let people = crowd(21);
+
+    block_on(async {
+        keys.keys.sending(false);
+        keys.participants_changed(&[], &people).await;
+        assert_eq!(port.count(), 0);
+        keys.participants_changed(&people, &people[..20]).await;
+    });
+    assert_eq!(port.count(), 20);
+    assert_eq!(port.indices_to("DEVICE0"), [0]);
+}
+
+#[test]
+fn a_device_that_joined_anew_or_was_let_in_meanwhile_gets_a_key_it_can_use() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let people = crowd(25);
+
+    block_on(async {
+        keys.participants_changed(&[], &people).await;
+        keys.keys.sending(false);
+        // The first came back, so what it was sent is gone.
+        keys.participants_changed(&people[1..], &people).await;
+        keys.keys.sending(true);
+        keys.deliver().await;
+        assert_eq!(port.indices_to("DEVICE0"), [0, 0]);
+        assert_eq!(port.indices_to("DEVICE1"), [0]);
+
+        keys.keys.sending(false);
+        clock.0.store(200_000, Ordering::SeqCst);
+        let more = crowd(26);
+        keys.keys.participants_let_in(&people, &more, &more[25..]);
+        keys.keys.sending(true);
+        keys.deliver().await;
+    });
+    assert_eq!(port.indices_to("DEVICE25"), [1], "never the key from before");
+}
+
+/// The whole call: muted with the camera off, then unmuted.
+#[test]
+fn unmuting_in_a_large_call_sends_the_key_to_everybody() {
+    let harness = FakeCallHarness::new(vec![]);
+    let call = Call::connected(&harness);
+    call.send(CallControlRequest::SetMuted(true));
+    call.send(CallControlRequest::SetCameraOn(false));
+    assert!(call.run_until(|detail| {
+        !detail.controls.microphone_live && !detail.controls.camera_live
+    }));
+    harness.advance_clock(Duration::from_secs(121));
+
+    let keys_sent = || {
+        let sent = harness.sent();
+        sent.iter().filter(|message| message.event_type == EVENT_TYPE).count()
+    };
+    let people = crowd(25);
+    harness.set_participants(people.clone());
+    assert!(wait_for(|| harness.subscribed().len() >= 50));
+    harness.set_participants(people[1..].to_vec());
+    call_harness::run_for(Duration::from_secs(2));
+    assert_eq!(keys_sent(), 0);
+
+    call.send(CallControlRequest::SetMuted(false));
+    assert!(wait_for(|| keys_sent() == 24));
 }

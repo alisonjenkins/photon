@@ -1,5 +1,6 @@
 //! A call of many people on a real homeserver: how long it takes until everybody can hear
-//! everybody, and what one of them leaving costs.
+//! everybody who talks, what one of them leaving costs, and how soon somebody who was muted is
+//! heard.
 //!
 //! Each person is a whole signed-in client that joins the call as the app does. Only the media
 //! server and the devices are fakes, so this measures the homeserver and the keys, and nothing
@@ -72,6 +73,8 @@ use photon_platform::fake::FakeCamera;
 
 /// How many are in the call unless `PHOTON_TEST_CALL_SIZE` says otherwise.
 const SIZE: usize = 50;
+/// How many of them have their microphone on unless `PHOTON_TEST_CALL_SENDERS` says otherwise.
+const SENDERS: usize = 10;
 /// How many sign in, or accept their invite, at a time.
 const AT_ONCE: usize = 8;
 /// How long the keys may take to reach everybody.
@@ -202,7 +205,8 @@ struct Caller {
 }
 
 impl Caller {
-    fn joins(person: Person, room: &RoomId, sent: &Arc<Sent>) -> Self {
+    /// `talks` with the microphone on.
+    fn joins(person: Person, room: &RoomId, sent: &Arc<Sent>, talks: bool) -> Self {
         let account = person.core.port().call_account().expect("signed in");
         let (incoming, feed) = account.key_feed(room.as_str()).into_parts();
         let own = ParticipantId {
@@ -239,7 +243,7 @@ impl Caller {
                         room_id: room.to_string(),
                         device_id: own.device_id.clone(),
                     },
-                    publish: vec![TrackKind::Microphone],
+                    publish: talks.then_some(TrackKind::Microphone).into_iter().collect(),
                     reconnect: photon_core::call::state::ReconnectPolicy::default(),
                 },
             ),
@@ -317,21 +321,32 @@ impl Caller {
     }
 }
 
-/// How long until every one of `callers` can hear every other with keys no older than `index`,
-/// and until half of all those pairs could.
-async fn all_hear_all(callers: &[Caller], index: u8) -> (Duration, Duration) {
-    let began = Instant::now();
-    let names: Vec<String> = callers
+fn names(callers: &[Caller]) -> Vec<String> {
+    callers
         .iter()
         .map(|caller| caller.person.user.to_string())
-        .collect();
-    let pairs = names.len().saturating_mul(names.len().saturating_sub(1));
+        .collect()
+}
+
+/// A number from the environment, or `usual`.
+fn asked(variable: &str, usual: usize) -> usize {
+    std::env::var(variable)
+        .ok()
+        .and_then(|number| number.parse().ok())
+        .unwrap_or(usual)
+}
+
+/// How long until every one of `callers` can hear all of `names`, who are among them, with keys
+/// no older than `index`, and until half of all those pairs could.
+async fn all_hear(callers: &[Caller], names: &[String], index: u8) -> (Duration, Duration) {
+    let began = Instant::now();
+    let pairs = names.len().saturating_mul(callers.len().saturating_sub(1));
     let mut half = None;
     let mut said = began;
     loop {
         let heard: usize = callers
             .iter()
-            .map(|caller| caller.hears(&names, index))
+            .map(|caller| caller.hears(names, index))
             .sum();
         if heard.saturating_mul(2) >= pairs {
             half.get_or_insert_with(|| began.elapsed());
@@ -346,7 +361,7 @@ async fn all_hear_all(callers: &[Caller], index: u8) -> (Duration, Duration) {
         }
         if began.elapsed() >= PATIENCE {
             for caller in callers {
-                println!("{}", caller.report(&names, index).await);
+                println!("{}", caller.report(names, index).await);
             }
             panic!("only {heard} of {pairs} pairs have key {index}");
         }
@@ -356,12 +371,9 @@ async fn all_hear_all(callers: &[Caller], index: u8) -> (Duration, Duration) {
 
 #[test]
 #[ignore = "needs the homeserver of test-env: just test-big-call"]
-fn everybody_in_a_big_call_hears_everybody_and_again_after_somebody_left() {
-    let size = std::env::var("PHOTON_TEST_CALL_SIZE")
-        .ok()
-        .and_then(|size| size.parse().ok())
-        .unwrap_or(SIZE)
-        .max(3);
+fn everybody_in_a_big_call_hears_who_talks_and_again_after_somebody_left() {
+    let size = asked("PHOTON_TEST_CALL_SIZE", SIZE).max(4);
+    let talk = asked("PHOTON_TEST_CALL_SENDERS", SENDERS).clamp(1, size);
     if let Ok(filter) = std::env::var("RUST_LOG") {
         tracing_subscriber::fmt()
             .with_env_filter(filter)
@@ -392,17 +404,21 @@ fn everybody_in_a_big_call_hears_everybody_and_again_after_somebody_left() {
         let sent = Arc::new(Sent::default());
         let mut callers: Vec<Caller> = people
             .into_iter()
-            .map(|person| Caller::joins(person, &room, &sent))
+            .enumerate()
+            .map(|(n, person)| Caller::joins(person, &room, &sent, n < talk))
             .collect();
-        let (half, all) = all_hear_all(&callers, 0).await;
+        let mut talkers = names(&callers);
+        talkers.truncate(talk);
+        let (half, all) = all_hear(&callers, &talkers, 0).await;
         let (requests, messages, missed) = sent.take();
         println!(
-            "all join at once: half of the keys after {half:.1?}, all after {all:.1?}; \
+            "all join at once and {talk} talk: half of the keys after {half:.1?}, all after {all:.1?}; \
              {messages} keys in {requests} requests, {missed} missed at first"
         );
 
         callers.pop().expect("somebody").leaves().await;
-        let (half, all) = all_hear_all(&callers, 1).await;
+        talkers.truncate(callers.len());
+        let (half, all) = all_hear(&callers, &talkers, 1).await;
         let (requests, messages, missed) = sent.take();
         println!(
             "one leaves: half of the new keys after {half:.1?}, all after {all:.1?}; \
@@ -412,6 +428,20 @@ fn everybody_in_a_big_call_hears_everybody_and_again_after_somebody_left() {
             requests <= size.saturating_mul(2),
             "{requests} requests for one person who left a call of {size}"
         );
+
+        if let Some(quiet) = callers.get(talk) {
+            quiet
+                .controls
+                .unbounded_send(CallControlRequest::SetMuted(false))
+                .expect("the call runs");
+            let quiet = [quiet.person.user.to_string()];
+            let (half, all) = all_hear(&callers, &quiet, 0).await;
+            let (requests, messages, _) = sent.take();
+            println!(
+                "one unmutes: half have the key after {half:.1?}, all after {all:.1?}; \
+                 {messages} keys in {requests} requests"
+            );
+        }
 
         stream::iter(callers)
             .for_each_concurrent(AT_ONCE, Caller::leaves)
