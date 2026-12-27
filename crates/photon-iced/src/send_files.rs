@@ -442,7 +442,7 @@ impl SendFilesArea {
             line = line.push(tip(up.boxed(), tr(SEND_EARLIER)));
         } else if self.files.len() > 1 {
             // As wide as the button of the others, so that the names line up.
-            line = line.push(Space::new().width(32));
+            line = line.push(Space::new().width(32).boxed());
         }
         let leave_out = focusable_button(
             text(tr(LEAVE_OUT)).size(look::size::SMALL),
