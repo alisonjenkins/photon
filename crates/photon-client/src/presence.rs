@@ -6,6 +6,7 @@
 
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::api::client::presence::get_presence;
+use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::presence::PresenceState;
 
 use crate::SignedIn;
@@ -48,6 +49,10 @@ pub enum SeenPresence {
     /// Do Not Disturb (MSC3026).
     Busy,
     Offline,
+    /// Offline, and never seen active. A server with presence turned off says this of everyone.
+    NeverActive,
+    /// Their server refuses to say, or has no presence.
+    NotTold,
 }
 
 impl SeenPresence {
@@ -59,6 +64,15 @@ impl SeenPresence {
             "unavailable" => Self::Unavailable,
             BUSY_PRESENCE => Self::Busy,
             _ => Self::Offline,
+        }
+    }
+
+    /// Read a whole answer: a presence state, and whether it says when they were last active.
+    #[must_use]
+    pub fn told(state: &str, says_when: bool) -> Self {
+        match Self::of(state) {
+            Self::Offline if !says_when => Self::NeverActive,
+            seen => seen,
         }
     }
 }
@@ -78,8 +92,8 @@ pub enum PresenceError {
 ///
 /// # Errors
 /// [`PresenceError::InvalidUserId`] for text that is not a user id;
-/// [`PresenceError::Fetch`] when the server refuses (presence off, or not shared) or cannot be
-/// asked.
+/// [`PresenceError::Fetch`] when the server cannot be asked. One that refuses (presence off, or
+/// not shared) is an answer: [`SeenPresence::NotTold`].
 #[cfg_attr(
     target_arch = "wasm32",
     allow(
@@ -95,12 +109,22 @@ pub async fn fetch_presence(
     let user = UserId::parse(user_id).map_err(|_| PresenceError::InvalidUserId {
         user_id: user_id.to_owned(),
     })?;
-    let response = signed_in
+    let asked = signed_in
         .client
         .send(get_presence::v3::Request::new(user))
-        .await
-        .map_err(|error| PresenceError::Fetch(error.into()))?;
-    Ok(SeenPresence::of(response.presence.as_str()))
+        .await;
+    match asked {
+        Ok(response) => Ok(SeenPresence::told(
+            response.presence.as_str(),
+            response.last_active_ago.is_some(),
+        )),
+        Err(error) => match error.client_api_error_kind() {
+            Some(ErrorKind::Forbidden | ErrorKind::NotFound | ErrorKind::Unrecognized) => {
+                Ok(SeenPresence::NotTold)
+            }
+            _ => Err(PresenceError::Fetch(error.into())),
+        },
+    }
 }
 
 /// What `wanted` becomes on a server with or without busy presence.
@@ -173,6 +197,16 @@ mod tests {
         assert_eq!(SeenPresence::of(BUSY_PRESENCE), SeenPresence::Busy);
         assert_eq!(SeenPresence::of("offline"), SeenPresence::Offline);
         assert_eq!(SeenPresence::of("dancing"), SeenPresence::Offline);
+    }
+
+    #[test]
+    fn someone_offline_who_was_never_active_is_told_apart() {
+        assert_eq!(SeenPresence::told("offline", true), SeenPresence::Offline);
+        assert_eq!(
+            SeenPresence::told("offline", false),
+            SeenPresence::NeverActive
+        );
+        assert_eq!(SeenPresence::told("online", false), SeenPresence::Online);
     }
 
     #[test]

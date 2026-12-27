@@ -8,12 +8,13 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use photon_client::{Moderation, RoomMember, SeenPresence};
+use photon_client::{Moderation, RoomMember};
 use photon_api::members::{MemberGroup, MemberGroupVm, MemberRow, MembersVm};
 use photon_api::profiles::Presence;
 use photon_api::{Observable, RoomId, UserId};
 
 use crate::client_port::ClientPortError;
+use crate::presence_asks::{Answer, Pace};
 use crate::profile::{Role, role};
 use crate::profiles::{PRESENCE_REFRESH, presence_of};
 use crate::request_ui_wake;
@@ -40,6 +41,7 @@ struct State {
     refreshing: Option<u64>,
     /// How long a presence refresh waits; a minute unless a test says otherwise.
     refresh_every: Option<Duration>,
+    pace: Pace,
 }
 
 impl Default for MembersShared {
@@ -75,6 +77,7 @@ impl MembersShared {
         state.open = Some(list.clone());
         state.open_generation = generation;
         state.bots.clear();
+        state.pace = Pace::default();
         drop(state);
         self.vm.publish(Some(list));
         generation
@@ -185,16 +188,17 @@ impl MembersShared {
     pub fn presences_arrived(
         &self,
         generation: u64,
-        answers: Vec<(UserId, Result<SeenPresence, ClientPortError>)>,
+        answers: Vec<Answer>,
     ) {
-        let found: Vec<(UserId, Option<Presence>)> = answers
-            .into_iter()
-            .map(|(user, answer)| (user, answer.ok().map(presence_of)))
-            .collect();
         let mut state = self.state();
         if state.open_generation != generation {
             return;
         }
+        state.pace.heard(&answers);
+        let found: Vec<(UserId, Option<Presence>)> = answers
+            .into_iter()
+            .map(|(user, answer)| (user, answer.ok().and_then(presence_of)))
+            .collect();
         let Some(list) = state.open.as_mut() else {
             return;
         };
@@ -254,7 +258,9 @@ impl MembersShared {
 
     /// How long a presence refresh waits before it asks.
     pub fn refresh_every(&self) -> Duration {
-        self.state().refresh_every.unwrap_or(PRESENCE_REFRESH)
+        let state = self.state();
+        let every = state.refresh_every.unwrap_or(PRESENCE_REFRESH);
+        state.pace.wait(every)
     }
 
     /// Wait `every` before each presence refresh from now on.
@@ -402,6 +408,8 @@ impl Drop for RefreshEnds {
     reason = "a test that panics is a failing test"
 )]
 mod tests {
+    use photon_client::SeenPresence;
+
     use super::*;
 
     fn member(user_id: &str, name: Option<&str>, power_level: i64) -> RoomMember {

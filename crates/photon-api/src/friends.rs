@@ -81,7 +81,8 @@ pub trait FriendsApi: Sized {
     /// Close the list; nothing is asked about friends while it is closed.
     fn close_friends(&self);
 
-    /// Ask again, after a minute, for the friends' presences. `None` while the list is closed
+    /// Ask again, after a minute or, while the server tells nothing, longer, for the friends'
+    /// presences. `None` while the list is closed
     /// or a refresh is on its way; a GUI runs each future it gets and asks again once it ends.
     fn friends_refresh(&self) -> Option<BoxFuture<()>>;
 
