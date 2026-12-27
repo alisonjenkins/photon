@@ -13,10 +13,22 @@ use photon_types::TrackSource;
 
 use super::RemoteVideoRouter;
 
+/// With more cameras than this in the call, one whose tile has not said yet what it needs is
+/// asked for small. In a large call all of them would arrive whole at once on joining, and most
+/// have no place on screen.
+const SMALL_FIRST_ABOVE: usize = 9;
+
+/// What is asked of such a camera: the smallest size a sender offers.
+const SMALL: CameraView = CameraView::Within {
+    width: 320,
+    height: 180,
+};
+
 /// What is needed of each camera, and what the SFU was told.
 #[derive(Debug, Default)]
 pub(super) struct Cameras {
-    /// `LiveKit` identity -> what is needed of its camera. One missing here is needed in full.
+    /// `LiveKit` identity -> what is needed of its camera. One missing here is needed in full,
+    /// or small first in a call of many cameras.
     needed: HashMap<String, CameraView>,
     /// Camera track sid -> what the SFU was last told of it. One missing here is sent in full.
     told: HashMap<String, CameraView>,
@@ -45,20 +57,35 @@ impl RemoteVideoRouter {
     /// call reports only what moved since.
     pub fn camera_setting_changes(&self) -> Vec<UpdateTrackSettings> {
         let mut inner = self.lock();
-        let views = inner
-            .tracks
-            .iter()
-            .filter(|(_, known)| known.source == TrackSource::Camera)
+        let cameras = || {
+            let tracks = inner.tracks.iter();
+            tracks.filter(|(_, known)| known.source == TrackSource::Camera)
+        };
+        // A frontend that never says what its tiles need gets every camera whole.
+        let small_first =
+            !inner.cameras.needed.is_empty() && cameras().nth(SMALL_FIRST_ABOVE).is_some();
+        let unsaid = if small_first { SMALL } else { CameraView::Full };
+        let views = cameras()
             .filter_map(|(sid, known)| {
                 let identity = inner.identities.get(&known.participant)?;
                 let view = inner.cameras.needed.get(identity).copied();
-                Some((sid.clone(), view.unwrap_or_default()))
+                Some((sid.clone(), view.unwrap_or(unsaid)))
             })
             .collect();
         let mut changes = inner.cameras.tell(views);
         drop(inner);
         changes.sort_by(|a, b| a.track_sids.cmp(&b.track_sids));
         changes
+    }
+
+    /// Whether `mid` carries a camera the SFU was told to hold back.
+    #[must_use]
+    pub fn holds_back(&self, mid: &str) -> bool {
+        let inner = self.lock();
+        inner
+            .mids
+            .get(mid)
+            .is_some_and(|(_, sid)| inner.cameras.told.get(sid) == Some(&CameraView::Hidden))
     }
 
     /// How many cameras being sent to the room the SFU was told to hold back from this client.
@@ -197,6 +224,30 @@ mod tests {
                 ("TR_b".to_owned(), true, 0, 0)
             ]
         );
+    }
+
+    #[test]
+    fn in_a_large_call_a_camera_is_small_until_its_tile_asks_for_more() {
+        let router = RemoteVideoRouter::default();
+        let join = |n: usize| {
+            let identity = format!("@p{n}:x:D");
+            let track = format!("TR_{n}");
+            let tracks = [(track.as_str(), TrackSource::Camera)];
+            router.note_participant(&participant(&format!("PA_{n}"), &identity, &tracks));
+        };
+        (0..SMALL_FIRST_ABOVE).for_each(join);
+        need(&router, &[("@p0:x:D", CameraView::Full)]);
+        assert!(changes(&router).is_empty(), "few enough to have them whole");
+
+        join(SMALL_FIRST_ABOVE);
+        let told = changes(&router);
+        assert_eq!(told.len(), SMALL_FIRST_ABOVE);
+        assert!(told.iter().all(|(sid, disabled, width, height)| {
+            sid != "TR_0" && !disabled && (*width, *height) == (320, 180)
+        }));
+
+        need(&router, &[]);
+        assert_eq!(changes(&router).len(), SMALL_FIRST_ABOVE, "nobody says what is needed");
     }
 
     #[test]

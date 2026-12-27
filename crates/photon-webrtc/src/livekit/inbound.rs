@@ -287,11 +287,12 @@ impl InboundVideo {
     /// can be decoded at once.
     fn queue(&mut self, mid: &str, now: Instant) -> std::io::Result<Option<&mut VideoQueue>> {
         if !self.queues.contains_key(mid) && self.queues.len() >= VIDEO_TRACKS {
-            // Mids of people who left keep theirs until it is wanted.
+            // Mids of people who left keep theirs until it is wanted, and so do cameras that
+            // nobody can see.
             let idle = self
                 .queues
                 .iter()
-                .filter(|(_, queue)| queue.is_idle(now))
+                .filter(|(mid, queue)| queue.is_idle(now) || self.router.holds_back(mid))
                 .min_by_key(|(_, queue)| queue.used)
                 .map(|(mid, _)| mid.clone());
             let Some(idle) = idle else {
@@ -579,7 +580,10 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::mpsc::{Sender, channel};
 
+    use livekit_protocol::ParticipantInfo;
+    use livekit_protocol::TrackInfo;
     use photon_codec::RemoteDecodeError;
+    use photon_platform::call_media::CameraView;
 
     use super::*;
 
@@ -798,6 +802,36 @@ mod tests {
         let later = start.checked_add(IDLE).unwrap();
         assert!(show(1, later));
         assert!(show(VIDEO_TRACKS, later));
+    }
+
+    #[test]
+    fn a_camera_nobody_can_see_makes_room_at_once() {
+        let (decoders, seen) = watched(None);
+        let (mut video, _) = video(decoders);
+        let start = Instant::now();
+        let router = Arc::clone(&video.router);
+        router.note_participant(&ParticipantInfo {
+            sid: "PA_a".to_owned(),
+            identity: "@a:x:A".to_owned(),
+            tracks: vec![TrackInfo {
+                sid: "TR_a".to_owned(),
+                source: livekit_protocol::TrackSource::Camera.into(),
+                ..TrackInfo::default()
+            }],
+            ..ParticipantInfo::default()
+        });
+        router.note_mid("0", Some("PA_a|TR_a"));
+        let mut show = |mid: usize| {
+            video.show_at(mid.to_string(), VideoCodec::Vp8, packet(&[KEYFRAME]), start);
+            seen.recv_timeout(Duration::from_millis(200)).is_ok()
+        };
+        for mid in 0..VIDEO_TRACKS {
+            assert!(show(mid));
+        }
+        assert!(!show(VIDEO_TRACKS));
+        router.set_camera_views(HashMap::from([("@a:x:A".to_owned(), CameraView::Hidden)]));
+        assert_eq!(router.camera_setting_changes().len(), 1);
+        assert!(show(VIDEO_TRACKS));
     }
 
     /// A mid announced again carries another sender, whose packets must not meet the last
