@@ -268,8 +268,9 @@ pub fn is_target(vm: &TimelineVm, event: Option<&EventId>) -> bool {
 
 /// The line after the newest row of an older part of the room.
 ///
-/// `ask_after` as long in view it asks for the next messages by itself
-/// ([`Landing::ask_newer_after`]). `shown` counts the timelines shown, so that a page with nothing to show brings the next.
+/// After `ask_after` in view it asks for the next messages by itself, see
+/// [`Landing::ask_newer_after`]. `shown` counts the timelines shown, so that a page with nothing
+/// to show brings the next.
 #[must_use]
 pub fn newer_line<'a>(past: Past, ask_after: Option<Duration>, shown: u64) -> iced::Element<'a, Message> {
     let words = |words| text(words).size(look::size::SMALL).style(look::faint_text);
