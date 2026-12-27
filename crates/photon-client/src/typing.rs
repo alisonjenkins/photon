@@ -4,6 +4,7 @@ use matrix_sdk::Room;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 
+use crate::known_members::KnownMembers;
 use crate::rooms::{TaskGuard, spawn_guarded};
 
 /// The people typing in one room, other than this account, by display name. Dropping it stops
@@ -43,6 +44,7 @@ impl TypingWatch {
 async fn forward_typing(room: Room, tx: mpsc::UnboundedSender<Vec<String>>) {
     // The guard keeps the SDK's typing handler registered for as long as this task runs.
     let (_guard, mut typing) = room.subscribe_to_typing_notifications();
+    let mut members = KnownMembers::new(room.clone());
     loop {
         let user_ids = match typing.recv().await {
             Ok(user_ids) => user_ids,
@@ -54,15 +56,14 @@ async fn forward_typing(room: Room, tx: mpsc::UnboundedSender<Vec<String>>) {
         };
         let mut names = Vec::with_capacity(user_ids.len());
         for user_id in &user_ids {
-            let name = match room.get_member_no_sync(user_id).await {
-                Ok(Some(member)) => member.name().to_owned(),
-                Ok(None) => user_id.localpart().to_owned(),
+            let name = match members.get(user_id).await {
+                Ok(member) => member.and_then(|member| member.display_name.clone()),
                 Err(error) => {
                     tracing::debug!(%error, %user_id, "typing member lookup failed");
-                    user_id.localpart().to_owned()
+                    None
                 }
             };
-            names.push(name);
+            names.push(name.unwrap_or_else(|| user_id.localpart().to_owned()));
         }
         if tx.send(names).is_err() {
             return;

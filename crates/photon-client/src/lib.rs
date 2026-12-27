@@ -63,6 +63,7 @@ mod invite_block;
 mod invite_user;
 mod invites;
 mod key_backfill;
+mod known_members;
 mod leave;
 mod legacy_keys;
 mod link_preview;
@@ -218,6 +219,7 @@ pub use link_device::{LinkCommand, LinkDeviceError, LinkStep, link_device};
 pub use media::{FetchWatch, Media, MediaError, MediaSize, fetch_media, fetch_media_watched};
 pub use media_previews::{ShowMedia, ShowMediaError, set_show_media, show_media};
 pub use forward::forwarded_content;
+pub use key_backfill::MissedKeys;
 pub use kept_drafts::{KeptDraftsError, keep_drafts, kept_drafts};
 pub use join_requests::JoinRequest;
 pub use join::{

@@ -154,6 +154,8 @@ pub struct SignedIn {
     /// Random per session, drawn at sign-in or restore. Every span of this session carries it
     /// as `session_id`; it is not derived from the user id or any token.
     pub session_id: CorrelationId,
+    /// The keys its backup did not have, so that they are not asked for each time a room opens.
+    pub missed_keys: crate::MissedKeys,
     /// The account's push rules, once something asked for them.
     pub push_rules: crate::PushRules,
 }
@@ -280,6 +282,7 @@ impl SignedIn {
                 session,
                 client,
                 session_id,
+                missed_keys: crate::MissedKeys::default(),
                 push_rules: crate::PushRules::default(),
             })
         }
