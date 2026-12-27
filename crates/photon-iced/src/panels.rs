@@ -41,7 +41,7 @@ pub const ROOMS_MAX: f32 = 560.0;
 pub const CHAT_MIN: f32 = 360.0;
 /// The narrowest chat with the composer's buttons beside its field, which then still holds a
 /// line of some 30 letters.
-const TOOLS_BESIDE: f32 = 600.0;
+const TOOLS_BESIDE: f32 = 500.0;
 /// The narrowest chat with all of a message's quick actions beside the name, also where the
 /// name has a warning after it.
 const ACTIONS_BESIDE: f32 = 560.0;

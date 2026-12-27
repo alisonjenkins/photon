@@ -26,6 +26,7 @@ use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
 use support::click;
 use support::client;
+use support::has_button;
 use support::room;
 use support::send;
 use support::shell_core_port;
@@ -89,7 +90,7 @@ fn put_aside(shell: &mut Shell<FakeCore>) {
 #[test]
 fn a_message_put_aside_leaves_the_composer_and_goes_at_its_time() {
     let (mut shell, core) = launch(&two_rooms(), noon);
-    assert!(!shows(&shell, SEND_LATER), "there is nothing to send yet");
+    assert!(!has_button(&shell, SEND_LATER), "there is nothing to send yet");
     put_aside(&mut shell);
     assert!(!shows(&shell, TITLE), "the card stayed open");
     assert_eq!(shell.gui().composer_area().text(), "");

@@ -89,9 +89,13 @@ fn window_shows(shell: &Shell<FakeCore>, id: window::Id, text: &str) -> bool {
 }
 
 fn press(shell: &mut Shell<FakeCore>, id: window::Id, text: &str) {
+    let button = support::named_button(shell.view_of(id), text);
     let messages: Vec<_> = {
         let mut ui = simulator(shell.view_of(id));
-        let _ = ui.click(text).expect("it is in the window");
+        if ui.click(text).is_err() {
+            ui.point_at(button.expect("it is in the window"));
+            ui.simulate(iced_test::simulator::click());
+        }
         ui.into_messages().collect()
     };
     for message in messages {
