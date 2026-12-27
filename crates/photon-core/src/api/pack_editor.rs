@@ -69,6 +69,7 @@ impl<P: ImagePacksPort + Clone + Send + 'static> PackEditorApi for Core<P> {
         let generation = self.pack_editor.adding()?;
         let shared = Arc::clone(&self.pack_editor);
         let port = self.port.clone();
+        let lasts = self.session_lasts();
         Some(Box::pin(
             async move {
                 let mut added = Vec::new();
@@ -80,6 +81,10 @@ impl<P: ImagePacksPort + Clone + Send + 'static> PackEditorApi for Core<P> {
                         refused.push(name);
                         continue;
                     };
+                    // The next account must not upload what this one chose.
+                    if !lasts() {
+                        return;
+                    }
                     match port.upload_emoji(std::mem::take(&mut fit.bytes)).await {
                         Ok(address) => added.push((fit, address)),
                         Err(error) => {

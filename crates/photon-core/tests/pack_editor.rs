@@ -18,12 +18,14 @@ use photon_api::pack_editor::RoomPacksVm;
 use photon_api::rooms::RoomsApi;
 use photon_api::session::BoxFuture;
 use photon_api::session::Session;
+use photon_api::session::SessionApi;
 use photon_api::session::SignedIn;
 use photon_client::fake::FakeClient;
 use photon_client::fake::Operation;
 use photon_core::FakeCore;
 use support::block_on;
 use support::fake_client;
+use support::fresh_signed_in;
 use support::room_summary;
 use support::signed_in_core;
 
@@ -114,6 +116,18 @@ fn a_file_that_is_no_picture_is_named_and_the_rest_is_added() {
     let shown = shown(&core);
     assert_eq!(shown.draft.expect("the pack").pictures.len(), 1);
     assert_eq!(shown.failure, Some(PackFailure::Refused(["words.txt".into()].into())));
+}
+
+#[test]
+fn pictures_chosen_by_one_account_are_not_uploaded_by_the_next() {
+    let client = client(true);
+    let (core, session) = opened(&client);
+    core.new_pack();
+    let adding = core.add_to_pack(&session, vec![png("cat.png"), png("dog.png")]);
+    drop(block_on(core.sign_out(session)));
+    let _next = fresh_signed_in(&core);
+    run(adding);
+    assert_eq!(client.uploads().len(), 0);
 }
 
 #[test]
