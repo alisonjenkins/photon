@@ -433,7 +433,7 @@ pub fn view<'a>(
     menu: Option<BarMenu>,
     keys: &KeymapVm,
 ) -> Element<'a, Message> {
-    let bar = Column::<Element<'a, Message>>::new()
+    let mut bar = Column::<Element<'a, Message>>::new()
         .spacing(6)
         .extend(crate::recording::outcome(recording));
     if !is_up(&call.status) {
