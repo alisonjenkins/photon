@@ -140,3 +140,39 @@ async fn a_call_joined_before_the_room_is_known_has_the_lock_once_it_is() {
     watch.write_lock(lock("@bob:example.org")).await.unwrap();
     assert_eq!(lock_in(&watch).await, Some(lock("@bob:example.org")));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn many_who_join_together_are_one_question() {
+    let server = MatrixMockServer::new().await;
+    let missing = json!({ "errcode": "M_NOT_FOUND", "error": "none" });
+    answer(&server, "GET", 404, &missing).await;
+    let client = in_the_room(&server).await;
+    let watch = CallMemberWatch::start(&client, ROOM).with_lock();
+    assert_eq!(lock_in(&watch).await, None);
+
+    for _ in 0..5 {
+        let joined = JoinedRoomBuilder::new(room_id!("!call:example.org"));
+        server
+            .sync_room(&client, joined.add_timeline_event(joiner()))
+            .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let questions = async || {
+        let requests = server.server().received_requests().await.unwrap();
+        let lock = format!("/state/{}", call_lock::event_type());
+        requests
+            .iter()
+            .filter(|request| request.url.path().contains(&lock))
+            .count()
+    };
+    assert_eq!(questions().await, 1, "asked again at once");
+    let again = async {
+        while questions().await < 2 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(SOON, again).await.expect("asked again");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(questions().await, 2);
+}
