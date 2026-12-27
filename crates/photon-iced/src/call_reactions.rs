@@ -21,6 +21,7 @@ use crate::call_bar::CallBarMsg;
 use crate::call_bar::MENU_GAP;
 use crate::call_bar::Style;
 use crate::call_bar::control;
+use crate::call_bar::opener;
 use crate::focusable_button::focusable_button;
 use crate::icons::Icon;
 use crate::look;
@@ -52,7 +53,7 @@ pub(crate) fn react<'a>(open: bool) -> Element<'a, Message> {
         CallBarMsg::Menu(BarMenu::Reactions)
     };
     popover(
-        control(Icon::Smile, tr!("React"), toggle, Style::Quiet),
+        opener(Icon::Smile, tr!("React"), toggle, open),
         open.then(emoji),
     )
     .position(iced::widget::popover::Position::Top)

@@ -14,8 +14,7 @@ use photon_text::tr;
 use crate::call_bar::BarMenu;
 use crate::call_bar::CallBarMsg;
 use crate::call_bar::MENU_GAP;
-use crate::call_bar::Style;
-use crate::call_bar::control;
+use crate::call_bar::opener;
 use crate::focusable_button::focusable_button;
 use crate::icons::Icon;
 use crate::look;
@@ -40,7 +39,7 @@ pub fn board<'a>(open: bool, muted: bool, own: &[OwnSoundVm]) -> Option<Element<
         CallBarMsg::Menu(BarMenu::Soundboard)
     };
     let board = popover(
-        control(Icon::Music, tr!("Soundboard"), toggle, Style::Quiet),
+        opener(Icon::Music, tr!("Soundboard"), toggle, open),
         open.then(|| if muted { unmute_first() } else { sounds(own) }),
     )
     .position(popover::Position::Top)

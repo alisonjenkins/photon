@@ -251,8 +251,13 @@ pub fn settle_hides(shell: &mut Shell<FakeCore>, text: &str) {
     });
 }
 
-/// Whether the window shows exactly `text` somewhere.
+/// Whether the window shows exactly `text` somewhere, or a button with an icon called that.
 pub fn shows(shell: &Shell<FakeCore>, text: &str) -> bool {
+    says(shell, text) || has_button(shell, text)
+}
+
+/// Whether the window has exactly `text` in words, not only as the name of a button with an icon.
+pub fn says(shell: &Shell<FakeCore>, text: &str) -> bool {
     simulator(shell.view()).find(text).is_ok()
 }
 

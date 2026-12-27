@@ -23,6 +23,8 @@ use crate::call_bar::CallBarMsg;
 use crate::call_bar::MENU_GAP;
 use crate::call_bar::Style;
 use crate::call_bar::control;
+use crate::call_bar::opener;
+use crate::call_bar::worded;
 use crate::focusable_button::focusable_button;
 use crate::icons::Icon;
 use crate::look;
@@ -43,8 +45,8 @@ pub fn button<'a>(captions: &CaptionsVm, open: bool) -> Option<Element<'a, Messa
     let press = CallBarMsg::Captions(!captions.wanted());
     Some(match &captions.captions {
         Captions::On => control(Icon::Captions, tr!("Captions"), press, Style::On),
-        Captions::Starting => control(Icon::Captions, tr!("Starting\u{2026}"), press, Style::On),
-        Captions::Fetching { percent } => control(
+        Captions::Starting => worded(Icon::Captions, tr!("Starting\u{2026}"), press, Style::On),
+        Captions::Fetching { percent } => worded(
             Icon::Captions,
             tr!("Fetching {percent} %", percent = percent),
             press,
@@ -61,7 +63,7 @@ pub fn button<'a>(captions: &CaptionsVm, open: bool) -> Option<Element<'a, Messa
                 CallBarMsg::Menu(BarMenu::Captions)
             };
             popover(
-                control(Icon::Captions, tr!("Captions"), toggle, Style::Quiet),
+                opener(Icon::Captions, tr!("Captions"), toggle, open),
                 open.then(|| card(captions)),
             )
             .position(iced::widget::popover::Position::Top)
