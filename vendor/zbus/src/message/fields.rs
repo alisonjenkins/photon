@@ -118,7 +118,12 @@ impl<'de> Visitor<'de> for FieldsVisitor {
         V: SeqAccess<'de>,
     {
         let mut fields = Fields::new();
-        while let Some((code, value)) = visitor.next_element::<(FieldCode, Value<'de>)>()? {
+        // Photon change: an unknown field code is skipped, not an error that stops
+        // the connection reading (RUSTSEC-2026-0724).
+        while let Some((code, value)) = visitor.next_element::<(u8, Value<'de>)>()? {
+            let Some(code) = FieldCode::from_code(code) else {
+                continue;
+            };
             match code {
                 FieldCode::Path => {
                     fields.path = Some(ObjectPath::try_from(value).map_err(V::Error::custom)?)

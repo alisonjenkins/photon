@@ -33,3 +33,23 @@ pub(crate) enum FieldCode {
     /// Code for [`Field::UnixFDs`](enum.Field.html#variant.UnixFDs).
     UnixFDs = 9,
 }
+
+impl FieldCode {
+    /// The field with this code, or `None` for a code this version doesn't know.
+    // Photon change: the D-Bus specification has receivers ignore header fields
+    // they don't know, so a code is read as a plain byte (RUSTSEC-2026-0724).
+    pub(crate) fn from_code(code: u8) -> Option<Self> {
+        Some(match code {
+            1 => Self::Path,
+            2 => Self::Interface,
+            3 => Self::Member,
+            4 => Self::ErrorName,
+            5 => Self::ReplySerial,
+            6 => Self::Destination,
+            7 => Self::Sender,
+            8 => Self::Signature,
+            9 => Self::UnixFDs,
+            _ => return None,
+        })
+    }
+}

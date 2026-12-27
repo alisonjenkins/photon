@@ -113,10 +113,22 @@ pub enum Flags {
 pub struct PrimaryHeader {
     endian_sig: EndianSig,
     msg_type: Type,
+    // Photon change: flags this version doesn't know are dropped, as the D-Bus
+    // specification asks, instead of failing the message (RUSTSEC-2026-0724).
+    #[serde(deserialize_with = "known_flags")]
     flags: BitFlags<Flags>,
     protocol_version: u8,
     body_len: u32,
     serial_num: NonZeroU32,
+}
+
+/// Photon change: reads the flags byte keeping only the flags this version knows.
+fn known_flags<'de, D>(deserializer: D) -> Result<BitFlags<Flags>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let bits = <u8 as Deserialize>::deserialize(deserializer)?;
+    Ok(BitFlags::from_bits_truncate(bits))
 }
 
 impl PrimaryHeader {

@@ -9823,6 +9823,7 @@ dependencies = [
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "web-sys",
+ "zbus 5.19.0",
  "zbus 6.9.0",
 ]
 
