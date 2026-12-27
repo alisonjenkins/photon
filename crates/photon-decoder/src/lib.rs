@@ -20,6 +20,8 @@
 //!
 //! There is no fallback to decoding in Photon's own process, on any system.
 
+#[cfg(target_os = "linux")]
+mod decode;
 pub mod decoders;
 pub mod host;
 pub mod link;
