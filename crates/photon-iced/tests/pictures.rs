@@ -12,6 +12,8 @@ use photon_client::fake::FakeClient;
 use photon_client::{ItemBody, ItemContent, Media, TimelineItem};
 use iced::futures::StreamExt as _;
 use iced_test::runtime::task;
+use iced_test::simulator;
+use iced::mouse::ScrollDelta;
 use iced::keyboard::{Event, Key, Location, Modifiers, key::Named};
 use photon_api::media::{MediaKey, PictureSize};
 use photon_core::{FakeCore, FakePort};
@@ -262,6 +264,26 @@ fn the_bar_zooms_between_fitted_and_sixteen_times() {
     assert!(shows(&shell, "1280%"), "− did not zoom out one step");
     click(&mut shell, FIT);
     assert!(shows(&shell, "100%"), "Fit did not go back to fitted");
+}
+
+#[test]
+fn ctrl_and_the_wheel_over_the_picture_zoom_it() {
+    let mut shell = opened();
+    click(&mut shell, "cat.png");
+    for (y, shown) in [(1.0, "125%"), (2.0, "195%"), (-3.0, "100%"), (-1.0, "100%")] {
+        let mut ui = simulator(shell.view());
+        ui.point_at(iced::Point::new(512.0, 400.0));
+        let delta = ScrollDelta::Lines { x: 0.0, y };
+        ui.simulate([
+            iced::Event::Keyboard(Event::ModifiersChanged(Modifiers::CTRL)),
+            iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta }),
+        ]);
+        let turned: Vec<Message> = ui.into_messages().collect();
+        for message in turned {
+            send(&mut shell, message);
+        }
+        assert!(shows(&shell, shown), "{y} notches did not zoom to {shown}");
+    }
 }
 
 #[test]
