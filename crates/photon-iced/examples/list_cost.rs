@@ -86,6 +86,30 @@ fn report(list: &str, rows: usize, (opened, mean): (Duration, Duration)) {
     println!("{list:9} {rows:5} rows: first {opened:>10.2?}, then {mean:>10.2?} a frame");
 }
 
+/// The mean time the list takes to show that a message moved its room, the last, to the top.
+#[allow(clippy::print_stdout, reason = "the numbers are what it is run for")]
+fn report_moves(area: &mut RoomListArea, mut rows: Vec<RoomRow>) {
+    let count = rows.len();
+    let mut spent = Duration::ZERO;
+    for _ in 0..FRAMES {
+        rows.rotate_right(1);
+        if let Some(first) = rows.first_mut() {
+            first.mentions = first.mentions.wrapping_add(1);
+        }
+        let shown: Arc<[RoomRow]> = rows.clone().into();
+        let nav = Arc::new(NavVm {
+            visible: rows.iter().map(|row| row.id.clone()).collect(),
+            ..NavVm::default()
+        });
+        let started = Instant::now();
+        area.show_rooms(&shown, &RoomsVm::default());
+        area.show_nav(nav);
+        spent = spent.saturating_add(started.elapsed());
+    }
+    let mean = spent.checked_div(FRAMES).unwrap_or_default();
+    println!("rooms     {count:5} rows: {mean:>10.2?} for a room that moves to the top");
+}
+
 fn main() {
     let pictures = Pictures::default();
     for count in [50, 200, 1000, 4000] {
@@ -113,7 +137,7 @@ fn main() {
             })
             .collect();
         let mut area = RoomListArea::new(words);
-        area.show_rooms(&rows, &RoomsVm::default());
+        area.show_rooms(&rows.clone().into(), &RoomsVm::default());
         area.show_nav(Arc::new(NavVm {
             visible: rows.iter().map(|row| row.id.clone()).collect(),
             empty: None,
@@ -124,6 +148,7 @@ fn main() {
             count,
             frame(Size::new(280.0, 900.0), || area.view(&pictures)),
         );
+        report_moves(&mut area, rows);
     }
     for count in [30, 300, 3000] {
         let members = (0..count)

@@ -64,6 +64,33 @@ impl<T> ListDiff<T> {
     }
 
     /// The same change to a list that holds `map` of each value.
+    pub fn map<U>(self, mut map: impl FnMut(T) -> U) -> ListDiff<U> {
+        match self {
+            Self::Append { values } => ListDiff::Append {
+                values: values.into_iter().map(map).collect(),
+            },
+            Self::Clear => ListDiff::Clear,
+            Self::PushFront { value } => ListDiff::PushFront { value: map(value) },
+            Self::PushBack { value } => ListDiff::PushBack { value: map(value) },
+            Self::PopFront => ListDiff::PopFront,
+            Self::PopBack => ListDiff::PopBack,
+            Self::Insert { index, value } => ListDiff::Insert {
+                index,
+                value: map(value),
+            },
+            Self::Set { index, value } => ListDiff::Set {
+                index,
+                value: map(value),
+            },
+            Self::Remove { index } => ListDiff::Remove { index },
+            Self::Truncate { length } => ListDiff::Truncate { length },
+            Self::Reset { values } => ListDiff::Reset {
+                values: values.into_iter().map(map).collect(),
+            },
+        }
+    }
+
+    /// The same change to a list that holds `map` of each value, which stays here.
     pub(crate) fn map_ref<U>(&self, mut map: impl FnMut(&T) -> U) -> ListDiff<U> {
         match self {
             Self::Append { values } => ListDiff::Append {

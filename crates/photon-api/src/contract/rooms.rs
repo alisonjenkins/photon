@@ -1,7 +1,10 @@
-//! The contract of [`RoomsApi`]: the list opens in order, rooms and direct messages are made,
+//! The contract of [`RoomsApi`]: the list opens, rooms and direct messages are made,
 //! invites are answered, and a refused request says why.
 
+use std::collections::BTreeSet;
+
 use super::{Contract, Failures, expect_eq};
+use crate::RoomId;
 use crate::rooms::{Membership, NewRoom, RoomsApi, RoomsFailure};
 use crate::session::{BoxFuture, Session, SignedIn};
 
@@ -33,7 +36,7 @@ pub fn rooms_contract<C: RoomsSubject>(make: impl Fn() -> C) -> Result<(), Failu
 
 fn suite<C: RoomsSubject>() -> Contract<C> {
     Contract::new("rooms")
-        .check("the_list_opens_in_order_key_order", list_in_order)
+        .check("the_list_opens_with_each_room_once", list_opens)
         .check("a_joined_room_opens", joined_room_opens)
         .check("create_room_reports_the_new_room", create_room)
         .check("a_blank_room_name_is_refused", blank_name_refused)
@@ -68,16 +71,15 @@ fn membership_of<C: RoomsSubject>(subject: &C, id: &str) -> Option<Membership> {
         .map(|row| row.membership)
 }
 
-fn list_in_order<C: RoomsSubject>(subject: &C) -> Result<(), String> {
+fn list_opens<C: RoomsSubject>(subject: &C) -> Result<(), String> {
     let session = subject.signed_in();
     open_list(subject, &session)?;
     let rows = subject.room_list().snapshot();
     if rows.is_empty() {
         return Err("the seeded rooms are missing".to_owned());
     }
-    let keys: Vec<u32> = rows.iter().map(|row| row.order_key).collect();
-    let wanted: Vec<u32> = (0..u32::try_from(rows.len()).map_err(|e| e.to_string())?).collect();
-    expect_eq("order keys", &keys, &wanted)
+    let rooms: BTreeSet<&RoomId> = rows.iter().map(|row| &row.id).collect();
+    expect_eq("different rooms", &rooms.len(), &rows.len())
 }
 
 fn joined_room_opens<C: RoomsSubject>(subject: &C) -> Result<(), String> {

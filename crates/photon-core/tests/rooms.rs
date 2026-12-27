@@ -583,6 +583,46 @@ fn one_room_changing_in_500_arrives_as_one_set() {
     }
 }
 
+/// A message moves its room to the top: that one row moves, the others keep their strings, and
+/// the state beside the list, which did not change, is not published again.
+#[test]
+fn a_room_moving_to_the_top_of_500_moves_one_row_alone() {
+    let rooms = many_rooms(500);
+    let client = rooms.iter().cloned().fold(
+        FakeClient::new().with_account(USER, PASSWORD),
+        |client, room| client.with_room(room, vec![]),
+    );
+    let (core, entry) = core_over(&client);
+    let session = signed_in(&core, entry, USER, PASSWORD);
+    open_list(&core, &session);
+    let before = core.room_list().snapshot();
+    let (version, state) = (core.room_list().version(), core.rooms().version());
+
+    let mut value = rooms[499].clone();
+    value.unread.messages = 1;
+    core.port().report_room_changes(vec![
+        photon_client::ListDiff::Remove { index: 499 },
+        photon_client::ListDiff::Insert { index: 0, value },
+    ]);
+    core.poll_room_list(&session);
+
+    let diffs = core.room_list().diffs_since(version).expect("the log reaches back");
+    assert!(
+        matches!(
+            &*diffs,
+            [ListDiff::Remove { index: 499 }, ListDiff::Insert { index: 0, item }]
+                if item.unread == UnreadBadge::Dot
+        ),
+        "{diffs:?}"
+    );
+    let after = core.room_list().snapshot();
+    assert_eq!(after[0].id, before[499].id);
+    for (old, new) in before.iter().zip(after.iter().skip(1)) {
+        assert!(Arc::ptr_eq(&old.name, &new.name), "{} was copied", old.id);
+    }
+    assert_eq!(core.rooms().version(), state);
+}
+
 #[test]
 fn only_a_room_the_user_moderates_has_the_moderate_token() {
     let mut moderated = summary(JOINED, "General", PortMembership::Joined);

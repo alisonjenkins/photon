@@ -9,7 +9,6 @@ use photon_core::verify_user::{DirectPerson, direct_person};
 
 fn row(id: &str, name: &str, kind: RoomKind) -> RoomRow {
     row_of(
-        0,
         &RoomSummary {
             powers: RoomPowers::default(),
             marks: photon_client::RoomMarks::default(),

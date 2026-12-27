@@ -23,7 +23,7 @@ use photon_api::rooms::RoomsApi;
 /// The Bevy GUI's room list as a [`RoomListView`]: it keeps what the core last showed it.
 #[derive(Debug, Default)]
 pub struct RoomListPanel {
-    rows: Vec<RoomRow>,
+    rows: Arc<[RoomRow]>,
     state: RoomsVm,
     nav: Arc<NavVm>,
     generation: u64,
@@ -75,8 +75,8 @@ impl RoomListPanel {
 }
 
 impl RoomListView for RoomListPanel {
-    fn show_rooms(&mut self, rows: &[RoomRow], state: &RoomsVm) {
-        rows.clone_into(&mut self.rows);
+    fn show_rooms(&mut self, rows: &Arc<[RoomRow]>, state: &RoomsVm) {
+        self.rows = Arc::clone(rows);
         self.state.clone_from(state);
         self.generation = self.generation.wrapping_add(1);
     }

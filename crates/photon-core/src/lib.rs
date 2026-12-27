@@ -71,6 +71,7 @@ mod link_previews;
 mod low_light;
 mod soft_focus;
 pub mod links;
+mod listed_room;
 pub mod local_time;
 pub mod media;
 mod mark_all_read;

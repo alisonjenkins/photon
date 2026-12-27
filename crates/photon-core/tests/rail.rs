@@ -7,7 +7,7 @@ use photon_client::{Membership, RoomKind, RoomSummary, UnreadCounts};
 use photon_api::RoomId;
 use photon_api::rooms::RoomRow;
 use photon_core::rail::{
-    RailEntry, rail_entries, rail_moved, rail_title, rail_unread, visible_rooms,
+    RailEntry, RoomTree, rail_moved,
 };
 
 fn summary(id: &str, name: &str, kind: RoomKind, unread: u64, highlights: u64) -> RoomSummary {
@@ -57,7 +57,7 @@ fn rows() -> Vec<RoomRow> {
 }
 
 fn row(room: &RoomSummary) -> RoomRow {
-    photon_core::row_of(0, room)
+    photon_core::row_of(room)
 }
 
 fn ids(rooms: Vec<&RoomRow>) -> Vec<&str> {
@@ -70,7 +70,7 @@ fn the_rail_lists_people_home_then_top_level_spaces() {
     // "!sub" is a child of "!work", so it has no entry of its own, even though the two
     // spaces name each other.
     assert_eq!(
-        rail_entries(&rooms),
+        RoomTree::of(&rooms).entries(),
         [
             RailEntry::People,
             RailEntry::Home,
@@ -83,7 +83,7 @@ fn the_rail_lists_people_home_then_top_level_spaces() {
 fn people_shows_only_direct_messages() {
     let rooms = rows();
     assert_eq!(
-        ids(visible_rooms(&rooms, &RailEntry::People)),
+        ids(RoomTree::of(&rooms).visible(&RailEntry::People)),
         ["!ana", "!bo"]
     );
 }
@@ -91,48 +91,48 @@ fn people_shows_only_direct_messages() {
 #[test]
 fn home_shows_rooms_in_no_space_and_no_direct_messages() {
     let rooms = rows();
-    assert_eq!(ids(visible_rooms(&rooms, &RailEntry::Home)), ["!lone"]);
+    assert_eq!(ids(RoomTree::of(&rooms).visible(&RailEntry::Home)), ["!lone"]);
 }
 
 #[test]
 fn a_space_shows_its_rooms_and_its_subspaces_rooms_but_no_spaces() {
     let rooms = rows();
     let work = RailEntry::Space(RoomId::new("!work"));
-    assert_eq!(ids(visible_rooms(&rooms, &work)), ["!team", "!design"]);
+    assert_eq!(ids(RoomTree::of(&rooms).visible(&work)), ["!team", "!design"]);
 }
 
 #[test]
 fn a_space_with_a_child_not_joined_shows_only_what_is_joined() {
     let rooms = vec![row(&space("!s", "S", &["!unknown"]))];
     let entry = RailEntry::Space(RoomId::new("!s"));
-    assert!(visible_rooms(&rooms, &entry).is_empty());
+    assert!(RoomTree::of(&rooms).visible(&entry).is_empty());
 }
 
 #[test]
 fn the_badge_sums_the_unread_rooms_of_an_entry() {
     let rooms = rows();
-    let work = rail_unread(&rooms, &RailEntry::Space(RoomId::new("!work")));
+    let work = RoomTree::of(&rooms).unread(&RailEntry::Space(RoomId::new("!work")));
     assert_eq!((work.count, work.mentioned, work.unread), (6, true, true));
-    let people = rail_unread(&rooms, &RailEntry::People);
+    let people = RoomTree::of(&rooms).unread(&RailEntry::People);
     assert_eq!((people.count, people.mentioned), (3, true));
-    let home = rail_unread(&rooms, &RailEntry::Home);
+    let home = RoomTree::of(&rooms).unread(&RailEntry::Home);
     assert_eq!((home.count, home.mentioned), (1, false));
 }
 
 #[test]
 fn the_heading_names_the_entry() {
     let rooms = rows();
-    assert_eq!(rail_title(&rooms, &RailEntry::People), "People");
-    assert_eq!(rail_title(&rooms, &RailEntry::Home), "Home");
+    assert_eq!(&*RoomTree::of(&rooms).title(&RailEntry::People), "People");
+    assert_eq!(&*RoomTree::of(&rooms).title(&RailEntry::Home), "Home");
     assert_eq!(
-        rail_title(&rooms, &RailEntry::Space(RoomId::new("!work"))),
+        &*RoomTree::of(&rooms).title(&RailEntry::Space(RoomId::new("!work"))),
         "Work"
     );
 }
 
 #[test]
 fn the_rail_moves_one_step_and_stops_at_the_ends() {
-    let entries = rail_entries(&rows());
+    let entries = RoomTree::of(&rows()).entries();
     let work = RailEntry::Space(RoomId::new("!work"));
     assert_eq!(rail_moved(&entries, &RailEntry::Home, true), work);
     assert_eq!(rail_moved(&entries, &work, true), work);

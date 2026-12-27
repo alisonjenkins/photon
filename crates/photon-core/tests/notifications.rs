@@ -88,6 +88,15 @@ fn a_room_new_to_the_list_counts_from_zero() {
 }
 
 #[test]
+fn a_room_gone_from_the_list_counts_from_zero_when_it_is_back() {
+    let mut watch = primed(&[joined(GENERAL, 2, 0)]);
+    let swapped = watch.observe(&[joined(RELEASES, 0, 0)], None);
+    assert!(swapped.is_empty());
+    let back = watch.observe(&[joined(RELEASES, 0, 0), joined(GENERAL, 2, 0)], None);
+    assert_eq!(bodies(&back), [unread_line(2)]);
+}
+
+#[test]
 fn a_mention_wins_over_the_count() {
     let mut watch = primed(&[joined(GENERAL, 1, 0)]);
     let notices = watch.observe(&[joined(GENERAL, 2, 1)], None);

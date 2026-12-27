@@ -196,9 +196,8 @@ pub trait RoomRowParts {
 }
 
 impl RoomRow {
-    /// Hand each piece of this row that is present to `parts`. The list is already in order,
-    /// so `order_key` is not handed over. Nor is `public`, which decides which pictures are
-    /// covered and is not drawn.
+    /// Hand each piece of this row that is present to `parts`. `public` is not handed over: it decides
+    /// which pictures are covered and is not drawn.
     pub fn draw(&self, parts: &mut impl RoomRowParts) {
         let Self {
             id,
@@ -223,7 +222,6 @@ impl RoomRow {
             // Joining goes by it; the row looks the same.
             call_kind: _,
             missed_call,
-            order_key: _,
             // Lists leave such a room out, so no row is drawn for it.
             replaced: _,
             moderate,

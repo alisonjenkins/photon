@@ -8,6 +8,7 @@
 
 use std::fmt;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use crate::DraftId;
 use crate::actions::{UserAction, WayIn};
@@ -114,14 +115,15 @@ pub trait RoomListView {
     /// False only on [`Unsupported`]; the core hides the feature when it is false.
     const SUPPORTED: bool = true;
 
-    /// Show the rooms in the order given, and where the list and the user's requests stand.
-    fn show_rooms(&mut self, rows: &[RoomRow], state: &RoomsVm);
+    /// Show the rooms in the order given, and where the list and the user's requests stand. The
+    /// rows are the core's own, to share and not copy.
+    fn show_rooms(&mut self, rows: &Arc<[RoomRow]>, state: &RoomsVm);
 }
 
 impl<R: Reason> RoomListView for Unsupported<R> {
     const SUPPORTED: bool = false;
 
-    fn show_rooms(&mut self, _: &[RoomRow], _: &RoomsVm) {}
+    fn show_rooms(&mut self, _: &Arc<[RoomRow]>, _: &RoomsVm) {}
 }
 
 /// The open room's timeline.

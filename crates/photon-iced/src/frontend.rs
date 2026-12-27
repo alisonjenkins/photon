@@ -1536,7 +1536,7 @@ mod tests {
             ]),
             ..RoomRow::new(RoomId::new("!a:example.org"), "Standup")
         };
-        gui.room_list.show_rooms(&[room], &RoomsVm::default());
+        gui.room_list.show_rooms(&Arc::from([room]), &RoomsVm::default());
         gui.call.show_call(&CallVm {
             status: CallStatus::Connected,
             participants: ["ana", "cy"]

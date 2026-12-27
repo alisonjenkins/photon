@@ -36,6 +36,7 @@ use tracing::Instrument;
 
 use crate::client_port::{ClientPortError, RoomsPort};
 use crate::client_port::DirectFilesPort;
+use crate::listed_room::ListedRoom;
 use crate::navigation;
 use crate::notifications::NotificationWatch;
 use crate::rail::unread_everywhere;
@@ -64,7 +65,7 @@ const MOST_SPACES: usize = 5;
 
 #[derive(Debug, Default)]
 struct State {
-    rooms: Vec<RoomSummary>,
+    rooms: Vec<ListedRoom>,
     vm: RoomsVm,
     /// The rooms as last seen for notifications; cleared with the rest at sign-out, so the
     /// next account's first list only sets the baseline.
@@ -477,7 +478,7 @@ impl RoomsShared {
         self.vm.publish(state.vm.clone());
     }
 
-    fn edit_rooms(&self, change: impl FnOnce(&mut Vec<RoomSummary>) -> bool) {
+    fn edit_rooms(&self, change: impl FnOnce(&mut Vec<ListedRoom>) -> bool) {
         let mut state = self.lock();
         if change(&mut state.rooms) {
             self.publish_rooms(&mut state);
@@ -518,6 +519,7 @@ impl RoomsShared {
         let mut changed = false;
         let mut failure = None;
         while let Some(batch) = next() {
+            let batch = batch.into_iter().map(|diff| diff.map(ListedRoom::new));
             match apply_diffs(&mut state.rooms, batch) {
                 Ok(()) => {
                     changed = true;
@@ -539,14 +541,17 @@ impl RoomsShared {
             if failure.is_some() {
                 state.vm.list_failure = failure;
             }
-            self.vm.publish(state.vm.clone());
+            // Most syncs change a room and nothing here, and a GUI looks at all of it again.
+            if *self.vm.snapshot() != state.vm {
+                self.vm.publish(state.vm.clone());
+            }
         }
         if !changed {
             return Vec::new();
         }
         let notices = {
             let State { rooms, watch, .. } = &mut *state;
-            watch.observe(rooms, reading)
+            watch.observe(rooms.iter().map(|room| &**room), reading)
         };
         drop(state);
         notices
@@ -803,11 +808,11 @@ impl RoomsShared {
 }
 
 fn rows_of(
-    rooms: &[RoomSummary],
+    rooms: &[ListedRoom],
     missed: &HashSet<String>,
     threads: &UnreadThreads,
 ) -> Vec<RoomRow> {
-    let mut listed: Vec<&RoomSummary> = rooms
+    let mut listed: Vec<&ListedRoom> = rooms
         .iter()
         .filter(|summary| summary.membership != PortMembership::Left)
         .collect();
@@ -819,9 +824,8 @@ fn rows_of(
     });
     listed
         .into_iter()
-        .enumerate()
-        .map(|(index, summary)| {
-            let row = row_of(index, summary);
+        .map(|summary| {
+            let row = summary.row();
             let threads = threads.get(&summary.room_id).map_or(0, BTreeSet::len);
             RoomRow {
                 missed_call: missed.contains(&summary.room_id),
@@ -831,7 +835,7 @@ fn rows_of(
                     badge => badge,
                 },
                 unread_threads: u32::try_from(threads).unwrap_or(u32::MAX),
-                ..row
+                ..row.clone()
             }
         })
         .collect()
@@ -839,7 +843,7 @@ fn rows_of(
 
 /// Whether the account is in the room that took the place of `old`. Both rooms must say so, or
 /// anyone who may upgrade one room could hide it behind an unrelated one.
-fn is_replaced(rooms: &[RoomSummary], old: &RoomSummary) -> bool {
+fn is_replaced(rooms: &[ListedRoom], old: &RoomSummary) -> bool {
     old.versions.after.as_ref().is_some_and(|after| {
         rooms.iter().any(|new| {
             new.room_id == *after
@@ -849,9 +853,9 @@ fn is_replaced(rooms: &[RoomSummary], old: &RoomSummary) -> bool {
     })
 }
 
-/// The row the list shows for `summary` at `index`; public to tests that need a row as the
-/// core would show it.
-pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
+/// The row the list shows for `summary`; public to tests that need a row as the core would show
+/// it.
+pub fn row_of(summary: &RoomSummary) -> RoomRow {
     RoomRow {
         id: RoomId::new(summary.room_id.as_str()),
         name: Arc::from(summary.display_name.as_str()),
@@ -891,7 +895,6 @@ pub fn row_of(index: usize, summary: &RoomSummary) -> RoomRow {
         },
         missed_call: false,
         replaced: false,
-        order_key: u32::try_from(index).unwrap_or(u32::MAX),
         moderate: summary.powers.moderate.then(CanModerate::granted),
         edit_room: summary.powers.edit_room.then(CanEditRoom::granted),
         public: summary.public,

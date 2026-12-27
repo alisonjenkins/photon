@@ -44,11 +44,11 @@ fn checked(core: &FakeCore, session: &Session<SignedIn>, room: &str) {
     block_on(check);
 }
 
-fn rows(core: &FakeCore) -> Vec<(String, u32)> {
+fn rows(core: &FakeCore) -> Vec<String> {
     core.room_list()
         .snapshot()
         .iter()
-        .map(|row| (row.id.to_string(), row.order_key))
+        .map(|row| row.id.to_string())
         .collect()
 }
 
@@ -61,12 +61,12 @@ fn leaving_the_open_room_closes_its_timeline_and_member_list_before_sync_says_so
     block_on(core.confirm_leave(&session).expect("it leaves")).expect("left");
 
     // No poll of the list here: the rows moved on their own.
-    assert_eq!(rows(&core), [(PLANS.to_owned(), 0)]);
+    assert_eq!(rows(&core), [PLANS]);
     assert_eq!(core.timeline().snapshot().room, None);
     assert!(core.members().snapshot().is_none());
 
     core.poll_room_list(&session);
-    assert_eq!(rows(&core), [(PLANS.to_owned(), 0)]);
+    assert_eq!(rows(&core), [PLANS]);
 }
 
 #[test]
