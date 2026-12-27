@@ -7,6 +7,8 @@ use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_iced::logging;
+use photon_native::diagnostics_buffer::DiagnosticsBuffer;
+use photon_native::diagnostics_export::CallDiagnosticsLines;
 use tracing_subscriber::fmt::MakeWriter;
 
 const ACCESS_TOKEN: &str = "syt_YWxpY2U_AbCdEfGhIjKlMnOp_0aBcDe";
@@ -80,4 +82,21 @@ fn a_filter_that_does_not_parse_is_refused() {
 fn without_an_endpoint_nothing_is_exported_and_the_page_says_how() {
     let logging = logging::Logging::default();
     assert_eq!(logging.endpoint(), None);
+}
+
+#[test]
+fn a_line_reaches_the_console_and_the_kept_lines_once_each_without_its_token() {
+    let sink = Sink::default();
+    let kept = DiagnosticsBuffer::new(8);
+    let calls = CallDiagnosticsLines::default();
+    let subscriber =
+        logging::keeping("info", None, sink.clone(), &kept, &calls).expect("the filter parses");
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::info!(token = ACCESS_TOKEN, "signed in with {ACCESS_TOKEN}");
+        tracing::debug!("chatty");
+    });
+    let text = sink.text();
+    assert_eq!(text.matches("signed in").count(), 1, "{text}");
+    assert!(!text.contains(ACCESS_TOKEN), "{text}");
+    assert_eq!(kept.lines(), [text.trim_end()]);
 }

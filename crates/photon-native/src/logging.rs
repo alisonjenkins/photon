@@ -4,12 +4,17 @@
 //! redacted before the file or the diagnostics buffer ever sees it. A `tracing` layer cannot
 //! rewrite an event for its siblings, so redaction wraps each sink's writer rather than
 //! sitting beside the sinks as a layer of its own.
+//!
+//! Two sinks that take the same lines share one layer through
+//! [`and`](tracing_subscriber::fmt::writer::MakeWriterExt::and), so that a line is formatted
+//! and searched for secrets once.
 
 use std::borrow::Cow;
 use std::io::{self, Write};
 use std::sync::LazyLock;
 
 use regex::Regex;
+use regex::RegexSet;
 
 use tracing::Subscriber;
 use tracing_subscriber::Layer;
@@ -58,9 +63,21 @@ static COMPILED: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         .collect()
 });
 
+/// Every pattern of [`PATTERNS`] at once: one pass finds that a line holds no secret, which is
+/// so for nearly all of them.
+static ANY: LazyLock<RegexSet> = LazyLock::new(|| {
+    // As in `COMPILED`.
+    #[allow(clippy::expect_used)]
+    RegexSet::new(PATTERNS.map(|(pattern, _)| pattern)).expect("redaction patterns are valid")
+});
+
 /// Remove secrets from one formatted log line.
 #[must_use]
 pub fn redact(line: &str) -> Cow<'_, str> {
+    if !ANY.is_match(line) {
+        return Cow::Borrowed(line);
+    }
+    // A replacement can bring a later pattern to match, so they all run, in their order.
     let mut out = Cow::Borrowed(line);
     for (regex, replacement) in COMPILED.iter() {
         let replaced = regex.replace_all(&out, *replacement);

@@ -30,6 +30,10 @@ use photon_api::{DraftId, Observable, RoomId, UserId};
 use crate::client_port::ClientPortError;
 use crate::request_ui_wake;
 
+/// How many rooms' people are kept: the ones looked at last. A list reads them again as it opens,
+/// so a room that is dropped only shows nobody until that read ends.
+const ROOMS_KEPT: usize = 8;
+
 /// The longest query that still counts as one: past this, the `@` was not a mention.
 const MAX_QUERY: usize = 64;
 
@@ -46,6 +50,8 @@ struct State {
     members: HashMap<RoomId, Arc<[MentionCandidate]>>,
     /// The groups with somebody to notify, per room.
     groups: HashMap<RoomId, Arc<[MentionCandidate]>>,
+    /// The rooms `members` and `groups` are of, the one read last at the end.
+    read: Vec<RoomId>,
     /// A read of the members is under way for this room.
     loading: Option<RoomId>,
     /// Whom the names picked into each draft mean, oldest first.
@@ -62,6 +68,25 @@ struct State {
 pub enum Caret {
     Settled,
     ReadMembers(RoomId),
+}
+
+impl State {
+    /// `room` was read just now: drop the people of the room read longest ago when there are
+    /// more than [`ROOMS_KEPT`], but not of the one being typed in.
+    fn keep_people_of(&mut self, room: &RoomId) {
+        self.read.retain(|read| read != room);
+        self.read.push(room.clone());
+        if self.read.len() <= ROOMS_KEPT {
+            return;
+        }
+        let typed_in = self.caret.as_ref().and_then(|(id, _, _)| room_of(id));
+        let Some(oldest) = self.read.iter().position(|read| Some(read) != typed_in) else {
+            return;
+        };
+        let dropped = self.read.remove(oldest);
+        self.members.remove(&dropped);
+        self.groups.remove(&dropped);
+    }
 }
 
 impl MentionsShared {
@@ -139,6 +164,7 @@ impl MentionsShared {
                 let offered = candidates(&members, own);
                 tracing::debug!(members = offered.len(), "room members read for mentions");
                 state.members.insert(room.clone(), offered.into());
+                state.keep_people_of(room);
             }
             Err(error) => {
                 tracing::warn!(%error, "room members not read; the mention list keeps what it had");
@@ -154,7 +180,11 @@ impl MentionsShared {
     /// The groups of `room` have been read, after its members.
     pub fn groups_read(&self, room: &RoomId, groups: Vec<Group>) {
         let mut state = self.state();
-        let offered = group_candidates(groups, state.members.get(room).map(|members| &**members));
+        // Their people were not read, or are dropped again: there is nobody to notify.
+        let Some(members) = state.members.get(room) else {
+            return;
+        };
+        let offered = group_candidates(groups, members);
         state.groups.insert(room.clone(), offered.into());
         let next = settle(&state);
         drop(state);
@@ -301,10 +331,9 @@ fn settle(state: &State) -> MentionsVm {
 /// without this account, and none that would notify nobody.
 fn group_candidates(
     groups: Vec<Group>,
-    members: Option<&[MentionCandidate]>,
+    members: &[MentionCandidate],
 ) -> Vec<MentionCandidate> {
     let present: HashSet<&str> = members
-        .unwrap_or_default()
         .iter()
         .filter_map(|member| match &member.target {
             MentionTarget::User(user) => Some(user.as_str()),
@@ -510,17 +539,17 @@ fn shown(member: &RoomMember) -> Option<&str> {
 /// Everyone in `members` who could be mentioned: the own account left out, and anyone whose
 /// name is blank or shared with another member named by their user id instead.
 fn candidates(members: &[RoomMember], own: &UserId) -> Vec<MentionCandidate> {
+    // Counted once, not for each member: a room can have tens of thousands.
+    let mut called: HashMap<&str, usize> = HashMap::with_capacity(members.len());
+    for name in members.iter().filter_map(shown) {
+        let count = called.entry(name).or_default();
+        *count = count.saturating_add(1);
+    }
     members
         .iter()
         .filter(|member| member.user_id != own.as_str())
         .map(|member| {
-            let name = shown(member).filter(|name| {
-                members
-                    .iter()
-                    .filter(|other| shown(other) == Some(name))
-                    .count()
-                    == 1
-            });
+            let name = shown(member).filter(|name| called.get(name) == Some(&1));
             MentionCandidate {
                 target: MentionTarget::User(UserId::new(member.user_id.as_str())),
                 name: name.unwrap_or(&member.user_id).into(),
