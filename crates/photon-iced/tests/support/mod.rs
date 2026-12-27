@@ -18,6 +18,7 @@ use photon_client::{
     Sender, TimelineItem, UnreadCounts,
 };
 use photon_core::{CallSpawn, Core, FakeCore, FakePort};
+use photon_platform::screen_reader::Role;
 use photon_iced::friends::FriendsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::{Field, FindServerMsg};
@@ -157,12 +158,34 @@ fn has_names(shell: &Shell<FakeCore>) {
     );
 }
 
-/// Click the widget showing `label` and run what each message it sent starts.
+/// The middle of the button called `name` that shows only an icon.
+pub fn named_button(
+    view: iced::Element<'_, Message>,
+    name: &str,
+) -> Option<iced::Point> {
+    let screens = Keyboard::new().read(view);
+    let mut parts = screens.iter().flat_map(|screen| &screen.parts);
+    let place = parts
+        .find(|part| part.role == Role::Button && part.name == name)?
+        .place;
+    Some(iced::Point::new(
+        place.width.mul_add(0.5, place.left),
+        place.height.mul_add(0.5, place.top),
+    ))
+}
+
+/// Click the widget showing `label`, or the button with an icon called that, and run what each message it sent starts.
 pub fn click(shell: &mut Shell<FakeCore>, label: &str) {
     has_names(shell);
+    let button = named_button(shell.view(), label);
     let messages: Vec<Message> = {
         let mut ui = simulator(shell.view());
-        let clicked = ui.click(label).is_ok();
+        let clicked = ui.click(label).is_ok()
+            || button.is_some_and(|middle| {
+                ui.point_at(middle);
+                ui.simulate(iced_test::simulator::click());
+                true
+            });
         assert!(
             clicked,
             "the window has nothing to click labelled {label:?}"
@@ -229,9 +252,9 @@ pub fn settle_hides(shell: &mut Shell<FakeCore>, text: &str) {
     });
 }
 
-/// Whether the window shows exactly `text` somewhere.
+/// Whether the window shows exactly `text` somewhere, or a button with an icon called that.
 pub fn shows(shell: &Shell<FakeCore>, text: &str) -> bool {
-    simulator(shell.view()).find(text).is_ok()
+    simulator(shell.view()).find(text).is_ok() || named_button(shell.view(), text).is_some()
 }
 
 pub fn room(id: &str, name: &str) -> RoomSummary {

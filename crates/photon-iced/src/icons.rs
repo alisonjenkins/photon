@@ -12,9 +12,12 @@ use iced::{Color, Length, Theme};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     AtSign,
+    Camera,
+    ChartBar,
     ChevronDown,
     ChevronRight,
     ChevronUp,
+    Clock,
     Eye,
     Hand,
     Headphones,
@@ -25,6 +28,7 @@ pub enum Icon {
     MonitorUp,
     Music,
     MonitorX,
+    Paperclip,
     Pause,
     Phone,
     PhoneOff,
@@ -50,6 +54,16 @@ impl Icon {
         match self {
             Self::AtSign => {
                 r#"<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>"#
+            }
+            Self::Camera => {
+                r#"<path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/>"#
+            }
+            Self::ChartBar => {
+                r#"<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M7 16h8"/><path d="M7 11h12"/><path d="M7 6h3"/>"#
+            }
+            Self::Clock => r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>"#,
+            Self::Paperclip => {
+                r#"<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>"#
             }
             Self::ChevronDown => r#"<path d="m6 9 6 6 6-6"/>"#,
             Self::ChevronRight => r#"<path d="m9 18 6-6-6-6"/>"#,
@@ -146,9 +160,12 @@ impl Icon {
     /// Every icon, for the handles and the tests.
     pub const ALL: &[Self] = &[
         Self::AtSign,
+        Self::Camera,
+        Self::ChartBar,
         Self::ChevronDown,
         Self::ChevronRight,
         Self::ChevronUp,
+        Self::Clock,
         Self::Eye,
         Self::Hand,
         Self::MessageSquare,
@@ -159,6 +176,7 @@ impl Icon {
         Self::MonitorUp,
         Self::Music,
         Self::MonitorX,
+        Self::Paperclip,
         Self::Pause,
         Self::Phone,
         Self::PhoneOff,

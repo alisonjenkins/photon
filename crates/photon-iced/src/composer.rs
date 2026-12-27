@@ -37,8 +37,11 @@ use photon_text::tr;
 
 use crate::attach::Pasted;
 use crate::field::marked;
+use crate::call_bar::tip;
 use crate::focusable_button::focusable_button;
 use crate::focusable_button::opens_menu;
+use crate::icons;
+use crate::icons::Icon;
 use crate::look;
 use crate::media::handle_of;
 use crate::polls::POLL;
@@ -169,6 +172,9 @@ pub const SCREENSHOT: &str = "Screenshot";
 pub const PASTE_AS_TEXT: &str = "Paste as text";
 /// The attachment's button that drops it.
 pub const REMOVE: &str = "Remove";
+/// The icon of a button beside the field, and the room around it: 36 across, enough for a finger.
+const TOOL_ICON: f32 = 20.0;
+const TOOL_PADDING: f32 = 8.0;
 /// The widest a pasted picture's preview is drawn, in logical pixels.
 const PREVIEW_SHOWN: u32 = 120;
 
@@ -582,8 +588,8 @@ impl ComposerArea {
     /// `suggesting` says a suggestion list is open above it and takes its keys.
     #[must_use]
     pub fn bare_view(&self, id: &'static str, suggesting: bool, hint: String) -> Element<'_, Message> {
-        let attach = tool(tr(ATTACH), Message::Composer(ComposerMsg::Attach));
-        let emoji = tool(tr(EMOJI), Message::Composer(ComposerMsg::Emoji));
+        let attach = tool(Icon::Paperclip, tr(ATTACH), Message::Composer(ComposerMsg::Attach));
+        let emoji = tool(Icon::Smile, tr(EMOJI), Message::Composer(ComposerMsg::Emoji));
         let field = row![self.field(id, suggesting, hint), emoji, attach];
         Column::new()
             .extend(self.editing_line())
@@ -617,11 +623,14 @@ impl ComposerArea {
         // Next to the field, which grows into its place: a second press then hits no other
         // button.
         let record =
-            records.then(|| tool(tr(RECORD), Message::VoiceRecording(VoiceRecordingMsg::Record)));
+            records.then(|| {
+                let record = Message::VoiceRecording(VoiceRecordingMsg::Record);
+                tool(Icon::Mic, tr(RECORD), record)
+            });
         // The last, so that no other button moves when it comes.
         let later = self
             .can_wait()
-            .then(|| tool(tr(SEND_LATER), Message::SendLater(SendLaterMsg::Open)));
+            .then(|| tool(Icon::Clock, tr(SEND_LATER), Message::SendLater(SendLaterMsg::Open)));
         let buttons = record.into_iter().chain(tools()).chain(later);
         // The field is first in its row either way, so it keeps its caret when a side panel
         // opens.
@@ -658,22 +667,26 @@ fn waiting_line(waiting: &str) -> Element<'_, Message> {
 /// The buttons beside the field.
 fn tools<'a>() -> impl Iterator<Item = Element<'a, Message>> {
     let screenshot = photon_native::screenshot::AVAILABLE
-        .then_some((tr(SCREENSHOT), Message::Composer(ComposerMsg::Screenshot)));
-    let attach = (tr(ATTACH), Message::Composer(ComposerMsg::Attach));
-    let poll = (tr(POLL), Message::Polls(PollsMsg::Open));
-    let emoji = (tr(EMOJI), Message::Composer(ComposerMsg::Emoji));
+        .then_some((Icon::Camera, tr(SCREENSHOT), Message::Composer(ComposerMsg::Screenshot)));
+    let attach = (Icon::Paperclip, tr(ATTACH), Message::Composer(ComposerMsg::Attach));
+    let poll = (Icon::ChartBar, tr(POLL), Message::Polls(PollsMsg::Open));
+    let emoji = (Icon::Smile, tr(EMOJI), Message::Composer(ComposerMsg::Emoji));
     [emoji, attach]
         .into_iter()
         .chain(screenshot)
         .chain(iter::once(poll))
-        .map(|(label, message)| tool(label, message))
+        .map(|(icon, label, message)| tool(icon, label, message))
 }
 
-fn tool(label: &str, message: Message) -> Element<'_, Message> {
-    focusable_button(text(label).size(look::size::SMALL), message)
-        .padding([8, 12])
-        .style(look::secondary)
-        .boxed()
+/// A button beside the field: an icon, with what it does in a tip over it.
+fn tool(icon: Icon, label: &str, message: Message) -> Element<'_, Message> {
+    let button = focusable_button(icons::tinted(icon, TOOL_ICON, look::quiet), message)
+        .named(label)
+        // Lets a test find it, as it has no words.
+        .id(label.to_owned())
+        .padding(TOOL_PADDING)
+        .style(look::ghost);
+    tip(button.boxed(), label)
 }
 
 /// What waits to be sent before the text: its preview, its name, and what to do with it.
@@ -1395,7 +1408,7 @@ mod tests {
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let top = |wide: bool| {
             let mut ui = iced_test::simulator(area.view(false, true, String::new(), wide));
-            let button = ui.find(ATTACH).ok()?;
+            let button = ui.find(iced_test::selector::id(ATTACH)).ok()?;
             button.visible_bounds().map(|bounds| bounds.y)
         };
         let (beside, under) = (top(true), top(false));
