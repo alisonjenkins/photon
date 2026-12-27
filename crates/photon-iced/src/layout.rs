@@ -58,8 +58,9 @@ pub struct Areas<'a> {
 pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     if let Some(form) = areas.sign_in {
         // There are no rooms yet. The settings stay in reach: a server behind a proxy needs them.
-        // They come after the form, so that Tab goes to it first.
-        let settings = container(areas.settings).align_right(Fill);
+        // They come after the form, so that Tab goes to it first, and in the lower corner, which
+        // the card leaves free on a phone too.
+        let settings = container(areas.settings).align_right(Fill).align_bottom(Fill);
         let settings = settings.padding(space::CARD_PADDING);
         return column![areas.banner, stack![form, settings].height(Fill)]
             .spacing(GAP)
