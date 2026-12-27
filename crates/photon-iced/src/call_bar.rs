@@ -2,7 +2,7 @@
 
 use iced::Element;
 use iced::Widget as _;
-use iced::widget::{Column, column, container, popover, row, text, tooltip};
+use iced::widget::{Column, Row, column, container, popover, row, text, tooltip};
 use iced::{Center, Fill};
 use photon_api::calls::MicrophoneTrouble;
 use photon_api::call_reactions::{CallEmoji, CallReactionsVm};
@@ -433,19 +433,22 @@ pub fn view<'a>(
     menu: Option<BarMenu>,
     keys: &KeymapVm,
 ) -> Element<'a, Message> {
-    let mut bar = Column::<Element<'a, Message>>::new().spacing(6);
-    let up = is_up(&call.status);
-    if !up {
-        bar = bar.extend(open.into_iter().flat_map(|room| before_joining(call, room)));
-    }
-    bar = bar.extend(crate::recording::outcome(recording));
-    if let Some(room) = open
-        && can_join(&call.status)
-    {
-        bar = bar.push(ways_in(room));
-    }
-    if !up {
-        return bar.boxed();
+    let bar = Column::<Element<'a, Message>>::new()
+        .spacing(6)
+        .extend(crate::recording::outcome(recording));
+    if !is_up(&call.status) {
+        // Who is in the call stands beside the button that joins it.
+        let lines = open.into_iter().flat_map(|room| before_joining(call, room));
+        let way = open.filter(|_| can_join(&call.status)).map(ways_in);
+        return bar
+            .push(
+                Row::with_children(way)
+                    .push(Column::with_children(lines).width(Fill).boxed())
+                    .spacing(12)
+                    .align_y(Center)
+                    .boxed(),
+            )
+            .boxed();
     }
     let camera = camera.filter(|_| !IN_A_PAGE);
     let stream = sharing_stream(call);

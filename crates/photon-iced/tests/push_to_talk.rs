@@ -21,7 +21,7 @@ use photon_iced::push_to_talk::TalkKeyMsg;
 use photon_iced::push_to_talk::key;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
-use support::{click, client, room, send, settle_shows, shows};
+use support::{click, client, room, send, settle_hides, settle_shows, shows};
 
 const GENERAL: &str = "!general:example.org";
 
@@ -109,7 +109,7 @@ fn a_call_that_ends_under_a_held_key_leaves_nothing_open() {
     settle_shows(&mut shell, "Push to talk");
     send(&mut shell, talk(true));
     click(&mut shell, "Leave");
-    settle_shows(&mut shell, "Not in a call.");
+    settle_hides(&mut shell, "Leave");
     send(&mut shell, talk(false));
     assert!(!core.voice().snapshot().talking);
     send(&mut shell, talk(true));
