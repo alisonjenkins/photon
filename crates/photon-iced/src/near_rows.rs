@@ -17,6 +17,7 @@ use std::hash::Hash;
 use std::hash::Hasher;
 use std::ops::Range;
 
+use iced::advanced::Renderer as _;
 use iced::advanced::Shell;
 use iced::advanced::Widget;
 use iced::advanced::layout::Layout;
@@ -34,6 +35,10 @@ use iced::advanced::widget::operation::focusable;
 use iced::advanced::widget::tree;
 use iced::window;
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector, mouse};
+
+use crate::arrival::Arrival;
+use crate::arrival::Drawn;
+use crate::look;
 
 /// How far past the part in view rows are built, in logical pixels.
 const AHEAD: f32 = 200.0;
@@ -179,6 +184,7 @@ pub struct NearRows<'a, Message> {
     rows: Vec<Row>,
     build: Box<dyn Fn(usize) -> Element<'a, Message> + 'a>,
     mark: Option<usize>,
+    arrival: Arrival,
     /// The indices of the built rows, in order.
     at: Vec<usize>,
     /// The widget of each row in `at`.
@@ -192,6 +198,7 @@ impl<'a, Message> NearRows<'a, Message> {
             rows,
             build: Box::new(build),
             mark: None,
+            arrival: Arrival::None,
             at: Vec::new(),
             built: Vec::new(),
         }
@@ -201,6 +208,13 @@ impl<'a, Message> NearRows<'a, Message> {
     #[must_use]
     pub const fn mark(mut self, index: Option<usize>) -> Self {
         self.mark = index;
+        self
+    }
+
+    /// Show what came into the list last on its way to its place.
+    #[must_use]
+    pub const fn arriving(mut self, arrival: Arrival) -> Self {
+        self.arrival = arrival;
         self
     }
 
@@ -319,6 +333,8 @@ struct State {
     limits: Option<Limits>,
     /// The key of each child of the tree.
     keys: Vec<u64>,
+    /// How the coming frame shows what arrives.
+    drawn: Drawn,
 }
 
 impl<Message> Meta for NearRows<'_, Message> {}
@@ -483,8 +499,13 @@ impl<Message> Widget<Message, Theme, Renderer> for NearRows<'_, Message> {
         }
         // Only once a frame, and after the rows saw the event: one that scrolled away from
         // under the pointer has said so.
-        if matches!(event, Event::Window(window::Event::RedrawRequested(_))) {
+        if let Event::Window(window::Event::RedrawRequested(now)) = event {
             self.shed(tree, &needed, layout, viewport, renderer);
+            let state = tree.state.downcast_mut::<State>();
+            state.drawn = self.arrival.at(*now);
+            if state.drawn != Drawn::Still {
+                shell.request_redraw();
+            }
         }
     }
 
@@ -516,10 +537,30 @@ impl<Message> Widget<Message, Theme, Renderer> for NearRows<'_, Message> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        for (widget, (layout, child)) in self.built.iter().zip(layout.iter(&tree.children)) {
-            if layout.bounds().intersects(viewport) {
-                widget.draw(child, renderer, theme, style, layout, cursor, viewport);
+        let state = tree.state.downcast_ref::<State>();
+        let rows = self.built.iter().zip(layout.iter(&tree.children));
+        for ((widget, (layout, child)), key) in rows.zip(&state.keys) {
+            if !layout.bounds().intersects(viewport) {
+                continue;
             }
+            match state.drawn {
+                Drawn::Lowered(lowered, by) if lowered == *key => {
+                    renderer.with_translation(Vector::new(0.0, by), |renderer| {
+                        widget.draw(child, renderer, theme, style, layout, cursor, viewport);
+                    });
+                }
+                _ => widget.draw(child, renderer, theme, style, layout, cursor, viewport),
+            }
+        }
+        if let Drawn::Covered(much) = state.drawn {
+            // Over the words, which are drawn above everything else of their layer.
+            renderer.with_layer(*viewport, |renderer| {
+                let cover = renderer::Quad {
+                    bounds: *viewport,
+                    ..renderer::Quad::default()
+                };
+                renderer.fill_quad(cover, look::island_fill(theme).scale_alpha(much));
+            });
         }
     }
 

@@ -13,6 +13,7 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
+use iced::time::Instant;
 use iced::Widget as _;
 use std::sync::Arc;
 
@@ -57,6 +58,8 @@ use photon_api::{EventId, RoomId, UnsentId, UserId};
 use photon_text::tr;
 use photon_text::trn;
 
+use crate::arrival;
+use crate::arrival::Arrival;
 use crate::encryption::Words;
 use crate::field::text_input;
 use crate::focusable_button::focusable_button;
@@ -352,6 +355,8 @@ pub struct TimelineArea {
     shift: bool,
     /// The open thread, of whichever room it is in.
     thread: ThreadVm,
+    /// What came into the room's messages last.
+    arrival: Arrival,
     /// What custom emoji and stickers that move go by.
     pub emoji_clock: Clock,
     /// The pictures hidden one at a time.
@@ -496,6 +501,7 @@ impl Lines {
 
 impl TimelineView for TimelineArea {
     fn show_timeline(&mut self, timeline: &TimelineVm) {
+        let arrives = self.arrives(timeline);
         self.lines.show(&self.timeline.rows, &timeline.rows);
         self.landing.follow(&self.timeline, timeline);
         if self.timeline.room != timeline.room {
@@ -508,10 +514,48 @@ impl TimelineView for TimelineArea {
         self.shown = self.shown.wrapping_add(1);
         self.open_landing_fold();
         self.place_lines();
+        self.arrive(arrives);
     }
 }
 
+/// What is new in a timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Arrives {
+    Nothing,
+    Message,
+    Room,
+}
+
 impl TimelineArea {
+    /// What `next` has that the messages on show have not.
+    fn arrives(&self, next: &TimelineVm) -> Arrives {
+        let shown = &self.timeline;
+        let names = |timeline: &TimelineVm| timeline.rows.iter().map(|row| Arc::clone(&row.id));
+        if next.rows.is_empty() {
+            Arrives::Nothing
+        } else if shown.room != next.room || shown.rows.is_empty() {
+            Arrives::Room
+        } else if !self.away && next.past.is_none() && arrival::grew(names(shown), names(next)) {
+            Arrives::Message
+        } else {
+            Arrives::Nothing
+        }
+    }
+
+    /// Show what `arrives` on its way in, where moving pictures move too: not in a window without
+    /// the focus, nor for those who want nothing to move.
+    fn arrive(&mut self, arrives: Arrives) {
+        if !matches!(self.emoji_clock, Clock::Shared) {
+            return;
+        }
+        let now = Instant::now();
+        match (arrives, self.lines.placed.last()) {
+            (Arrives::Room, _) => self.arrival = Arrival::List(now),
+            (Arrives::Message, Some((_, row))) => self.arrival = Arrival::Row(row.key, now),
+            _ => {}
+        }
+    }
+
     /// Open the fold that holds the row to scroll to, or there would be nothing to scroll to.
     fn open_landing_fold(&mut self) {
         let Some(target) = self.landing.target(false) else {
@@ -1348,7 +1392,12 @@ impl TimelineArea {
             };
             drawn.unwrap_or_else(|| iced::widget::Space::new().boxed())
         };
-        lines.push(NearRows::new(sized, build).mark(mark).boxed())
+        let arrival = match place {
+            Place::Room => self.arrival,
+            _ => Arrival::None,
+        };
+        let rows = NearRows::new(sized, build).mark(mark).arriving(arrival);
+        lines.push(rows.boxed())
     }
 
     /// Take which pictures are covered.

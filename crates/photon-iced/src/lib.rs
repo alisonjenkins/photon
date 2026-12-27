@@ -6,6 +6,7 @@ pub mod accounts;
 pub mod addresses;
 pub mod alerts;
 pub mod app_lock;
+pub mod arrival;
 pub mod asked;
 #[cfg(any(feature = "bin", feature = "web"))]
 pub mod assembly;
