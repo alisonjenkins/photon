@@ -284,7 +284,7 @@ impl ProfilesShared {
     /// minute on their clock, may have moved on.
     pub fn tick(&self, generation: u64) {
         let state = self.state();
-        if !state.open.as_ref().is_some_and(|open| open.generation == generation) {
+        if state.open.as_ref().is_none_or(|open| open.generation != generation) {
             return;
         }
         let card = card_of(&state);
