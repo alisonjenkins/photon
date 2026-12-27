@@ -63,6 +63,16 @@
       "groupName": "ashpd and xcap"
     },
     {
+      "description": "photon-native's zbus5 dev-dependency is zbus 5 on purpose: it tests vendor/zbus, the patched zbus 5 that accesskit_unix, atspi and mundy still use (RUSTSEC-2026-0724). Photon's own zbus is 6. Drop this rule with vendor/zbus.",
+      "matchDepNames": [
+        "zbus5"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
       "description": "parley, wgpu and accesskit must be the same versions Bevy uses (bevy_text's parley, bevy_render's wgpu, bevy_winit's accesskit), or Bevy's types do not match ours and a second copy is built. They move when Bevy moves; bump them by hand with Bevy.",
       "matchPackageNames": [
         "accesskit",
