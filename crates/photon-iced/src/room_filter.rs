@@ -157,7 +157,7 @@ fn menu<'a>(nav: &NavVm, marking: &MarkAllReadVm) -> Element<'a, Message> {
     .padding([5, 10])
     .style(look::plain_row);
     lines = lines.push(rule::horizontal(1).boxed()).push(spaces.boxed());
-    container(scrollable(lines))
+    container(scrollable(lines).spacing(look::space::BESIDE_BAR))
         .width(180)
         .padding(4)
         .style(look::raised)

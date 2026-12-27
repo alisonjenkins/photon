@@ -150,7 +150,7 @@ impl FriendsArea {
                     .extend(friends);
             }
         }
-        scrollable(groups).boxed()
+        scrollable(groups).spacing(look::space::BESIDE_BAR).boxed()
     }
 }
 
