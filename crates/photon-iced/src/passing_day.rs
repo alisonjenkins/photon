@@ -27,8 +27,8 @@ const STAYS: Duration = Duration::from_millis(1200);
 const PADDING: Size = Size::new(10.0, 4.0);
 /// The room between it and the top of the view.
 const ABOVE: f32 = 6.0;
-/// A day's own line this near the top of the view says it already.
-const NEAR: f32 = 48.0;
+/// A day's own line this near the top of the view says it already, or would lie under the words.
+const NEAR: std::ops::Range<f32> = -20.0..48.0;
 
 /// The days of a list: the row each starts at, in order, and what it is called.
 pub type Days = Vec<(usize, Arc<str>)>;
@@ -73,8 +73,7 @@ impl Passing {
 /// the top. `top_of` gives how far below the top of the view a row starts.
 pub fn day_of(days: &Days, first: usize, top_of: impl Fn(usize) -> f32) -> Option<&str> {
     let after = days.partition_point(|(row, _)| *row <= first);
-    // The next day's line would lie under the words.
-    let crowded = |at: &(usize, Arc<str>)| (0.0..NEAR).contains(&top_of(at.0));
+    let crowded = |at: &(usize, Arc<str>)| NEAR.contains(&top_of(at.0));
     if days.get(after).is_some_and(crowded) {
         return None;
     }

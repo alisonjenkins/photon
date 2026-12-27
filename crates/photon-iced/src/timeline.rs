@@ -93,6 +93,7 @@ use crate::near_rows::Row;
 use crate::near_rows::Rows;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::passing_day::Days;
 use crate::picture_menu;
 use crate::picture_menu::PictureMenuMsg;
 use crate::readers;
@@ -499,6 +500,20 @@ impl Lines {
             }
         }
     }
+}
+
+/// Where each day starts among `placed`, and what it is called.
+fn days_of(placed: &[(Line, Row)], rows: &[TimelineRow]) -> Days {
+    let lines = placed.iter().enumerate();
+    lines
+        .filter_map(|(index, &(line, _))| {
+            // A day is said over its first message, or over the fold that message is in.
+            let (Line::Day(at) | Line::Row(at)) = line else {
+                return None;
+            };
+            Some((index, Arc::clone(rows.get(at)?.day.as_ref()?)))
+        })
+        .collect()
 }
 
 impl TimelineView for TimelineArea {
@@ -1412,10 +1427,7 @@ impl TimelineArea {
             Place::Room => self.arrival,
             _ => Arrival::None,
         };
-        let days = of_rows.placed.iter().enumerate().filter_map(|(index, &(line, _))| {
-            let Line::Day(at) = line else { return None };
-            Some((index, Arc::clone(rows.get(at)?.day.as_ref()?)))
-        });
+        let days = days_of(&of_rows.placed, rows);
         // The pill to the new messages has the place at the top.
         let below = if place == Place::Room && self.pill().is_some() {
             UNDER_THE_PILL
@@ -1425,7 +1437,7 @@ impl TimelineArea {
         let rows = NearRows::new(sized, build)
             .mark(mark)
             .arriving(arrival)
-            .passing(days.collect(), below);
+            .passing(days, below);
         lines.push(rows.boxed())
     }
 
@@ -4479,7 +4491,10 @@ pub(crate) mod tests {
         let mut message = row_with("", false);
         message.quote = None;
         message.day = Some(Arc::from("Monday 1 January 2024"));
-        assert!(shows(&area_with(vec![message]), "Monday 1 January 2024"));
+        let area = area_with(vec![message]);
+        assert!(shows(&area, "Monday 1 January 2024"));
+        let days = days_of(&area.lines.placed, &area.timeline.rows);
+        assert_eq!(days, [(0, Arc::from("Monday 1 January 2024"))]);
 
         let mut area = folded_area(false);
         let mut vm = area.timeline.clone();
@@ -4490,6 +4505,8 @@ pub(crate) mod tests {
         vm.rows = rows.into();
         area.show_timeline(&vm);
         assert!(shows(&area, "Tuesday 2 January 2024"), "a fold's day is not named");
+        let days = days_of(&area.lines.placed, &area.timeline.rows);
+        assert_eq!(days, [(0, Arc::from("Tuesday 2 January 2024"))]);
     }
 
     fn mention(start: usize, end: usize) -> MentionSpan {
