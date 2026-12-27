@@ -610,6 +610,21 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         status
     }
 
+    /// Whether this device sends sound or a picture, or will as soon as a stream it waits for
+    /// is there.
+    #[must_use]
+    pub fn sends(&self) -> bool
+    where
+        X: ShareState,
+    {
+        let mut share = ControlsStatus::default();
+        self.share.fill_status(&mut share);
+        self.microphone.live()
+            || self.camera_source.live()
+            || share.screen_live
+            || share.stream_waiting
+    }
+
     /// The mouse and keyboard somebody may be let use: those of the monitor shared, while all
     /// of it goes out, so that whoever uses them sees what they do.
     #[must_use]
