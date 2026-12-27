@@ -59,9 +59,10 @@ mod tests {
     #[test]
     fn the_prism_decodes_at_twice_its_drawn_size() {
         let prism = DECODED.as_ref().expect("a picture");
-        let image::Handle::Rgba { width, height, .. } = prism else {
-            unreachable!("decoded pixels");
-        };
-        assert_eq!((*width, *height), (WIDTH * 2, HEIGHT * 2));
+        let size = (WIDTH * 2, HEIGHT * 2);
+        assert!(matches!(
+            prism,
+            image::Handle::Rgba { width, height, .. } if (*width, *height) == size
+        ));
     }
 }
