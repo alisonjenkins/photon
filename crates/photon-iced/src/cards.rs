@@ -34,11 +34,13 @@ pub fn escape_key(event: iced::keyboard::Event) -> Option<Message> {
     .then_some(Message::Cards(CardsMsg::Dismiss))
 }
 
-/// `base` with `card` over a dim layer, or `base` alone when no card is open.
+/// `base` with `card` over a dim layer, or `base` alone when no card is open. On a
+/// `phone` the card has nearly all the window.
 #[must_use]
 pub fn layer<'a>(
     base: Element<'a, Message>,
     card: Option<Element<'a, Message>>,
+    phone: bool,
 ) -> Element<'a, Message> {
     let Some(card) = card else {
         return base;
@@ -50,16 +52,17 @@ pub fn layer<'a>(
             .style(|_| iced::widget::container::background(Color::from_rgba(0.0, 0.0, 0.0, 0.45))),
     )
     .on_press(Message::Cards(CardsMsg::Dismiss));
+    let (around, within) = if phone { (8, 12) } else { (32, 16) };
     // Behind the card nothing takes focus, so Tab stays on the card.
     stack![
         crate::inert::inert(base),
         opaque(dim),
         center(opaque(
             iced::widget::container(card)
-                .padding(16)
+                .padding(within)
                 .style(crate::look::raised)
         ))
-        .padding(32)
+        .padding(around)
     ]
     .boxed()
 }

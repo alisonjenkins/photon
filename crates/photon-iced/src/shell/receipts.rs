@@ -82,14 +82,27 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    /// Whether the person can read the window: it has the focus, and no lock over it.
+    /// Whether the person can read the open room: the window has the focus, no lock is over it,
+    /// and the chat is drawn.
     fn is_read(&self) -> bool {
-        self.focused && !self.gui.app_lock.is_locked()
+        self.focused && !self.gui.app_lock.is_locked() && self.gui.chat_on_screen()
     }
 
-    /// Tell the core whether the person can read the window.
-    pub(super) fn tell_focus(&self) {
-        self.core.focus_changed(self.is_read());
+    /// Tell the core when the chat goes behind something or comes back, and mark the room read
+    /// once it is back, beside what a message has `done`.
+    pub(super) fn follow_reading(&mut self, done: Task<Message>) -> Task<Message> {
+        if Some(self.is_read()) == self.told_read {
+            return done;
+        }
+        self.tell_focus();
+        Task::batch([done, self.mark_read()])
+    }
+
+    /// Tell the core whether the person can read the open room.
+    pub(super) fn tell_focus(&mut self) {
+        let read = self.is_read();
+        self.told_read = Some(read);
+        self.core.focus_changed(read);
         self.tell_room_window_focus();
     }
 

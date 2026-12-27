@@ -52,6 +52,22 @@ fn in_a_call(shell: &mut Shell<FakeCore>) {
 }
 
 #[test]
+fn a_phone_shows_the_rooms_and_then_the_picked_room_alone() {
+    let mut shell = signed_in_with_room();
+    resize(&mut shell, 390.0, 780.0);
+    assert!(shows(&shell, LIST));
+    assert!(shows(&shell, "Settings"));
+    assert!(!shows(&shell, "Close rooms"), "there is nothing behind the list");
+    open_general(&mut shell);
+    assert!(!shows(&shell, LIST), "the chat has the window");
+    assert!(shows(&shell, "hello"));
+    click(&mut shell, "Open rooms");
+    assert!(shows(&shell, LIST));
+    open_general(&mut shell);
+    assert!(!shows(&shell, LIST), "picking the same room goes back to it");
+}
+
+#[test]
 fn the_button_hides_and_shows_the_room_list_once_a_room_is_open() {
     let mut shell = signed_in_with_room();
     resize(&mut shell, 1280.0, 800.0);

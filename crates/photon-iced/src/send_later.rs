@@ -219,7 +219,7 @@ pub(crate) fn times(picker: TimePicker<'_>) -> Element<'_, Message> {
     }
     let pick = || on_pick(SendAt::Typed(typed.to_owned()));
     column![
-        offered,
+        offered.wrap().vertical_spacing(8),
         row![
             text_input(tr!("Or a time: 17:30, or 2026-12-25 09:00"), typed)
                 .id(field)

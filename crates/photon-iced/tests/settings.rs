@@ -162,6 +162,33 @@ fn picking_another_page_shows_its_rows() {
 }
 
 #[test]
+fn a_phone_shows_the_pages_and_then_the_chosen_one() {
+    let mut area = open_area();
+    let ui = |area: &SettingsArea, words: &str| {
+        iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(350.0, 700.0),
+            area.phone_view(),
+        )
+        .find(words)
+        .map(|found| found.bounds().height)
+        .ok()
+    };
+    assert!(ui(&area, "General").is_some() && ui(&area, "Network").is_some());
+    assert!(ui(&area, "Port").is_none(), "no page is chosen yet");
+
+    let _ = area.update(SettingsMsg::Page("general"));
+    assert!(ui(&area, "Network").is_none());
+    let words = ui(&area, "Server").expect("the page's rows");
+    assert!(words < 30.0, "{words} tall is more than one line of words");
+
+    let _ = area.update(SettingsMsg::Pages);
+    assert!(ui(&area, "Network").is_some(), "the way back");
+    let _ = area.update(SettingsMsg::Search("proxy".to_owned()));
+    assert!(ui(&area, "Use a proxy").is_some() && ui(&area, "General").is_none());
+}
+
+#[test]
 fn a_search_shows_the_rows_it_finds_from_every_page() {
     let mut area = open_area();
     let shows = |area: &SettingsArea, words: &str| {

@@ -73,6 +73,9 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
     if matches!(placed.stage, Some(Stage::Alone)) {
         return watch_party(areas, toggle);
     }
+    if matches!(placed.rooms, Rooms::Alone) {
+        return rooms_alone(areas);
+    }
     let toggle = iced::widget::Row::with_children([toggle])
         .extend(areas.chat_button)
         .spacing(4)
@@ -113,14 +116,12 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
             let over = column![toggle, rooms].spacing(8);
             (stack![chat, drawer(over.boxed())].boxed(), None)
         }
-        Rooms::Hidden | Rooms::Away | Rooms::Rail => (
-            chat_column(Some(toggle), chat, foot),
-            None,
-        ),
-        Rooms::Column(_) | Rooms::Above => (
-            chat_column(Some(toggle), chat, foot),
-            Some(rooms),
-        ),
+        Rooms::Hidden | Rooms::Away | Rooms::Rail | Rooms::Alone => {
+            (chat_column(Some(toggle), chat, foot), None)
+        }
+        Rooms::Column(_) | Rooms::Above => {
+            (chat_column(Some(toggle), chat, foot), Some(rooms))
+        }
     };
     let body: Element<'_, Message> = match (placed.stage, placed.rooms, rooms) {
         (None, Rooms::Above, Some(rooms)) => column![
@@ -162,6 +163,18 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         .push(body)
         .spacing(GAP)
         .boxed()
+}
+
+/// A phone with no room open: the spaces rail and the room list under the Settings button.
+fn rooms_alone(areas: Areas<'_>) -> Element<'_, Message> {
+    let rooms = row![].extend(areas.rail).push(island(areas.rooms)).spacing(GAP).height(Fill);
+    column![
+        areas.banner,
+        container(areas.settings).align_right(Fill),
+        rooms,
+    ]
+    .spacing(GAP)
+    .boxed()
 }
 
 /// A watch party: the stage fills the window beside the spaces rail, under the button that

@@ -5,6 +5,8 @@
 //! - Out of a call, a wide window puts the room list in a column left of the chat, at the
 //!   width the user dragged it to. Narrower than [`STACK_BELOW`] the list goes above the chat.
 //!   The button or Ctrl+Shift+B hides it, and with no room open it always shows.
+//!   Narrower than [`PHONE_BELOW`] there is room for one of the two: the list until a room is
+//!   picked, then the chat, over which the button opens the list again.
 //! - In a call the stage goes between the room list and the chat, and the chat's width can be
 //!   dragged too. The chat and then the room list give way to keep the stage at
 //!   [`STAGE_MIN`]; when that is not enough the room list leaves its column and the button
@@ -46,6 +48,8 @@ const ACTIONS_BESIDE: f32 = 560.0;
 /// Narrower than this, the room list goes above the chat, or the stage above the chat in a
 /// call.
 pub const STACK_BELOW: f32 = 760.0;
+/// Narrower than this, as on a phone held upright, the room list and the chat take turns.
+pub const PHONE_BELOW: f32 = 500.0;
 /// The window's edge left clear around the panels: the shell's padding.
 pub const MARGIN: f32 = 16.0;
 /// Both edges' margins together.
@@ -148,6 +152,9 @@ pub enum Rooms {
     Drawer,
     /// No column fits and the drawer is closed.
     Away,
+    /// All there is in a window with no place for a chat beside or under it, while no room is
+    /// open.
+    Alone,
     /// Folded to the spaces rail beside a watch party's stage, the drawer closed: rooms stay
     /// one click away while a screen fills the window.
     Rail,
@@ -228,6 +235,17 @@ pub fn place(size: Size, situation: &Situation) -> Placed {
     let drawer = situation.drawer || !situation.room_open;
     if situation.in_call {
         return place_call(size, &situation.prefs, hidden, drawer);
+    }
+    if size.width < PHONE_BELOW {
+        return Placed {
+            rooms: match (situation.room_open, situation.drawer) {
+                (false, _) => Rooms::Alone,
+                (true, true) => Rooms::Drawer,
+                (true, false) => Rooms::Away,
+            },
+            stage: None,
+            rooms_fit: false,
+        };
     }
     let rooms = if hidden {
         Rooms::Hidden
@@ -342,7 +360,7 @@ pub fn toggle_label(rooms: Rooms) -> &'static str {
         Rooms::Column(_) | Rooms::Above => tr!("Hide rooms"),
         Rooms::Hidden => tr!("Show rooms"),
         Rooms::Away | Rooms::Rail => tr!("Open rooms"),
-        Rooms::Drawer => tr!("Close rooms"),
+        Rooms::Drawer | Rooms::Alone => tr!("Close rooms"),
     }
 }
 
@@ -467,6 +485,12 @@ impl PanelsArea {
         self.place(in_call).with_chat_folded(folded, self.drawer)
     }
 
+    /// Whether the window is a phone's, where one thing at a time fits.
+    #[must_use]
+    pub fn is_phone(&self) -> bool {
+        self.size.width < PHONE_BELOW
+    }
+
     /// Whether the side panel fits beside the chat as `placed`, rather than covering it.
     #[must_use]
     pub fn side_fits(&self, placed: &Placed) -> bool {
@@ -585,6 +609,34 @@ mod tests {
             room_open: true,
             in_call,
         }
+    }
+
+    #[test]
+    fn a_phone_shows_the_list_or_the_chat() {
+        let phone = Size::new(390.0, 780.0);
+        let rooms = |room_open, drawer| {
+            let now = Situation {
+                drawer,
+                room_open,
+                ..situation(PanelPrefs::default(), false)
+            };
+            let placed = place(phone, &now);
+            assert!(!placed.rooms_fit, "the button opens the drawer");
+            placed.rooms
+        };
+        assert_eq!(rooms(false, false), Rooms::Alone);
+        assert_eq!(rooms(true, false), Rooms::Away);
+        assert_eq!(rooms(true, true), Rooms::Drawer);
+    }
+
+    #[test]
+    fn a_list_hidden_in_a_wide_window_is_not_lost_on_a_phone() {
+        let hidden = PanelPrefs {
+            rooms_hidden: true,
+            ..PanelPrefs::default()
+        };
+        let placed = place(Size::new(390.0, 780.0), &situation(hidden, false));
+        assert_eq!(placed.rooms, Rooms::Away, "the drawer still opens");
     }
 
     #[test]

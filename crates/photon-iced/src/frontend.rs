@@ -557,7 +557,20 @@ impl IcedFrontend {
             // The open screen is a card; under any card the opener keeps its place, inert.
             settings: with_keys(self.settings.opener(), keys, KeyAction::OpenSettings),
         });
-        self.ringing.over(cards::layer(base, card), &self.pictures)
+        self.ringing.over(cards::layer(base, card, self.panels.is_phone()), &self.pictures)
+    }
+
+    /// Whether the open room's chat is drawn: neither folded away beside a call, nor behind the
+    /// room list on a phone.
+    #[must_use]
+    pub fn chat_on_screen(&self) -> bool {
+        let placed = self
+            .panels
+            .place_folded(self.call.held(), self.watch.chat_folded());
+        let folded = matches!(placed.stage, Some(crate::panels::Stage::Alone));
+        let covered =
+            self.panels.is_phone() && matches!(placed.rooms, crate::panels::Rooms::Drawer);
+        !folded && !covered
     }
 
     /// Whether the composer is drawn, with nothing over it: a card, the room drawer or a side
@@ -696,7 +709,15 @@ impl IcedFrontend {
                 let chat = &self.room_list.state().start_dm;
                 self.profile.friends.card(chat, &self.pictures)
             })
-            .or_else(|| self.settings.is_open().then(|| self.settings.view()))
+            .or_else(|| {
+                self.settings.is_open().then(|| {
+                    if self.panels.is_phone() {
+                        self.settings.phone_view()
+                    } else {
+                        self.settings.view()
+                    }
+                })
+            })
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.timeline.selection.card())
             .or_else(|| self.emoji.card(self.emoji_source()))
