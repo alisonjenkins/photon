@@ -17,8 +17,8 @@ spec covers, one table for all of them, and the order.
 ## Decisions
 
 - **Desktop client only** (Alison, 2026-12-22). New features are built in `photon-iced`. Bevy is
-  the VR GUI and may decline them with `VrOnly`. Its flat views stay until the hosted browser copy
-  moves to iced (spec 017, T075).
+  the VR GUI and may decline them with `VrOnly`. Its flat views were kept for the hosted browser
+  copy, which moved to iced on 2026-12-27 (spec 017, T075).
 - **The compiler is the todo list** (Alison, 2026-12-22). Logic goes in `photon-core` behind a
   `photon-api` trait. Every core call a user asks for names its `UserAction`, and `photon-iced`
   does not build while it declines an action or leaves an area undrawn. So a branch adds the

@@ -319,7 +319,7 @@ service runs iced, and the Bevy GUI stops building its desktop-only views (they 
   row is done or declined with a real reason.
   -> Changed (Alison, 2026-12-22): switch now, and build new features in iced only. iced
   declines no action and passed the dogfood check (T058). Bevy becomes the VR GUI; its flat
-  views stay until the hosted browser copy, which still runs them, moves to iced (T075).
+  views were kept for the hosted browser copy, which moved to iced on 2026-12-27 (T075).
 
 ### Decided in this spec (reversible)
 
