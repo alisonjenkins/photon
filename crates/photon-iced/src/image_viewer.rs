@@ -1,17 +1,18 @@
 //! Looking at a message's picture larger, on a card over the window.
 //!
 //! A press on a picture in the timeline opens the viewer on it. It shows the timeline's
-//! thumbnail until the full-size picture is decoded, then that. `+`, `−` and `0` zoom (and
-//! the bar's buttons), Left and Right step through the timeline's pictures, or through those
-//! of the room's files page when it was opened there, Ctrl+S saves the
-//! file, and Escape or a click outside closes it. Moving to another room, or the picture
+//! thumbnail until the full-size picture is decoded, then that. `+`, `−` and `0` zoom, as do
+//! the bar's buttons and Ctrl+wheel, which zooms about the pointer. The wheel moves a zoomed
+//! picture up and down and Shift+wheel sideways. Left and Right step through the timeline's
+//! pictures, or through those of the room's files page when it was opened there, Ctrl+S saves
+//! the file, and Escape or a click outside closes it. Moving to another room, or the picture
 //! leaving the timeline, closes it too. Ctrl+C copies the picture shown.
 
 use iced::Widget as _;
 use std::sync::Arc;
 
-use iced::widget::{column, container, image, responsive, row, scrollable, text};
-use iced::{Element, Fill, Size};
+use iced::widget::{column, container, image, row, text};
+use iced::{Element, Fill, Point, Size};
 use photon_api::media::{MediaKey, PictureSize};
 use photon_api::strings::MessageId;
 use photon_api::room_files::RoomFile;
@@ -23,13 +24,20 @@ use photon_text::tr;
 use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::media::{Pictures, Shown, Wanted};
+use crate::picture_pane::{Zoom, picture_pane};
 use crate::playing::playing;
 use crate::shell::Message;
 
 /// How far in the viewer zooms, as a multiple of the picture fitted to the card.
 pub const MAX_ZOOM: f32 = 16.0;
-/// How much one press of `+` or `−` zooms.
+/// How much one press of `+` or `−`, or one notch of the wheel, zooms.
 pub const ZOOM_STEP: f32 = 1.25;
+
+/// The whole picture, fitted to the card.
+const FITTED: Zoom = Zoom {
+    scale: 1.0,
+    about: None,
+};
 
 /// The bar's buttons.
 pub const ZOOM_IN: &str = "+";
@@ -52,7 +60,7 @@ pub enum Step {
 }
 
 /// What the viewer reacts to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ViewerMsg {
     /// Look at the timeline's picture `key`, called `name`.
     Open { key: Arc<str>, name: Arc<str> },
@@ -68,6 +76,8 @@ pub enum ViewerMsg {
     Step(Step),
     /// Save the picture shown to the Downloads folder.
     Save,
+    /// Ctrl and the wheel turned `notches`, the pointer `at` a point of the picture's pane.
+    Wheel { notches: f32, at: Point },
 }
 
 /// What the viewer asks of the rest of the app.
@@ -111,8 +121,8 @@ pub struct ViewerArea {
     say: Words,
     /// The picture shown, while open.
     viewed: Option<Picture>,
-    /// How far in, from 1 (fitted) to [`MAX_ZOOM`].
-    scale: f32,
+    /// How far in, from 1 (fitted) to [`MAX_ZOOM`], and the point the last zoom was about.
+    zoom: Zoom,
     /// The room the timeline shows, and its pictures, oldest first.
     room: Option<RoomId>,
     pictures: Vec<Picture>,
@@ -127,7 +137,7 @@ impl ViewerArea {
         Self {
             say,
             viewed: None,
-            scale: 1.0,
+            zoom: FITTED,
             room: None,
             pictures: Vec::new(),
             files: Vec::new(),
@@ -198,7 +208,7 @@ impl ViewerArea {
         let mut steps = self.steps().iter();
         let moves = steps.any(|picture| picture.key == key && picture.moves);
         self.viewed = Some(Picture { key, name, moves });
-        self.scale = 1.0;
+        self.zoom = FITTED;
     }
 
     /// The full-size picture the viewer wants, while open.
@@ -217,18 +227,28 @@ impl ViewerArea {
         (self.among == Among::Timeline).then(|| (viewed.key.clone(), PictureSize::Thumbnail))
     }
 
+    /// Zoom `steps` in, or out when negative, about the point `about` of the pane.
+    fn zoom_by(&mut self, steps: f32, about: Option<Point>) {
+        let scale = self.zoom.scale * ZOOM_STEP.powf(steps);
+        self.zoom = Zoom {
+            scale: scale.clamp(1.0, MAX_ZOOM),
+            about,
+        };
+    }
+
     pub fn update(&mut self, message: ViewerMsg) -> Option<ViewerRequest> {
         match message {
             ViewerMsg::Open { key, name } => self.open(key, name, Among::Timeline),
             ViewerMsg::OpenFile { key, name } => self.open(key, name, Among::Files),
             ViewerMsg::Close => self.viewed = None,
-            ViewerMsg::ZoomIn => self.scale = (self.scale * ZOOM_STEP).min(MAX_ZOOM),
-            ViewerMsg::ZoomOut => self.scale = (self.scale / ZOOM_STEP).max(1.0),
-            ViewerMsg::Fit => self.scale = 1.0,
+            ViewerMsg::ZoomIn => self.zoom_by(1.0, None),
+            ViewerMsg::ZoomOut => self.zoom_by(-1.0, None),
+            ViewerMsg::Wheel { notches, at } => self.zoom_by(notches, Some(at)),
+            ViewerMsg::Fit => self.zoom = FITTED,
             ViewerMsg::Step(step) => {
                 if let Some(next) = self.neighbour(step).cloned() {
                     self.viewed = Some(next);
-                    self.scale = 1.0;
+                    self.zoom = FITTED;
                 }
             }
             ViewerMsg::Copy => {
@@ -302,7 +322,7 @@ impl ViewerArea {
         };
         bar = bar
             .push(zoom(ZOOM_OUT, tr!("Zoom out"), ViewerMsg::ZoomOut))
-            .push(text(percent_label(self.scale)).size(12).boxed())
+            .push(text(percent_label(self.zoom.scale)).size(12).boxed())
             .push(zoom(ZOOM_IN, tr!("Zoom in"), ViewerMsg::ZoomIn))
             .push(control(tr(FIT), ViewerMsg::Fit))
             .push(control(tr(COPY), ViewerMsg::Copy))
@@ -325,14 +345,14 @@ impl ViewerArea {
                     _ => (*width, *height),
                 };
                 let frames = frames.clone();
-                zoomed(natural, self.scale, move |size| {
+                zoomed(natural, self.zoom, move |size| {
                     playing(frames.clone(), size).boxed()
                 })
             }
             (Some(Shown::Ready { handle, width, height }), _)
             | (_, Some(Shown::Ready { handle, width, height })) => {
                 let handle = handle.clone();
-                zoomed((*width, *height), self.scale, move |size| {
+                zoomed((*width, *height), self.zoom, move |size| {
                     image(handle.clone())
                         .width(size.width)
                         .height(size.height)
@@ -427,25 +447,15 @@ pub fn zoomed_size(natural: (u32, u32), area: Size, scale: f32) -> Size {
     Size::new(fitted.width * scale, fitted.height * scale)
 }
 
-/// The picture `draw` makes at `scale` times its fitted size, in a pane that scrolls both ways once it is
-/// larger than the card.
+/// The picture `draw` makes, zoomed by `zoom`, in the pane that scrolls it and takes the wheel.
 fn zoomed<'a>(
     natural: (u32, u32),
-    scale: f32,
+    zoom: Zoom,
     draw: impl Fn(Size) -> Element<'a, Message> + 'a,
 ) -> Element<'a, Message> {
-    responsive(move |area| {
-        let picture = draw(zoomed_size(natural, area, scale));
-        scrollable(container(picture).center_x(Fill))
-            .direction(scrollable::Direction::Both {
-                vertical: scrollable::Scrollbar::default(),
-                horizontal: scrollable::Scrollbar::default(),
-            })
-            .width(Fill)
-            .height(Fill)
-            .boxed()
+    picture_pane(natural, zoom, draw, |notches, at| {
+        Message::Viewer(ViewerMsg::Wheel { notches, at })
     })
-    .boxed()
 }
 
 #[cfg(test)]
