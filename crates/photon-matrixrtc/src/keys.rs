@@ -282,12 +282,15 @@ struct Out {
 
 /// One key for some devices, ready to be sent. The ring wants to hear how it went, through
 /// [`CallKeyRing::sent`], so that whoever missed it is tried again.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct KeySend {
     /// Tells this send apart from every other of the same ring.
     pub id: u64,
     pub index: u8,
     pub batch: ToDeviceBatch,
+    /// Names the call and the key. Send the batch inside it, so that whatever is logged on the
+    /// way says which call it was for.
+    pub span: tracing::Span,
 }
 
 /// Our keys by index, the keys of everyone else, and the rotation state.
@@ -515,18 +518,10 @@ impl<S: KeySource> CallKeyRing<S> {
     /// Key `index` for `to`, in one send for the people of our own homeserver and one for
     /// everybody else: the second can wait long for a homeserver that does not answer, and must
     /// not hold up the first.
-    #[tracing::instrument(
-        name = "call_key.send",
-        skip_all,
-        fields(
-            call_id = self.call_id.as_ref().map(tracing::field::display),
-            key_index = index,
-            recipients = to.len(),
-        )
-    )]
     fn prepare(&mut self, index: u8, to: &[Recipient]) -> Vec<KeySend> {
         let Some(content) = self.content_for(index) else {
-            tracing::warn!("no own key at index, nothing sent");
+            let call_id = self.call_id.as_ref().map(tracing::field::display);
+            tracing::warn!(call_id, index, "no own key at index, nothing sent");
             return Vec::new();
         };
         let ours = server_of(&self.own.user_id);
@@ -549,9 +544,16 @@ impl<S: KeySource> CallKeyRing<S> {
             let failures = self.unsent.remove(&key).map_or(0, |unsent| unsent.failures);
             self.out.insert(key, Out { send: id, failures });
         }
+        let span = tracing::info_span!(
+            "call_key.send",
+            call_id = self.call_id.as_ref().map(tracing::field::display),
+            key_index = index,
+            recipients = recipients.len(),
+        );
         KeySend {
             id,
             index,
+            span,
             batch: ToDeviceBatch {
                 event_type: EVENT_TYPE.into(),
                 recipients,
@@ -596,11 +598,10 @@ impl<S: KeySource> CallKeyRing<S> {
                 self.unsent.insert(key, Unsent { failures, at_ms });
             }
         }
-        let call_id = self.call_id.as_ref().map(tracing::field::display);
+        let _said_of_the_send = send.span.enter();
         if report.failed > 0 {
             let error = outcome.as_ref().err().map(tracing::field::display);
             tracing::warn!(
-                call_id,
                 index,
                 recipients = send.batch.recipients.len(),
                 sent = report.sent,
@@ -609,7 +610,7 @@ impl<S: KeySource> CallKeyRing<S> {
                 "a call key did not reach every device, will retry"
             );
         } else {
-            tracing::info!(call_id, index, recipients = report.sent, "call key sent");
+            tracing::info!(index, recipients = report.sent, "call key sent");
         }
         report
     }

@@ -11,6 +11,7 @@ use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use photon_matrixrtc::keys::{KeySend, Recipient};
 use photon_matrixrtc::to_device::{ToDeviceError, ToDevicePort};
+use tracing::Instrument as _;
 
 use super::keys::{KeyClock, Timed};
 
@@ -52,6 +53,9 @@ pub fn start<T: ToDevicePort>(
 
 /// Sends one key to everyone it is for, and gives it up when the homeserver does not answer.
 pub async fn deliver<T: ToDevicePort>(port: &T, clock: &dyn KeyClock, send: KeySend) -> KeySent {
-    let outcome = Timed::new(port, clock).send_batch(send.batch.clone()).await;
+    let outcome = Timed::new(port, clock)
+        .send_batch(send.batch.clone())
+        .instrument(send.span.clone())
+        .await;
     KeySent { send, outcome }
 }
