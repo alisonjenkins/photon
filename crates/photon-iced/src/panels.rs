@@ -42,12 +42,12 @@ pub const CHAT_MIN: f32 = 360.0;
 /// The narrowest chat with the composer's buttons beside its field, which then still holds a
 /// line of some 30 letters.
 const TOOLS_BESIDE: f32 = 600.0;
-/// The narrowest chat with the buttons of the side panel's pages on the line of the room's name,
-/// which then still has room for some 25 letters.
-const OPENERS_BESIDE: f32 = 800.0;
 /// The narrowest chat with all of a message's quick actions beside the name, also where the
 /// name has a warning after it.
 const ACTIONS_BESIDE: f32 = 560.0;
+/// The narrowest chat with the buttons of the side panel's pages on the line of the room's name,
+/// which then still has room for some 25 letters.
+const OPENERS_BESIDE: f32 = 800.0;
 /// Narrower than this, the room list goes above the chat, or the stage above the chat in a
 /// call.
 pub const STACK_BELOW: f32 = 760.0;
