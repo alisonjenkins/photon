@@ -123,8 +123,8 @@ cases, the implementation in `photon-core`, and Bevy switches.
 
 ## Phase 9: Browser and phone (US8)
 
-- [ ] T075 [P] [US8] iced web build at parity: browser SSO, IndexedDB store, passphrase gate; the hosted copy switches from Bevy to iced
-  - Done 2026-12-26: everything but the hosted copy, which stays on Bevy until Alison says otherwise. The gaps found by using the page in Chromium and Firefox were closed in #1731 to #1769, #1771 and #1778.
+- [x] T075 [P] [US8] iced web build at parity: browser SSO, IndexedDB store, passphrase gate; the hosted copy switches from Bevy to iced
+  - The hosted copy moved on 2026-12-27 (Alison: "update the old one"), in #1819; a sign-in saved by the Bevy page opens in the iced one. The gaps found by using the page in Chromium and Firefox were closed in #1731 to #1769, #1771 and #1778.
   - Left out in a browser, as it cannot work there: room key files (the SDK), windows of their own, sharing a part of a screen, camera effects, the soundboard, push to talk and more than one account (`IN_A_BROWSER` in the core has the settings).
   - Not tried: Safari, and a call in Firefox.
 - [x] T076 [P] [US8] Touch input and a phone-sized layout (#1771, #1773 to #1777; tried at phone size in Chromium, not yet on a real phone or in Safari)
