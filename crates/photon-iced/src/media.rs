@@ -105,6 +105,11 @@ pub type Wanted = (MediaKey, PictureSize);
 #[derive(Debug, Default)]
 pub struct Pictures {
     held: HashMap<Wanted, Held>,
+    /// What was wanted last.
+    wanted: Vec<Wanted>,
+    /// How large each message picture was, by its key. It is kept when the picture is let go,
+    /// so that its message stays as high.
+    sizes: HashMap<MediaKey, (u32, u32)>,
 }
 
 impl Pictures {
@@ -116,6 +121,11 @@ impl Pictures {
         wanted: impl IntoIterator<Item = Wanted>,
     ) -> Vec<BoxFuture<()>> {
         let wanted: Vec<Wanted> = wanted.into_iter().collect();
+        // Most wakes of the core change none.
+        if wanted == self.wanted {
+            return Vec::new();
+        }
+        self.wanted.clone_from(&wanted);
         let still: HashSet<&Wanted> = wanted.iter().collect();
         self.held.retain(|id, _| still.contains(id));
         let mut loads = Vec::new();
@@ -126,6 +136,7 @@ impl Pictures {
             let request = core.picture(&id.0, id.1);
             let version = request.state.version();
             let shown = shown(&request.state.snapshot());
+            measure(&mut self.sizes, &id, &shown);
             loads.extend(request.load);
             self.held.insert(
                 id,
@@ -141,10 +152,11 @@ impl Pictures {
 
     /// Catch up with every picture the core has moved on since the last call.
     pub fn settle(&mut self) {
-        for held in self.held.values_mut() {
+        for (id, held) in &mut self.held {
             let version = held.state.version();
             if version != held.version {
                 held.shown = shown(&held.state.snapshot());
+                measure(&mut self.sizes, id, &held.shown);
                 held.version = version;
             }
         }
@@ -162,6 +174,20 @@ impl Pictures {
         self.held
             .get(&(key.clone(), size))
             .map(|held| &held.shown)
+    }
+
+    /// How large the message picture `key` is, or was before it was let go. `None` when it has
+    /// not come yet.
+    #[must_use]
+    pub fn size_of(&self, key: &MediaKey) -> Option<(u32, u32)> {
+        self.sizes.get(key).copied()
+    }
+}
+
+/// Note in `sizes` how large `shown`, the picture `id`, is.
+fn measure(sizes: &mut HashMap<MediaKey, (u32, u32)>, id: &Wanted, shown: &Shown) {
+    if let ((key, PictureSize::Thumbnail), Shown::Ready { width, height, .. }) = (id, shown) {
+        sizes.insert(key.clone(), (*width, *height));
     }
 }
 
@@ -222,17 +248,34 @@ fn shown(state: &PictureState) -> Shown {
 
 #[cfg(test)]
 impl Pictures {
-    /// Hold `picture` as loaded at `key` and `size`, as a test's window would after a load.
+    /// Hold a picture as loaded at `key` and `size`, as a test's window would after a load.
     pub(crate) fn hold_ready(&mut self, key: &str, size: PictureSize) {
+        self.hold(key, size, 1, 1);
+    }
+
+    /// Hold a message picture of `width` by `height` as loaded at `key`.
+    pub(crate) fn hold_sized(&mut self, key: &str, width: u32, height: u32) {
+        self.hold(key, PictureSize::Thumbnail, width, height);
+    }
+
+    /// Let go of every picture, as when none is wanted.
+    pub(crate) fn drop_all(&mut self) {
+        self.held.clear();
+    }
+
+    fn hold(&mut self, key: &str, size: PictureSize, width: u32, height: u32) {
+        let pixels = usize::try_from(width.saturating_mul(height)).unwrap_or_default();
         let picture = Picture {
-            width: 1,
-            height: 1,
-            rgba: Arc::from([0_u8, 0, 0, 255]),
+            width,
+            height,
+            rgba: vec![255; pixels.saturating_mul(4)].into(),
         };
         let state = Arc::new(Observable::new(PictureState::Ready(picture), || {}));
         let shown = shown(&state.snapshot());
+        let id = (MediaKey::new(Arc::from(key)), size);
+        measure(&mut self.sizes, &id, &shown);
         self.held.insert(
-            (MediaKey::new(Arc::from(key)), size),
+            id,
             Held {
                 version: state.version(),
                 state,

@@ -35,7 +35,13 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn load_pictures(&mut self) -> Task<Message> {
         self.gui.pictures().settle();
         self.gui.near_emoji.fit(&self.gui.pictures);
-        let wanted = self.gui.wanted_pictures();
+        self.gui.timeline.fit_pictures(&self.gui.pictures);
+        let windows = [&mut self.gui.room_window, &mut self.gui.thread_window];
+        for window in windows {
+            window.timeline.fit_pictures(&self.gui.pictures);
+        }
+        let mut wanted = self.gui.wanted_pictures();
+        wanted.extend(self.gui.viewer_area().wanted_still());
         let loads = self.gui.pictures().want(&*self.core, wanted);
         Task::batch(loads.into_iter().map(|load| Task::future(load).discard()))
     }

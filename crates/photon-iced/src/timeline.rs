@@ -140,6 +140,10 @@ const WHO_WIDTH: f32 = 280.0;
 /// The largest a sticker is drawn, in logical pixels.
 const STICKER_BOX: Size = Size::new(192.0, 192.0);
 
+/// The memory that the pictures of messages may take in one list of messages. Those near the
+/// view are far from filling it, so what was scrolled past lately is still there.
+const MOST_PICTURE_BYTES: usize = 48 * 1024 * 1024;
+
 /// The label of the button that opens and closes a message's action bar.
 pub const ACTIONS_LABEL: &str = "⋯";
 
@@ -157,8 +161,8 @@ const COMPACT_NAME: f32 = 160.0;
 pub enum TimelineMsg {
     /// The pointer moved onto the row with this id.
     Hover(Arc<str>),
-    /// A message with these custom emoji and stickers came near the view.
-    EmojiNear(Arc<[Wanted]>),
+    /// A message with these pictures, custom emoji and stickers came near the view.
+    PicturesNear(Arc<[Wanted]>),
     /// The pointer left the row with this id.
     Unhover(Arc<str>),
     /// Open or close the action bar of the row with this id, from the keyboard or a click.
@@ -395,6 +399,10 @@ pub struct TimelineArea {
     away: bool,
     /// The key of the first of the room's lines that is whole in view, as it was last drawn.
     first: Cell<Option<u64>>,
+    /// The pictures of the messages that came near the view.
+    near: emoticon::Near,
+    /// Counts the rooms shown, so that the messages in view ask for their pictures again.
+    opened: u64,
     /// The room's rows as lines, and the open thread's.
     lines: Lines,
     thread_lines: Lines,
@@ -446,6 +454,16 @@ struct Lines {
     /// The version of each row.
     of_rows: Vec<u64>,
     versions: Versions,
+    /// Whether the height of each row hangs on more than the row ([`hangs_on_more`]).
+    hanging: Vec<bool>,
+    /// The lines of those rows: the place of each in `placed`, and its row.
+    hung: Vec<(usize, usize)>,
+    /// The pictures of who wrote the rows, and of who read them, each once.
+    senders: Vec<Wanted>,
+    readers: Vec<Wanted>,
+    days: Days,
+    /// The place of the "New messages" line.
+    new_line: Option<usize>,
 }
 
 impl Lines {
@@ -455,7 +473,15 @@ impl Lines {
             self.of_rows = self
                 .versions
                 .update(before, now, |row| key(&row.id), |old, new| old == new);
+            self.hanging = now.iter().map(hangs_on_more).collect();
+            self.senders = senders(now);
+            self.readers = once_each(now.iter().filter_map(|row| row.readers.as_ref()).flat_map(readers::wanted));
         }
+    }
+
+    /// The rows that may show more than their words, of those not in a closed fold.
+    fn hung<'a>(&'a self, rows: &'a [TimelineRow]) -> impl Iterator<Item = &'a TimelineRow> {
+        self.hung.iter().filter_map(|&(_, at)| rows.get(at))
     }
 
     /// Lay `rows` out as lines `gap` apart, with each of `folds` folded unless it is in
@@ -502,7 +528,44 @@ impl Lines {
                 }
             }
         }
+        self.days = days_of(&self.placed, rows);
+        self.new_line = self.placed.iter().position(|(line, _)| *line == Line::New);
+        let lines = self.placed.iter().enumerate();
+        self.hung = lines
+            .filter_map(|(index, &(line, _))| match line {
+                Line::Row(at) if self.hanging.get(at) == Some(&true) => Some((index, at)),
+                _ => None,
+            })
+            .collect();
     }
+}
+
+/// Whether the height of `row` hangs on something that comes or changes by itself: its picture
+/// or file, its custom emoji, its link's preview, the reminder of its call. A row that says no
+/// here is left as it is by [`TimelineArea::with_look`], unless the person did something to it.
+fn hangs_on_more(row: &TimelineRow) -> bool {
+    row.attachment.is_some()
+        || row.planned_call.is_some()
+        || previewed_link(row).is_some()
+        || row.formatted.as_ref().is_some_and(emoticon::has_any)
+}
+
+/// The picture of each sender of `rows`, once.
+fn senders(rows: &[TimelineRow]) -> Vec<Wanted> {
+    let mut seen = HashSet::new();
+    let avatars = rows.iter().filter_map(|row| row.avatar.as_ref());
+    avatars
+        .filter(|key| seen.insert(*key))
+        .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar))
+        .collect()
+}
+
+/// `wanted` without those that came before.
+fn once_each(wanted: impl Iterator<Item = Wanted>) -> Vec<Wanted> {
+    let mut seen = HashSet::new();
+    wanted
+        .filter(|wanted| seen.insert(wanted.clone()))
+        .collect()
 }
 
 /// Where each day starts among `placed`, and what it is called.
@@ -521,10 +584,24 @@ fn days_of(placed: &[(Line, Row)], rows: &[TimelineRow]) -> Days {
 
 impl TimelineView for TimelineArea {
     fn show_timeline(&mut self, timeline: &TimelineVm) {
-        let arrives = self.arrives(timeline);
+        let shown = &self.timeline;
+        let same_room = shown.room == timeline.room;
+        let same_rows = same_room && Arc::ptr_eq(&shown.rows, &timeline.rows);
+        // The core hands on the rows it has when only what is around them changed, such as who
+        // is typing.
+        let same_lines = same_rows
+            && Arc::ptr_eq(&shown.folds, &timeline.folds)
+            && shown.new_messages_line == timeline.new_messages_line;
+        let arrives = if same_rows {
+            Arrives::Nothing
+        } else {
+            self.arrives(timeline)
+        };
         self.lines.show(&self.timeline.rows, &timeline.rows);
         self.landing.follow(&self.timeline, timeline);
-        if self.timeline.room != timeline.room {
+        if !same_room {
+            self.near.clear();
+            self.opened = self.opened.wrapping_add(1);
             self.away = false;
             self.first.set(None);
             self.keyed = None;
@@ -533,8 +610,9 @@ impl TimelineView for TimelineArea {
         }
         self.timeline.clone_from(timeline);
         self.shown = self.shown.wrapping_add(1);
-        self.open_landing_fold();
-        self.place_lines();
+        if self.open_landing_fold() || !same_lines {
+            self.place_lines();
+        }
         self.arrive(arrives);
     }
 }
@@ -581,25 +659,25 @@ impl TimelineArea {
     }
 
     /// Open the fold that holds the row to scroll to, or there would be nothing to scroll to.
-    fn open_landing_fold(&mut self) {
+    /// Returns whether one was closed.
+    fn open_landing_fold(&mut self) -> bool {
         let Some(target) = self.landing.target(false) else {
-            return;
+            return false;
         };
         let rows = &self.timeline.rows;
         let Some(at) = rows
             .iter()
             .position(|row| row.event_id.as_ref() == Some(target))
         else {
-            return;
+            return false;
         };
         let holds = |fold: &&NoticeFold| {
             rows.iter()
                 .position(|row| row.id == fold.first)
                 .is_some_and(|first| (first..first.saturating_add(fold.len)).contains(&at))
         };
-        if let Some(fold) = self.timeline.folds.iter().find(holds) {
-            self.open_folds.insert(Arc::clone(&fold.first));
-        }
+        let fold = self.timeline.folds.iter().find(holds);
+        fold.is_some_and(|fold| self.open_folds.insert(Arc::clone(&fold.first)))
     }
 
     /// The message picked from the keyboard. `None` when none is, or it is gone, and in a
@@ -879,7 +957,7 @@ impl TimelineArea {
             | TimelineMsg::ToggleActions(_)
             | TimelineMsg::ToggleMenu(_)
             | TimelineMsg::CloseMenu(_) => self.open_or_close(message),
-            TimelineMsg::EmojiNear(keys) => return Some(TimelineRequest::Emoji(keys)),
+            TimelineMsg::PicturesNear(wanted) => return Some(self.came_near(&wanted)),
             TimelineMsg::React { event, key } => {
                 return Some(TimelineRequest::React { event, key });
             }
@@ -1077,12 +1155,14 @@ impl TimelineArea {
 
     /// Whether the action bar of the row with this id shows.
     fn bar_open(&self, row: &str) -> bool {
+        self.bars().into_iter().flatten().any(|open| **open == *row)
+    }
+
+    /// The ids of the rows whose action bars show.
+    fn bars(&self) -> [Option<&Arc<str>>; 4] {
         // The bar of a compact message lies over its words, so pointing does not open it.
         let hovered = self.hovered.as_ref().filter(|_| !self.compact);
         [hovered, self.pinned.as_ref(), self.keyed.as_ref(), self.menu.as_ref()]
-            .into_iter()
-            .flatten()
-            .any(|open| **open == *row)
     }
 
     /// The animated picture of `row`, while its actions are open and it is not covered.
@@ -1100,66 +1180,84 @@ impl TimelineArea {
         }
     }
 
+    /// The rows of the open room and its open thread that may show more than their words.
+    fn hung(&self) -> impl Iterator<Item = &TimelineRow> {
+        let thread = self.thread_root().map(|_| self.thread_lines.hung(&self.thread.rows));
+        let room = self.lines.hung(&self.timeline.rows);
+        room.chain(thread.into_iter().flatten())
+    }
+
     /// The animated pictures that play now.
     #[must_use]
     pub fn playing(&self) -> Vec<Arc<str>> {
-        let thread = self.thread_root().map(|_| self.thread.rows.iter());
-        self.timeline
-            .rows
-            .iter()
-            .chain(thread.into_iter().flatten())
+        self.hung()
             .filter_map(|row| self.plays(row).cloned())
             .collect()
     }
 
-    /// Each message picture of the open room and its open thread, at thumbnail size, and each
-    /// sender's picture once, at avatar size.
+    /// The picture `row` shows, or its video's still one, unless it is covered.
+    fn picture_of(&self, row: &TimelineRow) -> Option<Wanted> {
+        let key = match &row.attachment {
+            Some(Attachment::Image { key, .. }) if !self.covered(row) => key,
+            // A covered one stays black until it is played.
+            Some(Attachment::Video { key, pictured: true, .. })
+                if self.videos.can_play && !self.covers_sender(row) =>
+            {
+                key
+            }
+            _ => return None,
+        };
+        Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
+    }
+
+    /// What `row` asks for once it comes near the view.
+    fn wanted_near(&self, row: &TimelineRow) -> Arc<[Wanted]> {
+        let emoji = self.emoji_of(row);
+        match self.picture_of(row) {
+            // Its caption can have emoji.
+            Some(picture) => std::iter::once(picture).chain(emoji.iter().cloned()).collect(),
+            None => emoji,
+        }
+    }
+
+    /// A message with the pictures `wanted` came near the view: keep its own here, and hand on
+    /// the emoji, which every window shares.
+    fn came_near(&mut self, wanted: &[Wanted]) -> TimelineRequest {
+        let is_own = |wanted: &Wanted| wanted.1 == PictureSize::Thumbnail;
+        let (own, emoji): (Vec<_>, Vec<_>) = wanted.iter().cloned().partition(is_own);
+        self.near.came(&own);
+        TimelineRequest::Emoji(emoji.into())
+    }
+
+    /// Let go of the pictures of the messages not seen for longest, until the rest fit their
+    /// share of memory as they are in `pictures`.
+    pub fn fit_pictures(&mut self, pictures: &Pictures) {
+        self.near.fit_in(MOST_PICTURE_BYTES, pictures);
+    }
+
+    /// The pictures of the messages near the view, at thumbnail size, and each sender's picture
+    /// once, at avatar size, of the open room and its open thread.
     #[must_use]
     pub fn wanted_pictures(&self) -> Vec<Wanted> {
-        let mut seen = HashSet::new();
-        let thread = self.thread_root().map(|_| self.thread.rows.iter());
-        self.timeline
-            .rows
-            .iter()
-            .chain(thread.into_iter().flatten())
-            .flat_map(|row| {
-                let picture = match &row.attachment {
-                    Some(Attachment::Image { key, .. }) if !self.covered(row) =>
-                    {
-                        Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
-                    }
-                    // A covered one stays black until it is played.
-                    Some(Attachment::Video { key, pictured: true, .. })
-                        if self.videos.can_play && !self.covers_sender(row) =>
-                    {
-                        Some((MediaKey::new(Arc::clone(key)), PictureSize::Thumbnail))
-                    }
-                    _ => None,
-                };
-                // Its frames are fetched only while it plays.
-                let playing = self
-                    .plays(row)
-                    .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Moving));
-                let avatar = row
-                    .avatar
-                    .as_ref()
-                    .filter(|_| !self.compact)
-                    .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Avatar));
-                let readers = row.readers.iter().flat_map(readers::wanted);
-                let page = self
-                    .preview_of(row)
-                    .filter(|page| !page.covered)
-                    .and_then(|page| link_previews::wanted(page.preview));
-                picture
-                    .into_iter()
-                    .chain(playing)
-                    .chain(avatar)
-                    .chain(readers)
-                    .chain(page)
-            })
-            // A sender's picture is wanted once, however many of their messages show.
-            .filter(|wanted| seen.insert(wanted.clone()))
-            .collect()
+        let near = self.near.all();
+        let shown = self.hung().flat_map(|row| {
+            let picture = self.picture_of(row).filter(|wanted| near.contains(wanted));
+            // Its frames are fetched only while it plays.
+            let playing = self
+                .plays(row)
+                .map(|key| (MediaKey::new(Arc::clone(key)), PictureSize::Moving));
+            let page = self
+                .preview_of(row)
+                .filter(|page| !page.covered)
+                .and_then(|page| link_previews::wanted(page.preview));
+            picture.into_iter().chain(playing).chain(page)
+        });
+        let thread = self.thread_root().map(|_| &self.thread_lines);
+        let people = std::iter::once(&self.lines).chain(thread).flat_map(|lines| {
+            let senders = lines.senders.iter().filter(|_| !self.compact);
+            senders.chain(&lines.readers).cloned()
+        });
+        once_each(shown.chain(people))
     }
 
     /// Name the shortcuts of `keymap` in the tips of the buttons.
@@ -1428,24 +1526,17 @@ impl TimelineArea {
             return lines;
         }
         let line = |at: usize| of_rows.placed.get(at).map(|&(line, _)| line);
-        let sized = of_rows
-            .placed
-            .iter()
-            .map(|&(line, placed)| match line {
-                Line::Row(at) => rows
-                    .get(at)
-                    .map_or(placed, |row| self.with_look(placed, row, place, look)),
-                _ => placed,
-            })
-            .collect();
+        let sized = self.sized(rows, of_rows, place, look);
         // The row to scroll to is found by the mark; the "New messages" line has it otherwise.
         let in_thread = matches!(place, Place::Thread | Place::Window);
         let target = self.landing.target(in_thread).and_then(|target| {
             let is_target = |row: &TimelineRow| row.event_id.as_ref() == Some(target);
             rows.iter().position(is_target)
         });
-        let marked = target.map_or(Line::New, Line::Row);
-        let mark = of_rows.placed.iter().position(|&(line, _)| line == marked);
+        let mark = target.map_or(of_rows.new_line, |target| {
+            let is_target = |&(line, _): &(Line, _)| line == Line::Row(target);
+            of_rows.placed.iter().position(is_target)
+        });
         let build = move |at: usize| {
             let drawn = match line(at) {
                 Some(Line::New) => Some(new_messages_line()),
@@ -1462,7 +1553,6 @@ impl TimelineArea {
             Place::Room => self.arrival,
             _ => Arrival::None,
         };
-        let days = days_of(&of_rows.placed, rows);
         // The pill to the new messages has the place at the top.
         let below = if place == Place::Room && self.pill().is_some() {
             UNDER_THE_PILL
@@ -1473,8 +1563,58 @@ impl TimelineArea {
             .first_in(matches!(place, Place::Room).then_some(&self.first))
             .mark(mark)
             .arriving(arrival)
-            .passing(days, below);
+            .passing(of_rows.days.clone(), below);
         lines.push(rows.boxed())
+    }
+
+    /// The lines `of_rows`, each with what its height hangs on ([`Self::with_look`]).
+    fn sized(
+        &self,
+        rows: &[TimelineRow],
+        of_rows: &Lines,
+        place: Place,
+        look: Look<'_>,
+    ) -> Vec<Row> {
+        let mut sized: Vec<Row> = of_rows.placed.iter().map(|&(_, placed)| placed).collect();
+        let mut look_at = |index: usize, at: usize| {
+            if let Some((placed, row)) = sized.get_mut(index).zip(rows.get(at)) {
+                *placed = self.with_look(*placed, row, place, look);
+            }
+        };
+        let lines = of_rows.placed.iter().enumerate();
+        let mut of_a_row = lines.filter_map(|(index, &(line, placed))| match line {
+            Line::Row(at) => Some((index, at, placed.key)),
+            _ => None,
+        });
+        if self.looks_unusual(place, look) {
+            of_a_row.for_each(|(index, at, _)| look_at(index, at));
+            return sized;
+        }
+        for &(index, at) in &of_rows.hung {
+            look_at(index, at);
+        }
+        // The rows the person did something to are few, if any.
+        let bars = self.bars().into_iter().flatten();
+        let touched: HashSet<u64> = bars.chain(&self.open_long).map(key).collect();
+        let translated = !look.translations.is_empty();
+        if !touched.is_empty() || translated {
+            let hung = |at| of_rows.hanging.get(at) == Some(&true);
+            of_a_row
+                .by_ref()
+                .filter(|&(_, at, key)| !hung(at) && (translated || touched.contains(&key)))
+                .for_each(|(index, at, _)| look_at(index, at));
+        }
+        sized
+    }
+
+    /// Whether every row differs from how messages usually look.
+    fn looks_unusual(&self, place: Place, look: Look<'_>) -> bool {
+        look.compact || look.message_size.is_some() || self.is_picking(place)
+    }
+
+    /// Messages are being picked to copy together at `place`.
+    fn is_picking(&self, place: Place) -> bool {
+        place == Place::Room && self.selection.is_on()
     }
 
     /// Take which pictures are covered.
@@ -1577,7 +1717,8 @@ impl TimelineArea {
                 sent @ (Attachment::Image { key, .. } | Attachment::Sticker { key, .. }),
             ) => {
                 let key = MediaKey::new(Arc::clone(key));
-                let size = if matches!(sent, Attachment::Sticker { .. }) {
+                let sticker = matches!(sent, Attachment::Sticker { .. });
+                let size = if sticker {
                     PictureSize::Sticker
                 } else {
                     PictureSize::Thumbnail
@@ -1587,6 +1728,8 @@ impl TimelineArea {
                         Shown::Ready { width, height, .. } | Shown::Moving { width, height, .. },
                     ) => Some((*width, *height)),
                     Some(Shown::Failed(_)) => Some((0, 0)),
+                    // A picture let go of keeps its room.
+                    Some(Shown::Loading) | None if !sticker => look.pictures.size_of(&key),
                     Some(Shown::Loading) | None => None,
                 }
             }
@@ -1609,15 +1752,14 @@ impl TimelineArea {
         let long = self.open_long.contains(&row.id);
         // A plain row is most rows: it keeps its version as it is.
         let previewed = self.preview_of(row).map(|page| page.covered);
-        let picking = place == Place::Room && self.selection.is_on();
+        let picking = self.is_picking(place);
         let event = row.event_id.as_ref();
         let translated = event.and_then(|event| look.translations.of(event));
         let more = voice.is_some() || video.is_some() || previewed.is_some() || reminds;
         let emoji = emoticon::come(&self.emoji_of(row), look.pictures);
         let more = more || translated.is_some() || emoji > 0;
         let plain = picture.is_none() && !more && !long;
-        let usual = !look.compact && look.message_size.is_none();
-        if !bar && plain && usual && !picking {
+        if !bar && plain && !self.looks_unusual(place, look) {
             return placed;
         }
         let shown = (picture, voice, video, previewed, reminds, translated, emoji);
@@ -1757,7 +1899,7 @@ impl TimelineArea {
             .push(drawn)
             .spacing(6);
         let lit = self.lit(message, drawn.boxed(), place, look);
-        mouse_area(emoticon::asking(lit.boxed(), self.emoji_of(message)))
+        mouse_area(emoticon::asking_in(lit.boxed(), self.wanted_near(message), self.opened))
             .on_enter(Message::Timeline(TimelineMsg::Hover(Arc::clone(id))))
             .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id))))
             .boxed()
@@ -2535,7 +2677,24 @@ impl RowLines<'_> {
                     text((self.look.say)(MessageId::ImageUnavailable)).boxed()
                 }
                 Some(Shown::Moving { .. } | Shown::Loading) | None => {
-                    text(tr(LOADING_PICTURE)).boxed()
+                    let loading = text(tr(LOADING_PICTURE));
+                    // Its place is as large as it will be, so the messages around it stay where
+                    // they are when it comes.
+                    let said = match attachment {
+                        Attachment::Image { width, height, .. } => width.zip(*height),
+                        _ => None,
+                    };
+                    match self.look.pictures.size_of(media).or(said) {
+                        Some(natural) => {
+                            let drawn = fit_within(natural, THUMBNAIL_BOX);
+                            container(loading)
+                                .width(drawn.width)
+                                .height(drawn.height)
+                                .clip(true)
+                                .boxed()
+                        }
+                        None => loading.boxed(),
+                    }
                 }
             };
         let moves = matches!(attachment, Attachment::Image { moves: true, .. });
@@ -3165,6 +3324,9 @@ pub(crate) mod tests {
     use photon_api::pins::PinnedRow;
     use photon_api::pins::PinnedVm;
     use photon_api::timeline::TimelineRow;
+    use photon_api::translations::Translation;
+    use photon_api::translations::TranslationState;
+    use photon_api::translations::TranslationsVm;
 
     use super::*;
 
@@ -3885,6 +4047,231 @@ pub(crate) mod tests {
         assert!((is - was).abs() > 1.0, "the picture's row keeps its old height");
         let fresh = content_height(&mut drawn(&area, &loaded, 300.0));
         assert!((is - fresh).abs() < 0.01, "{is} tall, yet {fresh} when first drawn");
+    }
+
+    fn cat(at: usize, size: Option<(u32, u32)>) -> Attachment {
+        Attachment::Image {
+            name: Arc::from("cat.png"),
+            key: Arc::from(format!("mxc://example.org/cat{at}")),
+            width: size.map(|size| size.0),
+            height: size.map(|size| size.1),
+            moves: false,
+        }
+    }
+
+    fn thumbnail(at: usize) -> Wanted {
+        let key = MediaKey::new(Arc::from(format!("mxc://example.org/cat{at}")));
+        (key, PictureSize::Thumbnail)
+    }
+
+    /// [`numbered`], with a picture in every tenth message.
+    fn with_cats(rows: std::ops::Range<usize>) -> TimelineArea {
+        let mut area = numbered(rows);
+        let mut vm = area.timeline.clone();
+        let mut rows = vm.rows.to_vec();
+        for (at, row) in rows.iter_mut().enumerate().skip(5).step_by(10) {
+            row.attachment = Some(cat(at, None));
+        }
+        vm.rows = rows.into();
+        area.show_timeline(&vm);
+        area
+    }
+
+    /// Draw `area`, `up` pixels from its newest message, and tell it what the rows then ask for.
+    fn seen(area: &mut TimelineArea, up: f32) {
+        let pictures = Pictures::default();
+        let asked: Vec<_> = {
+            let mut ui = drawn(area, &pictures, 300.0);
+            wheel_up(&mut ui, up);
+            ui.drain().collect()
+        };
+        for message in asked {
+            if let Message::Timeline(message @ TimelineMsg::PicturesNear(_)) = message {
+                assert_eq!(area.update(message), Some(TimelineRequest::Emoji(Arc::from([]))));
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_is_wanted_once_its_message_comes_near_the_view() {
+        let mut area = with_cats(0..100);
+        assert_eq!(area.wanted_pictures(), [], "nothing was drawn yet");
+        seen(&mut area, 0.0);
+        let wanted = area.wanted_pictures();
+        assert!(wanted.contains(&thumbnail(95)), "{wanted:?}");
+        assert!(!wanted.contains(&thumbnail(5)), "{wanted:?}");
+        seen(&mut area, 100_000.0);
+        let wanted = area.wanted_pictures();
+        assert!(wanted.contains(&thumbnail(5)), "{wanted:?}");
+        assert!(wanted.contains(&thumbnail(95)), "one seen lately is let go");
+    }
+
+    #[test]
+    fn the_pictures_of_a_room_are_asked_for_again_when_it_is_opened_again() {
+        let area = with_cats(0..20);
+        let mut again = with_cats(0..20);
+        let vm = again.timeline.clone();
+        // Another room comes and goes between two frames.
+        again.show_timeline(&TimelineVm {
+            room: Some(RoomId::new("!other:example.org")),
+            ..vm.clone()
+        });
+        again.show_timeline(&vm);
+        let pictures = Pictures::default();
+        let near = |ui: &mut Ui<'_>| {
+            let is_near = |message: &Message| {
+                matches!(message, Message::Timeline(TimelineMsg::PicturesNear(_)))
+            };
+            ui.drain().filter(is_near).count()
+        };
+        let mut ui = drawn(&area, &pictures, 300.0);
+        assert!(near(&mut ui) > 0);
+        let mut ui = ui.rebuild(area.view(&pictures, say));
+        ui.draw(&Theme::Light);
+        assert_eq!(near(&mut ui), 0, "it asks once");
+        let mut ui = ui.rebuild(again.view(&pictures, say));
+        ui.draw(&Theme::Light);
+        assert!(near(&mut ui) > 0, "its pictures never come");
+    }
+
+    #[test]
+    fn the_pictures_seen_longest_ago_are_let_go_when_they_take_too_much_memory() {
+        let mut area = with_cats(0..30);
+        for at in [15, 5, 25] {
+            area.update(TimelineMsg::PicturesNear(Arc::from([thumbnail(at)])));
+        }
+        let mut pictures = Pictures::default();
+        for at in [5, 15, 25] {
+            pictures.hold_sized(&format!("mxc://example.org/cat{at}"), 2400, 2400);
+        }
+        area.fit_pictures(&pictures);
+        assert_eq!(area.wanted_pictures(), [thumbnail(5), thumbnail(25)]);
+    }
+
+    #[test]
+    fn a_message_keeps_its_height_as_its_picture_comes_and_is_let_go() {
+        let tall = |area: &TimelineArea, pictures: &Pictures| {
+            content_height(&mut drawn(area, pictures, 300.0))
+        };
+        let with = |size| {
+            let mut row = row_with("", false);
+            row.attachment = Some(cat(0, size));
+            area_with(vec![row])
+        };
+        let mut pictures = Pictures::default();
+        let loading = tall(&with(Some((4000, 3000))), &pictures);
+        pictures.hold_sized("mxc://example.org/cat0", 960, 720);
+        let loaded = tall(&with(None), &pictures);
+        assert!((loading - loaded).abs() < 0.1, "{loading} became {loaded}");
+        pictures.drop_all();
+        assert!(pictures.get(&thumbnail(0).0, PictureSize::Thumbnail).is_none());
+        let gone = tall(&with(None), &pictures);
+        assert!((gone - loaded).abs() < 0.1, "{loaded} became {gone}");
+        // Sizes that the sender said and the picture does not have.
+        let lied = tall(&with(Some((10, 4000))), &pictures);
+        assert!((lied - loaded).abs() < 0.1, "{loaded} became {lied}");
+    }
+
+    /// Every row's version is what [`TimelineArea::with_look`] makes of it, though only those it
+    /// can change are put to it.
+    #[test]
+    fn a_row_that_is_passed_over_would_have_stayed_as_it_is() {
+        let link: Arc<str> = Arc::from("https://example.org/page");
+        let mut area = with_cats(0..40);
+        let mut vm = area.timeline.clone();
+        let mut rows = vm.rows.to_vec();
+        if let Some(row) = rows.get_mut(3) {
+            row.body = Arc::clone(&link);
+            row.links = Arc::from([LinkSpan {
+                start: 0,
+                end: link.len(),
+                href: Arc::clone(&link),
+                name: None,
+            }]);
+        }
+        if let Some(row) = rows.get_mut(4) {
+            row.attachment = Some(Attachment::Sticker {
+                name: Arc::from("wave"),
+                key: Arc::from("mxc://example.org/wave"),
+                moves: false,
+            });
+        }
+        vm.rows = rows.into();
+        area.show_timeline(&vm);
+        let page = LinkPreview {
+            title: Arc::from("A page"),
+            opens: Arc::from("example.org"),
+            site: None,
+            description: None,
+            picture: Some(Arc::from("mxc://example.org/page")),
+        };
+        area.previews = LinkPreviewsVm {
+            room: vm.room.clone(),
+            cards: Arc::new([(link, page)].into()),
+        };
+        let mut pictures = Pictures::default();
+        pictures.hold_ready("mxc://example.org/cat15", PictureSize::Thumbnail);
+        pictures.hold_ready("mxc://example.org/wave", PictureSize::Sticker);
+
+        let changed = |area: &TimelineArea, what: &str| -> Vec<usize> {
+            let (rows, lines) = (&area.timeline.rows, &area.lines);
+            let look = area.look(&pictures, say);
+            let sized = area.sized(rows, lines, Place::Room, look);
+            let placed = lines.placed.iter().zip(rows.iter());
+            let all: Vec<Row> = placed
+                .map(|(&(_, placed), row)| area.with_look(placed, row, Place::Room, look))
+                .collect();
+            assert_eq!(sized, all, "{what}");
+            let differ = |(at, (row, (_, placed))): (usize, (&Row, &(Line, Row)))| {
+                (row != placed).then_some(at)
+            };
+            let pairs = sized.iter().zip(&lines.placed).enumerate();
+            pairs.filter_map(differ).collect()
+        };
+        assert_eq!(changed(&area, "as it opens"), [3, 4, 15]);
+        area.update(TimelineMsg::Hover(Arc::from("r7")));
+        assert_eq!(changed(&area, "a bar"), [3, 4, 7, 15]);
+        area.update(TimelineMsg::ToggleLong(Arc::from("r8")));
+        assert_eq!(changed(&area, "a long message"), [3, 4, 7, 8, 15]);
+        area.translations.show(TranslationsVm {
+            messages: [(
+                EventId::new("$e9"),
+                Translation {
+                    from: None,
+                    into: Arc::from("de"),
+                    state: TranslationState::Working,
+                },
+            )]
+            .into(),
+            ..TranslationsVm::default()
+        });
+        assert_eq!(changed(&area, "a translation"), [3, 4, 7, 8, 9, 15]);
+        area.show_message_size(150);
+        assert_eq!(changed(&area, "large words").len(), 40);
+    }
+
+    #[test]
+    fn the_lines_follow_what_changes_around_the_same_rows() {
+        let new_line = |area: &TimelineArea| {
+            let mut lines = area.lines.placed.iter();
+            lines.position(|(line, _)| *line == Line::New)
+        };
+        let mut area = numbered(0..5);
+        let mut vm = area.timeline.clone();
+        vm.new_messages_line = Some(EventId::new("$e3"));
+        area.show_timeline(&vm);
+        assert_eq!(new_line(&area), Some(3));
+        assert_eq!(area.lines.new_line, Some(3));
+        vm.new_messages_line = None;
+        area.show_timeline(&vm);
+        assert_eq!(new_line(&area), None);
+
+        let mut area = folded_area(false);
+        let mut vm = area.timeline.clone();
+        let folded = area.lines.placed.len();
+        vm.folds = Arc::from([]);
+        area.show_timeline(&vm);
+        assert!(area.lines.placed.len() > folded, "the fold is still there");
     }
 
     #[test]

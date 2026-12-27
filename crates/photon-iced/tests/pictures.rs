@@ -117,6 +117,8 @@ fn opened_with_port() -> (Shell<FakeCore>, FakeClient, FakePort) {
     send(&mut shell, Message::CoreChanged);
     click(&mut shell, "General");
     send(&mut shell, Message::CoreChanged);
+    // The messages in view ask for their pictures.
+    support::draw(&mut shell);
     (shell, client, port)
 }
 
@@ -222,6 +224,26 @@ fn pressing_a_picture_opens_the_viewer_on_its_full_size() {
         shown(&mut shell, CAT, PictureSize::Full).is_none(),
         "the full-size picture is still held after closing"
     );
+}
+
+#[test]
+fn the_viewer_wants_the_small_picture_of_a_message_out_of_view() {
+    let client = client().with_room(room(GENERAL, "General"), vec![picture("p1", "cat.png", CAT)]);
+    client.set_media(CAT, png(32, 16));
+    let mut shell = support::shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    assert!(!thumbnail(&mut shell), "it was fetched before its message was drawn");
+    let open = ViewerMsg::Open {
+        key: Arc::from(CAT),
+        name: Arc::from("cat.png"),
+    };
+    send(&mut shell, Message::Viewer(open));
+    assert!(thumbnail(&mut shell), "nothing shows until the full size has come");
+    send(&mut shell, Message::Viewer(ViewerMsg::Close));
+    assert!(!thumbnail(&mut shell), "it is still held");
 }
 
 #[test]
