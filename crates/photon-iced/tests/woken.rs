@@ -128,6 +128,8 @@ fn a_new_picture_is_shown_without_looking_for_other_changes() {
         let mut window = simulator(shell.view_of(iced::window::Id::unique()));
         let _ = window.simulate([Event::Waken]);
         let messages: Vec<Message> = window.into_messages().collect();
+        // It is closed now, and may have been told of something it did not show.
+        assert_eq!(ui_wake::frame_started(), Waiting::Anything, "a closed window asks again");
         for message in &messages {
             let _ = shell.update(message.clone());
         }
@@ -155,10 +157,6 @@ fn a_new_picture_is_shown_without_looking_for_other_changes() {
     camera.slot.put(picture(6));
     ui_wake::request();
     assert_eq!(waken(&mut shell), 1);
-
-    // A closed window asks again for what it may have been told and not shown.
-    assert_eq!(ui_wake::frame_started(), Waiting::Anything);
-    let _ = shell.update(Message::CoreChanged);
 
     // Nothing here draws the pictures, as in a hidden window. Pictures alone find that out,
     // and the camera rests.
