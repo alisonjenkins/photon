@@ -9,6 +9,7 @@ use matrix_sdk::ruma::events::AnyRoomAccountDataEvent;
 use matrix_sdk::ruma::events::RoomAccountDataEventType;
 use matrix_sdk::ruma::events::tag::TagInfo;
 use matrix_sdk::ruma::events::tag::TagName;
+use matrix_sdk::ruma::events::tag::Tags;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk_ui::timeline::RoomExt as _;
 use photon_api::room_menu::Place;
@@ -68,9 +69,12 @@ impl RoomMarks {
     /// favourite one wins.
     pub(crate) async fn of(room: &Room) -> Self {
         let newest = room.latest_event_timestamp().map_or(0, |at| at.get().into());
-        let own_section = own_section(room).await;
+        let tags = tags(room).await;
+        let own_section = own_section(&tags);
         Self {
-            place: place(room, own_section.as_deref()).await,
+            place: placing_tag(room, own_section.as_deref())
+                .and_then(|tag| tags.get(&tag)?.order)
+                .map(Place::new),
             tag: if room.is_favourite() {
                 RoomTag::Favourite
             } else if room.is_low_priority() {
@@ -79,10 +83,7 @@ impl RoomMarks {
                 RoomTag::None
             },
             unread: room.is_marked_unread(),
-            archived: archived_tags(room)
-                .await
-                .iter()
-                .any(|(_, until)| *until >= newest),
+            archived: archived_tags(&tags).any(|(_, until)| until >= newest),
             own_section,
             space_order: if room.is_space() {
                 space_order(room).await
@@ -119,29 +120,27 @@ async fn space_order(space: &Room) -> Option<String> {
     valid.then(|| order.to_owned())
 }
 
-/// The tags that say `room` was archived, each with the time of the newest message then. A
-/// store failure gives none and a warning.
-async fn archived_tags(room: &Room) -> Vec<(TagName, u64)> {
+/// `room`'s tags. A store failure gives none and a warning.
+async fn tags(room: &Room) -> Tags {
     let tags = room.tags().await.unwrap_or_else(|error| {
         tracing::warn!(%error, "cannot read a room's tags");
         None
     });
     tags.unwrap_or_default()
-        .into_keys()
-        .filter_map(|tag| {
-            let until = tag.as_ref().strip_prefix(ARCHIVED)?.parse().ok()?;
-            Some((tag, until))
-        })
-        .collect()
 }
 
-/// The heading `room` is under: the first by name, should another client have set more tags. A
-/// store failure gives none and a warning.
-async fn own_section(room: &Room) -> Option<String> {
-    let tags = room.tags().await.unwrap_or_else(|error| {
-        tracing::warn!(%error, "cannot read a room's tags");
-        None
-    })?;
+/// The ones of `tags` that say the room was archived, each with the time of the newest message
+/// then.
+fn archived_tags(tags: &Tags) -> impl Iterator<Item = (&TagName, u64)> {
+    tags.keys().filter_map(|tag| {
+        let until = tag.as_ref().strip_prefix(ARCHIVED)?.parse().ok()?;
+        Some((tag, until))
+    })
+}
+
+/// The heading a room with `tags` is under: the first by name, should another client have set
+/// more.
+fn own_section(tags: &Tags) -> Option<String> {
     tags.keys()
         .map(AsRef::<str>::as_ref)
         .filter(|tag| !tag.starts_with(RESERVED))
@@ -158,16 +157,6 @@ fn placing_tag(room: &Room, own_section: Option<&str>) -> Option<TagName> {
         return Some(TagName::Favorite);
     }
     own_section.map(|name| TagName::from(format!("{OWN}{name}")))
-}
-
-/// Where the user put `room` by hand. A store failure gives none and a warning.
-async fn place(room: &Room, own_section: Option<&str>) -> Option<Place> {
-    let tag = placing_tag(room, own_section)?;
-    let tags = room.tags().await.unwrap_or_else(|error| {
-        tracing::warn!(%error, "cannot read a room's tags");
-        None
-    })?;
-    tags.get(&tag)?.order.map(Place::new)
 }
 
 /// Why a room was not marked.
@@ -413,7 +402,7 @@ pub async fn set_room_archived(
     archived: bool,
 ) -> Result<(), RoomMarkError> {
     let room = room_of(signed_in, room_id)?;
-    let before = archived_tags(&room).await;
+    let before = tags(&room).await;
     let kept = if archived {
         let until = room
             .latest_event_timestamp()
@@ -426,9 +415,11 @@ pub async fn set_room_archived(
     } else {
         None
     };
-    for (tag, _) in before {
-        if Some(&tag) != kept.as_ref() {
-            room.remove_tag(tag).await.map_err(RoomMarkError::Request)?;
+    for (tag, _) in archived_tags(&before) {
+        if Some(tag) != kept.as_ref() {
+            room.remove_tag(tag.clone())
+                .await
+                .map_err(RoomMarkError::Request)?;
         }
     }
     tracing::info!("room archived or brought back");
@@ -455,7 +446,7 @@ pub async fn set_own_section(
     section: Option<&str>,
 ) -> Result<(), RoomMarkError> {
     let room = room_of(signed_in, room_id)?;
-    let before = own_section(&room).await;
+    let before = own_section(&tags(&room).await);
     if before.as_deref() == section {
         return Ok(());
     }
@@ -494,7 +485,7 @@ pub async fn place_room(
     place: Place,
 ) -> Result<(), RoomMarkError> {
     let room = room_of(signed_in, room_id)?;
-    let own_section = own_section(&room).await;
+    let own_section = own_section(&tags(&room).await);
     let tag = placing_tag(&room, own_section.as_deref()).ok_or(RoomMarkError::NoHeading)?;
     let mut info = TagInfo::new();
     info.order = Some(place.order());

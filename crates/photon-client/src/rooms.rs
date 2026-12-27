@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use matrix_sdk::StateStoreExt as _;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
@@ -345,13 +346,32 @@ async fn partner_avatar(room: &Room) -> Option<OwnedMxcUri> {
         let Some(user_id) = target.as_user_id().filter(|id| !bots.contains(*id)) else {
             continue;
         };
-        match room.get_member_no_sync(user_id).await {
-            Ok(Some(member)) => return member.avatar_url().map(ToOwned::to_owned),
+        match member_picture(room, user_id).await {
+            Ok(Some(picture)) => return picture,
             Ok(None) => {}
             Err(error) => tracing::debug!(%error, "cannot read a direct message partner"),
         }
     }
     None
+}
+
+/// The picture of `user_id` in `room`: `None` for someone the stored member list does not have,
+/// `Some(None)` for a member without one. This is what the SDK's `RoomMember` gives, which also
+/// reads the room's power levels, everyone's names and the ignored people to build one.
+async fn member_picture(
+    room: &Room,
+    user_id: &UserId,
+) -> matrix_sdk::Result<Option<Option<OwnedMxcUri>>> {
+    let client = room.client();
+    let store = client.state_store();
+    let Some(member) = store.get_member_event(room.room_id(), user_id).await? else {
+        return Ok(None);
+    };
+    let picture = match store.get_profile(room.room_id(), user_id).await? {
+        Some(profile) => profile.content.avatar_url,
+        None => member.deserialize()?.avatar_url().map(ToOwned::to_owned),
+    };
+    Ok(Some(picture))
 }
 
 /// The room ids of `space`'s current children. A child event with an empty `via` has been
@@ -587,9 +607,14 @@ async fn forward_room_list(
                     let diff =
                         diff.map(matrix_sdk_ui::room_list_service::RoomListItem::into_inner);
                     diff.clone().apply(&mut listed);
-                    diffs.push(summarise(diff).await);
+                    diffs.push(diff);
                 }
-                diffs
+                // A sync after a while away changes many rooms at once.
+                futures_util::stream::iter(diffs)
+                    .map(summarise)
+                    .buffered(SUMMARISED_AT_ONCE)
+                    .collect()
+                    .await
             }
             moved = moved.select_next_some() => again(&listed, &moved).await,
         };
@@ -646,17 +671,21 @@ async fn again(listed: &Vector<Room>, moved: &Moved) -> Vec<ListDiff<RoomSummary
     diffs
 }
 
-/// One SDK diff of rooms as a diff of summaries. Awaits per room, since a space reads its
-/// children from the store.
+/// How many rooms are summarised at a time when many come at once, as at the start: enough to
+/// keep each of the store's few connections busy ([`crate::STORE_CONNECTIONS`]).
+const SUMMARISED_AT_ONCE: usize = 8;
+
+/// One SDK diff of rooms as a diff of summaries. Awaits per room, since each reads the store.
 async fn summarise(diff: matrix_sdk_ui::eyeball_im::VectorDiff<Room>) -> ListDiff<RoomSummary> {
     use matrix_sdk_ui::eyeball_im::VectorDiff;
 
     async fn all(rooms: impl IntoIterator<Item = Room>) -> Vec<RoomSummary> {
-        let mut out = Vec::new();
-        for room in rooms {
-            out.push(RoomSummary::from_room(&room).await);
-        }
-        out
+        use futures_util::StreamExt as _;
+        futures_util::stream::iter(rooms)
+            .map(|room| async move { RoomSummary::from_room(&room).await })
+            .buffered(SUMMARISED_AT_ONCE)
+            .collect()
+            .await
     }
     match diff {
         VectorDiff::Append { values } => ListDiff::Append {
