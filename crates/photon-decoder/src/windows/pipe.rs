@@ -3,31 +3,32 @@
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher as _, Hasher as _};
 use std::io;
-use std::os::windows::io::{FromRawHandle as _, OwnedHandle};
+use std::os::windows::io::OwnedHandle;
+use std::ptr;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{
+use windows_sys::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_MORE_DATA, ERROR_NO_DATA, ERROR_OPERATION_ABORTED,
     ERROR_PIPE_NOT_CONNECTED, GENERIC_READ, GENERIC_WRITE, HANDLE_FLAG_INHERIT,
     SetHandleInformation, WAIT_OBJECT_0, WIN32_ERROR,
 };
-use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_FLAGS_AND_ATTRIBUTES,
-    FILE_SHARE_NONE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION,
-    SECURITY_SQOS_PRESENT, WriteFile,
+use windows_sys::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_SHARE_NONE,
+    OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
+    WriteFile,
 };
-use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
-use windows::Win32::System::Pipes::{
+use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+use windows_sys::Win32::System::Pipes::{
     CreateNamedPipeW, PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE,
     PIPE_WAIT, SetNamedPipeHandleState,
 };
-use windows::Win32::System::Threading::{
+use windows_sys::Win32::System::Threading::{
     CreateEventW, WaitForMultipleObjects, WaitForSingleObject,
 };
-use windows::core::{HSTRING, PCWSTR};
+use windows_sys::core::BOOL;
 
-use super::{raw, system_error};
+use super::{check, owned, raw, wide};
 use crate::link::LinkError;
 use crate::wire::{REPLY_BYTES, WireError};
 
@@ -53,13 +54,13 @@ enum Ended {
 impl Pipe {
     /// Photon's end and the child's, which a child can inherit.
     pub fn pair() -> io::Result<(Self, OwnedHandle)> {
-        let name = HSTRING::from(unused_name());
+        let name = wide(unused_name());
         #[allow(unsafe_code, reason = "named pipes have no safe wrapper")]
-        // SAFETY: the name is a string that ends in zero and outlives the calls; each handle is
-        // checked and new, and nobody else's.
+        // SAFETY: the name ends in zero and outlives the calls; each handle is new and nobody
+        // else's.
         unsafe {
-            let ours = CreateNamedPipeW(
-                &name,
+            let ours = owned(CreateNamedPipeW(
+                name.as_ptr(),
                 // Fails if anyone else has made a pipe of this name.
                 PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
                 PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
@@ -67,31 +68,30 @@ impl Pipe {
                 QUEUE_BYTES,
                 QUEUE_BYTES,
                 0,
-                None,
-            );
-            if ours.is_invalid() {
-                return Err(io::Error::last_os_error());
-            }
-            let ours = OwnedHandle::from_raw_handle(ours.0);
+                ptr::null(),
+            ))?;
             // The only instance, so from here on nobody else can connect to it.
-            let theirs = CreateFileW(
-                &name,
-                (GENERIC_READ | GENERIC_WRITE).0,
+            let theirs = owned(CreateFileW(
+                name.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
                 FILE_SHARE_NONE,
-                None,
+                ptr::null(),
                 OPEN_EXISTING,
-                FILE_FLAGS_AND_ATTRIBUTES(SECURITY_SQOS_PRESENT.0 | SECURITY_IDENTIFICATION.0),
-                None,
-            )
-            .map_err(|error| system_error(&error))?;
-            let theirs = OwnedHandle::from_raw_handle(theirs.0);
-            SetNamedPipeHandleState(raw(&theirs), Some(&PIPE_READMODE_MESSAGE), None, None)
-                .map_err(|error| system_error(&error))?;
-            SetHandleInformation(raw(&theirs), HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT)
-                .map_err(|error| system_error(&error))?;
-            let done = CreateEventW(None, true, false, PCWSTR::null())
-                .map_err(|error| system_error(&error))?;
-            let done = OwnedHandle::from_raw_handle(done.0);
+                SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+                ptr::null_mut(),
+            ))?;
+            check(SetNamedPipeHandleState(
+                raw(&theirs),
+                &PIPE_READMODE_MESSAGE,
+                ptr::null(),
+                ptr::null(),
+            ))?;
+            check(SetHandleInformation(
+                raw(&theirs),
+                HANDLE_FLAG_INHERIT,
+                HANDLE_FLAG_INHERIT,
+            ))?;
+            let done = owned(CreateEventW(ptr::null(), 1, 0, ptr::null()))?;
             Ok((Self { handle: ours, done }, theirs))
         }
     }
@@ -143,35 +143,47 @@ impl Pipe {
         // and then waited for without a limit, which the calling off makes short. `&mut self`
         // keeps `done` to this one request.
         unsafe {
+            let (none, request) = (ptr::null_mut(), &raw mut request);
             let started = match direction {
-                Direction::Out(bytes) => WriteFile(pipe, Some(bytes), None, Some(&raw mut request)),
-                Direction::In(bytes) => ReadFile(pipe, Some(bytes), None, Some(&raw mut request)),
+                Direction::Out(bytes) => {
+                    WriteFile(pipe, bytes.as_ptr(), length(bytes)?, none, request)
+                }
+                Direction::In(bytes) => {
+                    ReadFile(pipe, bytes.as_mut_ptr(), length(bytes)?, none, request)
+                }
             };
-            match started.map_err(|error| WIN32_ERROR::from_error(&error)) {
-                Ok(()) | Err(Some(ERROR_MORE_DATA)) => {}
-                Err(Some(ERROR_IO_PENDING)) => {
+            match failure(started) {
+                None | Some(ERROR_MORE_DATA) => {}
+                Some(ERROR_IO_PENDING) => {
                     wait(&self.done, child, patience);
                     // If it is over by now, there is nothing to call off.
-                    let _ = CancelIoEx(pipe, Some(&raw const request));
+                    CancelIoEx(pipe, request);
                 }
-                Err(error) => return ended(error),
+                Some(error) => return ended(error),
             }
             let mut moved = 0;
-            let result = GetOverlappedResult(pipe, &raw const request, &raw mut moved, true);
-            match result.map_err(|error| WIN32_ERROR::from_error(&error)) {
-                Ok(()) => Ok(Ended::Moved(
+            match failure(GetOverlappedResult(pipe, request, &raw mut moved, 1)) {
+                None => Ok(Ended::Moved(
                     usize::try_from(moved).map_err(io::Error::other)?,
                 )),
                 // The pipe closes with the child, unless some other program happened to
                 // inherit the child's end too.
-                Err(Some(ERROR_OPERATION_ABORTED)) if child.is_some_and(has_ended) => {
-                    Ok(Ended::Closed)
-                }
-                Err(Some(ERROR_OPERATION_ABORTED)) => Ok(Ended::Late),
-                Err(error) => ended(error),
+                Some(ERROR_OPERATION_ABORTED) if child.is_some_and(has_ended) => Ok(Ended::Closed),
+                Some(ERROR_OPERATION_ABORTED) => Ok(Ended::Late),
+                Some(error) => ended(error),
             }
         }
     }
+}
+
+/// Why the call that has just returned `result` failed, if it did.
+fn failure(result: BOOL) -> Option<WIN32_ERROR> {
+    let error = check(result).err()?;
+    Some(error.raw_os_error().unwrap_or_default().cast_unsigned())
+}
+
+fn length(bytes: &[u8]) -> io::Result<u32> {
+    u32::try_from(bytes.len()).map_err(io::Error::other)
 }
 
 enum Direction<'a> {
@@ -179,12 +191,11 @@ enum Direction<'a> {
     Out(&'a [u8]),
 }
 
-fn ended(error: Option<WIN32_ERROR>) -> io::Result<Ended> {
+fn ended(error: WIN32_ERROR) -> io::Result<Ended> {
     match error {
-        Some(ERROR_MORE_DATA) => Ok(Ended::TooLong),
-        Some(ERROR_BROKEN_PIPE | ERROR_NO_DATA | ERROR_PIPE_NOT_CONNECTED) => Ok(Ended::Closed),
-        Some(error) => Err(io::Error::from_raw_os_error(error.0.cast_signed())),
-        None => Err(io::ErrorKind::Other.into()),
+        ERROR_MORE_DATA => Ok(Ended::TooLong),
+        ERROR_BROKEN_PIPE | ERROR_NO_DATA | ERROR_PIPE_NOT_CONNECTED => Ok(Ended::Closed),
+        error => Err(io::Error::from_raw_os_error(error.cast_signed())),
     }
 }
 
@@ -192,11 +203,12 @@ fn ended(error: Option<WIN32_ERROR>) -> io::Result<Ended> {
 fn wait(done: &OwnedHandle, child: Option<&OwnedHandle>, patience: Duration) {
     let patience = u32::try_from(patience.as_millis()).unwrap_or(u32::MAX - 1);
     let handles = [raw(done), child.map_or_else(|| raw(done), raw)];
-    let handles = handles.get(..if child.is_some() { 2 } else { 1 });
+    let count = if child.is_some() { 2 } else { 1 };
     #[allow(unsafe_code, reason = "waiting has no safe wrapper")]
-    // SAFETY: borrows handles that are open. Why it returned is looked at by the caller.
+    // SAFETY: borrows handles that are open, as many as there are. Why it returned is looked at
+    // by the caller.
     unsafe {
-        WaitForMultipleObjects(handles.unwrap_or_default(), false, patience);
+        WaitForMultipleObjects(count, handles.as_ptr(), 0, patience);
     }
 }
 

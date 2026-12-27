@@ -1,17 +1,18 @@
 //! Memory that Photon and a child share, always read and written by copy.
 
 use std::io;
-use std::os::windows::io::{FromRawHandle as _, OwnedHandle};
+use std::os::windows::io::OwnedHandle;
 use std::ptr::{self, NonNull};
 
-use windows::Win32::Foundation::{HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation};
-use windows::Win32::System::Memory::{
+use windows_sys::Win32::Foundation::{
+    HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
+};
+use windows_sys::Win32::System::Memory::{
     CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
     PAGE_READWRITE, UnmapViewOfFile,
 };
-use windows::core::PCWSTR;
 
-use super::{raw, system_error};
+use super::{check, owned, raw};
 use crate::wire::MediaKind;
 
 /// The shared buffer: [`MediaKind::packet_room`], then [`MediaKind::output_room`].
@@ -36,18 +37,19 @@ impl SharedMemory {
         #[allow(unsafe_code, reason = "a section has no safe wrapper")]
         // SAFETY: a section without a file or a name; the handle is new and nobody else's.
         let section = unsafe {
-            let section = CreateFileMappingW(
+            let section = owned(CreateFileMappingW(
                 INVALID_HANDLE_VALUE,
-                None,
+                ptr::null(),
                 PAGE_READWRITE,
                 0,
                 size,
-                PCWSTR::null(),
-            )
-            .map_err(|error| system_error(&error))?;
-            let section = OwnedHandle::from_raw_handle(section.0);
-            SetHandleInformation(raw(&section), HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT)
-                .map_err(|error| system_error(&error))?;
+                ptr::null(),
+            ))?;
+            check(SetHandleInformation(
+                raw(&section),
+                HANDLE_FLAG_INHERIT,
+                HANDLE_FLAG_INHERIT,
+            ))?;
             section
         };
         Self::map(section, kind)

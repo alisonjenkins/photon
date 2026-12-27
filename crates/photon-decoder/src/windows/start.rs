@@ -6,24 +6,26 @@ use std::mem::size_of_val;
 use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::{Path, PathBuf};
+use std::ptr;
+use std::sync::{Mutex, PoisonError};
 
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, HLOCAL, LocalFree};
-use windows::Win32::Security::Authorization::{
+use windows_sys::Win32::Foundation::LocalFree;
+use windows_sys::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
-use windows::Win32::Security::Isolation::{
+use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
-use windows::Win32::Security::{
+use windows_sys::Win32::Security::{
     FreeSid, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES,
 };
-use windows::Win32::System::JobObjects::{
+use windows_sys::Win32::System::JobObjects::{
     CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     SetInformationJobObject, TerminateJobObject,
 };
-use windows::Win32::System::Threading::{
+use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
     EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, InitializeProcThreadAttributeList,
     LPPROC_THREAD_ATTRIBUTE_LIST, PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
@@ -32,13 +34,14 @@ use windows::Win32::System::Threading::{
     PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, PROCESS_INFORMATION, STARTUPINFOEXW,
     UpdateProcThreadAttribute,
 };
-use windows::Win32::System::WindowsProgramming::{
+use windows_sys::Win32::System::WindowsProgramming::{
     PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, PROCESS_CREATION_CHILD_PROCESS_RESTRICTED,
 };
-use windows::core::{HSTRING, PCWSTR, PWSTR, w};
+use windows_sys::core::HRESULT;
+use windows_sys::w;
 
 use super::confine::memory_limit;
-use super::{raw, system_error};
+use super::{check, owned, raw, wide};
 use crate::wire::MediaKind;
 
 /// `PROCESS_CREATION_MITIGATION_POLICY_*_ALWAYS_ON` of `winbase.h`, each of which is a pair of
@@ -75,6 +78,9 @@ const MITIGATIONS: u64 = {
         | prefer_system32
 };
 
+/// `ERROR_ALREADY_EXISTS` as the calls about containers return it.
+const ALREADY_EXISTS: HRESULT = 0x8007_00b7_u32.cast_signed();
+
 /// The exit code of a child that Photon ended.
 const KILLED: u32 = 1;
 
@@ -91,8 +97,8 @@ pub fn start(
     kind: MediaKind,
     handles: [&OwnedHandle; 2],
 ) -> io::Result<Confined> {
-    let job = job(kind).map_err(|error| system_error(&error))?;
-    let container = Container::new(kind).map_err(|error| system_error(&error))?;
+    let job = job(kind)?;
+    let container = Container::new(kind)?;
     let capabilities = SECURITY_CAPABILITIES {
         AppContainerSid: container.0,
         ..Default::default()
@@ -126,7 +132,7 @@ pub fn start(
             .chain(numbers.iter().map(OsString::as_os_str)),
     )?;
     let (environment, folder) = surroundings()?;
-    let descriptor = Closed::new().map_err(|error| system_error(&error))?;
+    let descriptor = Closed::new()?;
     let closed = descriptor.attributes()?;
     let mut started = PROCESS_INFORMATION::default();
     #[allow(
@@ -137,23 +143,22 @@ pub fn start(
     // two. `startup` starts with the plain structure whose size says that it is the longer
     // one. What the attributes point to lives until they are dropped.
     unsafe {
-        CreateProcessW(
-            &HSTRING::from(program.as_os_str()),
-            Some(PWSTR(line.as_mut_ptr())),
-            Some(&raw const closed),
-            Some(&raw const closed),
-            true,
+        check(CreateProcessW(
+            wide(program).as_ptr(),
+            line.as_mut_ptr(),
+            &raw const closed,
+            &raw const closed,
+            1,
             EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
-            Some(environment.as_ptr().cast()),
-            &HSTRING::from(folder.as_os_str()),
+            environment.as_ptr().cast(),
+            wide(folder).as_ptr(),
             (&raw const startup).cast(),
             &raw mut started,
-        )
-        .map_err(|error| system_error(&error))?;
+        ))?;
         // SAFETY: both are new and nobody else's.
-        drop(OwnedHandle::from_raw_handle(started.hThread.0));
+        drop(OwnedHandle::from_raw_handle(started.hThread));
         Ok(Confined {
-            process: OwnedHandle::from_raw_handle(started.hProcess.0),
+            process: OwnedHandle::from_raw_handle(started.hProcess),
             job,
         })
     }
@@ -162,7 +167,9 @@ pub fn start(
 pub fn kill(child: &Confined) {
     #[allow(unsafe_code, reason = "jobs have no safe wrapper")]
     // SAFETY: borrows a handle that is open. It fails only when nothing is left to end.
-    let _ = unsafe { TerminateJobObject(raw(&child.job), KILLED) };
+    unsafe {
+        TerminateJobObject(raw(&child.job), KILLED);
+    }
 }
 
 /// Of a process that is over.
@@ -170,12 +177,12 @@ pub fn exit_code(process: &OwnedHandle) -> Option<i32> {
     let mut code = 0;
     #[allow(unsafe_code, reason = "processes have no safe wrapper")]
     // SAFETY: borrows a handle that is open and fills in a number.
-    unsafe { GetExitCodeProcess(raw(process), &raw mut code) }.ok()?;
+    check(unsafe { GetExitCodeProcess(raw(process), &raw mut code) }).ok()?;
     Some(code.cast_signed())
 }
 
 /// A job for one process that ends with the job, and may only have so much memory.
-fn job(kind: MediaKind) -> windows::core::Result<OwnedHandle> {
+fn job(kind: MediaKind) -> io::Result<OwnedHandle> {
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_ACTIVE_PROCESS
         | JOB_OBJECT_LIMIT_PROCESS_MEMORY
@@ -187,14 +194,13 @@ fn job(kind: MediaKind) -> windows::core::Result<OwnedHandle> {
     // SAFETY: the handle is new and nobody else's; the structure is the one this class takes,
     // and as large as it is said to be.
     unsafe {
-        let job = CreateJobObjectW(None, PCWSTR::null())?;
-        let job = OwnedHandle::from_raw_handle(job.0);
-        SetInformationJobObject(
+        let job = owned(CreateJobObjectW(ptr::null(), ptr::null()))?;
+        check(SetInformationJobObject(
             raw(&job),
             JobObjectExtendedLimitInformation,
             (&raw const limits).cast(),
             u32::try_from(size_of_val(&limits)).unwrap_or_default(),
-        )?;
+        ))?;
         Ok(job)
     }
 }
@@ -208,19 +214,34 @@ impl Container {
     ///
     /// A profile comes with a folder and some settings that its processes may write to. The
     /// child cannot: it gives up the level of trust they ask for (`confine.rs`).
-    fn new(kind: MediaKind) -> windows::core::Result<Self> {
-        let name = HSTRING::from(format!("Photon.Decoder.{}", kind.as_argument()));
+    fn new(kind: MediaKind) -> io::Result<Self> {
+        // Two threads that make the same one at once can both fail.
+        static MAKING: Mutex<()> = Mutex::new(());
+        let _making = MAKING.lock().unwrap_or_else(PoisonError::into_inner);
+        let name = wide(format!("Photon.Decoder.{}", kind.as_argument()));
+        let about = w!("Decodes media in Photon");
+        let mut sid = ptr::null_mut();
         #[allow(unsafe_code, reason = "AppContainers have no safe wrapper")]
         // SAFETY: the strings end in zero. The SID is freed when this is dropped.
-        unsafe {
-            match CreateAppContainerProfile(&name, &name, w!("Decodes media in Photon"), None) {
-                Err(error) if error.code() == ERROR_ALREADY_EXISTS.to_hresult() => {
-                    DeriveAppContainerSidFromAppContainerName(&name)
+        let result = unsafe {
+            match CreateAppContainerProfile(
+                name.as_ptr(),
+                name.as_ptr(),
+                about,
+                ptr::null(),
+                0,
+                &raw mut sid,
+            ) {
+                ALREADY_EXISTS => {
+                    DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &raw mut sid)
                 }
                 made => made,
             }
+        };
+        if result < 0 {
+            return Err(io::Error::from_raw_os_error(result));
         }
-        .map(Self)
+        Ok(Self(sid))
     }
 }
 
@@ -229,17 +250,17 @@ impl Container {
 struct Closed(PSECURITY_DESCRIPTOR);
 
 impl Closed {
-    fn new() -> windows::core::Result<Self> {
-        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    fn new() -> io::Result<Self> {
+        let mut descriptor = ptr::null_mut();
         #[allow(unsafe_code, reason = "security descriptors have no safe wrapper")]
         // SAFETY: the string is a constant. The descriptor is freed when this is dropped.
         unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            check(ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 w!("D:P(A;;GA;;;SY)"),
                 SDDL_REVISION_1,
                 &raw mut descriptor,
-                None,
-            )?;
+                ptr::null_mut(),
+            ))?;
         }
         Ok(Self(descriptor))
     }
@@ -247,8 +268,8 @@ impl Closed {
     fn attributes(&self) -> io::Result<SECURITY_ATTRIBUTES> {
         Ok(SECURITY_ATTRIBUTES {
             nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).map_err(io::Error::other)?,
-            lpSecurityDescriptor: self.0.0,
-            bInheritHandle: false.into(),
+            lpSecurityDescriptor: self.0,
+            bInheritHandle: 0,
         })
     }
 }
@@ -258,7 +279,7 @@ impl Drop for Closed {
         #[allow(unsafe_code, reason = "security descriptors have no safe wrapper")]
         // SAFETY: made by the call that says to free it with this one, and freed once.
         unsafe {
-            LocalFree(Some(HLOCAL(self.0.0)));
+            LocalFree(self.0);
         }
     }
 }
@@ -288,11 +309,14 @@ impl<'a> Attributes<'a> {
         // SAFETY: the first call only says how much room is needed, which it calls a failure;
         // the second gets a list that has it.
         unsafe {
-            let _ = InitializeProcThreadAttributeList(None, count, None, &raw mut bytes);
+            InitializeProcThreadAttributeList(ptr::null_mut(), count, 0, &raw mut bytes);
             let mut list = vec![0; bytes.div_ceil(size_of::<usize>())];
-            let start = LPPROC_THREAD_ATTRIBUTE_LIST(list.as_mut_ptr().cast());
-            InitializeProcThreadAttributeList(Some(start), count, None, &raw mut bytes)
-                .map_err(|error| system_error(&error))?;
+            check(InitializeProcThreadAttributeList(
+                list.as_mut_ptr().cast(),
+                count,
+                0,
+                &raw mut bytes,
+            ))?;
             Ok(Self {
                 list,
                 borrowed: std::marker::PhantomData,
@@ -301,7 +325,7 @@ impl<'a> Attributes<'a> {
     }
 
     const fn list(&mut self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
-        LPPROC_THREAD_ATTRIBUTE_LIST(self.list.as_mut_ptr().cast())
+        self.list.as_mut_ptr().cast()
     }
 
     fn set<T>(&mut self, attribute: u32, value: &'a T) -> io::Result<()> {
@@ -310,17 +334,16 @@ impl<'a> Attributes<'a> {
         // SAFETY: the list was initialised, and `value` outlives it. The system refuses a size
         // that is not the attribute's.
         unsafe {
-            UpdateProcThreadAttribute(
+            check(UpdateProcThreadAttribute(
                 self.list(),
                 0,
                 attribute,
-                Some(std::ptr::from_ref(value).cast()),
+                ptr::from_ref(value).cast(),
                 size_of_val(value),
-                None,
-                None,
-            )
+                ptr::null_mut(),
+                ptr::null(),
+            ))
         }
-        .map_err(|error| system_error(&error))
     }
 }
 
@@ -338,9 +361,15 @@ impl Drop for Attributes<'_> {
 /// business; where the system lies is all its libraries need.
 fn surroundings() -> io::Result<(Vec<u16>, PathBuf)> {
     let root = std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?;
-    let mut environment: Vec<u16> = OsStr::new("SystemRoot=").encode_wide().collect();
-    environment.extend(root.encode_wide());
-    environment.extend([0, 0]);
+    // Sorted, as the system wants them. It starts nothing in an `AppContainer` without the
+    // first, which it then points at the container's own folder, as it does `TEMP` and `TMP`.
+    let mut environment = Vec::new();
+    for name in ["LOCALAPPDATA", "SystemRoot", "TEMP", "TMP"] {
+        environment.extend(OsStr::new(name).encode_wide());
+        environment.extend(OsStr::new("=").encode_wide());
+        environment.extend(wide(&root));
+    }
+    environment.push(0);
     Ok((environment, Path::new(&root).join("System32")))
 }
 

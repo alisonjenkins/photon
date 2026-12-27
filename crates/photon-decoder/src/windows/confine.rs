@@ -4,33 +4,33 @@
 //! a packet, so that a setting this system ignored is found out and not assumed.
 
 use std::io;
-use std::os::windows::io::{FromRawHandle as _, OwnedHandle};
+use std::os::windows::io::OwnedHandle;
+use std::ptr;
 
 use thiserror::Error;
-use windows::Win32::Foundation::HANDLE;
-use windows::Win32::Security::Authorization::ConvertStringSidToSidW;
-use windows::Win32::Security::{
-    GetTokenInformation, PSID, SID_AND_ATTRIBUTES, SetTokenInformation, TOKEN_ADJUST_DEFAULT,
+use windows_sys::Win32::Security::Authorization::ConvertStringSidToSidW;
+use windows_sys::Win32::Security::{
+    GetTokenInformation, SID_AND_ATTRIBUTES, SetTokenInformation, TOKEN_ADJUST_DEFAULT,
     TOKEN_INFORMATION_CLASS, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TokenCapabilities,
     TokenIntegrityLevel, TokenIsAppContainer,
 };
-use windows::Win32::System::Diagnostics::Debug::{
+use windows_sys::Win32::System::Diagnostics::Debug::{
     SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode,
 };
-use windows::Win32::System::JobObjects::{
+use windows_sys::Win32::System::JobObjects::{
     JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     QueryInformationJobObject,
 };
-use windows::Win32::System::SystemServices::SE_GROUP_INTEGRITY;
-use windows::Win32::System::Threading::{
+use windows_sys::Win32::System::SystemServices::SE_GROUP_INTEGRITY;
+use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetProcessMitigationPolicy, OpenProcessToken, PROCESS_MITIGATION_POLICY,
     ProcessChildProcessPolicy, ProcessDynamicCodePolicy, ProcessSignaturePolicy,
     ProcessSystemCallDisablePolicy,
 };
-use windows::core::w;
+use windows_sys::w;
 
-use super::{raw, system_error};
+use super::{check, owned, raw};
 use crate::wire::{Layers, MediaKind, SetupStep};
 
 /// Why the child is not confined. It must exit without reading a packet.
@@ -43,11 +43,8 @@ pub struct ConfineError {
 }
 
 impl ConfineError {
-    fn at(step: SetupStep) -> impl Fn(windows::core::Error) -> Self {
-        move |source| Self {
-            step,
-            source: system_error(&source),
-        }
+    fn at(step: SetupStep) -> impl Fn(io::Error) -> Self {
+        move |source| Self { step, source }
     }
 }
 
@@ -86,7 +83,7 @@ pub fn confine(kind: MediaKind) -> Result<Layers, ConfineError> {
     let limits = limits().map_err(ConfineError::at(SetupStep::Limits))?;
     let needed = JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_PROCESS_MEMORY;
     let basic = limits.BasicLimitInformation;
-    if basic.LimitFlags.contains(needed)
+    if basic.LimitFlags & needed == needed
         && basic.ActiveProcessLimit == 1
         && u64::try_from(limits.ProcessMemoryLimit).is_ok_and(|limit| limit <= memory_limit(kind))
     {
@@ -101,40 +98,40 @@ pub(super) const fn memory_limit(kind: MediaKind) -> u64 {
     kind.memory_budget().saturating_add(TO_START)
 }
 
-fn token() -> windows::core::Result<OwnedHandle> {
-    let mut token = HANDLE::default();
+fn token() -> io::Result<OwnedHandle> {
+    let mut token = ptr::null_mut();
     #[allow(unsafe_code, reason = "tokens have no safe wrapper")]
     // SAFETY: the handle is new and nobody else's.
     unsafe {
-        OpenProcessToken(
+        check(OpenProcessToken(
             GetCurrentProcess(),
             TOKEN_QUERY | TOKEN_ADJUST_DEFAULT,
             &raw mut token,
-        )?;
-        Ok(OwnedHandle::from_raw_handle(token.0))
+        ))?;
+        owned(token)
     }
 }
 
 /// Take the lowest level of trust there is. Nothing can be written that does not ask for less.
-fn distrust(token: &OwnedHandle) -> windows::core::Result<()> {
-    let mut untrusted = PSID::default();
+fn distrust(token: &OwnedHandle) -> io::Result<()> {
+    let mut untrusted = ptr::null_mut();
     #[allow(unsafe_code, reason = "tokens have no safe wrapper")]
     // SAFETY: the string is a constant; the label and the SID in it outlive the call. The SID
     // is never freed, which the few bytes of one call are not worth another call for.
     unsafe {
-        ConvertStringSidToSidW(w!("S-1-16-0"), &raw mut untrusted)?;
+        check(ConvertStringSidToSidW(w!("S-1-16-0"), &raw mut untrusted))?;
         let label = TOKEN_MANDATORY_LABEL {
             Label: SID_AND_ATTRIBUTES {
                 Sid: untrusted,
                 Attributes: SE_GROUP_INTEGRITY.cast_unsigned(),
             },
         };
-        SetTokenInformation(
+        check(SetTokenInformation(
             raw(token),
             TokenIntegrityLevel,
             (&raw const label).cast(),
             u32::try_from(size_of_val(&label)).unwrap_or_default(),
-        )
+        ))
     }
 }
 
@@ -149,13 +146,13 @@ fn first_word(token: &OwnedHandle, class: TOKEN_INFORMATION_CLASS) -> Option<u32
         GetTokenInformation(
             raw(token),
             class,
-            Some(words.as_mut_ptr().cast()),
+            words.as_mut_ptr().cast(),
             u32::try_from(size_of_val(&words)).unwrap_or_default(),
             &raw mut len,
         )
     };
     let [a, b, c, d, ..] = words.first()?.to_le_bytes();
-    (result.is_ok() && len >= 4).then(|| u32::from_le_bytes([a, b, c, d]))
+    (result != 0 && len >= 4).then(|| u32::from_le_bytes([a, b, c, d]))
 }
 
 /// The policies asked about are each a word whose lowest bit says that it is in force.
@@ -171,22 +168,22 @@ fn is_on(policy: PROCESS_MITIGATION_POLICY) -> bool {
             size_of_val(&flags),
         )
     };
-    result.is_ok() && flags & 1 == 1
+    result != 0 && flags & 1 == 1
 }
 
 /// Of the job this process is in. Fails when it is in none.
-fn limits() -> windows::core::Result<JOBOBJECT_EXTENDED_LIMIT_INFORMATION> {
+fn limits() -> io::Result<JOBOBJECT_EXTENDED_LIMIT_INFORMATION> {
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     #[allow(unsafe_code, reason = "jobs have no safe wrapper")]
     // SAFETY: the structure is the one this class fills in, and as large as it is said to be.
     unsafe {
-        QueryInformationJobObject(
-            None,
+        check(QueryInformationJobObject(
+            ptr::null_mut(),
             JobObjectExtendedLimitInformation,
             (&raw mut limits).cast(),
             u32::try_from(size_of_val(&limits)).unwrap_or_default(),
-            None,
-        )?;
+            ptr::null_mut(),
+        ))?;
     }
     Ok(limits)
 }

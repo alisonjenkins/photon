@@ -273,34 +273,34 @@ mod system {
     #[allow(unsafe_code, reason = "the calls being tried have no safe form")]
     mod calls {
         use std::io;
+        use std::ptr;
 
-        use windows::Win32::Foundation::CloseHandle;
-        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-        use windows::Win32::System::Memory::{
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        use windows_sys::Win32::System::Memory::{
             MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_PROTECTION_FLAGS, PAGE_READWRITE,
             VirtualAlloc, VirtualProtect,
         };
-        use windows::Win32::System::Registry::{
-            HKEY, HKEY_CURRENT_USER, KEY_READ, RegCloseKey, RegOpenKeyExW,
+        use windows_sys::Win32::System::Registry::{
+            HKEY_CURRENT_USER, KEY_READ, RegCloseKey, RegOpenKeyExW,
         };
-        use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-        use windows::core::{BOOL, s, w};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        use windows_sys::core::BOOL;
+        use windows_sys::{s, w};
 
         const PAGE: usize = 4096;
 
         pub fn read_settings() -> io::Result<()> {
-            let mut key = HKEY::default();
+            let mut key = ptr::null_mut();
             // SAFETY: the name is a constant; the key is closed once.
             unsafe {
-                RegOpenKeyExW(
-                    HKEY_CURRENT_USER,
-                    w!("Software"),
-                    None,
-                    KEY_READ,
-                    &raw mut key,
-                )
-                .ok()?;
-                RegCloseKey(key).ok()?;
+                let name = w!("Software");
+                match RegOpenKeyExW(HKEY_CURRENT_USER, name, 0, KEY_READ, &raw mut key) {
+                    0 => RegCloseKey(key),
+                    error => return Err(io::Error::from_raw_os_error(error.cast_signed())),
+                };
             }
             Ok(())
         }
@@ -308,7 +308,11 @@ mod system {
         /// The least that can be asked of another process.
         pub fn open_process(id: u32) -> io::Result<()> {
             // SAFETY: takes numbers; the handle is closed once.
-            unsafe { CloseHandle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id)?)? };
+            unsafe {
+                let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
+                failed_if(process.is_null())?;
+                CloseHandle(process);
+            }
             Ok(())
         }
 
@@ -318,11 +322,12 @@ mod system {
             // SAFETY: the function's type is the one it is documented with, and it may be
             // called without a window.
             unsafe {
-                let library = LoadLibraryW(w!("user32.dll"))?;
+                let library = LoadLibraryW(w!("user32.dll"));
+                failed_if(library.is_null())?;
                 let open = GetProcAddress(library, s!("OpenClipboard"))
                     .ok_or_else(io::Error::last_os_error)?;
                 let open: OpenClipboard = std::mem::transmute(open);
-                Ok(open(std::ptr::null_mut()).ok()?)
+                failed_if(open(ptr::null_mut()) == 0)
             }
         }
 
@@ -332,19 +337,26 @@ mod system {
 
         pub fn make_executable() -> io::Result<()> {
             let page = allocate(PAGE_READWRITE)?;
-            let mut before = PAGE_PROTECTION_FLAGS::default();
+            let mut before = 0;
             // SAFETY: the page was made for this and nothing else knows of it.
-            unsafe { VirtualProtect(page, PAGE, PAGE_EXECUTE_READ, &raw mut before)? };
-            Ok(())
+            let changed = unsafe { VirtualProtect(page, PAGE, PAGE_EXECUTE_READ, &raw mut before) };
+            failed_if(changed == 0)
         }
 
         fn allocate(protection: PAGE_PROTECTION_FLAGS) -> io::Result<*mut core::ffi::c_void> {
             // SAFETY: a new page at an address the system picks.
-            let page = unsafe { VirtualAlloc(None, PAGE, MEM_COMMIT | MEM_RESERVE, protection) };
-            if page.is_null() {
+            let page =
+                unsafe { VirtualAlloc(ptr::null(), PAGE, MEM_COMMIT | MEM_RESERVE, protection) };
+            failed_if(page.is_null())?;
+            Ok(page)
+        }
+
+        /// The error of the call that has just returned.
+        fn failed_if(failed: bool) -> io::Result<()> {
+            if failed {
                 return Err(io::Error::last_os_error());
             }
-            Ok(page)
+            Ok(())
         }
     }
 }
