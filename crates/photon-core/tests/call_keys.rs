@@ -387,6 +387,13 @@ impl<T: ToDevicePort> Exchange<T> {
         self.deliver().await;
     }
 
+    async fn switch_at(&mut self, now_ms: u64) -> Option<u8> {
+        self.clock.0.store(now_ms, Ordering::SeqCst);
+        let switched = self.keys.switch();
+        self.deliver().await;
+        switched
+    }
+
     async fn retry_unsent(&mut self) {
         self.keys.retry_unsent();
         self.deliver().await;
@@ -650,4 +657,91 @@ fn a_joiner_gets_the_key_while_the_send_to_somebody_else_hangs() {
             .iter()
             .any(|message| message.device_id == joiner.device_id)
     }));
+}
+
+#[test]
+fn leaves_close_together_share_one_key_and_do_not_put_the_switch_off() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let people: Vec<ParticipantId> = (0..6)
+        .map(|n| peer(&format!("p{n}"), &format!("DEVICE{n}")))
+        .collect();
+    let stays = &people[0].device_id;
+
+    block_on(async {
+        keys.participants_changed(&[], &people).await;
+        for gone in 1..=4_u32 {
+            clock.0.store(u64::from(gone) * 1_000, Ordering::SeqCst);
+            let left = people.len() - usize::try_from(gone).unwrap();
+            keys.participants_changed(&people[..=left], &people[..left])
+                .await;
+        }
+        assert_eq!(port.indices_to(stays), [0, 1], "one key for the first leave");
+
+        // The first leave was at 1 s.
+        let switch = 1_000 + SWITCH_DELAY_MS;
+        assert_eq!(keys.switch_at(switch - 1).await, None);
+        assert_eq!(keys.switch_at(switch).await, Some(1), "the later leaves did not delay it");
+        assert_eq!(port.indices_to(stays), [0, 1, 2], "one key for the other three");
+        assert_eq!(keys.switch_at(switch + SWITCH_DELAY_MS).await, Some(2));
+        assert_eq!(keys.switch_at(switch + 3 * SWITCH_DELAY_MS).await, None);
+    });
+
+    assert_eq!(port.indices_to(stays), [0, 1, 2]);
+    // The first to go has no key made after they went, nor has the last of them the third.
+    assert_eq!(port.indices_to("DEVICE5"), [0]);
+    assert_eq!(port.indices_to("DEVICE2"), [0, 1]);
+}
+
+#[test]
+fn somebody_who_joins_before_the_second_key_is_sent_that_one_too() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let [stays, first, second, joins] =
+        ["stays", "first", "second", "joins"].map(|name| peer(name, name));
+
+    block_on(async {
+        let all = [stays.clone(), first, second.clone()];
+        keys.participants_changed(&[], &all).await;
+        let rest = [stays.clone(), second];
+        keys.participants_changed(&all, &rest).await;
+        keys.participants_changed(&rest, &[stays, joins]).await;
+        assert_eq!(port.indices_to("joins"), [0, 1]);
+        assert_eq!(keys.switch_at(SWITCH_DELAY_MS).await, Some(1));
+    });
+
+    assert_eq!(port.indices_to("joins"), [0, 1, 2]);
+}
+
+/// The media server may have handed them media under the key in use while they waited.
+#[test]
+fn somebody_let_in_during_a_switch_gets_the_next_key_and_never_the_one_in_use() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let [stays, leaves, waits, later] =
+        ["stays", "leaves", "waits", "later"].map(|name| peer(name, name));
+
+    block_on(async {
+        let all = [stays.clone(), leaves];
+        keys.participants_changed(&[], &all).await;
+        keys.participants_changed(&all, std::slice::from_ref(&stays))
+            .await;
+        let with_first = [stays.clone(), waits.clone()];
+        keys.keys
+            .participants_let_in(std::slice::from_ref(&stays), &with_first, &[waits]);
+        keys.deliver().await;
+        assert_eq!(port.indices_to("waits"), [1]);
+
+        assert_eq!(keys.switch_at(SWITCH_DELAY_MS).await, Some(1));
+        let with_both = [with_first.as_slice(), std::slice::from_ref(&later)].concat();
+        keys.keys
+            .participants_let_in(&with_first, &with_both, &[later]);
+        keys.deliver().await;
+    });
+
+    assert_eq!(port.indices_to("later"), [2], "nor when no switch waits");
+    assert_eq!(port.indices_to("waits"), [1, 2]);
 }
