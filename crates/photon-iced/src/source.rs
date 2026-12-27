@@ -109,9 +109,7 @@ impl SourceArea {
         .spacing(10);
         Some(
             container(lines)
-                .padding(16)
                 .width(Fit.max(640))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

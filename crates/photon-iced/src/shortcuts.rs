@@ -270,9 +270,7 @@ impl ShortcutsArea {
         .spacing(8);
         Some(
             container(card)
-                .padding(16)
                 .width(Fit.max(560))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

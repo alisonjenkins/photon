@@ -189,9 +189,7 @@ impl JoinArea {
         let buttons = buttons.push(focusable_button(text(tr!("Cancel")), send(JoinMsg::Cancel)).boxed());
         Some(
             container(lines.push(buttons.boxed()))
-                .padding(16)
                 .width(Fit.max(460))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

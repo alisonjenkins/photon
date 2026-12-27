@@ -137,9 +137,7 @@ impl SavedArea {
             .push(buttons.boxed());
         Some(
             container(card)
-                .padding(16)
                 .width(Fit.max(560))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

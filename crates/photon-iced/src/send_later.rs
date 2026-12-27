@@ -180,9 +180,7 @@ impl SendLaterArea {
         );
         Some(
             container(lines)
-                .padding(16)
                 .width(Fit.max(520))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

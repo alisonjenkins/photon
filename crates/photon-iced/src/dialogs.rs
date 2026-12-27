@@ -250,9 +250,7 @@ impl DialogsArea {
         };
         Some(
             container(card)
-                .padding(16)
                 .width(Fit.max(420))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }

@@ -155,9 +155,7 @@ impl TextFileArea {
         buttons = buttons.push(focusable_button(text(tr!("Save")), save).style(look::secondary).boxed());
         Some(
             container(lines.push(buttons.boxed()))
-                .padding(16)
                 .width(Fit.max(720))
-                .style(container::bordered_box)
                 .boxed(),
         )
     }
