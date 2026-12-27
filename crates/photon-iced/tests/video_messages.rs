@@ -222,6 +222,7 @@ fn the_still_picture_of_a_covered_video_is_not_fetched() {
     for choice in [ShowMedia::Always, ShowMedia::Never] {
         let mut shell = opened_showing(Some(Arc::new(Recorder::default())), choice);
         assert!(shows(&shell, "1:05"), "{choice:?}: it can be played");
+        support::draw(&mut shell);
         let held = shell.gui().pictures().get(&MediaKey::new(CLIP), PictureSize::Thumbnail);
         assert_eq!(held.is_some(), choice == ShowMedia::Always, "{choice:?}");
     }

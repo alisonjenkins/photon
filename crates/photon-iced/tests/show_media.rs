@@ -72,7 +72,9 @@ fn opened(client: FakeClient) -> Shell<FakeCore> {
     shell
 }
 
+/// Whether the messages in view had their picture fetched.
 fn fetched(shell: &mut Shell<FakeCore>) -> bool {
+    support::draw(shell);
     let cat = MediaKey::new(CAT);
     let sizes = [
         PictureSize::Avatar,
