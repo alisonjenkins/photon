@@ -1,0 +1,76 @@
+name: windows
+
+# The decoder sandbox on real Windows (spec 010). Nothing but the system itself can tell whether
+# it confines the child, so the tests that try each forbidden action run here.
+
+on:
+  pull_request:
+    paths:
+      - ".cargo/config.toml"
+      - ".github/workflows/windows.yml"
+      - "Cargo.lock"
+      - "crates/photon-codec/**"
+      - "crates/photon-decoder/**"
+      - "crates/photon-platform/**"
+      - "crates/photon-types/**"
+  push:
+    branches: [main]
+    paths:
+      - ".cargo/config.toml"
+      - ".github/workflows/windows.yml"
+      - "Cargo.lock"
+      - "crates/photon-codec/**"
+      - "crates/photon-decoder/**"
+      - "crates/photon-platform/**"
+      - "crates/photon-types/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  decoder:
+    name: decoder sandbox (Windows)
+    # GitHub-hosted (free for a public repo), so it never takes a home runner slot.
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      # The build script of env-libvpx-sys: where the library is. It wants a version, but only
+      # hands it on.
+      VPX_LIB_DIR: C:\vcpkg\installed\x64-windows-static\lib
+      VPX_INCLUDE_DIR: C:\vcpkg\installed\x64-windows-static\include
+      VPX_VERSION: vcpkg
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install the compiler
+        run: rustup toolchain install 1.97.1 --profile minimal --component clippy && rustup default 1.97.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-directories: C:\vcpkg\installed
+          # Only main writes the cache, so a PR cannot poison it for others.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install libvpx
+        run: vcpkg install libvpx:x64-windows-static
+
+      - name: Test
+        run: cargo test --locked -p photon-decoder --no-fail-fast
+
+      # Of photon-codec only the library: its other targets are for Linux's graphics cards.
+      - name: Test the codecs
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p photon-codec --lib --no-fail-fast
+
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p photon-codec --lib && cargo clippy --locked -p photon-decoder --all-targets

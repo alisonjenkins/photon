@@ -13,14 +13,14 @@
 //!   [`link::DecoderLink`]). Everything above it is shared.
 //! - [`wire`]: the fixed-size messages both sides exchange. Whatever the child says is
 //!   treated as hostile.
-//! - [`linux`]: the Linux child and how it is confined.
+//! - `linux` and `windows`: the child on that system and how it is confined.
 //!
 //! H.264 is decoded on the graphics card where that is known to work, in a child of its own
 //! that is allowed what the card's driver needs, and otherwise in software.
 //!
 //! There is no fallback to decoding in Photon's own process, on any system.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod decode;
 pub mod decoders;
 pub mod host;
@@ -30,6 +30,8 @@ pub mod linux;
 mod on_card;
 mod spent;
 mod tally;
+#[cfg(windows)]
+pub mod windows;
 pub mod wire;
 
 pub use decoders::SandboxedDecoders;
@@ -54,16 +56,24 @@ pub fn run_as_decoder_child(arguments: impl IntoIterator<Item = OsString>) -> Op
     let kind = arguments
         .next()
         .and_then(|kind| wire::MediaKind::from_argument(kind.to_str()?));
-    Some(run_child(kind))
+    Some(run_child(kind, arguments))
 }
 
 #[cfg(target_os = "linux")]
-fn run_child(kind: Option<wire::MediaKind>) -> ExitCode {
+fn run_child(kind: Option<wire::MediaKind>, _: impl Iterator<Item = OsString>) -> ExitCode {
     kind.map_or_else(|| ExitCode::from(2), linux::child::run)
 }
 
+#[cfg(windows)]
+fn run_child(kind: Option<wire::MediaKind>, rest: impl Iterator<Item = OsString>) -> ExitCode {
+    kind.map_or_else(
+        || ExitCode::from(2),
+        |kind| windows::child::run(kind, rest),
+    )
+}
+
 /// No sandbox here yet, so no decoder child either.
-#[cfg(not(target_os = "linux"))]
-fn run_child(_: Option<wire::MediaKind>) -> ExitCode {
+#[cfg(not(any(target_os = "linux", windows)))]
+fn run_child(_: Option<wire::MediaKind>, _: impl Iterator<Item = OsString>) -> ExitCode {
     ExitCode::from(2)
 }

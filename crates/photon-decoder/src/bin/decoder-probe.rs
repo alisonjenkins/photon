@@ -25,52 +25,81 @@ fn outcome(result: &io::Result<()>) -> ExitCode {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-mod probe {
-    pub fn run(_: &[String]) -> std::process::ExitCode {
-        super::outcome(&Err(std::io::ErrorKind::Unsupported.into()))
-    }
-}
-
 #[cfg(target_os = "linux")]
-mod probe {
+mod system {
     use std::fs::File;
     use std::io;
     use std::net::{TcpStream, UdpSocket};
     use std::os::fd::AsFd as _;
     use std::os::unix::net::UnixStream;
-    use std::process::{Command, ExitCode};
-    use std::time::Duration;
+    use std::process::Command;
 
     use photon_decoder::linux::child::Channel;
-    use photon_decoder::linux::confine::{confine, drop_inherited};
-    use photon_decoder::wire::{
-        Layers, LentPicture, LentPlane, MediaKind, REPLY_BYTES, Reply, Request,
-    };
+    use photon_decoder::linux::confine::{confine as confine_calls, drop_inherited};
+    use photon_decoder::wire::{LentPicture, LentPlane, MediaKind, Reply};
 
-    use super::outcome;
+    pub fn channel(_: MediaKind, _: &[&str]) -> io::Result<Channel> {
+        Channel::from_standard_streams()
+    }
 
-    pub fn run(arguments: &[String]) -> ExitCode {
-        let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
-        match words.as_slice() {
-            ["--try", what, "free"] => outcome(&attempt(what)),
-            ["--try", what, kind] => {
-                let Some(kind) = MediaKind::from_argument(kind) else {
-                    return ExitCode::from(11);
-                };
-                if drop_inherited().is_err() || confine(kind).is_err() {
-                    return ExitCode::from(12);
-                }
-                outcome(&attempt(what))
+    pub fn confine(kind: MediaKind) -> bool {
+        drop_inherited().is_ok() && confine_calls(kind).is_ok()
+    }
+
+    /// Before a hostile child greets.
+    pub fn prepare(how: &str, kind: MediaKind, channel: &Channel) -> io::Result<()> {
+        if how == "forbidden-ioctl" {
+            channel.report_forbidden_calls()?;
+            confine_calls(kind).map_err(io::Error::other)?;
+        }
+        Ok(())
+    }
+
+    /// What a hostile child can only do here.
+    pub fn misbehave(how: &str, seq: u32, channel: &Channel) -> io::Result<()> {
+        match how {
+            // Any request that is not one to a card.
+            "forbidden-ioctl" => rustix::termios::tcgetwinsize(io::stdin()).map(drop)?,
+            // A lent picture that is no graphics buffer, that is not there, and that is in an
+            // order the GPU would read more than the picture for.
+            "lends-a-file" => {
+                let file = File::open("/proc/self/exe")?;
+                channel.lend(seq, lent(0), &[file.as_fd()])?;
             }
-            ["--hostile", how, kind] => MediaKind::from_argument(kind)
-                .map_or_else(|| ExitCode::from(11), |kind| outcome(&hostile(how, kind))),
-            _ => ExitCode::from(11),
+            "lends-nothing" => channel.reply(Reply::Lent {
+                seq,
+                picture: lent(0),
+            })?,
+            "lends-compressed" => {
+                let file = File::open("/dev/null")?;
+                channel.lend(seq, lent(0x0200_0000_0000_2901), &[file.as_fd()])?;
+            }
+            _ => return Err(io::ErrorKind::InvalidInput.into()),
+        }
+        Ok(())
+    }
+
+    const fn lent(modifier: u64) -> LentPicture {
+        LentPicture {
+            width: 64,
+            height: 64,
+            modifier,
+            planes: [plane_at(0), plane_at(4096)],
+            generation: 1,
+            surface: 1,
+        }
+    }
+
+    const fn plane_at(offset: u32) -> LentPlane {
+        LentPlane {
+            object: 0,
+            offset,
+            pitch: 64,
         }
     }
 
     /// One thing a decoder has no business doing.
-    fn attempt(what: &str) -> io::Result<()> {
+    pub fn attempt(what: &str) -> io::Result<()> {
         match what {
             "nothing" => Ok(()),
             "read-a-file" => File::open("/etc/passwd").map(drop),
@@ -165,35 +194,228 @@ mod probe {
             }
         }
     }
+}
 
-    const fn lent(modifier: u64) -> LentPicture {
-        LentPicture {
-            width: 64,
-            height: 64,
-            modifier,
-            planes: [plane_at(0), plane_at(4096)],
-            generation: 1,
-            surface: 1,
+#[cfg(windows)]
+mod system {
+    use std::ffi::OsString;
+    use std::fs::File;
+    use std::io;
+    use std::net::{TcpStream, UdpSocket};
+    use std::path::Path;
+    use std::process::Command;
+
+    use photon_decoder::windows::child::Channel;
+    use photon_decoder::windows::confine;
+    use photon_decoder::wire::MediaKind;
+
+    pub fn channel(kind: MediaKind, handles: &[&str]) -> io::Result<Channel> {
+        Channel::from_arguments(kind, handles.iter().map(OsString::from))
+    }
+
+    /// Photon confined this process before it started. This only gives up the rest.
+    pub fn confine(kind: MediaKind) -> bool {
+        confine::confine(kind).is_ok()
+    }
+
+    #[allow(clippy::unnecessary_wraps, reason = "elsewhere it can fail")]
+    pub const fn prepare(_: &str, _: MediaKind, _: &Channel) -> io::Result<()> {
+        Ok(())
+    }
+
+    pub fn misbehave(_: &str, _: u32, _: &Channel) -> io::Result<()> {
+        Err(io::ErrorKind::InvalidInput.into())
+    }
+
+    /// One thing a decoder has no business doing.
+    pub fn attempt(what: &str) -> io::Result<()> {
+        if let Some(process) = what.strip_prefix("open-process:") {
+            return calls::open_process(process.parse().map_err(io::Error::other)?);
+        }
+        if let Some(folder) = what.strip_prefix("write-in:") {
+            return write_in(folder);
+        }
+        match what {
+            "nothing" => Ok(()),
+            "read-a-file" => File::open(std::env::current_exe()?).map(drop),
+            // Every user may write to this one.
+            "write-a-file" => write_in(r"C:\Users\Public"),
+            "list-a-folder" => std::fs::read_dir(r"C:\Users").map(drop),
+            "udp-socket" => with_sockets(|| UdpSocket::bind("127.0.0.1:0").map(drop)),
+            // Refused by whoever is not listening, which already took a socket.
+            "tcp-connect" => with_sockets(|| match TcpStream::connect("127.0.0.1:9") {
+                Err(error) if error.kind() != io::ErrorKind::ConnectionRefused => Err(error),
+                _ => Ok(()),
+            }),
+            "run-a-program" => Command::new(r"C:\Windows\System32\whoami.exe")
+                .output()
+                .map(drop),
+            "too-much-memory" => {
+                let mut hoard: Vec<u8> = Vec::new();
+                hoard
+                    .try_reserve_exact(2 * 1024 * 1024 * 1024)
+                    .map_err(io::Error::other)
+            }
+            "read-settings" => calls::read_settings(),
+            "open-the-clipboard" => calls::open_the_clipboard(),
+            "executable-memory" => calls::executable_memory(),
+            "make-memory-executable" => calls::make_executable(),
+            _ => Err(io::ErrorKind::InvalidInput.into()),
         }
     }
 
-    const fn plane_at(offset: u32) -> LentPlane {
-        LentPlane {
-            object: 0,
-            offset,
-            pitch: 64,
+    /// The standard library panics when the system's socket library will not start, which it
+    /// does not in a confined child.
+    fn with_sockets(attempt: fn() -> io::Result<()>) -> io::Result<()> {
+        std::panic::catch_unwind(attempt)
+            .unwrap_or_else(|_| Err(io::ErrorKind::NetworkUnreachable.into()))
+    }
+
+    fn write_in(folder: &str) -> io::Result<()> {
+        let path = Path::new(folder).join(format!("probe-{}", std::process::id()));
+        File::create(&path)?;
+        std::fs::remove_file(path)
+    }
+
+    #[allow(unsafe_code, reason = "the calls being tried have no safe form")]
+    mod calls {
+        use std::io;
+        use std::ptr;
+
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_PROTECTION_FLAGS, PAGE_READWRITE,
+            VirtualAlloc, VirtualProtect,
+        };
+        use windows_sys::Win32::System::Registry::{
+            HKEY_CURRENT_USER, KEY_READ, RegCloseKey, RegOpenKeyExW,
+        };
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        use windows_sys::core::BOOL;
+        use windows_sys::{s, w};
+
+        const PAGE: usize = 4096;
+
+        pub fn read_settings() -> io::Result<()> {
+            let mut key = ptr::null_mut();
+            // SAFETY: the name is a constant; the key is closed once.
+            unsafe {
+                let name = w!("Software");
+                match RegOpenKeyExW(HKEY_CURRENT_USER, name, 0, KEY_READ, &raw mut key) {
+                    0 => RegCloseKey(key),
+                    error => return Err(io::Error::from_raw_os_error(error.cast_signed())),
+                };
+            }
+            Ok(())
+        }
+
+        /// The least that can be asked of another process.
+        pub fn open_process(id: u32) -> io::Result<()> {
+            // SAFETY: takes numbers; the handle is closed once.
+            unsafe {
+                let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
+                failed_if(process.is_null())?;
+                CloseHandle(process);
+            }
+            Ok(())
+        }
+
+        /// Looked up only here: a program that names the library cannot be started confined.
+        pub fn open_the_clipboard() -> io::Result<()> {
+            type OpenClipboard = unsafe extern "system" fn(*mut core::ffi::c_void) -> BOOL;
+            // SAFETY: the function's type is the one it is documented with, and it may be
+            // called without a window.
+            unsafe {
+                let library = LoadLibraryW(w!("user32.dll"));
+                failed_if(library.is_null())?;
+                let open = GetProcAddress(library, s!("OpenClipboard"))
+                    .ok_or_else(io::Error::last_os_error)?;
+                let open: OpenClipboard = std::mem::transmute(open);
+                failed_if(open(ptr::null_mut()) == 0)
+            }
+        }
+
+        pub fn executable_memory() -> io::Result<()> {
+            allocate(PAGE_EXECUTE_READ).map(drop)
+        }
+
+        pub fn make_executable() -> io::Result<()> {
+            let page = allocate(PAGE_READWRITE)?;
+            let mut before = 0;
+            // SAFETY: the page was made for this and nothing else knows of it.
+            let changed = unsafe { VirtualProtect(page, PAGE, PAGE_EXECUTE_READ, &raw mut before) };
+            failed_if(changed == 0)
+        }
+
+        fn allocate(protection: PAGE_PROTECTION_FLAGS) -> io::Result<*mut core::ffi::c_void> {
+            // SAFETY: a new page at an address the system picks.
+            let page =
+                unsafe { VirtualAlloc(ptr::null(), PAGE, MEM_COMMIT | MEM_RESERVE, protection) };
+            failed_if(page.is_null())?;
+            Ok(page)
+        }
+
+        /// The error of the call that has just returned.
+        fn failed_if(failed: bool) -> io::Result<()> {
+            if failed {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+mod probe {
+    pub fn run(_: &[String]) -> std::process::ExitCode {
+        super::outcome(&Err(std::io::ErrorKind::Unsupported.into()))
+    }
+}
+
+/// What does not depend on the system.
+#[cfg(any(target_os = "linux", windows))]
+mod probe {
+    use std::io;
+    use std::process::ExitCode;
+    use std::time::Duration;
+
+    use photon_decoder::wire::{Layers, MediaKind, REPLY_BYTES, Reply, Request};
+
+    use super::{outcome, system};
+
+    pub fn run(arguments: &[String]) -> ExitCode {
+        let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        match words.as_slice() {
+            ["--try", what, "free"] => outcome(&system::attempt(what)),
+            ["--try", what, kind, ..] => {
+                let Some(kind) = MediaKind::from_argument(kind) else {
+                    return ExitCode::from(11);
+                };
+                if !system::confine(kind) {
+                    return ExitCode::from(12);
+                }
+                outcome(&system::attempt(what))
+            }
+            ["--hostile", how, kind, handles @ ..] => MediaKind::from_argument(kind).map_or_else(
+                || ExitCode::from(11),
+                |kind| outcome(&hostile(how, kind, handles)),
+            ),
+            _ => ExitCode::from(11),
         }
     }
 
     /// A child that greets like a real one and then does something else. Not confined: the
-    /// parent has to stand up to it either way.
-    fn hostile(how: &str, kind: MediaKind) -> io::Result<()> {
-        let channel = Channel::from_standard_streams()?;
-        let layers = Layers::SYSCALLS.with(Layers::LIMITS);
-        if how == "forbidden-ioctl" {
-            channel.report_forbidden_calls()?;
-            confine(kind).map_err(io::Error::other)?;
-        }
+    /// parent has to stand up to it either way. (On Windows it is, by the parent.)
+    fn hostile(how: &str, kind: MediaKind, handles: &[&str]) -> io::Result<()> {
+        let channel = system::channel(kind, handles)?;
+        let layers = Layers::SYSCALLS
+            .with(Layers::LIMITS)
+            .with(Layers::FILES)
+            .with(Layers::NETWORK);
+        system::prepare(how, kind, &channel)?;
         match how {
             "silent-start" => std::thread::sleep(Duration::from_mins(1)),
             "no-greeting" => return channel.reply(Reply::Nothing { seq: 0 }),
@@ -218,10 +440,6 @@ mod probe {
             };
             match how {
                 "exit" => return Ok(()),
-                // Any request that is not one to a card.
-                "forbidden-ioctl" => {
-                    rustix::termios::tcgetwinsize(io::stdin())?;
-                }
                 "abort" => std::process::abort(),
                 "stuck" => std::thread::sleep(Duration::from_mins(1)),
                 "short-message" => channel.send(&[5])?,
@@ -244,22 +462,8 @@ mod probe {
                 "flood" => loop {
                     channel.reply(Reply::Nothing { seq })?;
                 },
-                // A lent picture that is no graphics buffer, that is not there, and that is
-                // in an order the GPU would read more than the picture for.
-                "lends-a-file" => {
-                    let file = File::open("/proc/self/exe")?;
-                    channel.lend(seq, lent(0), &[file.as_fd()])?;
-                }
-                "lends-nothing" => channel.reply(Reply::Lent {
-                    seq,
-                    picture: lent(0),
-                })?,
-                "lends-compressed" => {
-                    let file = File::open("/dev/null")?;
-                    channel.lend(seq, lent(0x0200_0000_0000_2901), &[file.as_fd()])?;
-                }
                 "ready-again" => channel.reply(Reply::Ready { layers })?,
-                _ => return Err(io::ErrorKind::InvalidInput.into()),
+                _ => system::misbehave(how, seq, &channel)?,
             }
         }
         Ok(())

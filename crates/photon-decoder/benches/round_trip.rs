@@ -11,22 +11,26 @@
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn round_trip(c: &mut Criterion) {
     use std::sync::Arc;
 
     use photon_codec::{OpusDecoder, OpusEncoder, Vp8Decoder, Vp8Encoder};
     use photon_decoder::host::DecoderHost;
-    use photon_decoder::linux::LinuxSandbox;
+    #[cfg(target_os = "linux")]
+    use photon_decoder::linux::LinuxSandbox as Sandbox;
+    #[cfg(windows)]
+    use photon_decoder::windows::WindowsSandbox as Sandbox;
     use photon_decoder::wire::{MediaKind, TrackCodec};
     use photon_types::{AudioFrame, I420Frame};
 
     let host = |kind| {
-        let sandbox = LinuxSandbox::with_program(
+        let sandbox = Sandbox::with_program(
             env!("CARGO_BIN_EXE_decoder-probe"),
             [photon_decoder::DECODER_ARGUMENT],
         );
-        DecoderHost::new(Arc::new(sandbox), kind)
+        // Without a pause between packets, which a track in a call would be stopped for.
+        DecoderHost::new(Arc::new(sandbox), kind).for_files()
     };
 
     for (name, width, height) in [("vp8 720p", 1280_u32, 720_u32), ("vp8 1080p", 1920, 1080)] {
@@ -67,7 +71,7 @@ fn round_trip(c: &mut Criterion) {
     group.finish();
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn round_trip(_: &mut Criterion) {}
 
 criterion_group!(benches, round_trip);

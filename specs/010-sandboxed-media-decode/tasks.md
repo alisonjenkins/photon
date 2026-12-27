@@ -39,4 +39,4 @@
 - [x] T019 Pictures lent across the socket as DMA-BUFs, without a copy
 - [x] T020 Software in the child for the rest of the call after a forbidden call
 
-Windows, macOS, OpenBSD and FreeBSD get their own task lists when Linux is done.
+Windows is in [windows.md](./windows.md). macOS, OpenBSD and FreeBSD get their own task lists in that order.
