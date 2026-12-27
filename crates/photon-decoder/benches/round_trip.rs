@@ -29,7 +29,8 @@ fn round_trip(c: &mut Criterion) {
             env!("CARGO_BIN_EXE_decoder-probe"),
             [photon_decoder::DECODER_ARGUMENT],
         );
-        DecoderHost::new(Arc::new(sandbox), kind)
+        // Without a pause between packets, which a track in a call would be stopped for.
+        DecoderHost::new(Arc::new(sandbox), kind).for_files()
     };
 
     for (name, width, height) in [("vp8 720p", 1280_u32, 720_u32), ("vp8 1080p", 1920, 1080)] {

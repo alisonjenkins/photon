@@ -14,7 +14,7 @@ on:
       - "crates/photon-platform/**"
       - "crates/photon-types/**"
   push:
-    branches: [main, feat/windows-decoder-sandbox]
+    branches: [main]
     paths:
       - ".cargo/config.toml"
       - ".github/workflows/windows.yml"
