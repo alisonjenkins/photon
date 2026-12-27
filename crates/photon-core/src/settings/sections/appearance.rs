@@ -262,7 +262,7 @@ impl SettingsPage for AppearancePrefs {
                 self.show_profile_changes,
             ),
             Row::toggle(REPLIES, "Show replies in threads among the messages", self.show_replies)
-                .hint("Each leads to its thread. For rooms you open from now on."),
+                .hint("Each leads to its thread. An open room shows them once you open it again."),
             Row::toggle(MOVING_EMOJI, "Play moving emoji and stickers", self.moving_emoji)
                 .hint("Only while you use the window, to save power. When off, they move only while you point at them."),
             Row::choice(

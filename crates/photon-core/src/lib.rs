@@ -602,8 +602,6 @@ impl<P> Core<P> {
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.kept_room.hide(appearance_page::hidden(&settings));
-        self.port
-            .show_replies_in_rooms(appearance_page::shows_replies(&settings));
         settings.keep::<HiddenWords>();
         self.hide_words(&settings.value().unwrap_or_default());
         self.events.use_settings(Arc::clone(&settings));

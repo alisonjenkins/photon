@@ -192,8 +192,8 @@ msgstr "Wenn aus, beginnt die Eingabetaste eine neue Zeile, wie immer in einem C
 msgid "Show replies in threads among the messages"
 msgstr "Antworten in Threads auch zwischen den Nachrichten anzeigen"
 
-msgid "Each leads to its thread. For rooms you open from now on."
-msgstr "Jede führt zu ihrem Thread. Gilt für Räume, die du ab jetzt öffnest."
+msgid "Each leads to its thread. An open room shows them once you open it again."
+msgstr "Jede führt zu ihrem Thread. Ein offener Raum zeigt sie, sobald du ihn erneut öffnest."
 
 msgid "In a thread"
 msgstr "In einem Thread"

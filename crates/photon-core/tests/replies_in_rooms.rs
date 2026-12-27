@@ -5,6 +5,8 @@
 mod support;
 
 use photon_api::EventId;
+use photon_api::RoomId;
+use photon_api::rooms::RoomsApi;
 use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use photon_api::settings::Edit;
@@ -12,7 +14,6 @@ use photon_api::settings::SettingsApi;
 use photon_api::timeline::TimelineApi;
 use photon_client::ItemBody;
 use photon_core::FakeCore;
-use photon_core::client_port::RoomsPort;
 use support::block_on;
 use support::fake_client;
 use support::fake_core;
@@ -36,8 +37,8 @@ fn core() -> (FakeCore, Session<SignedIn>) {
     (core, session)
 }
 
-fn show(core: &FakeCore) -> Vec<String> {
-    block_on(core.port().open_room(ROOM.to_owned())).expect("the room opens");
+fn show(core: &FakeCore, session: &Session<SignedIn>) -> Vec<String> {
+    block_on(core.open_room(session, RoomId::new(ROOM))).expect("the room opens");
     core.show_room(Some(ROOM));
     core.pump();
     let rows = core.timeline().snapshot().rows.to_vec();
@@ -51,19 +52,19 @@ fn choose(core: &FakeCore, shown: bool) {
 
 #[test]
 fn replies_show_among_the_messages_only_when_asked_for() {
-    let (core, _) = core();
-    assert_eq!(show(&core), ["plans?"]);
+    let (core, session) = core();
+    assert_eq!(show(&core, &session), ["plans?"]);
     choose(&core, true);
-    assert_eq!(show(&core), ["plans?", "friday"]);
+    assert_eq!(show(&core, &session), ["plans?", "friday"]);
     choose(&core, false);
-    assert_eq!(show(&core), ["plans?"]);
+    assert_eq!(show(&core, &session), ["plans?"]);
 }
 
 #[test]
 fn a_reply_leads_to_its_own_thread() {
     let (core, session) = core();
     choose(&core, true);
-    show(&core);
+    show(&core, &session);
     let root = EventId::new("$root");
     let vm = core.timeline().snapshot();
     let link = vm.rows.last().and_then(|row| row.thread.clone());
