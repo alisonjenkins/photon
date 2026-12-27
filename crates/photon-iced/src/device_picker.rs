@@ -14,6 +14,7 @@ use photon_api::calls::{CallDevice, CallVm, DeviceKind};
 use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
+use crate::look;
 use crate::shell::Message;
 
 /// What the user did on the picker.
@@ -84,7 +85,7 @@ impl DevicePickerArea {
                 text(tr!("Close devices")),
                 Message::DevicePicker(DevicePickerMsg::Close),
             ),
-            scrollable(listed).height(iced::Shrink),
+            scrollable(listed).height(iced::Shrink).spacing(look::space::BESIDE_BAR),
         ]
         .spacing(12)
         .padding(16)

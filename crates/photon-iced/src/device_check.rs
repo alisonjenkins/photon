@@ -141,7 +141,7 @@ impl DeviceCheckArea {
                 .filter(|_| check.camera_state.wanted())
                 .map(backgrounds),
         )
-        .push(scrollable(devices).height(iced::Shrink).boxed())
+        .push(scrollable(devices).height(iced::Shrink).spacing(look::space::BESIDE_BAR).boxed())
         .spacing(12)
         .width(CARD_WIDTH);
         Some(card.boxed())

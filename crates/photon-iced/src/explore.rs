@@ -142,7 +142,7 @@ impl ExploreArea {
             .map_or_else(|| tr!("Public rooms").to_owned(), |space| tr!("Rooms in {space}", space = space));
         let card = column![text(heading).size(20)]
             .extend(list.space.is_none().then(|| self.search_row()))
-            .push(scrollable(rooms).height(Fit.max(LIST_HEIGHT)).boxed())
+            .push(scrollable(rooms).height(Fit.max(LIST_HEIGHT)).spacing(look::space::BESIDE_BAR).boxed())
             .extend(list.join_line().map(|line| text(line).style(look::quiet_text).boxed()))
             .push(foot(list))
             .spacing(10);

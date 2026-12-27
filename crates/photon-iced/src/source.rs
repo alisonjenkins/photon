@@ -98,7 +98,7 @@ impl SourceArea {
                 } else {
                     parts = parts.push(json("", original));
                 }
-                scrollable(parts).height(Fit.max(HEIGHT)).boxed()
+                scrollable(parts).height(Fit.max(HEIGHT)).spacing(look::space::BESIDE_BAR).boxed()
             }
         };
         let lines = column![

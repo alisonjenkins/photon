@@ -133,7 +133,7 @@ impl SavedArea {
         }
         buttons = buttons.push(focusable_button(text(tr!("Close")), send(SavedMsg::Close)));
         let card = card
-            .push(scrollable(rows).height(Fit.max(LIST_HEIGHT)).boxed())
+            .push(scrollable(rows).height(Fit.max(LIST_HEIGHT)).spacing(look::space::BESIDE_BAR).boxed())
             .push(buttons.boxed());
         Some(
             container(card)
