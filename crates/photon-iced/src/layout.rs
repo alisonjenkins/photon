@@ -41,7 +41,7 @@ pub struct Areas<'a> {
     pub side: Option<Side<'a>>,
     pub stage: Element<'a, Message>,
     pub settings: Element<'a, Message>,
-    /// The open room's name, over its chat.
+    /// The open room's name, over its chat, unless the drawer covers the chat.
     pub title: Option<Element<'a, Message>>,
     /// The buttons of the side panel's pages, where they fit beside that name.
     pub openers: Option<Element<'a, Message>>,
@@ -86,11 +86,7 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         .boxed();
     // The Settings button shares the row the room list's button already heads, so it
     // takes no height of its own from the chat or the stage.
-    let toggle = if matches!(placed.rooms, Rooms::Drawer) {
-        heading(toggle, None, None, areas.settings)
-    } else {
-        heading(toggle, areas.title, areas.openers, areas.settings)
-    };
+    let toggle = heading(toggle, areas.title, areas.openers, areas.settings);
     // The spaces rail goes with the room list, as in Bevy: hidden, above or in the drawer
     // together.
     // The rail floats on the sky; the room list sits on its own island.

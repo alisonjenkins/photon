@@ -552,7 +552,9 @@ impl IcedFrontend {
                 .spacing(8);
                 stage.boxed()
             }),
-            title: room.map(|room| room_heading::title(room, &self.pictures)),
+            title: room
+                .filter(|_| !matches!(placed.rooms, crate::panels::Rooms::Drawer))
+                .map(|room| room_heading::title(room, &self.pictures)),
             openers: openers_fit.then(|| self.heading_openers()).flatten(),
             placed,
             chat_button: self
