@@ -10,6 +10,7 @@
 //! sent; a plaintext event or an unknown device is never trusted or served.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use photon_client::{CallAccount, CallKeyInbox, ClientToDevice};
 use photon_matrixrtc::keys::{EVENT_TYPE, Recipient};
@@ -393,4 +394,50 @@ async fn dropping_one_feeds_guard_stops_only_that_feed() {
         dropped.try_recv().is_err(),
         "nothing reaches a feed whose guard is dropped"
     );
+}
+
+#[tokio::test]
+async fn a_device_learnt_of_during_the_send_gets_its_message_without_another_try() {
+    let server = MatrixMockServer::new().await;
+    server.mock_crypto_endpoints_preset().await;
+    let (alice, bob) = server.set_up_alice_and_bob_for_encryption().await;
+    let queue: Arc<Mutex<PendingToDeviceMessages>> = Arc::default();
+    let _guard = server
+        .capture_put_to_device_traffic(queue.clone())
+        .await;
+    let phone = server
+        .set_up_new_device_for_encryption(&bob, "PHONE".into(), Vec::new())
+        .await;
+    let mut feed = CallKeyInbox::start(&phone).feed(ROOM);
+    let port = ClientToDevice::new(alice.clone());
+    let sent = message("@bob:example.org", "PHONE", EVENT_TYPE);
+    let batch = ToDeviceBatch {
+        event_type: sent.event_type,
+        recipients: vec![
+            Recipient::new("@bob:example.org", "B0B0B0B0B"),
+            Recipient::new("@bob:example.org", "PHONE"),
+        ],
+        content: sent.content,
+    };
+    let learns = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(sends_to(&server).await, 1, "the known one did not wait");
+        for _ in 0..2 {
+            server
+                .mock_sync()
+                .ok_and_run(&alice, |builder| {
+                    builder.add_change_device(bob.user_id().unwrap());
+                })
+                .await;
+        }
+    };
+
+    let (missed, ()) = tokio::join!(port.send_batch(batch), learns);
+
+    assert_eq!(missed.expect("sent"), []);
+    server
+        .sync_back_pending_to_device_messages(queue, &phone)
+        .await;
+    let received = feed.events.next().await.expect("an event");
+    assert_eq!(received.content["media_key"]["key"], json!(KEY_TEXT));
 }
