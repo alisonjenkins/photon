@@ -16,6 +16,7 @@ use iced::Fill;
 use iced::Fit;
 use iced::Widget as _;
 use iced::widget::Column;
+use iced::widget::Space;
 use iced::widget::container;
 use iced::widget::row;
 use iced::widget::scrollable;
@@ -436,8 +437,12 @@ impl SendFilesArea {
             let earlier = Message::SendFiles(SendFilesMsg::Earlier(at));
             let up = focusable_button(up, earlier)
                 .named(tr(SEND_EARLIER))
+                .padding([4, 8])
                 .style(look::ghost);
             line = line.push(tip(up.boxed(), tr(SEND_EARLIER)));
+        } else if self.files.len() > 1 {
+            // As wide as the button of the others, so that the names line up.
+            line = line.push(Space::new().width(32));
         }
         let leave_out = focusable_button(
             text(tr(LEAVE_OUT)).size(look::size::SMALL),
