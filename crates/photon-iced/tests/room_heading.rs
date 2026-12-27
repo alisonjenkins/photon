@@ -1,5 +1,6 @@
 //! The line over the chat names the open room, and in a wide window holds the buttons of the
 //! side panel's pages too.
+#![allow(clippy::expect_used)]
 
 mod support;
 
