@@ -19,8 +19,8 @@ use crate::shell::Message;
 
 /// Twice as wide as it is drawn, for screens with small pixels.
 const PRISM: &[u8] = include_bytes!("../assets/prism.png");
-const WIDTH: u16 = 320;
-const HEIGHT: u16 = 126;
+const WIDTH: u32 = 320;
+const HEIGHT: u32 = 126;
 /// More than the picture's longer side, so it is never made smaller.
 const MAX_SIDE: u32 = 1024;
 
@@ -62,9 +62,6 @@ mod tests {
         let image::Handle::Rgba { width, height, .. } = prism else {
             unreachable!("decoded pixels");
         };
-        assert_eq!(
-            (*width, *height),
-            (u32::from(WIDTH) * 2, u32::from(HEIGHT) * 2)
-        );
+        assert_eq!((*width, *height), (WIDTH * 2, HEIGHT * 2));
     }
 }
