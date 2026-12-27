@@ -241,12 +241,12 @@ mod system {
             // Every user may write to this one.
             "write-a-file" => write_in(r"C:\Users\Public"),
             "list-a-folder" => std::fs::read_dir(r"C:\Users").map(drop),
-            "udp-socket" => UdpSocket::bind("127.0.0.1:0").map(drop),
+            "udp-socket" => with_sockets(|| UdpSocket::bind("127.0.0.1:0").map(drop)),
             // Refused by whoever is not listening, which already took a socket.
-            "tcp-connect" => match TcpStream::connect("127.0.0.1:9") {
+            "tcp-connect" => with_sockets(|| match TcpStream::connect("127.0.0.1:9") {
                 Err(error) if error.kind() != io::ErrorKind::ConnectionRefused => Err(error),
                 _ => Ok(()),
-            },
+            }),
             "run-a-program" => Command::new(r"C:\Windows\System32\whoami.exe")
                 .output()
                 .map(drop),
@@ -262,6 +262,13 @@ mod system {
             "make-memory-executable" => calls::make_executable(),
             _ => Err(io::ErrorKind::InvalidInput.into()),
         }
+    }
+
+    /// The standard library panics when the system's socket library will not start, which it
+    /// does not in a confined child.
+    fn with_sockets(attempt: fn() -> io::Result<()>) -> io::Result<()> {
+        std::panic::catch_unwind(attempt)
+            .unwrap_or_else(|_| Err(io::ErrorKind::NetworkUnreachable.into()))
     }
 
     fn write_in(folder: &str) -> io::Result<()> {
