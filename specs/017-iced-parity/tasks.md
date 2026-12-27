@@ -74,7 +74,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [x] T034 [US2] Timeline rows through `RowParts`: day dividers, folded notices, call rows with Join, send status, "New messages" line, read marking, older history keeping place, typing, edited mark, mention highlight, sender avatars, failure notice (rows 23 to 30, 32, 35, 36, 41)
 - [x] T035 [US2] Message hover bar, reaction chips, reply (rows 33, 34, 40, 46)
 - [x] T036 [P] [US2] Sync-lost banner (row 6)
-- [ ] T037 [US2] Links, permalinks and selectable message text, after spiking R2 (rows 37, 38, 39)
+- [x] T037 [US2] Links, permalinks and selectable message text, after spiking R2 (rows 37, 38, 39)
 - [ ] T038 [US2] Composer: per-room and per-thread drafts, send, typing notices, Shift+Enter, IME, selection and clipboard, after checking R3; Alison's hand check of IME and paste (rows 42, 43, 44, 50)
 - [x] T039 [P] [US2] Mention picker with avatars (row 45)
 - [x] T040 [P] [US2] Edit (and Up edits the last message), delete with its confirm card (rows 47, 48)
@@ -83,7 +83,7 @@ cases, the implementation in `photon-core`, and Bevy switches.
 - [x] T043 [P] [US2] Attach a file through the portal; paste a picture with preview (rows 52, 53)
 - [x] T044 [P] [US2] Pictures in messages, image viewer with zoom, save and open files (rows 54, 55, 56)
 - [x] T045 [US2] Every keymap shortcut, the shortcuts help card, one focus model with visible rings (rows 86, 87, 88)
-- [ ] T046 [P] [US2] Desktop notifications (click opens the room), sound effects, save diagnostics, the sign-out card (rows 4, 89, 90, 91)
+- [x] T046 [P] [US2] Desktop notifications (click opens the room), sound effects, save diagnostics, the sign-out card (rows 4, 89, 90, 91)
 
 ## Phase 4: Encryption in iced (US4)
 
@@ -116,15 +116,18 @@ cases, the implementation in `photon-core`, and Bevy switches.
 
 - [x] T070 [US6] Spike R1, not a PR unless it lands a dependency bump: which wgpu iced's next release and development branch use, and whether a `shader` widget can reach the device for a DMA-BUF import; record the answer in research.md
 - [x] T071 [US6] DMA-BUF import in iced's `FrameSink::show_gpu_frame`, one `unsafe` module to spec 011's bar (bounds checks, fuzzing, fallback); copy counter at zero (row 60, SC-006)
-- [ ] T095 [US6] A GPU frame that arrives before iced has drawn the call area (window minimised when the call starts) is refused for good and that track stays on CPU pictures: let the core retry the import once the device connects, or connect the device without a draw
-- [ ] T096 [US2] [US3] Room and person pictures where iced still draws an initial: room list rows and the rail (row 12), avatar cards on call tiles (row 64), through the picture cache from T044
-- [ ] T097 [US2] Selectable message text and copy in the timeline, deciding R2 (row 37)
-- [ ] T098 [US3] Frame pump in the core: hand each remote track's `FrameSlot` frames to the frontend's `FrameSink`, woken by the slot; iced calls it (rows 59, 60), Bevy's `call/tiles.rs` moves onto it
+- [x] T095 [US6] A GPU frame that arrives before iced has drawn the call area (window minimised when the call starts) is refused for good and that track stays on CPU pictures: let the core retry the import once the device connects, or connect the device without a draw
+- [x] T096 [US2] [US3] Room and person pictures where iced still draws an initial: room list rows and the rail (row 12), avatar cards on call tiles (row 64), through the picture cache from T044
+- [x] T097 [US2] Selectable message text and copy in the timeline, deciding R2 (row 37)
+- [x] T098 [US3] Frame pump in the core: hand each remote track's `FrameSlot` frames to the frontend's `FrameSink`, woken by the slot; iced calls it (rows 59, 60), Bevy's `call/tiles.rs` moves onto it
 
 ## Phase 9: Browser and phone (US8)
 
 - [ ] T075 [P] [US8] iced web build at parity: browser SSO, IndexedDB store, passphrase gate; the hosted copy switches from Bevy to iced
-- [ ] T076 [P] [US8] Touch input and a phone-sized layout
+  - Done 2026-12-26: everything but the hosted copy, which stays on Bevy until Alison says otherwise. The gaps found by using the page in Chromium and Firefox were closed in #1731 to #1769, #1771 and #1778.
+  - Left out in a browser, as it cannot work there: room key files (the SDK), windows of their own, sharing a part of a screen, camera effects, the soundboard, push to talk and more than one account (`IN_A_BROWSER` in the core has the settings).
+  - Not tried: Safari, and a call in Firefox.
+- [x] T076 [P] [US8] Touch input and a phone-sized layout (#1771, #1773 to #1777; tried at phone size in Chromium, not yet on a real phone or in Safari)
 
 ## Phase 10: Switch over (US9)
 

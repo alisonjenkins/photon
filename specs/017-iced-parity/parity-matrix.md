@@ -37,7 +37,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 |---|---------|-------------|----------|------|------|
 | 10 | Room list with names, order and unread badges | `ui/room_list` | API | done | – |
 | 11 | Mention counts and lit mentions | `ui/room_list` | API | done | T030 |
-| 12 | Room avatars | `ui/avatars` | Helper (`avatars`) + Port (media) | part (initial disc; room pictures not drawn yet) | T014, T030 |
+| 12 | Room avatars | `ui/avatars` | Helper (`avatars`) + Port (media) | done (#873) | T014, T030 |
 | 13 | Who is in a room's call, on its row | `ui/room_list` | API (`RoomRow::call`) | done | T030 |
 | 14 | Spaces rail with badges | `ui/room_list` | API (`NavigationApi`) | done (#788) | T015, T031 |
 | 15 | Room switcher card (Ctrl+K) | `ui/room_switcher` | API (`NavigationApi::switcher`) | done (#794) | T015, T032 |
@@ -67,7 +67,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 34 | Reaction chips, press to toggle | `ui/timeline` | API | done | T035 |
 | 35 | Edited mark | `ui/timeline` | API (`edited`) | done (#713) | T034 |
 | 36 | Sender avatars | `ui/avatars` | Helper + Port | done (#855) | T014, T034 |
-| 37 | Selectable text, copy | `ui/text_select` | Bevy | part (copy permalink and links; message text is not selectable yet, R2) | T037 (research R2) |
+| 37 | Selectable text, copy | `ui/text_select` | Bevy | done (#874) | T037 (research R2) |
 | 38 | Links open; matrix.to links open rooms | `ui/links` | API (`links`, `LinksApi::classify_link`) | done (#792) | T017, T037 |
 | 39 | Copy a message's permalink | `ui/links` | API (`LinksApi::copy_permalink`) | done (#792) | T017, T037 |
 | 40 | Message hover bar (react, reply, thread, more) | `ui/timeline` | Bevy | done | T035 |
@@ -99,18 +99,18 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 |---|---------|-------------|----------|------|------|
 | 57 | Call status line | `call/panel` | API | done | – |
 | 58 | Join and leave a real call | `call/owner` | API + `photon-native` | done (#679, real account #742; real call in the T058 check) | T050 |
-| 59 | Video tiles from lent pictures | `call/tiles` | API (`FrameSink`) | part (drawn in tests; nothing feeds remote slots to iced's sink in a real call yet, T098) | – |
-| 60 | Video tiles from imported DMA-BUF | `photon-gpu-import` (shared) | API (`show_gpu_frame`) | part (#793 import works; same missing frame feed, T098) | – |
+| 59 | Video tiles from lent pictures | `call/tiles` | API (`FrameSink`) | done (#872) | – |
+| 60 | Video tiles from imported DMA-BUF | `photon-gpu-import` (shared) | API (`show_gpu_frame`) | done (#793, #872, #876) | – |
 | 61 | Control bar: mic, camera, share, share audio, leave | `ui/call_bar` | API | done (#679) | T051 |
 | 62 | Device picker for mic and camera | `ui/device_picker` | Partial | done (#734) | T022, T052 |
 | 63 | Tile name pill, mute badge, speaking glow | `ui/stage_chrome`, `ui/mic_badge` | API (`ParticipantRow`, `CallPrefs`) | done (#733) | T053 |
-| 64 | Avatar cards for people with no camera | `ui/stage_avatars` | API + Helper (avatars) | part (avatar card with initial; no picture yet) | T053 |
+| 64 | Avatar cards for people with no camera | `ui/stage_avatars` | API + Helper (avatars) | done (#873) | T053 |
 | 65 | Grid and focused (speaker) views | `call/stage`, `call/focused` | Bevy | done (#676) | T054 |
 | 66 | Tile menu: volume, mute for me | `ui/tile_menu`, `ui/participants` | API (`set_participant_volume`) | done (#676) | T055 |
 | 67 | "X is sharing, Watch" prompt | `share/panel` | API (`SharePromptVm`) | done (#732) | T056 |
 | 68 | Share a screen or window (portal) | `share/*` | API + `photon-native` | done (#732) | T056 |
 | 69 | Share audio and follow the active tab | `ui/call_bar` | API | done (#732) | T056 |
-| 70 | Share from OBS (WHIP) | `obs/*` | API (`CallVm::obs_endpoint`) + `photon-native::obs` | part (#782 over the fake; real provider wiring in progress) | T023, T057 |
+| 70 | Share from OBS (WHIP) | `obs/*` | API (`CallVm::obs_endpoint`) + `photon-native::obs` | done (#782, #870) | T023, T057 |
 | 71 | What's-being-shared indicator | `share/indicator` | API (`ShareVm`) | done (#732) | T056 |
 | 72 | Notice for media that cannot be shown | `call/unsupported` | API (`CallVm::unsupported`, T024) | done (#733) | T024, T053 |
 | 73 | Call presence for the open room | `call/presence` | API (`CallVm::presence`, T024) | done (#679, #814) | T024, T051 |
@@ -146,14 +146,12 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 88 | One focus model, visible focus rings | `ui/focus`, `ui/focus_ring` | Bevy | done (#784) | T045 |
 | 89 | Desktop notifications, click opens the room | `notifications/*` | API (`Event::Notify`) + Platform | done (#698) | T020, T046 |
 | 90 | Sound effects | `sounds` | API (`Event::PlaySound`) + Platform | done (#698) | T020, T046 |
-| 91 | Save diagnostics | `ui/save_diagnostics`, `diagnostics_export` | Platform | – (not built) | T020, T046 |
+| 91 | Save diagnostics | `ui/save_diagnostics`, `diagnostics_export` | Platform | done (#879; the browser #1754) | T020, T046 |
 | 92 | Telemetry to OTLP (opt-in) | `otlp/*` | Platform | done (#834) | T020 |
 | 93 | Colour emoji in text | `emoji_font` | Bevy (font) | done (#797, #832) | T041 |
 
 ## Count
 
-93 rows. iced: 6 done (1, 2, 10, 22, 57, 59), 6 in part (3, 11, 43, 63, 86, 88), 1
-declined until research R1 (60), 80 not started. Contract: 45 rows are on the API already
-and can be drawn now; 48 need contract or wiring work first (Helper, Port, Bevy logic,
-Platform or Partial). Rows 9 and 31 belong to the later look pass (spec US7) and do not
-count towards full parity, so full parity is 91 rows.
+93 rows on 2026-12-26: 90 done. Row 44 waits only for Alison's own check of an input method
+and paste. Rows 9 and 31 belong to the later look pass (spec US7) and do not count towards
+full parity, so 90 of the 91 rows that count are done.
