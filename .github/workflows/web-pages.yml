@@ -2,7 +2,9 @@ name: web (GitHub Pages)
 
 # Builds the browser app with `just web-build` and publishes target/web/ to
 # GitHub Pages, so anyone can open Photon at
-# https://alisonjenkins.github.io/photon/ without installing anything.
+# https://alisonjenkins.github.io/photon/ without installing anything. The iced
+# build is beside it, to try, at https://alisonjenkins.github.io/photon/next/. It
+# keeps an account of its own there (`page_data_name` in photon-core's paths.rs).
 #
 # Runs on every push to main (the merge queue's fast-forward counts), so the
 # hosted copy follows main. Pull requests only build it, to catch a broken
@@ -75,13 +77,22 @@ jobs:
           CARGO_BUILD_JOBS: "4"
         run: nix develop --command just web-build
 
+      - name: just web-build-iced
+        # Its own cargo run: see `web-check` in the justfile for why.
+        env:
+          CARGO_BUILD_JOBS: "4"
+        run: |
+          nix develop --command just web-build-iced
+          mv target/web-iced target/web/next
+
       - name: Check the output
         # The page loads these by relative URL; a missing one is a blank page.
         run: |
-          for f in index.html photon-bevy.js photon-bevy_bg.wasm; do
+          for f in index.html photon-bevy.js photon-bevy_bg.wasm \
+            next/index.html next/photon-iced-web.js next/photon-iced-web_bg.wasm next/sso-callback.html; do
             test -s "target/web/$f" || { echo "::error::target/web/$f is missing"; exit 1; }
           done
-          ls target/web/assets/fonts/* >/dev/null
+          ls target/web/assets/fonts/* target/web/next/assets/fonts/* >/dev/null
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         if: github.event_name != 'pull_request'

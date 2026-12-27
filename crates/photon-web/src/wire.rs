@@ -69,7 +69,7 @@ impl std::fmt::Debug for Wired {
 /// The `IndexedDB` database the secrets are sealed in.
 #[must_use]
 pub fn secrets_database() -> String {
-    format!("{}-secrets", photon_types::product::DATA_DIR_NAME)
+    format!("{}-secrets", paths::data_name())
 }
 
 /// The secret store, and the vault the prompt opens it through when no passphrase was given.

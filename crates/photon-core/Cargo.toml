@@ -67,7 +67,7 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 wasm-bindgen-futures = "0.4"
 photon-browser = { path = "../photon-browser" }
 # `localStorage` keeps the signed-in account's metadata between page loads.
-web-sys = { version = "0.3.107", features = ["Storage", "Window"] }
+web-sys = { version = "0.3.107", features = ["Location", "Storage", "Window"] }
 wasm-bindgen = "0.2.130"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

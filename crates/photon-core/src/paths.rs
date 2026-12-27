@@ -17,6 +17,31 @@ pub fn session_meta_path_in(data_dir: &Path) -> PathBuf {
     data_dir.join(DATA_DIR_NAME).join("session.json")
 }
 
+/// The folder of a site that holds the page tried beside the one everybody uses.
+pub const TRIAL_FOLDER: &str = "next";
+
+/// What a page's stores are named after, from its address' `path`.
+///
+/// A browser keeps one set of stores for a whole site. Two pages of one site would open the same
+/// account at once, which breaks its encryption, so the page in [`TRIAL_FOLDER`] has its own.
+#[must_use]
+pub fn page_data_name(path: &str) -> String {
+    let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+    if folder.rsplit('/').next() == Some(TRIAL_FOLDER) {
+        format!("{DATA_DIR_NAME}-{TRIAL_FOLDER}")
+    } else {
+        DATA_DIR_NAME.to_owned()
+    }
+}
+
+/// What this page's stores are named after.
+#[cfg(target_arch = "wasm32")]
+#[must_use]
+pub fn data_name() -> String {
+    let path = web_sys::window().and_then(|window| window.location().pathname().ok());
+    page_data_name(&path.unwrap_or_default())
+}
+
 /// Where the client keeps its local store, or `None` where the target gives no data directory.
 #[must_use]
 pub fn default_store_location() -> Option<photon_client::StoreLocation> {
@@ -26,7 +51,7 @@ pub fn default_store_location() -> Option<photon_client::StoreLocation> {
     }
     #[cfg(target_arch = "wasm32")]
     {
-        Some(DATA_DIR_NAME.to_owned())
+        Some(data_name())
     }
 }
 
@@ -40,7 +65,7 @@ pub fn default_session_meta_path() -> Option<PathBuf> {
     }
     #[cfg(target_arch = "wasm32")]
     {
-        Some(PathBuf::from(format!("{DATA_DIR_NAME}/session.json")))
+        Some(PathBuf::from(format!("{}/session.json", data_name())))
     }
 }
 
@@ -79,6 +104,16 @@ mod tests {
             recent.ends_with(Path::new(DATA_DIR_NAME).join("recent_emoji.json")),
             "the recent emoji file is in the product folder: {recent:?}"
         );
+    }
+
+    #[test]
+    fn the_page_tried_beside_the_other_has_stores_of_its_own() {
+        for usual in ["/", "/photon/", "/photon/index.html", "", "/next.html", "/next/photon/"] {
+            assert_eq!(page_data_name(usual), DATA_DIR_NAME, "{usual}");
+        }
+        for trial in ["/photon/next/", "/photon/next/index.html", "/next/"] {
+            assert_eq!(page_data_name(trial), format!("{DATA_DIR_NAME}-next"), "{trial}");
+        }
     }
 
     #[test]
