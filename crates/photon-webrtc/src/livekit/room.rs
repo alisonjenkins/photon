@@ -22,6 +22,7 @@ use photon_codec::{Pause, RemoteDecoders};
 use photon_media::audio_playback::{
     SharedSink, shared_sink_progress, shared_sink_without_waiting,
 };
+use photon_platform::call_media::SentSize;
 use photon_types::LinkQuality;
 use photon_types::{
     CorrelationId, MediaTrackKey, PeerConnectionState, SdpType, SessionDescription, TrackKind,
@@ -36,6 +37,8 @@ use crate::livekit::signaling::{SignalClient, SignalSender};
 use crate::livekit::transport::{Transport, TransportCommand, TransportEvent};
 use crate::livekit::trust::SfuTrust;
 use crate::livekit::video_router::{RemoteVideoRouter, Stream};
+use crate::livekit::wanted_sizes::WantedSizes;
+use crate::livekit::wanted_sizes::quality_of;
 use crate::peer_connection::PcEvent;
 
 /// One participant starting or stopping speaking.
@@ -321,6 +324,7 @@ pub struct LiveKitRoom {
     participants: HashMap<String, ParticipantInfo>,
     /// Negotiation state shared with the signal loop. See [`PublishState`].
     publish_state: Arc<Mutex<PublishState>>,
+    wanted: Arc<WantedSizes>,
     room_event_tx: mpsc::UnboundedSender<RoomEvent>,
     /// Where each remote participant's decoded video goes. See [`RemoteVideoRouter`].
     video_router: Arc<RemoteVideoRouter>,
@@ -389,7 +393,48 @@ pub(crate) struct PublishState {
     /// A track was published while an offer was outstanding, so another offer is owed once
     /// the current one completes.
     renegotiate_pending: bool,
+    /// The tracks published in several sizes. Only the camera is.
+    in_sizes: Vec<MediaTrackKey>,
+    /// Which of its sizes somebody receives.
+    wanted: Arc<WantedSizes>,
 }
+
+/// A video track to publish.
+#[derive(Clone, Copy)]
+struct VideoTrack {
+    codec: photon_codec::VideoCodec,
+    width: u32,
+    height: u32,
+    /// Send it in every [`SentSize`].
+    in_sizes: bool,
+}
+
+impl VideoTrack {
+    /// What the SFU is told of each size, from the smallest. Nothing for a track sent in one.
+    fn layers(self) -> Vec<livekit_protocol::VideoLayer> {
+        if !self.in_sizes {
+            return Vec::new();
+        }
+        SentSize::ALL
+            .into_iter()
+            .rev()
+            .map(|size| livekit_protocol::VideoLayer {
+                quality: quality_of(size).into(),
+                width: size.side(self.width),
+                height: size.side(self.height),
+                bitrate: size
+                    .bitrate_kbps(FULL_CAMERA_KBPS)
+                    .saturating_mul(1_000),
+                rid: crate::peer_connection::rid_of(size).to_owned(),
+                ..Default::default()
+            })
+            .collect()
+    }
+}
+
+/// The bitrate of a full camera picture that the SFU is told before the first one was sent. It
+/// measures what really comes.
+const FULL_CAMERA_KBPS: u32 = 1_500;
 
 /// How a publish of a track relates to what the connection already published.
 #[derive(Debug, PartialEq, Eq)]
@@ -492,6 +537,7 @@ impl PublishState {
             return false;
         }
         self.sids.remove(&key);
+        self.in_sizes.retain(|sent| *sent != key);
         self.video_sizes.remove(&key);
         self.pending_sizes.remove(&key);
         let stops = self.stops.entry(key).or_default();
@@ -502,6 +548,14 @@ impl PublishState {
     fn announce(&mut self, key: MediaTrackKey, cid: String) {
         if !self.published.iter().any(|(k, _)| *k == key) {
             self.published.push((key, cid));
+        }
+    }
+
+    /// The SFU says who receives what of the track `sid`.
+    fn received(&self, update: &livekit_protocol::SubscribedQualityUpdate) {
+        let of_sizes = |key: &MediaTrackKey| self.sids.get(key) == Some(&update.track_sid);
+        if self.in_sizes.iter().any(of_sizes) {
+            self.wanted.update(update);
         }
     }
 }
@@ -524,6 +578,7 @@ fn publish_transceivers(state: &PublishState) -> Vec<crate::peer_connection::Tra
             // The whole point of the exercise: this is what lets a later write find this
             // m-line again instead of guessing that "the video one" means the camera.
             key: Some(*key),
+            in_sizes: state.in_sizes.contains(key),
         })
         .collect()
 }
@@ -720,7 +775,11 @@ impl LiveKitRoom {
 
         // Shared with the signal loop, which is where an answer is applied and therefore
         // the only place that knows when the next offer may be sent.
-        let publish_state = Arc::new(Mutex::new(PublishState::default()));
+        let wanted = Arc::new(WantedSizes::default());
+        let publish_state = Arc::new(Mutex::new(PublishState {
+            wanted: Arc::clone(&wanted),
+            ..PublishState::default()
+        }));
 
         // Create transport (Publisher + Subscriber PeerConnections)
         let transport = match Transport::new_with_e2ee(&room_id, e2ee, None, Arc::clone(&video_router)) {
@@ -768,6 +827,7 @@ impl LiveKitRoom {
             transport,
             participants,
             publish_state: Arc::clone(&publish_state),
+            wanted: Arc::clone(&wanted),
             room_event_tx: room_event_tx.clone(),
             video_router,
             media_tx,
@@ -790,7 +850,8 @@ impl LiveKitRoom {
         let loop_publish_state = Arc::clone(&publish_state);
         let room_is_encrypted = track_encryption != encryption::Type::None;
         let keyframe_needs = Arc::clone(&room.transport.keyframe_needs);
-        let members = Roster::knowing(room.participants.values());
+        let members =
+            Roster::knowing(room.participants.values()).kept_by(room.local_sid.clone());
         let loop_span = tracing::Span::current();
 
         tokio::spawn(
@@ -809,6 +870,7 @@ impl LiveKitRoom {
                     keyframe_needs,
                     decoders,
                     members,
+                    wanted,
                 )
                 .await;
             }
@@ -844,7 +906,45 @@ impl LiveKitRoom {
         width: u32,
         height: u32,
     ) -> Result<(), crate::error::WebRtcError> {
-        self.publish_track_inner(key, Some((codec, width, height)))
+        self.publish_track_inner(
+            key,
+            Some(VideoTrack {
+                codec,
+                width,
+                height,
+                in_sizes: false,
+            }),
+        )
+    }
+
+    /// As [`Self::publish_video_track`], for a track that is sent in every [`SentSize`] somebody
+    /// receives; [`Self::wanted_sizes`] says which.
+    ///
+    /// # Errors
+    ///
+    /// As [`LiveKitRoom::publish_track`].
+    pub fn publish_video_in_sizes(
+        &mut self,
+        key: MediaTrackKey,
+        codec: photon_codec::VideoCodec,
+        width: u32,
+        height: u32,
+    ) -> Result<(), crate::error::WebRtcError> {
+        self.publish_track_inner(
+            key,
+            Some(VideoTrack {
+                codec,
+                width,
+                height,
+                in_sizes: true,
+            }),
+        )
+    }
+
+    /// Which sizes of the camera somebody receives.
+    #[must_use]
+    pub fn wanted_sizes(&self) -> Arc<WantedSizes> {
+        Arc::clone(&self.wanted)
     }
 
     /// The video codecs the SFU lets us publish. Empty when it did not say, which means any.
@@ -952,7 +1052,7 @@ impl LiveKitRoom {
     fn publish_track_inner(
         &self,
         key: MediaTrackKey,
-        video: Option<(photon_codec::VideoCodec, u32, u32)>,
+        video: Option<VideoTrack>,
     ) -> Result<(), crate::error::WebRtcError> {
         let (kind, source) = (key.kind().as_str(), key.source().as_str());
         let track_type: i32 = match key.kind() {
@@ -1022,18 +1122,20 @@ impl LiveKitRoom {
                     // The size we actually publish, when the caller knows it. The old
                     // hardcoded 640x480 was announced for every video track regardless, so
                     // the SFU's view of the stream disagreed with the stream.
-                    width: video.map_or(0, |(_, w, _)| w),
-                    height: video.map_or(0, |(_, _, h)| h),
+                    width: video.map_or(0, |video| video.width),
+                    height: video.map_or(0, |video| video.height),
                     // The codec, for the same reason. Without this the SFU assumes VP8.
                     simulcast_codecs: video
-                        .map(|(codec, _, _)| {
+                        .map(|video| {
                             vec![livekit_protocol::SimulcastCodec {
-                                codec: codec.sdp_name().to_lowercase(),
+                                codec: video.codec.sdp_name().to_lowercase(),
                                 cid: cid.clone(),
+                                layers: video.layers(),
                                 ..Default::default()
                             }]
                         })
                         .unwrap_or_default(),
+                    layers: video.map(VideoTrack::layers).unwrap_or_default(),
                     // How the SFU should handle a subscriber that cannot decode our codec.
                     //
                     // The case this exists for: a room where everyone supports AV1 gains a
@@ -1070,8 +1172,12 @@ impl LiveKitRoom {
             .lock()
             .map_err(|_| crate::error::WebRtcError::LockPoisoned)?;
         state.announce(key, cid);
-        if let Some((_, width, height)) = video {
-            state.announced_size(key, (width, height));
+        if let Some(video) = video {
+            state.announced_size(key, (video.width, video.height));
+            if video.in_sizes {
+                state.in_sizes.push(key);
+                state.wanted.start_over();
+            }
         }
 
         self.renegotiate(state)
@@ -1169,7 +1275,7 @@ impl LiveKitRoom {
         codec: photon_codec::VideoCodec,
     ) -> Result<(), crate::error::WebRtcError> {
         self.transport
-            .send_command(TransportCommand::WriteVideo(key, data, codec))
+            .send_command(TransportCommand::WriteVideo(key, data, codec.into()))
             .await
     }
 
@@ -1249,10 +1355,11 @@ fn spawn_media_forwarder(
                 // Read here: the frame is gone once it is sent on. The bitstream is only
                 // looked at for the one frame that follows a loss.
                 let video = match &cmd {
-                    IoCommand::WriteVideo(key, data, codec) => Some((
+                    IoCommand::WriteVideo(key, data, video) => Some((
                         *key,
-                        recovery.is_broken(*key)
-                            && crate::video_pipeline::is_keyframe(*codec, data.as_bytes()),
+                        video.size,
+                        recovery.is_broken(*key, video.size)
+                            && crate::video_pipeline::is_keyframe(video.codec, data.as_bytes()),
                     )),
                     IoCommand::WriteAudio(..)
                     | IoCommand::LeaveOutAudio(..)
@@ -1263,8 +1370,8 @@ fn spawn_media_forwarder(
                     IoCommand::LeaveOutAudio(key, frames) => {
                         TransportCommand::LeaveOutAudio(key, frames)
                     }
-                    IoCommand::WriteVideo(key, data, codec) => {
-                        TransportCommand::WriteVideo(key, data, codec)
+                    IoCommand::WriteVideo(key, data, video) => {
+                        TransportCommand::WriteVideo(key, data, video)
                     }
                     IoCommand::Shutdown => break,
                 };
@@ -1279,14 +1386,14 @@ fn spawn_media_forwarder(
                         if forwarded == 1 || forwarded.is_multiple_of(500) {
                             tracing::debug!(forwarded, dropped, "capture media forwarded to SFU");
                         }
-                        if let Some((key, keyframe)) = video {
-                            recovery.sent(key, keyframe);
+                        if let Some((key, size, keyframe)) = video {
+                            recovery.sent(key, size, keyframe);
                         }
                     }
                     Err(mpsc::error::TrySendError::Full(_)) => {
                         dropped = dropped.saturating_add(1);
-                        if let Some((key, _)) = video {
-                            recovery.lost(key);
+                        if let Some((key, size, _)) = video {
+                            recovery.lost(key, size);
                         }
                         if dropped.is_multiple_of(50) {
                             tracing::warn!(
@@ -1428,7 +1535,9 @@ async fn signal_processing_loop(
     keyframe_needs: Arc<crate::keyframe_needs::KeyframeNeeds>,
     decoders: Arc<dyn RemoteDecoders>,
     mut members: Roster,
+    sizes: Arc<WantedSizes>,
 ) {
+    sizes.others_present(members.others());
     // Spawn a blocking task to process transport events (audio/video from subscriber PC).
     // Must be blocking because AudioPlayer (cpal) is not Send. spawn_blocking doesn't
     // propagate the ambient span on its own, so capture it and enter it inside the
@@ -1638,6 +1747,7 @@ async fn signal_processing_loop(
                         None => {}
                     }
                 }
+                sizes.others_present(members.others());
                 sync_subscriptions(&video_router, &signal_sender);
             }
             // The SFU telling us which codecs subscribers are actually taking.
@@ -1648,6 +1758,9 @@ async fn signal_processing_loop(
             // participant seeing video and seeing nothing, because the SFU does not
             // transcode.
             signal_response::Message::SubscribedQualityUpdate(update) => {
+                if let Ok(state) = publish_state.lock() {
+                    state.received(&update);
+                }
                 let wanted: Vec<photon_codec::VideoCodec> = update
                     .subscribed_codecs
                     .iter()
@@ -2053,7 +2166,7 @@ mod media_forwarder_tests {
             .send(IoCommand::WriteVideo(
                 MediaTrackKey::camera(),
                 PlaintextMedia::from_encoder(vec![4, 5]),
-                photon_codec::VideoCodec::Vp8,
+                photon_codec::VideoCodec::Vp8.into(),
             ))
             .await
             .expect("forwarder is running");
@@ -2101,7 +2214,7 @@ mod media_forwarder_tests {
                 MediaTrackKey::screen_share(),
                 // Bit 0 of a VP8 frame tag is set on a delta frame.
                 PlaintextMedia::from_encoder(vec![tag]),
-                photon_codec::VideoCodec::Vp8,
+                photon_codec::VideoCodec::Vp8.into(),
             )
         };
         let (cmd_tx, mut cmd_rx) = mpsc::channel::<TransportCommand>(1);

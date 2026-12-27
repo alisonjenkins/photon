@@ -16,7 +16,9 @@ use tokio::sync::mpsc;
 use tracing::{Instrument, Span};
 
 use photon_e2ee::{E2eeContext, MediaKind as E2eeMediaKind};
-use photon_platform::call_media::{KeyframeRequests, TrackKind as PlatformTrack};
+use photon_platform::call_media::{KeyframeRequests, SentSize, TrackKind as PlatformTrack};
+
+use crate::peer_connection::SentVideo;
 use photon_types::{MediaTrackKey, SessionDescription, TrackSource};
 
 use crate::e2ee_io::EncryptionPolicy;
@@ -54,7 +56,7 @@ pub enum TransportCommand {
     WriteVideo(
         photon_types::MediaTrackKey,
         photon_types::PlaintextMedia,
-        photon_codec::VideoCodec,
+        SentVideo,
     ),
     /// Shut down the transport.
     Shutdown,
@@ -322,7 +324,7 @@ impl Transport {
 #[derive(Clone, Copy)]
 enum WriteKind {
     Audio,
-    Video(photon_codec::VideoCodec),
+    Video(SentVideo),
 }
 
 /// Internal command for the Publisher I/O loop.
@@ -336,7 +338,7 @@ enum PcCommand {
     WriteVideo(
         photon_types::MediaTrackKey,
         photon_types::PlaintextMedia,
-        photon_codec::VideoCodec,
+        SentVideo,
     ),
     Shutdown,
 }
@@ -362,19 +364,21 @@ fn note_keyframe_event(
     event: &WirePcEvent,
     send_mids: &std::collections::HashMap<MediaTrackKey, str0m::media::Mid>,
 ) {
-    if let (Some(keyframes), WirePcEvent::KeyframeRequested { mid }) = (keyframes, event) {
-        note_keyframe_request(keyframes, send_mids, mid);
+    if let (Some(keyframes), WirePcEvent::KeyframeRequested { mid, rid }) = (keyframes, event) {
+        note_keyframe_request(keyframes, send_mids, mid, rid.as_deref());
     }
 }
 
-/// Latch a receiver's keyframe ask for the encoder of the track it names.
+/// Latch a receiver's keyframe ask for the encoder of the track and size it names.
 fn note_keyframe_request(
     keyframes: &KeyframeRequests,
     send_mids: &std::collections::HashMap<MediaTrackKey, str0m::media::Mid>,
     mid: &str,
+    rid: Option<&str>,
 ) {
-    if let Some(track) = keyframe_track(send_mids, mid) {
-        keyframes.request(track);
+    let size = rid.map_or(Some(SentSize::Full), peer_connection::size_of);
+    if let (Some(track), Some(size)) = (keyframe_track(send_mids, mid), size) {
+        keyframes.request_size(track, size);
     }
 }
 
@@ -389,8 +393,32 @@ fn note_keyframe_request(
 #[derive(Debug, Default)]
 pub(crate) struct KeyframeRecovery {
     keyframes: Option<Arc<KeyframeRequests>>,
-    camera_broken: bool,
-    screen_broken: bool,
+    camera_broken: BrokenSizes,
+    screen_broken: BrokenSizes,
+}
+
+/// The sizes of one track that lost a frame and have not sent one since.
+#[derive(Debug, Default)]
+struct BrokenSizes {
+    full: bool,
+    half: bool,
+    quarter: bool,
+}
+
+impl BrokenSizes {
+    const NONE: Self = Self {
+        full: false,
+        half: false,
+        quarter: false,
+    };
+
+    const fn of(&mut self, size: SentSize) -> &mut bool {
+        match size {
+            SentSize::Full => &mut self.full,
+            SentSize::Half => &mut self.half,
+            SentSize::Quarter => &mut self.quarter,
+        }
+    }
 }
 
 impl KeyframeRecovery {
@@ -398,39 +426,42 @@ impl KeyframeRecovery {
     pub(crate) const fn new(keyframes: Option<Arc<KeyframeRequests>>) -> Self {
         Self {
             keyframes,
-            camera_broken: false,
-            screen_broken: false,
+            camera_broken: BrokenSizes::NONE,
+            screen_broken: BrokenSizes::NONE,
         }
     }
 
-    const fn broken(&mut self, key: MediaTrackKey) -> Option<(&mut bool, PlatformTrack)> {
+    const fn broken(
+        &mut self,
+        key: MediaTrackKey,
+        size: SentSize,
+    ) -> Option<(&mut bool, PlatformTrack)> {
         match key.source() {
-            TrackSource::Camera => Some((&mut self.camera_broken, PlatformTrack::Camera)),
-            TrackSource::ScreenShare => Some((&mut self.screen_broken, PlatformTrack::Screen)),
+            TrackSource::Camera => Some((self.camera_broken.of(size), PlatformTrack::Camera)),
+            TrackSource::ScreenShare => Some((self.screen_broken.of(size), PlatformTrack::Screen)),
             TrackSource::Microphone | TrackSource::ScreenShareAudio => None,
         }
     }
 
-    /// Whether `key` has lost a frame and not yet sent one since.
-    pub(crate) const fn is_broken(&self, key: MediaTrackKey) -> bool {
-        match key.source() {
-            TrackSource::Camera => self.camera_broken,
-            TrackSource::ScreenShare => self.screen_broken,
-            TrackSource::Microphone | TrackSource::ScreenShareAudio => false,
+    /// Whether `size` of `key` has lost a frame and not yet sent one since.
+    pub(crate) const fn is_broken(&mut self, key: MediaTrackKey, size: SentSize) -> bool {
+        match self.broken(key, size) {
+            Some((broken, _)) => *broken,
+            None => false,
         }
     }
 
-    /// A video frame of `key` was lost after the writer took it.
-    pub(crate) const fn lost(&mut self, key: MediaTrackKey) {
-        if let Some((broken, _)) = self.broken(key) {
+    /// A video frame of `size` of `key` was lost after the writer took it.
+    pub(crate) const fn lost(&mut self, key: MediaTrackKey, size: SentSize) {
+        if let Some((broken, _)) = self.broken(key, size) {
             *broken = true;
         }
     }
 
-    /// A video frame of `key` went on. After a loss, one that is not a keyframe latches an
+    /// A video frame of `size` of `key` went on. After a loss, one that is not a keyframe latches an
     /// ask for one; `keyframe` is only read then.
-    pub(crate) fn sent(&mut self, key: MediaTrackKey, keyframe: bool) {
-        let Some((broken, track)) = self.broken(key) else {
+    pub(crate) fn sent(&mut self, key: MediaTrackKey, size: SentSize, keyframe: bool) {
+        let Some((broken, track)) = self.broken(key, size) else {
             return;
         };
         if !std::mem::take(broken) || keyframe {
@@ -438,10 +469,11 @@ impl KeyframeRecovery {
         }
         tracing::info!(
             ?track,
+            ?size,
             "video frames were lost before they were sent; asking the producer for a keyframe"
         );
         if let Some(keyframes) = &self.keyframes {
-            keyframes.request(track);
+            keyframes.request_size(track, size);
         }
     }
 }
@@ -545,13 +577,13 @@ fn pc_io_loop(
                     Ok(PcCommand::LeaveOutAudio(key, frames)) => {
                         peer_connection::leave_out_audio(&mut lock_pc(&handle), key, frames);
                     }
-                    Ok(PcCommand::WriteVideo(key, data, codec)) => {
+                    Ok(PcCommand::WriteVideo(key, data, video)) => {
                         write_encrypted_or_drop(
                             &handle,
                             e2ee.as_context(),
                             key,
                             data,
-                            WriteKind::Video(codec),
+                            WriteKind::Video(video),
                             &mut video_publish,
                             &mut recovery,
                         );
@@ -745,14 +777,14 @@ fn write_encrypted_or_drop(
 
     let kind = match what {
         WriteKind::Audio => E2eeMediaKind::Audio,
-        WriteKind::Video(codec) => {
+        WriteKind::Video(SentVideo { codec, size }) => {
             let Some(kind) = crate::e2ee_io::video_media_kind(codec) else {
                 counters.encrypt_dropped = counters.encrypt_dropped.saturating_add(1);
                 counters.last_failure = Some(format!(
                     "{} has no E2EE framing a peer could undo",
                     codec.sdp_name()
                 ));
-                recovery.lost(key);
+                recovery.lost(key, size);
                 return;
             };
             kind
@@ -761,16 +793,17 @@ fn write_encrypted_or_drop(
 
     let video_track = match what {
         WriteKind::Audio => None,
-        WriteKind::Video(codec) => Some((
+        WriteKind::Video(SentVideo { codec, size }) => Some((
             lock_pc(handle).diagnostics.outbound(key),
             crate::video_pipeline::is_keyframe(codec, data.as_bytes()),
             data.as_bytes().len(),
+            size,
         )),
     };
     let Some(data) = crate::e2ee_io::encrypt_or_drop(e2ee, data, kind, label) else {
-        if let Some((track, _, _)) = &video_track {
+        if let Some((track, _, _, size)) = &video_track {
             track.record_encrypt_failure();
-            recovery.lost(key);
+            recovery.lost(key, *size);
         }
         counters.encrypt_dropped = counters.encrypt_dropped.saturating_add(1);
         counters.last_failure = Some("e2ee encryption failed".to_owned());
@@ -787,16 +820,16 @@ fn write_encrypted_or_drop(
         let mut pc = lock_pc(handle);
         match what {
             WriteKind::Audio => peer_connection::write_audio(&mut pc, key, &data),
-            WriteKind::Video(codec) => peer_connection::write_video(&mut pc, key, &data, codec),
+            WriteKind::Video(video) => peer_connection::write_video(&mut pc, key, &data, video),
         }
     };
-    if let Some((track, keyframe, bytes)) = &video_track {
+    if let Some((track, keyframe, bytes, size)) = &video_track {
         if result.is_ok() {
             track.record_frame_written(std::time::Instant::now(), *keyframe, *bytes);
-            recovery.sent(key, *keyframe);
+            recovery.sent(key, *size, *keyframe);
         } else {
             track.record_write_failure();
-            recovery.lost(key);
+            recovery.lost(key, *size);
         }
     }
     match result {
@@ -887,8 +920,8 @@ async fn transport_dispatch(
                         // The frame that follows wakes the publisher, and says if it is gone.
                         let _ = pub_cmd_tx.send(PcCommand::LeaveOutAudio(key, frames)).await;
                     }
-                    Some(TransportCommand::WriteVideo(key, data, codec)) => {
-                        let sent = pub_cmd_tx.send(PcCommand::WriteVideo(key, data, codec)).await;
+                    Some(TransportCommand::WriteVideo(key, data, video)) => {
+                        let sent = pub_cmd_tx.send(PcCommand::WriteVideo(key, data, video)).await;
                         ring(wake.as_ref());
                         if sent.is_err() && !publisher_gone_reported
                         {
@@ -963,15 +996,18 @@ mod subscriber_offer_error_tests {
 mod publish_loop_tests {
     use super::{
         KeyframeRecovery, KeyframeRequests, LoopEvents, PcCommand, PlatformTrack, PublishCounters,
-        TransportEvent, WriteKind,
-        log_and_decrypt_event, pc_io_loop, write_encrypted_or_drop,
+        TransportEvent, WriteKind, log_and_decrypt_event, note_keyframe_request, pc_io_loop,
+        write_encrypted_or_drop,
     };
     use crate::e2ee_io::EncryptionPolicy;
     use crate::peer_connection::{PcEvent, PeerConnectionHandle, create_peer_connection};
     use photon_codec::VideoCodec;
+    use photon_platform::call_media::SentSize;
     use photon_types::{MediaTrackKey, PlaintextMedia, WireMedia};
+    use std::collections::HashMap;
     use std::net::UdpSocket;
     use std::sync::{Arc, Mutex};
+    use str0m::media::Mid;
     use tokio::sync::mpsc;
 
     fn handle() -> PeerConnectionHandle {
@@ -1000,7 +1036,7 @@ mod publish_loop_tests {
             None,
             MediaTrackKey::camera(),
             PlaintextMedia::from_encoder(vec![0x10; 32]),
-            WriteKind::Video(VideoCodec::Vp8),
+            WriteKind::Video(VideoCodec::Vp8.into()),
             &mut counters,
             &mut KeyframeRecovery::default(),
         );
@@ -1074,7 +1110,7 @@ mod publish_loop_tests {
             .try_send(PcCommand::WriteVideo(
                 MediaTrackKey::camera(),
                 PlaintextMedia::from_encoder(vec![0x10; 32]),
-                VideoCodec::Vp8,
+                VideoCodec::Vp8.into(),
             ))
             .expect("queue has room");
         cmd_tx
@@ -1231,22 +1267,22 @@ mod publish_loop_tests {
         let mut recovery = KeyframeRecovery::new(Some(Arc::clone(&requests)));
         let screen = MediaTrackKey::screen_share();
 
-        recovery.sent(screen, false);
+        recovery.sent(screen, SentSize::Full, false);
         assert!(!requests.take(PlatformTrack::Screen), "nothing was lost");
 
-        recovery.lost(screen);
-        recovery.lost(screen);
+        recovery.lost(screen, SentSize::Full);
+        recovery.lost(screen, SentSize::Full);
         assert!(
             !requests.take(PlatformTrack::Screen),
             "no ask while nothing can be sent"
         );
-        recovery.sent(screen, false);
+        recovery.sent(screen, SentSize::Full, false);
         assert!(requests.take(PlatformTrack::Screen));
         assert!(
             !requests.take(PlatformTrack::Camera),
             "the camera lost nothing"
         );
-        recovery.sent(screen, false);
+        recovery.sent(screen, SentSize::Full, false);
         assert!(!requests.take(PlatformTrack::Screen), "asked once per loss");
     }
 
@@ -1255,15 +1291,15 @@ mod publish_loop_tests {
     fn a_keyframe_after_a_loss_needs_no_ask() {
         let requests = Arc::new(KeyframeRequests::default());
         let mut recovery = KeyframeRecovery::new(Some(Arc::clone(&requests)));
-        recovery.lost(MediaTrackKey::camera());
-        recovery.sent(MediaTrackKey::camera(), true);
-        recovery.sent(MediaTrackKey::camera(), false);
+        recovery.lost(MediaTrackKey::camera(), SentSize::Full);
+        recovery.sent(MediaTrackKey::camera(), SentSize::Full, true);
+        recovery.sent(MediaTrackKey::camera(), SentSize::Full, false);
         assert!(!requests.take(PlatformTrack::Camera));
 
-        recovery.lost(MediaTrackKey::microphone());
-        recovery.sent(MediaTrackKey::microphone(), false);
+        recovery.lost(MediaTrackKey::microphone(), SentSize::Full);
+        recovery.sent(MediaTrackKey::microphone(), SentSize::Full, false);
         assert!(
-            !recovery.is_broken(MediaTrackKey::microphone()),
+            !recovery.is_broken(MediaTrackKey::microphone(), SentSize::Full),
             "audio has no keyframes"
         );
     }
@@ -1281,22 +1317,17 @@ mod publish_loop_tests {
             None,
             screen,
             PlaintextMedia::from_encoder(vec![0, 0, 0, 1, 0x65, 0x88]),
-            WriteKind::Video(VideoCodec::H264),
+            WriteKind::Video(VideoCodec::H264.into()),
             &mut counters,
             &mut recovery,
         );
         assert_eq!(counters.write_failed, 1, "the track has no section yet");
-        assert!(recovery.is_broken(screen));
-        assert!(!recovery.is_broken(MediaTrackKey::camera()));
+        assert!(recovery.is_broken(screen, SentSize::Full));
+        assert!(!recovery.is_broken(MediaTrackKey::camera(), SentSize::Full));
     }
 
     #[test]
     fn a_keyframe_ask_on_a_video_mid_latches_that_track_only() {
-        use super::{KeyframeRequests, PlatformTrack, note_keyframe_request};
-        use photon_types::MediaTrackKey;
-        use std::collections::HashMap;
-        use str0m::media::Mid;
-
         let send_mids = HashMap::from([
             (MediaTrackKey::microphone(), Mid::from("0")),
             (MediaTrackKey::camera(), Mid::from("1")),
@@ -1304,15 +1335,44 @@ mod publish_loop_tests {
         ]);
         let requests = KeyframeRequests::default();
 
-        note_keyframe_request(&requests, &send_mids, "2");
+        note_keyframe_request(&requests, &send_mids, "2", None);
         assert!(requests.take(PlatformTrack::Screen));
         assert!(!requests.take(PlatformTrack::Camera));
 
-        note_keyframe_request(&requests, &send_mids, "0");
-        note_keyframe_request(&requests, &send_mids, "9");
+        note_keyframe_request(&requests, &send_mids, "0", None);
+        note_keyframe_request(&requests, &send_mids, "9", None);
         assert!(
             !requests.take(PlatformTrack::Camera),
             "audio and unknown mids ask for nothing"
         );
+    }
+
+    /// A receiver of one size cannot start on a keyframe of another.
+    #[test]
+    fn a_keyframe_ask_that_names_a_size_latches_that_size_only() {
+        let send_mids = HashMap::from([(MediaTrackKey::camera(), Mid::from("1"))]);
+        let requests = KeyframeRequests::default();
+
+        note_keyframe_request(&requests, &send_mids, "1", Some("h"));
+        assert!(!requests.take(PlatformTrack::Camera));
+        assert!(!requests.take_size(PlatformTrack::Camera, SentSize::Quarter));
+        assert!(requests.take_size(PlatformTrack::Camera, SentSize::Half));
+
+        note_keyframe_request(&requests, &send_mids, "1", Some("x"));
+        assert!(!requests.take(PlatformTrack::Camera), "no size has that name");
+    }
+
+    /// A loss in one size asks for a keyframe of that size.
+    #[test]
+    fn a_loss_in_one_size_leaves_the_others_alone() {
+        let requests = Arc::new(KeyframeRequests::default());
+        let mut recovery = KeyframeRecovery::new(Some(Arc::clone(&requests)));
+        let camera = MediaTrackKey::camera();
+        recovery.lost(camera, SentSize::Quarter);
+        recovery.sent(camera, SentSize::Full, false);
+        assert!(!requests.take(PlatformTrack::Camera));
+        recovery.sent(camera, SentSize::Quarter, false);
+        assert!(!requests.take(PlatformTrack::Camera));
+        assert!(requests.take_size(PlatformTrack::Camera, SentSize::Quarter));
     }
 }

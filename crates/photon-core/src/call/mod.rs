@@ -1,5 +1,7 @@
 //! The call machinery that has moved out of the Bevy app (spec 016 step 11).
 
+#[cfg(not(target_arch = "wasm32"))]
+mod camera_sizes;
 pub mod connection;
 pub mod controls;
 pub mod cut_off;

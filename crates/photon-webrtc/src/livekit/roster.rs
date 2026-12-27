@@ -24,6 +24,8 @@ pub enum Change {
 #[derive(Debug, Default)]
 pub struct Roster {
     present: HashSet<String>,
+    /// Our own sid, which the SFU sends updates for as well.
+    me: String,
 }
 
 impl Roster {
@@ -32,7 +34,21 @@ impl Roster {
     pub fn knowing<'a>(participants: impl IntoIterator<Item = &'a ParticipantInfo>) -> Self {
         Self {
             present: participants.into_iter().map(|p| p.sid.clone()).collect(),
+            me: String::new(),
         }
+    }
+
+    /// This roster as kept by the participant `sid`.
+    #[must_use]
+    pub fn kept_by(mut self, sid: String) -> Self {
+        self.me = sid;
+        self
+    }
+
+    /// How many participants there are besides ourselves.
+    #[must_use]
+    pub fn others(&self) -> usize {
+        self.present.iter().filter(|sid| **sid != self.me).count()
     }
 
     /// Fold one participant update in, saying whether it is a join or a leave.
@@ -80,6 +96,19 @@ mod tests {
         let peer = info("PA_peer", State::Active);
         let mut roster = Roster::knowing([&peer]);
         assert_eq!(roster.update(&peer), None);
+    }
+
+    #[test]
+    fn our_own_updates_do_not_count_us_among_the_others() {
+        let peer = info("PA_peer", State::Active);
+        let mut roster = Roster::knowing([&peer]).kept_by("PA_me".to_owned());
+        assert_eq!(roster.others(), 1);
+        roster.update(&info("PA_me", State::Active));
+        assert_eq!(roster.others(), 1);
+        roster.update(&info("PA_late", State::Active));
+        assert_eq!(roster.others(), 2);
+        roster.update(&info("PA_peer", State::Disconnected));
+        assert_eq!(roster.others(), 1);
     }
 
     #[test]

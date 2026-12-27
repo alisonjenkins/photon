@@ -12,6 +12,8 @@
 //! The `h264` cases use the GPU where it encodes H.264, and `*-jpeg-1080-h264` is what a call
 //! does with a camera that sends JPEG.
 //!
+//! The `sizes` cases send the camera in every size, `quarter` ones in the smallest alone.
+//!
 //! The first argument is the seconds to run each case for; the second names one case.
 
 #![allow(
@@ -49,7 +51,7 @@ mod linux {
     use photon_core::camera_effect::CameraEffectControl;
     use photon_native::camera_effects::NativeCameraEffects;
     use photon_native::native_encoders::NativeCallEncoders;
-    use photon_platform::call_media::{FrameSlot, MediaWriter, TrackKind, WriteError};
+    use photon_platform::call_media::{FrameSlot, MediaWriter, SentSize, TrackKind, WriteError};
     use photon_platform::camera_effect::Backdrop;
     use photon_platform::codec::VideoCodec;
     use photon_types::{I420Frame, MjpegFrame, PlaintextMedia, VideoPicture};
@@ -58,14 +60,28 @@ mod linux {
     const PICTURES: usize = 30;
 
     /// Takes every packet and drops it.
-    struct Sink(VideoCodec);
+    struct Sink {
+        codec: VideoCodec,
+        wanted: &'static [SentSize],
+    }
 
     impl MediaWriter for Sink {
         fn write(&self, _: TrackKind, _: PlaintextMedia) -> Result<(), WriteError> {
             Ok(())
         }
         fn video_codec(&self, _: TrackKind) -> VideoCodec {
-            self.0
+            self.codec
+        }
+        fn wants(&self, _: TrackKind, size: SentSize) -> bool {
+            self.wanted.contains(&size)
+        }
+        fn write_smaller(
+            &self,
+            _: TrackKind,
+            _: SentSize,
+            _: PlaintextMedia,
+        ) -> Result<(), WriteError> {
+            Ok(())
         }
     }
 
@@ -144,6 +160,7 @@ mod linux {
         jpeg: bool,
         size: (u32, u32),
         codec: VideoCodec,
+        wanted: &'static [SentSize],
         backdrop: Option<Backdrop>,
     }
 
@@ -161,7 +178,10 @@ mod linux {
             effects,
         )
         .expect("the pipeline starts");
-        pipeline.bind(Some(Arc::new(Sink(case.codec))));
+        pipeline.bind(Some(Arc::new(Sink {
+            codec: case.codec,
+            wanted: case.wanted,
+        })));
         let sink = pipeline.video_sink();
         let interval = Duration::from_secs(1) / FPS;
         let feed = |count: u32| {
@@ -186,7 +206,7 @@ mod linux {
             .filter(|(_, ms)| ms / wall > 0.002)
             .map(|(name, ms)| format!("{name} {:.1}%", ms / wall * 100.0))
             .collect();
-        println!("{:<24} {}", case.name, used.join(", "));
+        println!("{:<26} {}", case.name, used.join(", "));
     }
 
     pub fn main() {
@@ -206,15 +226,33 @@ mod linux {
             jpeg,
             size,
             codec,
+            wanted: &[SentSize::Full],
             backdrop,
         };
+        let sent = |wanted, case| Case { wanted, ..case };
         let (vp8, h264) = (VideoCodec::Vp8, VideoCodec::H264);
         for case in [
             case("plain-i420-720", false, hd, vp8, None),
+            sent(
+                &SentSize::ALL,
+                case("plain-i420-720-sizes", false, hd, vp8, None),
+            ),
+            sent(
+                &[SentSize::Quarter],
+                case("plain-i420-720-quarter", false, hd, vp8, None),
+            ),
             case("plain-i420-720-h264", false, hd, h264, None),
+            sent(
+                &SentSize::ALL,
+                case("plain-i420-720-h264-sizes", false, hd, h264, None),
+            ),
             case("plain-jpeg-720", true, hd, vp8, None),
             case("plain-jpeg-1080", true, full, vp8, None),
             case("plain-jpeg-1080-h264", true, full, h264, None),
+            sent(
+                &SentSize::ALL,
+                case("plain-jpeg-1080-sizes", true, full, vp8, None),
+            ),
             case("picture-jpeg-1080-h264", true, full, h264, picture()),
             case("blur-jpeg-1080-h264", true, full, h264, blur()),
             case("plain-i420-1080", false, full, vp8, None),

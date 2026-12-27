@@ -68,8 +68,8 @@ use std::time::{Duration, Instant};
 
 use photon_api::share_cut::ShareCut;
 use photon_platform::call_media::{
-    AudioTrackSource, FrameSlot, MediaWriter, OutboundAudioStats, OutboundVideoStats, TrackKind,
-    TransportStats, VideoTrackSource,
+    AudioTrackSource, FrameSlot, MediaWriter, OutboundAudioStats, OutboundVideoStats, SentSize,
+    TrackKind, TransportStats, VideoTrackSource, WriteError,
 };
 use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
 use photon_platform::codec::{EncoderError, VideoCodec};
@@ -80,6 +80,8 @@ use photon_types::audio_mix::{downmix_to_mono, downmix_to_stereo};
 use photon_types::scaled_dimensions;
 use photon_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia, VideoPicture};
 
+use super::camera_sizes::SmallerFrame;
+use super::camera_sizes::SmallerSizes;
 use super::controls::{MediaTap, error_chain};
 use super::quiet_mic::{MicFrame, QuietMic};
 use super::share_cut::{Cutter, ShareCutControl};
@@ -101,7 +103,7 @@ const VIDEO_QUEUE: usize = 4;
 const SCREEN_QUEUE: usize = 2;
 /// How often a keyframe is forced with nobody asking: the backstop for a loss the receiver
 /// never reports.
-const KEYFRAME_INTERVAL: Duration = Duration::from_secs(3);
+pub(super) const KEYFRAME_INTERVAL: Duration = Duration::from_secs(3);
 /// The least time between two keyframes when a receiver is the one asking.
 ///
 /// A 720p camera keyframe at 1.5 Mbit/s is several times the size of a delta frame; a
@@ -109,7 +111,7 @@ const KEYFRAME_INTERVAL: Duration = Duration::from_secs(3);
 /// answer per 500 ms is about the SFU's own retry pace, so a lost keyframe is retried
 /// quickly but a PLI storm cannot turn the stream into all keyframes. An ask refused by
 /// this gap is kept and answered when it ends.
-const MIN_KEYFRAME_GAP: Duration = Duration::from_millis(500);
+pub(super) const MIN_KEYFRAME_GAP: Duration = Duration::from_millis(500);
 /// A drop or failure is logged the first time and then once per this many.
 const LOG_EVERY: u64 = 100;
 /// How many frame intervals a repeating track must deliver nothing for, once its last picture
@@ -438,10 +440,22 @@ impl TrackCounters {
         self.first_encoded.get_or_init(Instant::now);
         self.send_rate.tick(Instant::now());
         bump(&self.encoded);
-        self.bytes
-            .fetch_add(u64::try_from(bytes).unwrap_or(u64::MAX), Ordering::Relaxed);
+        self.record_bytes(bytes);
         if keyframe {
             bump(&self.keyframes);
+        }
+    }
+
+    fn record_bytes(&self, bytes: usize) {
+        self.bytes
+            .fetch_add(u64::try_from(bytes).unwrap_or(u64::MAX), Ordering::Relaxed);
+    }
+
+    /// Counts a frame the transport did not take.
+    fn lost(&self, track: TrackKind, error: WriteError) {
+        let failures = bump(&self.write_failures);
+        if logs(failures) {
+            tracing::warn!(?track, %error, failures, "an encoded frame did not reach the transport");
         }
     }
 
@@ -493,10 +507,7 @@ impl Shared {
             return;
         };
         if let Err(error) = writer.write(track, media) {
-            let failures = bump(&counters.write_failures);
-            if logs(failures) {
-                tracing::warn!(?track, %error, failures, "an encoded frame did not reach the transport");
-            }
+            counters.lost(track, error);
         }
     }
 }
@@ -689,6 +700,11 @@ struct VideoStage {
     effect: Option<CameraEffectRunner>,
     /// The last picture was not copied for the self-view, which nobody could see.
     preview_owed: bool,
+    /// Somebody receives the full size. While nobody does, pictures are still made ready for
+    /// the self-view and the smaller sizes.
+    full_wanted: bool,
+    /// The sizes sent beside the full one.
+    smaller: SmallerSizes,
 }
 
 /// A picture as the encoder takes it.
@@ -784,6 +800,44 @@ impl VideoStage {
         }
     }
 
+    /// Follow which sizes somebody receives, from the next picture on. The full size starts
+    /// again with a keyframe.
+    fn use_sizes(&mut self, writer: &dyn MediaWriter) {
+        self.smaller.follow(writer, self.profile.track);
+        let full = writer.wants(self.profile.track, SentSize::Full) || self.smaller.lacking();
+        if full && !self.full_wanted {
+            self.last_keyframe = None;
+        }
+        self.full_wanted = full;
+    }
+
+    /// The last picture in the smaller sizes somebody receives, if it is `fresh`, or in those
+    /// where a receiver waits for a keyframe.
+    fn encode_smaller(&mut self, now: Instant, fresh: bool) -> (Vec<SmallerFrame>, u64) {
+        if !(fresh && self.smaller.wanted() || self.smaller.answers(now)) {
+            return (Vec::new(), 0);
+        }
+        let decoded;
+        let pixels = match &self.picture {
+            None => return (Vec::new(), 0),
+            Some(Staged::Planar(pixels)) => pixels,
+            // The encoder of the full size decoded it, unless it only came to be the last.
+            Some(Staged::Jpeg(jpeg)) => {
+                let read = self.encoder.as_mut().and_then(|e| e.mjpeg_picture());
+                let Some(read) = read
+                    .and_then(Result::ok)
+                    .or_else(|| decode_to_fit(&*self.encoders, jpeg, self.size))
+                else {
+                    return (Vec::new(), 1);
+                };
+                decoded = read;
+                &decoded
+            }
+        };
+        self.smaller
+            .encode(pixels, fresh, self.codec, self.profile.limits, now)
+    }
+
     fn encoder_kind(&self) -> Option<CodecImpl> {
         self.encoder
             .as_ref()
@@ -794,6 +848,8 @@ impl VideoStage {
         Self {
             profile,
             codec: VideoCodec::Vp8,
+            smaller: SmallerSizes::new(Arc::clone(&encoders)),
+            full_wanted: true,
             encoders,
             encoder: None,
             size: (0, 0),
@@ -886,12 +942,14 @@ impl VideoStage {
         }
         let size = fit(self.profile.limits.max_size, captured.0, captured.1);
         self.picture = None;
-        if self
+        let effect = self
             .effect
             .as_mut()
-            .is_some_and(CameraEffectRunner::refresh)
-        {
-            return self.push_with_effect(frame, captured, size, now, preview, out);
+            .is_some_and(CameraEffectRunner::refresh);
+        // With nobody to receive the full size its encoder is not run, so a camera's JPEG is
+        // needed as pixels here too.
+        if effect || !self.full_wanted {
+            return self.push_as_pixels(frame, effect, captured, size, now, preview, out);
         }
         let picture = match frame {
             VideoPicture::Mjpeg(jpeg) => return self.push_jpeg(jpeg, size, now, preview, out),
@@ -940,11 +998,14 @@ impl VideoStage {
 
     /// A camera picture with a background effect on (spec 020 T073): always made pixels at
     /// the size the track sends, whatever the camera gave, so the effect runs once on what
-    /// is sent; the self-view gets the same composited picture. A camera JPEG is decoded and
+    /// is sent; the self-view gets the same composited picture. The same without an effect
+    /// while nobody receives the full size. A camera JPEG is decoded and
     /// shrunk by the GPU where the encoder has one that can, and here where it has not.
-    fn push_with_effect(
+    #[allow(clippy::too_many_arguments)]
+    fn push_as_pixels(
         &mut self,
         frame: VideoPicture,
+        effect: bool,
         captured: (u32, u32),
         size: (u32, u32),
         now: Instant,
@@ -980,11 +1041,11 @@ impl VideoStage {
             out.failed = 1;
             return out;
         };
-        if let Some(effect) = self.effect.as_mut() {
+        if let Some(effect) = self.effect.as_mut().filter(|_| effect) {
             effect.apply(&mut picture, now);
         }
         self.preview_owed = !show_if_seen(preview, || picture.clone().into());
-        if !self.ensure_encoder(size) {
+        if self.full_wanted && !self.ensure_encoder(size) {
             out.failed = 1;
             return out;
         }
@@ -1171,6 +1232,9 @@ impl VideoStage {
         now: Instant,
         mut out: Encoded<(PlaintextMedia, bool)>,
     ) -> Encoded<(PlaintextMedia, bool)> {
+        if !self.full_wanted {
+            return out;
+        }
         let keyframe = self.keyframe_wanted(now);
         let (Some(encoder), Some(picture)) = (self.encoder.as_mut(), self.picture.take()) else {
             return out;
@@ -1328,6 +1392,7 @@ fn run_video(
         }
         stage.use_codec(encodable(writer.video_codec(stage.profile.track)));
         stage.use_limits(limits);
+        stage.use_sizes(&*writer);
         stage.catch_up_preview(cutter.preview(preview));
         let asked = writer.take_keyframe_request(stage.profile.track);
         // While the user pauses the share only the picture sent last is sent again; the newest
@@ -1337,6 +1402,7 @@ fn run_video(
         } else {
             cutter.next(unsent.take(), || stage.take_pixels(), preview)
         };
+        let fresh = next.is_some();
         let out = match next {
             Some(frame) => {
                 sent_at = Some(started);
@@ -1354,6 +1420,7 @@ fn run_video(
             }
             None => stage.answer(started, asked),
         };
+        let (smaller, failed) = stage.encode_smaller(started, fresh);
         // From when this picture started, so encode time does not slow the rate; never in the
         // past, so a slow encode cannot queue a burst of catch-up wakes.
         wake_at = profile
@@ -1361,7 +1428,7 @@ fn run_video(
             .map(|at| at.max(Instant::now()));
         counters
             .encode_failures
-            .fetch_add(out.failed, Ordering::Relaxed);
+            .fetch_add(out.failed.saturating_add(failed), Ordering::Relaxed);
         counters
             .keyframe_asks
             .store(stage.keyframe_asks, Ordering::Relaxed);
@@ -1371,14 +1438,38 @@ fn run_video(
         if let Some(kind) = stage.encoder_kind() {
             lock(&counters.encoder_kind).replace(kind);
         }
-        if !out.packets.is_empty() {
-            // Before the first packet of a size, so the far end is told what is coming.
-            let (width, height) = stage.size;
-            writer.announce_video_size(stage.profile.track, width, height);
+        send_video(shared, counters, &*writer, &stage, out.packets, smaller);
+    }
+}
+
+/// Hands the sizes one picture was encoded in to the transport.
+fn send_video(
+    shared: &Shared,
+    counters: &TrackCounters,
+    writer: &dyn MediaWriter,
+    stage: &VideoStage,
+    full: Vec<(PlaintextMedia, bool)>,
+    smaller: Vec<SmallerFrame>,
+) {
+    let track = stage.profile.track;
+    if !full.is_empty() {
+        // Before the first packet of a size, so the far end is told what is coming.
+        writer.announce_video_size(track, stage.size.0, stage.size.1);
+    }
+    // The largest size sent stands for the picture in the counts; the others add their bytes.
+    let mut counted = !full.is_empty();
+    for (packet, keyframe) in full {
+        counters.record_encoded(packet.len(), keyframe);
+        shared.write(counters, track, packet);
+    }
+    for SmallerFrame { size, media } in smaller {
+        if std::mem::replace(&mut counted, true) {
+            counters.record_bytes(media.len());
+        } else {
+            counters.record_encoded(media.len(), false);
         }
-        for (packet, keyframe) in out.packets {
-            counters.record_encoded(packet.len(), keyframe);
-            shared.write(counters, stage.profile.track, packet);
+        if let Err(error) = writer.write_smaller(track, size, media) {
+            counters.lost(track, error);
         }
     }
 }

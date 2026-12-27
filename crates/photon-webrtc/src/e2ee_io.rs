@@ -252,7 +252,7 @@ fn passthrough(event: WirePcEvent) -> Option<PcEvent> {
         PcEvent::ConnectionStateChange(s) => Some(PcEvent::ConnectionStateChange(s)),
         PcEvent::IceCandidate(c) => Some(PcEvent::IceCandidate(c)),
         PcEvent::IceGatheringComplete => Some(PcEvent::IceGatheringComplete),
-        PcEvent::KeyframeRequested { mid } => Some(PcEvent::KeyframeRequested { mid }),
+        PcEvent::KeyframeRequested { mid, rid } => Some(PcEvent::KeyframeRequested { mid, rid }),
         PcEvent::Connected => Some(PcEvent::Connected),
         PcEvent::RemoteTrackAdded {
             mid,

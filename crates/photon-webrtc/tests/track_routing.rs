@@ -29,6 +29,7 @@ fn video_track(cid: &str, key: MediaTrackKey) -> TransceiverInfo {
         direction: Direction::SendRecv,
         track_id: Some(cid.to_owned()),
         key: Some(key),
+        in_sizes: false,
     }
 }
 
@@ -107,6 +108,7 @@ fn the_microphone_and_share_audio_get_their_own_send_mids() {
         direction: Direction::SendRecv,
         track_id: Some(cid.to_owned()),
         key: Some(key),
+        in_sizes: false,
     };
 
     create_offer(
@@ -192,6 +194,7 @@ fn a_receive_only_section_claims_no_send_mid() {
                 direction: Direction::RecvOnly,
                 track_id: None,
                 key: None,
+                in_sizes: false,
             },
         ],
     )
