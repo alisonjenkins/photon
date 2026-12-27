@@ -9,6 +9,7 @@ use std::time::Duration;
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_channel::mpsc::unbounded;
 use futures_util::StreamExt as _;
+use futures_util::future::Either;
 use futures_util::future::select;
 use matrix_sdk::Room;
 use matrix_sdk::config::RequestConfig;
@@ -33,6 +34,18 @@ use crate::rooms::spawn_guarded;
 const PATIENCE: Duration = Duration::from_secs(5);
 /// How long after a failed try the next one is.
 const TRY_AGAIN: Duration = Duration::from_secs(15);
+/// How long people may join and leave after an answer before the next question. In a call of
+/// hundreds each of them would ask at each of the others' joins.
+const REST: Duration = Duration::from_secs(2);
+
+/// Why the homeserver is asked again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wake {
+    /// Sync told of a new lock.
+    Lock,
+    /// Somebody joined or left the call. Sync may have left out a new lock before it.
+    Members,
+}
 
 /// Why the lock on a call was not changed.
 #[derive(Debug, thiserror::Error)]
@@ -66,9 +79,9 @@ impl LockWatch {
             move |raw: Raw<AnySyncStateEvent>| {
                 let wake = wake.clone();
                 async move {
-                    if may_change_the_lock(&raw) {
+                    if let Some(why) = may_change_the_lock(&raw) {
                         // The watch was dropped; its handler goes with it.
-                        let _ = wake.unbounded_send(());
+                        let _ = wake.unbounded_send(why);
                     }
                 }
             },
@@ -109,14 +122,42 @@ impl LockWatch {
     }
 }
 
-fn may_change_the_lock(raw: &Raw<AnySyncStateEvent>) -> bool {
-    raw.get_field::<String>("type")
-        .ok()
-        .flatten()
-        .is_some_and(|event_type| {
-            event_type == call_lock::event_type()
-                || MEMBERSHIP_EVENT_TYPES.contains(&event_type.as_str())
-        })
+fn may_change_the_lock(raw: &Raw<AnySyncStateEvent>) -> Option<Wake> {
+    let event_type = raw.get_field::<String>("type").ok().flatten()?;
+    if event_type == call_lock::event_type() {
+        Some(Wake::Lock)
+    } else if MEMBERSHIP_EVENT_TYPES.contains(&event_type.as_str()) {
+        Some(Wake::Members)
+    } else {
+        None
+    }
+}
+
+/// Waits until the homeserver is to be asked again: at once for a new lock, and for people who
+/// joined or left once [`REST`] is over. After a failed try it does so by itself in the end.
+/// `false` when nobody follows the lock any more.
+async fn woken(wakes: &mut UnboundedReceiver<Wake>, failed: bool) -> bool {
+    let mut rest = std::pin::pin!(matrix_sdk::sleep::sleep(REST));
+    let mut members = false;
+    loop {
+        match select(wakes.next(), rest.as_mut()).await {
+            Either::Left((None, _)) => return false,
+            Either::Left((Some(Wake::Lock), _)) => return true,
+            Either::Left((Some(Wake::Members), _)) => members = true,
+            Either::Right(_) => break,
+        }
+    }
+    if members {
+        return true;
+    }
+    if !failed {
+        return wakes.next().await.is_some();
+    }
+    let later = std::pin::pin!(matrix_sdk::sleep::sleep(TRY_AGAIN));
+    match select(wakes.next(), later).await {
+        Either::Left((wake, _)) => wake.is_some(),
+        Either::Right(_) => true,
+    }
 }
 
 /// Asks for the lock now and after each of `wakes`.
@@ -127,12 +168,12 @@ fn may_change_the_lock(raw: &Raw<AnySyncStateEvent>) -> bool {
         reason = "matrix-sdk's futures are not Send in the browser, where nothing needs them to be"
     )
 )]
-async fn follow(room: Room, known: watch::Sender<Known>, mut wakes: UnboundedReceiver<()>) {
+async fn follow(room: Room, known: watch::Sender<Known>, mut wakes: UnboundedReceiver<Wake>) {
     loop {
         // One answer serves every wake so far.
         while wakes.try_recv().is_ok() {}
         let answer = read(&room).await;
-        let again = answer.is_err();
+        let failed = answer.is_err();
         match answer {
             Ok(lock) => {
                 known.send_if_modified(|known| {
@@ -151,14 +192,7 @@ async fn follow(room: Room, known: watch::Sender<Known>, mut wakes: UnboundedRec
                 });
             }
         }
-        let woken = if again {
-            let later = std::pin::pin!(matrix_sdk::sleep::sleep(TRY_AGAIN));
-            select(wakes.next(), later).await;
-            true
-        } else {
-            wakes.next().await.is_some()
-        };
-        if !woken {
+        if !woken(&mut wakes, failed).await {
             return;
         }
     }
