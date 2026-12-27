@@ -147,12 +147,7 @@ pub enum CodecErrorKind {
         source: std::num::TryFromIntError,
     },
 
-    /// openh264 could not decode a NAL unit's picture: a plane the decoder returned is
-    /// smaller than the stride it also reported for the same plane.
-    #[error("a decoded plane is smaller than its own reported stride")]
-    PlaneStrideMismatch,
-
-    /// The picture openh264 produced does not fit the geometry it also reported.
+    /// The planes openh264 produced are smaller than the size and strides it also reported.
     #[error("{width}x{height} planes too small for the stated geometry")]
     GeometryMismatch { width: u32, height: u32 },
 

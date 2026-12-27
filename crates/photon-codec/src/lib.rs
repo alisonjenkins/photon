@@ -10,6 +10,7 @@ pub mod in_process;
 pub mod mp3_codec;
 pub mod opus_codec;
 pub mod pixel_convert;
+mod planes;
 pub mod remote;
 pub mod song_codec;
 #[cfg(all(target_os = "linux", feature = "vaapi"))]

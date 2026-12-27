@@ -5,6 +5,7 @@ use std::ffi::{c_long, c_ulong};
 use photon_types::{I420Frame, PlaintextMedia};
 
 use crate::codec_error::{Codec, CodecError, CodecErrorKind, VpxStatus};
+use crate::planes::{Plane, packed};
 
 /// How much encoding quality to trade for speed, 0 (best quality) to 16 (fastest).
 ///
@@ -820,28 +821,27 @@ impl Vp8Decoder {
             return Err(malformed("V plane"));
         };
 
-        let mut y = vec![0u8; w_usize.saturating_mul(h_usize)];
-        let mut u = vec![0u8; uv_w.saturating_mul(uv_h)];
-        let mut v = vec![0u8; uv_w.saturating_mul(uv_h)];
-
-        // SAFETY: as documented on this function.
-        unsafe {
-            for (row, y_row) in y.chunks_mut(w_usize).enumerate() {
-                let offset = row.saturating_mul(y_stride);
-                let src = std::slice::from_raw_parts(y_plane_ptr.add(offset), w_usize);
-                y_row.copy_from_slice(src);
-            }
-            for ((row, u_row), v_row) in u.chunks_mut(uv_w).enumerate().zip(v.chunks_mut(uv_w)) {
-                let u_offset = row.saturating_mul(u_stride);
-                let v_offset = row.saturating_mul(v_stride);
-                let src_u = std::slice::from_raw_parts(u_plane_ptr.add(u_offset), uv_w);
-                let src_v = std::slice::from_raw_parts(v_plane_ptr.add(v_offset), uv_w);
-                u_row.copy_from_slice(src_u);
-                v_row.copy_from_slice(src_v);
-            }
-        }
-
-        Ok(I420Frame::from_planes(img_w, img_h, &y, &u, &v, 0))
+        // The last row ends with the picture: the padding after it need not be there.
+        let len = |stride: usize, width: usize, rows: usize| {
+            stride
+                .saturating_mul(rows.saturating_sub(1))
+                .saturating_add(width)
+        };
+        // SAFETY: as documented on this function, each plane holds its rows at its stride, so
+        // it is readable up to the end of the last one. libvpx writes to it only in the next
+        // decode call, and the slices are gone when this returns.
+        let planes = unsafe {
+            [
+                (y_plane_ptr, y_stride, len(y_stride, w_usize, h_usize)),
+                (u_plane_ptr, u_stride, len(u_stride, uv_w, uv_h)),
+                (v_plane_ptr, v_stride, len(v_stride, uv_w, uv_h)),
+            ]
+            .map(|(start, stride, len)| Plane {
+                bytes: std::slice::from_raw_parts(start, len),
+                stride,
+            })
+        };
+        Ok(packed(planes, img_w, img_h))
     }
 }
 
