@@ -1,11 +1,13 @@
 //! The card with the files about to be sent: chosen, dropped on the window, or copied in a file
 //! manager and pasted.
 //!
-//! It lists each file with its size and a way to leave it out, and takes a caption, which goes
-//! with the first. Send reads and sends them one after another, in the order shown, so only one
+//! It lists each file with its size and ways to rename it, send it earlier or leave it out, and
+//! takes a caption, which goes with the first. Send reads and sends them one after another, in the order shown, so only one
 //! is in memory at a time. Large pictures and videos can be made smaller on the way. When one
 //! cannot be sent, it and the ones after it stay on the card.
 
+use std::ffi::OsStr;
+use std::path::Path;
 use std::path::PathBuf;
 
 use iced::Alignment;
@@ -33,10 +35,13 @@ use photon_text::tr;
 use photon_text::trn;
 
 use crate::attach::Found;
+use crate::call_bar::tip;
 use crate::composer::ComposerMsg;
 use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::focusable_checkbox;
+use crate::icons;
+use crate::icons::Icon;
 use crate::look;
 use crate::shell::Message;
 use crate::thread_window::OwnWindow;
@@ -50,6 +55,12 @@ pub const SEND_FILES: &str = "Send";
 pub const CANCEL_FILES: &str = "Cancel";
 /// The button that leaves one file out.
 pub const LEAVE_OUT: &str = "Remove";
+/// What the field with a file's name is called.
+pub const FILE_NAME: &str = "File name";
+/// The button that puts a file before the one above it.
+pub const SEND_EARLIER: &str = "Send earlier";
+/// The button that adds more files to the card.
+pub const ADD_FILES: &str = "Add files";
 /// Offers a file that is too large for the chat to the person it is with.
 pub const HAND_OVER: &str = "Send from my computer to theirs";
 /// The choice to send large pictures and videos with fewer pixels.
@@ -73,6 +84,8 @@ pub enum SendFilesMsg {
     HandOver(usize),
     /// A file was dropped on the window.
     Dropped(PathBuf),
+    /// Put the file at this place before the one above it.
+    Earlier(usize),
     /// The clipboard was looked through for files.
     Found(Found),
     /// Files were looked at: each one that can be sent, or why it cannot.
@@ -81,6 +94,8 @@ pub enum SendFilesMsg {
     Read(Result<ChosenFile, String>),
     /// Leave the file at this place out.
     Remove(usize),
+    /// The name of the file at this place was changed.
+    Rename(usize, String),
     /// Send them.
     Send,
     /// The file read is a picture or a video, now as small as it gets.
@@ -238,6 +253,36 @@ impl SendFilesArea {
         }
     }
 
+    /// Put the file at `at` before the one above it.
+    pub fn send_earlier(&mut self, at: usize) {
+        let Some(above) = at.checked_sub(1) else {
+            return;
+        };
+        if !self.sending && at < self.files.len() {
+            self.files.swap(above, at);
+        }
+    }
+
+    /// Call the file at `at` `name`.
+    pub fn rename(&mut self, at: usize, name: String) {
+        if let Some(file) = self.files.get_mut(at).filter(|_| !self.sending) {
+            file.filename = name;
+        }
+    }
+
+    /// `read`, the first file as it is on this computer, under the name the user gave it.
+    #[must_use]
+    pub fn named(&self, read: ChosenFile) -> ChosenFile {
+        let given = self.files.first().map(|file| file.filename.as_str());
+        ChosenFile {
+            filename: given.map_or_else(
+                || read.filename.clone(),
+                |given| name_to_send(given, &read.filename),
+            ),
+            ..read
+        }
+    }
+
     /// Take the large file at `at` off the card, to hand it over where the card's files go.
     pub fn hand_over(&mut self, at: usize) -> Option<(Place, FoundFile)> {
         let place = self.place.clone()?;
@@ -359,6 +404,8 @@ impl SendFilesArea {
                 .push(
                     row![
                         focusable_button(text(tr(SEND_FILES)), send).style(look::primary),
+                        focusable_button(text(tr(ADD_FILES)), Message::Composer(ComposerMsg::Attach))
+                            .style(look::secondary),
                         cancel,
                     ]
                     .spacing(8)
@@ -372,19 +419,50 @@ impl SendFilesArea {
         let size = text(format_size(file.bytes))
             .size(look::size::SMALL)
             .style(look::quiet_text);
-        let name = text(file.filename.as_str()).width(Fill);
-        let mut line = row![name, size].spacing(8).align_y(Alignment::Center);
-        if !self.sending {
-            line = line.push(
-                focusable_button(
-                    text(tr(LEAVE_OUT)).size(look::size::SMALL),
-                    Message::SendFiles(SendFilesMsg::Remove(at)),
-                )
-                .style(look::ghost)
-                .boxed(),
-            );
+        if self.sending {
+            let name = text(file.filename.as_str()).width(Fill);
+            return row![name, size]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .boxed();
         }
-        line.boxed()
+        let name = text_input(tr(FILE_NAME), &file.filename)
+            .on_input(move |name| Message::SendFiles(SendFilesMsg::Rename(at, name)))
+            .on_submit(Message::SendFiles(SendFilesMsg::Send))
+            .style(look::field);
+        let mut line = row![name, size].spacing(8).align_y(Alignment::Center);
+        if at > 0 {
+            let up = icons::tinted(Icon::ChevronUp, 16.0, look::quiet);
+            let earlier = Message::SendFiles(SendFilesMsg::Earlier(at));
+            let up = focusable_button(up, earlier)
+                .named(tr(SEND_EARLIER))
+                .style(look::ghost);
+            line = line.push(tip(up.boxed(), tr(SEND_EARLIER)));
+        }
+        let leave_out = focusable_button(
+            text(tr(LEAVE_OUT)).size(look::size::SMALL),
+            Message::SendFiles(SendFilesMsg::Remove(at)),
+        )
+        .style(look::ghost);
+        line.push(leave_out.boxed()).boxed()
+    }
+}
+
+/// The name a file is sent under, when the user calls it `given` and it is called `was` on this
+/// computer. It keeps its ending, which tells others what it is.
+fn name_to_send(given: &str, was: &str) -> String {
+    let given: String = given
+        .chars()
+        .filter(|letter| !letter.is_control() && !matches!(letter, '/' | '\\'))
+        .collect();
+    let given = given.trim();
+    if given.is_empty() {
+        return was.to_owned();
+    }
+    let ending = |name| Path::new(name).extension().map(OsStr::to_ascii_lowercase);
+    match Path::new(was).extension().and_then(OsStr::to_str) {
+        Some(end) if ending(given) != ending(was) => format!("{given}.{end}"),
+        _ => given.to_owned(),
     }
 }
 
@@ -436,6 +514,40 @@ mod tests {
         assert_eq!(caption(&area), None);
         assert_eq!(area.sent(), None);
         assert!(!area.is_open());
+    }
+
+    #[test]
+    fn a_file_sent_earlier_changes_places_with_the_one_above_it() {
+        let mut area = holding(&["a", "b", "c"]);
+        area.send_earlier(2);
+        area.send_earlier(0);
+        area.send_earlier(9);
+        assert_eq!(area.start(), Some(PathBuf::from("a")));
+        area.send_earlier(1);
+        assert_eq!(area.sent(), Some(PathBuf::from("c")), "moved while sending");
+        assert_eq!(area.sent(), Some(PathBuf::from("b")));
+    }
+
+    #[test]
+    fn a_file_goes_under_the_name_it_was_given() {
+        let mut area = holding(&["IMG_1.JPG", "b"]);
+        area.rename(0, "Beach".to_owned());
+        area.rename(7, "nothing".to_owned());
+        let read = ChosenFile {
+            filename: "IMG_1.JPG".to_owned(),
+            bytes: vec![1],
+        };
+        let named = area.named(read);
+        assert_eq!((named.filename.as_str(), named.bytes), ("Beach.JPG", vec![1]));
+    }
+
+    #[test]
+    fn a_name_keeps_its_ending_and_has_no_folders() {
+        assert_eq!(name_to_send("Beach.jpg", "IMG_1.JPG"), "Beach.jpg");
+        assert_eq!(name_to_send("v1.2 notes", "notes.txt"), "v1.2 notes.txt");
+        assert_eq!(name_to_send(" ../up\n ", "notes.txt"), "..up.txt");
+        assert_eq!(name_to_send("  ", "notes.txt"), "notes.txt");
+        assert_eq!(name_to_send("plain", "README"), "plain");
     }
 
     #[test]
