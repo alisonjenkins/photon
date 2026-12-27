@@ -20,6 +20,7 @@ use openh264::formats::YUVSource;
 use openh264::nal_units;
 
 use crate::codec_error::{Codec, CodecError, CodecErrorKind};
+use crate::planes::{Plane, packed};
 use crate::video::{EncodedFrame, VideoCodec, VideoDecoder, VideoEncoder};
 
 /// An H.264 decoder.
@@ -155,46 +156,21 @@ fn picture(yuv: &DecodedYUV<'_>) -> Result<I420Frame, CodecError> {
     // Copied row by row, honouring openh264's strides.
     //
     // Its planes are padded: the stride is the allocation's width, which is
-    // wider than the picture. Handing those slices straight to
-    // `from_planes`, which packs rows at exactly `width`, skews every row
+    // wider than the picture. Taking those slices for packed ones skews every row
     // after the first by the padding -- a picture that is the right size,
     // the right colours and the wrong shape. Found by decoding the same
     // stream in hardware and comparing, which is the only reason it was
     // ever noticed: the frame looked entirely plausible on its own.
     let (y_stride, u_stride, v_stride) = yuv.strides();
-    let packed = |plane: &[u8], stride: usize, width: usize, rows: usize| {
-        let mut out = Vec::with_capacity(width.saturating_mul(rows));
-        for row in 0..rows {
-            let start = row.saturating_mul(stride);
-            match plane.get(start..start.saturating_add(width)) {
-                Some(line) => out.extend_from_slice(line),
-                None => return None,
-            }
-        }
-        Some(out)
-    };
-    let (cw, ch) = (width.div_ceil(2), height.div_ceil(2));
-    let (Some(luma), Some(chroma_b), Some(chroma_r)) = (
-        packed(yuv.y(), y_stride, width, height),
-        packed(yuv.u(), u_stride, cw, ch),
-        packed(yuv.v(), v_stride, cw, ch),
-    ) else {
-        return Err(CodecError::new(
-            Codec::H264Software,
-            CodecErrorKind::PlaneStrideMismatch,
-        ));
-    };
-    I420Frame::from_planes(
+    let planes = [
+        (yuv.y(), y_stride),
+        (yuv.u(), u_stride),
+        (yuv.v(), v_stride),
+    ];
+    packed(
+        planes.map(|(bytes, stride)| Plane { bytes, stride }),
         pic_w,
         pic_h,
-        &luma,
-        &chroma_b,
-        &chroma_r,
-        // Zero, as the VP8 decoder does. A decoded frame's presentation
-        // time comes from the RTP timestamp on the receive path, not from
-        // the codec, and inventing one here would put a second, disagreeing
-        // clock into the pipeline.
-        0,
     )
     .ok_or_else(|| {
         CodecError::new(
