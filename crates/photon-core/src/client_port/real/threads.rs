@@ -45,10 +45,6 @@ impl ThreadsPort for RealPort {
         })
     }
 
-    fn show_replies_in_rooms(&self, show: bool) {
-        self.inner.replies_in_rooms.store(show, Ordering::Relaxed);
-    }
-
     fn open_thread(
         &self,
         room_id: String,

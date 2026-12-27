@@ -136,10 +136,6 @@ impl ThreadsPort for FakePort {
         *self.thread.lock().unwrap_or_else(PoisonError::into_inner) = OpenThread::default();
     }
 
-    fn show_replies_in_rooms(&self, show: bool) {
-        self.replies.store(show, std::sync::atomic::Ordering::Relaxed);
-    }
-
     fn keep_thread(&self) -> bool {
         let open = std::mem::take(&mut *self.thread.lock().unwrap_or_else(PoisonError::into_inner));
         let keeps = open.open.is_some();

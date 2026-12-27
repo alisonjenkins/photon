@@ -138,6 +138,10 @@ impl RoomsPort for RealPort {
             .try_next()
     }
 
+    fn show_replies_in_rooms(&self, show: bool) {
+        self.inner.replies_in_rooms.store(show, Ordering::Relaxed);
+    }
+
     fn open_room(
         &self,
         room_id: String,

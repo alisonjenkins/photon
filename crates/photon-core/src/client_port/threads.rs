@@ -100,12 +100,6 @@ pub trait ThreadsPort: MessagesPort {
     /// Stop following the open thread, if any.
     fn close_thread(&self) {}
 
-    /// Whether rooms opened from now on have the replies in their threads among their other
-    /// messages too.
-    fn show_replies_in_rooms(&self, show: bool) {
-        let _ = show;
-    }
-
     /// Keep the open thread as the one [`Self::poll_kept_thread`] follows, in place of any kept
     /// before, whichever room or thread opens next. False when none is open, or the port keeps
     /// none.
@@ -208,10 +202,6 @@ impl<T: ThreadsPort + ?Sized> ThreadsPort for std::sync::Arc<T> {
 
     fn close_thread(&self) {
         (**self).close_thread();
-    }
-
-    fn show_replies_in_rooms(&self, show: bool) {
-        (**self).show_replies_in_rooms(show);
     }
 
     fn keep_thread(&self) -> bool {

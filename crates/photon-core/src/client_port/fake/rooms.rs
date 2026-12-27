@@ -462,6 +462,10 @@ impl RoomsPort for FakePort {
             .pop_front()
     }
 
+    fn show_replies_in_rooms(&self, show: bool) {
+        self.replies.store(show, std::sync::atomic::Ordering::Relaxed);
+    }
+
     fn open_room(
         &self,
         room_id: String,

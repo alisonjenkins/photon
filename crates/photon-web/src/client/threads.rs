@@ -71,12 +71,6 @@ impl ThreadsPort for WebClientPort {
         let _posted = self.actor.post(|port| async move { port.close_thread() });
     }
 
-    fn show_replies_in_rooms(&self, show: bool) {
-        let _posted = self
-            .actor
-            .post(move |port| async move { port.show_replies_in_rooms(show) });
-    }
-
     fn send_thread_text(
         &self,
         room_id: String,

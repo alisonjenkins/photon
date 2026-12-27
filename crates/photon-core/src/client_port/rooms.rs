@@ -44,6 +44,12 @@ pub trait RoomsPort {
     /// The next batch of room-list diffs, or `None` when nothing is waiting. Never blocks.
     fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>>;
 
+    /// Whether rooms opened from now on have the replies in their threads among their other
+    /// messages too.
+    fn show_replies_in_rooms(&self, show: bool) {
+        let _ = show;
+    }
+
     /// Open `room_id` and its live timeline, replacing the room opened before. After it
     /// succeeds, [`Self::poll_timeline`] yields that room's diffs.
     fn open_room(&self, room_id: String)
@@ -808,6 +814,10 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn poll_room_list(&self) -> Option<Vec<ListDiff<RoomSummary>>> {
         (**self).poll_room_list()
+    }
+
+    fn show_replies_in_rooms(&self, show: bool) {
+        (**self).show_replies_in_rooms(show);
     }
 
     fn open_room(
