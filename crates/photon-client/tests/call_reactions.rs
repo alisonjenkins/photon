@@ -5,6 +5,8 @@
 
 mod homeserver;
 
+use std::time::Duration;
+
 use matrix_sdk::ruma::events::AnySyncStateEvent;
 use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::room_id;
@@ -187,10 +189,16 @@ async fn someone_who_leaves_is_gone_from_the_memberships() {
     let room = || JoinedRoomBuilder::new(room_id!("!call:example.org"))
         .add_state_event(in_room(ANA))
         .add_state_event(in_room(BOB));
-    let mut last = || {
-        std::iter::from_fn(|| watch.try_next())
-            .last()
-            .expect("the memberships changed")
+    // Read beside the sync, so not there yet when that is over.
+    let mut until = async |wanted: CallReaction| {
+        let told = async {
+            while watch.try_next().as_ref() != Some(&wanted) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), told)
+            .await
+            .expect("the memberships are told");
     };
     let memberships = |ids: &[&str]| CallReaction::Memberships {
         room_id: ROOM.to_owned(),
@@ -198,14 +206,14 @@ async fn someone_who_leaves_is_gone_from_the_memberships() {
     };
     let ana = room().add_timeline_event(raw::<AnySyncTimelineEvent>(&membership(ANA, "$ana")));
     server.sync_room(&client, ana).await;
-    assert_eq!(last(), memberships(&["$ana"]));
+    until(memberships(&["$ana"])).await;
 
     let mut left = membership(ANA, "$left");
     let fields = left.as_object_mut().expect("an event has fields");
     fields.insert("content".to_owned(), json!({}));
     let left = room().add_timeline_event(raw::<AnySyncTimelineEvent>(&left));
     server.sync_room(&client, left).await;
-    assert_eq!(last(), memberships(&[]));
+    until(memberships(&[])).await;
 }
 
 /// Mount an answer to one kind of request, wanted exactly once.

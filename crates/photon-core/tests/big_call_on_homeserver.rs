@@ -80,6 +80,9 @@ const AT_ONCE: usize = 8;
 /// How long the keys may take to reach everybody.
 const PATIENCE: Duration = Duration::from_mins(15);
 
+/// How long everybody sits in the room before the call.
+const SETTLE: Duration = Duration::from_secs(20);
+
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -160,9 +163,25 @@ struct Sent {
     requests: AtomicUsize,
     messages: AtomicUsize,
     missed: AtomicUsize,
+    /// When each request began and ended.
+    times: Mutex<Vec<(Instant, Instant)>>,
 }
 
 impl Sent {
+    /// When the requests since the last call began and ended, counted from `start`.
+    fn when(&self, start: Instant) -> String {
+        let times = std::mem::take(&mut *lock(&self.times));
+        let after = |time: Option<Instant>| {
+            time.map_or(0.0, |time| time.saturating_duration_since(start).as_secs_f32())
+        };
+        format!(
+            "  the first request began after {:.1} s, the last after {:.1} s and ended after {:.1} s",
+            after(times.iter().map(|(began, _)| *began).min()),
+            after(times.iter().map(|(began, _)| *began).max()),
+            after(times.iter().map(|(_, ended)| *ended).max()),
+        )
+    }
+
     fn take(&self) -> (usize, usize, usize) {
         (
             self.requests.swap(0, Ordering::Relaxed),
@@ -187,7 +206,9 @@ impl<P: ToDevicePort> ToDevicePort for Counted<P> {
         let everyone = batch.recipients.len();
         self.sent.requests.fetch_add(1, Ordering::Relaxed);
         self.sent.messages.fetch_add(everyone, Ordering::Relaxed);
+        let began = Instant::now();
         let outcome = self.port.send_batch(batch).await;
+        lock(&self.sent.times).push((began, Instant::now()));
         let missed = outcome.as_ref().map_or(everyone, Vec::len);
         self.sent.missed.fetch_add(missed, Ordering::Relaxed);
         outcome
@@ -288,11 +309,13 @@ impl Caller {
         }
     }
 
-    async fn leaves(self) {
+    /// Leaves the call, and gives back who it was.
+    async fn leaves(self) -> Person {
         self.controls
             .unbounded_send(CallControlRequest::Leave)
             .expect("the call runs");
         self.call.await.expect("the call ends");
+        self.person
     }
 
     /// Where this one stands, for a call in which not everybody hears everybody.
@@ -336,11 +359,17 @@ fn asked(variable: &str, usual: usize) -> usize {
         .unwrap_or(usual)
 }
 
-/// How long until every one of `callers` can hear all of `names`, who are among them, with keys
+/// How long until every one of `callers` can hear all of `names`, but for themselves, with keys
 /// no older than `index`, and until half of all those pairs could.
 async fn all_hear(callers: &[Caller], names: &[String], index: u8) -> (Duration, Duration) {
     let began = Instant::now();
-    let pairs = names.len().saturating_mul(callers.len().saturating_sub(1));
+    let pairs: usize = callers
+        .iter()
+        .map(|caller| {
+            let own = caller.person.user.to_string();
+            names.iter().filter(|name| **name != own).count()
+        })
+        .sum();
     let mut half = None;
     let mut said = began;
     loop {
@@ -395,13 +424,23 @@ fn everybody_in_a_big_call_hears_who_talks_and_again_after_somebody_left() {
         stream::iter(&people)
             .for_each_concurrent(AT_ONCE, |person| person.accept(&room))
             .await;
+        // A room in which nothing was ever said is read to its start again and again.
+        host.opens(&room).await;
+        host.says("Shall we talk?").await;
         people.push(host);
         println!(
             "{size} people are in the room after {:.0?}",
             began.elapsed()
         );
+        // Whoever joins a call usually looks at its room.
+        stream::iter(&people)
+            .for_each_concurrent(AT_ONCE, |person| person.opens(&room))
+            .await;
+        // What signing in and joining the room left to do is not the call's.
+        tokio::time::sleep(SETTLE).await;
 
         let sent = Arc::new(Sent::default());
+        let start = Instant::now();
         let mut callers: Vec<Caller> = people
             .into_iter()
             .enumerate()
@@ -415,8 +454,10 @@ fn everybody_in_a_big_call_hears_who_talks_and_again_after_somebody_left() {
             "all join at once and {talk} talk: half of the keys after {half:.1?}, all after {all:.1?}; \
              {messages} keys in {requests} requests, {missed} missed at first"
         );
+        println!("{}", sent.when(start));
 
-        callers.pop().expect("somebody").leaves().await;
+        let start = Instant::now();
+        let away = callers.pop().expect("somebody").leaves().await;
         talkers.truncate(callers.len());
         let (half, all) = all_hear(&callers, &talkers, 1).await;
         let (requests, messages, missed) = sent.take();
@@ -424,6 +465,7 @@ fn everybody_in_a_big_call_hears_who_talks_and_again_after_somebody_left() {
             "one leaves: half of the new keys after {half:.1?}, all after {all:.1?}; \
              {messages} keys in {requests} requests, {missed} missed at first"
         );
+        println!("{}", sent.when(start));
         assert!(
             requests <= size.saturating_mul(2),
             "{requests} requests for one person who left a call of {size}"
@@ -443,8 +485,21 @@ fn everybody_in_a_big_call_hears_who_talks_and_again_after_somebody_left() {
             );
         }
 
+        let start = Instant::now();
+        let newcomer = [Caller::joins(away, &room, &sent, false)];
+        let (half, all) = all_hear(&newcomer, &talkers, 1).await;
+        let (requests, messages, missed) = sent.take();
+        println!(
+            "one joins: hears half of who talks after {half:.1?}, all after {all:.1?}; \
+             {messages} keys in {requests} requests, {missed} missed at first"
+        );
+        println!("{}", sent.when(start));
+        callers.extend(newcomer);
+
         stream::iter(callers)
-            .for_each_concurrent(AT_ONCE, Caller::leaves)
+            .for_each_concurrent(AT_ONCE, |caller| async move {
+                drop(caller.leaves().await);
+            })
             .await;
     });
 }
