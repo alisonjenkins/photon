@@ -92,6 +92,8 @@ pub struct FakeCallEncoders {
     decodes: Arc<AtomicU64>,
     gpu_jpeg: GpuJpeg,
     no_h264: bool,
+    /// The narrowest picture there is an encoder for.
+    narrowest: u32,
 }
 
 /// What the fake's encoders do with a camera JPEG.
@@ -118,6 +120,13 @@ impl FakeCallEncoders {
             no_h264: true,
             ..Self::default()
         }
+    }
+
+    /// These encoders, but none for a picture narrower than `width`.
+    #[must_use]
+    pub const fn no_narrower_than(mut self, width: u32) -> Self {
+        self.narrowest = width;
+        self
     }
 
     /// Encoders on a GPU that takes a camera's JPEG as it is.
@@ -176,7 +185,10 @@ impl CallEncoders for FakeCallEncoders {
                 return Err(EncoderError::UnsupportedCodec { codec });
             }
         }
-        if !config.width.is_multiple_of(2) || !config.height.is_multiple_of(2) || config.width == 0
+        if !config.width.is_multiple_of(2)
+            || !config.height.is_multiple_of(2)
+            || config.width == 0
+            || config.width < self.narrowest
         {
             return Err(EncoderError::UnsupportedResolution {
                 codec: config.codec,

@@ -12,6 +12,7 @@ use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
 
 use crate::socket_reader::{Datagram, SocketRead, SocketReader};
+use photon_platform::call_media::SentSize;
 use photon_types::{
     IceConnectionState as IceState, MediaTrackKey, PeerConnectionState, PlaintextMedia, SdpType,
     SessionDescription, WireMedia,
@@ -54,7 +55,9 @@ pub enum PcEvent<P = PlaintextMedia> {
     /// Must reach the encoder: until it produces a keyframe the receiver has nothing it
     /// can decode, and it will keep asking. A log of repeating requests with no keyframe
     /// in between is precisely what a corrupted remote picture looks like from our side.
-    KeyframeRequested { mid: String },
+    ///
+    /// `rid` names the size it is of, for a track sent in several.
+    KeyframeRequested { mid: String, rid: Option<String> },
     /// Received audio data (Opus packet) on a specific remote track.
     ///
     /// `mid` identifies which media line this packet came from -- required because a
@@ -515,6 +518,50 @@ pub struct TransceiverInfo {
     /// register. Present for anything we publish, and it is what lets a later write find
     /// this m-line again rather than guessing by media kind.
     pub key: Option<MediaTrackKey>,
+    /// Offer to send it in every [`SentSize`] rather than only in full.
+    pub in_sizes: bool,
+}
+
+/// What a video frame is, for whoever sends it on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SentVideo {
+    pub codec: photon_codec::VideoCodec,
+    pub size: SentSize,
+}
+
+impl From<photon_codec::VideoCodec> for SentVideo {
+    /// A frame of the full size.
+    fn from(codec: photon_codec::VideoCodec) -> Self {
+        Self {
+            codec,
+            size: SentSize::Full,
+        }
+    }
+}
+
+/// The name a size goes by on the wire. `LiveKit` knows its layers by these.
+#[must_use]
+pub const fn rid_of(size: SentSize) -> &'static str {
+    match size {
+        SentSize::Full => "f",
+        SentSize::Half => "h",
+        SentSize::Quarter => "q",
+    }
+}
+
+/// The size `rid` names; `None` for a name we do not use.
+#[must_use]
+pub fn size_of(rid: &str) -> Option<SentSize> {
+    SentSize::ALL.into_iter().find(|size| rid_of(*size) == rid)
+}
+
+/// Every size, from the smallest, as `LiveKit`'s own clients list them.
+fn all_sizes() -> str0m::media::Simulcast {
+    let mut sizes = str0m::media::Simulcast::new();
+    for size in SentSize::ALL.into_iter().rev() {
+        sizes.add_send_layer(str0m::media::SimulcastLayer::new(rid_of(size)));
+    }
+    sizes
 }
 
 impl TransceiverInfo {
@@ -571,6 +618,7 @@ impl TransceiverInfo {
             direction,
             track_id,
             key,
+            in_sizes: false,
         }
     }
 }
@@ -715,7 +763,8 @@ pub fn create_offer(
             tracing::debug!(pc_id = %pc.id, kind = ?tc.kind, %track, "Transceiver already offered, not re-adding");
             continue;
         }
-        let mid = api.add_media(tc.kind, tc.direction, None, tc.track_id.clone(), None);
+        let sizes = tc.in_sizes.then(all_sizes);
+        let mid = api.add_media(tc.kind, tc.direction, None, tc.track_id.clone(), sizes);
         tracing::info!(
             pc_id = %pc.id,
             %mid,
@@ -1271,19 +1320,30 @@ pub fn write_video(
     pc: &mut PeerConnectionInner,
     key: MediaTrackKey,
     frame: &WireMedia,
-    codec: photon_codec::VideoCodec,
+    video: impl Into<SentVideo>,
 ) -> Result<(), crate::error::MediaWriteError> {
     use crate::error::{
         MediaWriteError as Error, MediaWriteErrorKind as Kind, MediaWriteOperation as Op,
     };
     const OPERATION: Op = Op::WriteVideo;
 
+    let SentVideo { codec, size } = video.into();
     let frame_data = frame.as_bytes();
     dump_frame_head("outbound", codec.sdp_name(), frame_data.len(), frame_data);
     let mid = send_mid_for(pc, key, OPERATION)?;
+    // The far end may have turned the smaller sizes down. Then there is one stream, unnamed.
+    let in_sizes = pc
+        .rtc
+        .media(mid)
+        .is_some_and(|media| matches!(media.rids_tx(), str0m::media::Rids::Specific(_)));
 
     let Some(writer) = pc.rtc.writer(mid) else {
         return Err(Error { operation: OPERATION, kind: Kind::NoWriter(MediaKind::Video) });
+    };
+    let writer = if in_sizes || size != SentSize::Full {
+        writer.rid(rid_of(size).into())
+    } else {
+        writer
     };
 
     // The payload type follows the codec of the bytes in hand rather than an assumption
@@ -2312,6 +2372,7 @@ fn handle_str0m_event(pc: &mut PeerConnectionInner, event: Event) -> Option<Wire
             );
             Some(PcEvent::KeyframeRequested {
                 mid: req.mid.to_string(),
+                rid: req.rid.map(|rid| rid.to_string()),
             })
         }
         Event::ChannelOpen(id, label) => {
@@ -2986,6 +3047,7 @@ mod tests {
             },
             PcEvent::KeyframeRequested {
                 mid: "0".to_string(),
+                rid: None,
             },
             PcEvent::EgressStats {
                 mid: "0".to_string(),
@@ -3705,6 +3767,7 @@ mod offer_track_id_tests {
                 direction: Direction::SendRecv,
                 track_id: Some("PA_abc123-audio-microphone".to_owned()),
                 key: Some(MediaTrackKey::microphone()),
+                in_sizes: false,
             }],
         )
         .expect("offer");
@@ -3736,6 +3799,7 @@ mod offer_track_id_tests {
             direction: Direction::SendRecv,
             track_id: Some("cid-audio".to_owned()),
             key: Some(MediaTrackKey::microphone()),
+            in_sizes: false,
         };
         create_offer(&mut pc, &[], std::slice::from_ref(&audio)).expect("first offer");
         let first_mid = pc.audio_mid.expect("audio mid recorded");
@@ -3750,6 +3814,7 @@ mod offer_track_id_tests {
                     direction: Direction::SendRecv,
                     track_id: Some("cid-video".to_owned()),
                     key: Some(MediaTrackKey::camera()),
+                    in_sizes: false,
                 },
             ],
         )
@@ -3784,6 +3849,7 @@ mod offer_track_id_tests {
                 direction: Direction::SendRecv,
                 track_id: Some("cid-video".to_owned()),
                 key: Some(MediaTrackKey::camera()),
+                in_sizes: false,
             }],
         )
         .expect("offer");
@@ -3819,6 +3885,7 @@ mod offer_track_id_tests {
                 direction: Direction::SendRecv,
                 track_id: Some("cid-audio".to_owned()),
                 key: Some(MediaTrackKey::microphone()),
+                in_sizes: false,
             }],
         )
         .expect("offer");
@@ -3844,6 +3911,7 @@ mod offer_track_id_tests {
             direction: Direction::RecvOnly,
             track_id: None,
             key: None,
+            in_sizes: false,
         };
         let offer = create_offer(&mut pc, &[], &[recv(), recv(), recv()]).expect("offer");
 
@@ -3875,6 +3943,7 @@ mod offer_track_id_tests {
                 direction: Direction::SendRecv,
                 track_id: Some("cid-audio".to_owned()),
                 key: Some(MediaTrackKey::microphone()),
+                in_sizes: false,
             }],
         )
         .expect("first offer");
@@ -3888,6 +3957,7 @@ mod offer_track_id_tests {
                 direction: Direction::RecvOnly,
                 track_id: None,
                 key: None,
+                in_sizes: false,
             }],
         )
         .expect("second offer");

@@ -8,7 +8,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use photon_platform::call_media::{MediaWriter, TrackKind, WriteError};
+use photon_platform::call_media::{MediaWriter, SentSize, TrackKind, WriteError};
 use photon_platform::codec::VideoCodec;
 use photon_types::PlaintextMedia;
 
@@ -103,6 +103,23 @@ impl MediaWriter for GatedWriter {
 
     fn take_keyframe_request(&self, track: TrackKind) -> bool {
         self.inner.take_keyframe_request(track)
+    }
+
+    fn wants(&self, track: TrackKind, size: SentSize) -> bool {
+        self.inner.wants(track, size)
+    }
+
+    fn write_smaller(
+        &self,
+        track: TrackKind,
+        size: SentSize,
+        media: PlaintextMedia,
+    ) -> Result<(), WriteError> {
+        self.inner.write_smaller(track, size, media)
+    }
+
+    fn take_smaller_keyframe_request(&self, track: TrackKind, size: SentSize) -> bool {
+        self.inner.take_smaller_keyframe_request(track, size)
     }
 
     fn video_ready(&self, track: TrackKind) -> bool {

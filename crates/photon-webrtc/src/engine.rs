@@ -15,6 +15,7 @@ use crate::peer_connection::{
     self, PcEvent, PeerConnectionHandle, TrackLink, discover_and_add_srflx, inbound_links, lock_pc,
     outbound_links,
 };
+use crate::peer_connection::SentVideo;
 use crate::socket_reader::SocketReader;
 
 /// Bind a UDP socket at `addr` and look up its local address, tagging any failure with
@@ -76,7 +77,7 @@ pub enum IoCommand {
     /// The track key is here for the same class of reason: a camera frame and a screen
     /// frame are both video, and sending one down the other's m-line fails in a way only
     /// the receivers can see.
-    WriteVideo(MediaTrackKey, PlaintextMedia, photon_codec::VideoCodec),
+    WriteVideo(MediaTrackKey, PlaintextMedia, SentVideo),
     /// Shut down the I/O loop.
     Shutdown,
 }
@@ -736,8 +737,9 @@ fn handle_write_video(
     e2ee: Option<&E2eeContext>,
     key: MediaTrackKey,
     frame: PlaintextMedia,
-    codec: photon_codec::VideoCodec,
+    video: SentVideo,
 ) {
+    let codec = video.codec;
     let Some(kind) = crate::e2ee_io::video_media_kind(codec) else {
         tracing::warn!(
             reason = "no_e2ee_framing_for_codec",
@@ -755,7 +757,7 @@ fn handle_write_video(
         return;
     };
     let mut pc = lock_pc(handle);
-    match peer_connection::write_video(&mut pc, key, &data, codec) {
+    match peer_connection::write_video(&mut pc, key, &data, video) {
         Ok(()) => track.record_frame_written(Instant::now(), keyframe, bytes),
         Err(e) => {
             track.record_write_failure();
@@ -798,8 +800,8 @@ fn drain_io_commands(
                 peer_connection::leave_out_audio(&mut lock_pc(handle), key, frames);
                 pacing.last_write = None;
             }
-            Ok(IoCommand::WriteVideo(key, frame, codec)) => {
-                handle_write_video(handle, e2ee, key, frame, codec);
+            Ok(IoCommand::WriteVideo(key, frame, video)) => {
+                handle_write_video(handle, e2ee, key, frame, video);
             }
             Ok(IoCommand::Shutdown) => {
                 tracing::info!(reason = "shutdown_command", "peer connection closed");
@@ -1339,6 +1341,8 @@ struct LiveKitWriter {
     media: mpsc::Sender<IoCommand>,
     keyframes: Arc<platform::KeyframeRequests>,
     sizes: crate::livekit::room::VideoSizeAnnouncer,
+    /// Which sizes of the camera somebody receives.
+    wanted: Arc<crate::livekit::WantedSizes>,
     /// The codec each video track was published with; a track not in it writes VP8.
     codecs: Mutex<HashMap<MediaTrackKey, photon_codec::VideoCodec>>,
     /// The connection the tracks are sent on, asked whether a track's section is answered.
@@ -1360,6 +1364,13 @@ impl LiveKitWriter {
             codecs.insert(key, codec);
         }
     }
+
+    fn send(&self, command: IoCommand) -> Result<(), platform::WriteError> {
+        self.media.try_send(command).map_err(|error| match error {
+            mpsc::error::TrySendError::Full(_) => platform::WriteError::Full,
+            mpsc::error::TrySendError::Closed(_) => platform::WriteError::Closed,
+        })
+    }
 }
 
 impl platform::MediaWriter for LiveKitWriter {
@@ -1371,14 +1382,41 @@ impl platform::MediaWriter for LiveKitWriter {
         let key = track_key(track);
         let command = if publishes_video(key) {
             // Same codec `publish` declared to the SFU.
-            IoCommand::WriteVideo(key, media, self.codec_of(key))
+            IoCommand::WriteVideo(key, media, self.codec_of(key).into())
         } else {
             IoCommand::WriteAudio(key, media)
         };
-        self.media.try_send(command).map_err(|error| match error {
-            mpsc::error::TrySendError::Full(_) => platform::WriteError::Full,
-            mpsc::error::TrySendError::Closed(_) => platform::WriteError::Closed,
-        })
+        self.send(command)
+    }
+
+    fn wants(&self, track: platform::TrackKind, size: platform::SentSize) -> bool {
+        if track == platform::TrackKind::Camera {
+            self.wanted.wants(size)
+        } else {
+            size == platform::SentSize::Full
+        }
+    }
+
+    fn write_smaller(
+        &self,
+        track: platform::TrackKind,
+        size: platform::SentSize,
+        media: PlaintextMedia,
+    ) -> Result<(), platform::WriteError> {
+        if track != platform::TrackKind::Camera {
+            return Err(platform::WriteError::Unsupported { track });
+        }
+        let key = track_key(track);
+        let codec = self.codec_of(key);
+        self.send(IoCommand::WriteVideo(key, media, SentVideo { codec, size }))
+    }
+
+    fn take_smaller_keyframe_request(
+        &self,
+        track: platform::TrackKind,
+        size: platform::SentSize,
+    ) -> bool {
+        self.keyframes.take_size(track, size)
     }
 
     fn left_out(&self, track: platform::TrackKind, frames: u32) {
@@ -1542,6 +1580,7 @@ impl LiveKitMediaSession {
             media: room.media_sender(),
             keyframes: room.keyframe_requests(),
             sizes: room.video_size_announcer(),
+            wanted: room.wanted_sizes(),
             codecs: Mutex::default(),
             publisher: Some(room.publisher_connection()),
         });
@@ -1638,8 +1677,13 @@ impl platform::MediaSession for LiveKitMediaSession {
                     dictated = spec.codec.is_some(),
                     "publishing video"
                 );
-                room.publish_video_track(key, codec, width, height)
-                    .map(|()| Some(codec))
+                // Video that comes encoded (OBS) exists in one size only.
+                let sent = if track == platform::TrackKind::Camera && spec.is_transport_choice() {
+                    room.publish_video_in_sizes(key, codec, width, height)
+                } else {
+                    room.publish_video_track(key, codec, width, height)
+                };
+                sent.map(|()| Some(codec))
             } else {
                 room.publish_track(key).map(|()| None)
             };
@@ -2024,6 +2068,7 @@ mod media_writer_tests {
             media: tx,
             keyframes: Arc::default(),
             sizes: crate::livekit::room::VideoSizeAnnouncer::for_test().0,
+            wanted: Arc::default(),
             codecs: std::sync::Mutex::default(),
             publisher: None,
         };
@@ -2041,7 +2086,8 @@ mod media_writer_tests {
         ));
         assert!(matches!(
             rx.try_recv(),
-            Ok(IoCommand::WriteVideo(key, _, VideoCodec::Vp8)) if key == MediaTrackKey::camera()
+            Ok(IoCommand::WriteVideo(key, _, video))
+                if key == MediaTrackKey::camera() && video == VideoCodec::Vp8.into()
         ));
     }
 
@@ -2054,6 +2100,7 @@ mod media_writer_tests {
             media: tx,
             keyframes: Arc::default(),
             sizes: crate::livekit::room::VideoSizeAnnouncer::for_test().0,
+            wanted: Arc::default(),
             codecs: std::sync::Mutex::default(),
             publisher: None,
         };
@@ -2070,11 +2117,11 @@ mod media_writer_tests {
         writer.write(TrackKind::Camera, media()).expect("room");
         assert!(matches!(
             rx.try_recv(),
-            Ok(IoCommand::WriteVideo(_, _, VideoCodec::H264))
+            Ok(IoCommand::WriteVideo(_, _, video)) if video.codec == VideoCodec::H264
         ));
         assert!(matches!(
             rx.try_recv(),
-            Ok(IoCommand::WriteVideo(_, _, VideoCodec::Vp8))
+            Ok(IoCommand::WriteVideo(_, _, video)) if video.codec == VideoCodec::Vp8
         ));
     }
 
@@ -2136,6 +2183,7 @@ mod media_writer_tests {
             media: mpsc::channel(1).0,
             keyframes: Arc::default(),
             sizes,
+            wanted: Arc::default(),
             codecs: std::sync::Mutex::default(),
             publisher: None,
         };
@@ -2157,6 +2205,7 @@ mod media_writer_tests {
             media: mpsc::channel(1).0,
             keyframes: Arc::clone(&keyframes),
             sizes: crate::livekit::room::VideoSizeAnnouncer::for_test().0,
+            wanted: Arc::default(),
             codecs: std::sync::Mutex::default(),
             publisher: None,
         };
@@ -2181,6 +2230,7 @@ mod media_writer_tests {
             media: mpsc::channel(1).0,
             keyframes: Arc::default(),
             sizes: crate::livekit::room::VideoSizeAnnouncer::for_test().0,
+            wanted: Arc::default(),
             codecs: std::sync::Mutex::default(),
             publisher: Some(Arc::clone(&publisher)),
         };
@@ -2223,6 +2273,7 @@ mod media_writer_tests {
             media: tx,
             keyframes: Arc::default(),
             sizes: crate::livekit::room::VideoSizeAnnouncer::for_test().0,
+            wanted: Arc::default(),
             codecs: std::sync::Mutex::default(),
             publisher: None,
         };
@@ -2268,7 +2319,7 @@ mod outbound_video_counting_tests {
             None,
             MediaTrackKey::camera(),
             PlaintextMedia::from_encoder(vec![0x10; 32]),
-            VideoCodec::Vp8,
+            VideoCodec::Vp8.into(),
         );
 
         let s = snapshot(&handle);
@@ -2286,7 +2337,7 @@ mod outbound_video_counting_tests {
             Some(&no_keys),
             MediaTrackKey::camera(),
             PlaintextMedia::from_encoder(vec![0x10; 32]),
-            VideoCodec::Vp8,
+            VideoCodec::Vp8.into(),
         );
 
         let s = snapshot(&handle);
@@ -2625,6 +2676,7 @@ mod livekit_session_tests {
                 media: mpsc::channel(1).0,
                 keyframes: Arc::default(),
                 sizes: crate::livekit::room::VideoSizeAnnouncer::for_test().0,
+                wanted: Arc::default(),
                 codecs: std::sync::Mutex::default(),
                 publisher: None,
             }),
@@ -3321,7 +3373,7 @@ mod io_loop_tests {
         tx.try_send(IoCommand::WriteVideo(
             MediaTrackKey::camera(),
             PlaintextMedia::from_encoder(vec![0x10; 32]),
-            VideoCodec::Vp8,
+            VideoCodec::Vp8.into(),
         ))
         .expect("queue has room");
         tx.try_send(IoCommand::Shutdown).expect("queue has room");
@@ -3353,7 +3405,7 @@ mod io_loop_tests {
             .try_send(IoCommand::WriteVideo(
                 MediaTrackKey::camera(),
                 PlaintextMedia::from_encoder(vec![0x10; 32]),
-                VideoCodec::Vp8,
+                VideoCodec::Vp8.into(),
             ))
             .expect("queue has room");
         cmd_tx

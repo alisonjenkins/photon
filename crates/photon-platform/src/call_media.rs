@@ -510,6 +510,48 @@ pub enum WriteError {
     Unsupported { track: TrackKind },
 }
 
+/// One of the sizes the camera is sent in at the same time. The SFU hands each receiver the
+/// one that suits its tile, so nobody in a call of many takes in full pictures to draw them
+/// small.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum SentSize {
+    /// The size the quality picked allows.
+    #[default]
+    Full,
+    /// Half as wide and half as high.
+    Half,
+    /// A quarter as wide and a quarter as high.
+    Quarter,
+}
+
+impl SentSize {
+    /// Every size, from the largest.
+    pub const ALL: [Self; 3] = [Self::Full, Self::Half, Self::Quarter];
+    /// The sizes sent beside the full one, from the largest.
+    pub const SMALLER: [Self; 2] = [Self::Half, Self::Quarter];
+
+    /// How long a side of this size is when the full one is `full`.
+    #[must_use]
+    pub const fn side(self, full: u32) -> u32 {
+        match self {
+            Self::Full => full,
+            Self::Half => full / 2,
+            Self::Quarter => full / 4,
+        }
+    }
+
+    /// The bitrate a picture of this size gets when the full one gets `full_kbps`. A small
+    /// picture needs more for each of its pixels, so this falls more slowly than their number.
+    #[must_use]
+    pub const fn bitrate_kbps(self, full_kbps: u32) -> u32 {
+        match self {
+            Self::Full => full_kbps,
+            Self::Half => full_kbps / 3,
+            Self::Quarter => full_kbps / 9,
+        }
+    }
+}
+
 /// Where encoded frames of our published tracks go. Cheap to call from any thread and never
 /// blocks: a capture thread must not wait on the network.
 pub trait MediaWriter: MaybeSend + MaybeSync {
@@ -527,6 +569,34 @@ pub trait MediaWriter: MaybeSend + MaybeSync {
     ///
     /// Transports that never hear a request keep the default, which is always `false`.
     fn take_keyframe_request(&self, _track: TrackKind) -> bool {
+        false
+    }
+
+    /// Whether somebody receives `track` in `size`, or may. What nobody receives need not be
+    /// encoded. The smaller sizes are wanted only of a track published in them.
+    ///
+    /// Transports that send one size keep the default.
+    fn wants(&self, _track: TrackKind, size: SentSize) -> bool {
+        size == SentSize::Full
+    }
+
+    /// Send one encoded frame of the published `track` in one of its smaller sizes.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::write`], which sends the full size, and [`WriteError::Unsupported`] from a
+    /// transport that sends one size.
+    fn write_smaller(
+        &self,
+        track: TrackKind,
+        _size: SentSize,
+        _media: PlaintextMedia,
+    ) -> Result<(), WriteError> {
+        Err(WriteError::Unsupported { track })
+    }
+
+    /// As [`Self::take_keyframe_request`], for one of the smaller sizes of `track`.
+    fn take_smaller_keyframe_request(&self, _track: TrackKind, _size: SentSize) -> bool {
         false
     }
 
@@ -571,29 +641,40 @@ pub trait MediaWriter: MaybeSend + MaybeSync {
     }
 }
 
-/// Keyframe asks from receivers (RTCP PLI/FIR), one latch per published video track.
+/// Keyframe asks from receivers (RTCP PLI/FIR), one latch per published video track and size.
 ///
 /// The transport thread sets a latch; the capture thread that encodes the track takes it.
 /// Neither waits on the other, so a burst of asks costs one atomic store each.
 #[derive(Debug, Default)]
 pub struct KeyframeRequests {
     camera: AtomicBool,
+    camera_half: AtomicBool,
+    camera_quarter: AtomicBool,
     screen: AtomicBool,
 }
 
 impl KeyframeRequests {
-    const fn latch(&self, track: TrackKind) -> Option<&AtomicBool> {
-        match track {
-            TrackKind::Camera => Some(&self.camera),
-            TrackKind::Screen => Some(&self.screen),
-            TrackKind::Microphone | TrackKind::ScreenAudio => None,
+    const fn latch(&self, track: TrackKind, size: SentSize) -> Option<&AtomicBool> {
+        match (track, size) {
+            (TrackKind::Camera, SentSize::Full) => Some(&self.camera),
+            (TrackKind::Camera, SentSize::Half) => Some(&self.camera_half),
+            (TrackKind::Camera, SentSize::Quarter) => Some(&self.camera_quarter),
+            (TrackKind::Screen, SentSize::Full) => Some(&self.screen),
+            (TrackKind::Screen, SentSize::Half | SentSize::Quarter)
+            | (TrackKind::Microphone | TrackKind::ScreenAudio, _) => None,
         }
     }
 
     /// Record that a receiver wants a keyframe of `track`. Returns `false`, recording
     /// nothing, for an audio track: it has no keyframes.
     pub fn request(&self, track: TrackKind) -> bool {
-        self.latch(track).is_some_and(|latch| {
+        self.request_size(track, SentSize::Full)
+    }
+
+    /// As [`Self::request`], for one size of `track`. `false` also for a size it is never
+    /// sent in.
+    pub fn request_size(&self, track: TrackKind, size: SentSize) -> bool {
+        self.latch(track, size).is_some_and(|latch| {
             latch.store(true, Ordering::Release);
             true
         })
@@ -601,7 +682,12 @@ impl KeyframeRequests {
 
     /// Whether a request is waiting for `track`; clears it.
     pub fn take(&self, track: TrackKind) -> bool {
-        self.latch(track)
+        self.take_size(track, SentSize::Full)
+    }
+
+    /// As [`Self::take`], for one size of `track`.
+    pub fn take_size(&self, track: TrackKind, size: SentSize) -> bool {
+        self.latch(track, size)
             .is_some_and(|latch| latch.swap(false, Ordering::AcqRel))
     }
 }
