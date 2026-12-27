@@ -9669,6 +9669,7 @@ dependencies = [
  "iced",
  "iced_test",
  "image",
+ "log",
  "photon-api",
  "photon-browser",
  "photon-client",

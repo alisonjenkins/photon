@@ -29,7 +29,10 @@ thiserror = { workspace = true }
 # The saved panel sizes (src/panels.rs).
 serde = { workspace = true }
 serde_json = { workspace = true }
-tracing = { workspace = true }
+# Cuts trace lines out of release builds, here and in every dependency; debug ones stay, for
+# `RUST_LOG`. `log` is named only to say the same to the crates that use it.
+log = { version = "0.4", features = ["release_max_level_debug"] }
+tracing = { workspace = true, features = ["release_max_level_debug"] }
 # For the spike bin only: the real core over one of the back-ends below.
 photon-core = { workspace = true, optional = true }
 photon-client = { path = "../photon-client", optional = true }
