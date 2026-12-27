@@ -3,6 +3,8 @@
 //! The core opens the timeline around the message ([`photon_api::jump`]); here the
 //! message's row is lit and brought into view.
 
+use std::time::Duration;
+
 use iced::Length;
 use iced::Theme;
 use iced::Widget as _;
@@ -10,6 +12,7 @@ use iced::alignment::Vertical;
 use iced::widget::Id;
 use iced::widget::container;
 use iced::widget::row;
+use iced::widget::sensor;
 use iced::widget::text;
 use photon_api::EventId;
 use photon_api::RoomId;
@@ -38,6 +41,12 @@ pub const SHOW_LATEST: &str = "↓  Jump to latest";
 pub const BACK_TO_REPLY: &str = "↩  Back to the reply";
 /// The pill while a message is being looked for.
 pub const FINDING: &str = "Looking for the message…";
+
+/// The room under the last line of an older part of the room, where the pill lies.
+const UNDER_PILL: f32 = 34.0;
+
+/// Rows not here so long after they were loaded are none to show.
+const ROWS_COME_WITHIN: Duration = Duration::from_secs(1);
 
 /// Something about going to a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,7 +89,9 @@ enum Place {
     Middle,
     /// Where it is if all of it shows, or else just inside the nearer edge.
     Nearest,
-    /// At the top: the last row before newer ones came in, so reading goes on below it.
+    /// At the foot: the last row before newer ones came in, which stood there.
+    Foot,
+    /// At the top: where the user left the room, or a long message read on from its start.
     Top,
 }
 
@@ -111,6 +122,7 @@ impl Land {
         let room = (spot.content - spot.view).max(0.0);
         let above = match self.place {
             Place::Middle => spot.view / 3.0,
+            Place::Foot => spot.view - spot.height - JUMP_MARGIN - JUMP_MARGIN,
             Place::Top => 0.0,
             Place::Nearest => {
                 // The view may start anywhere from the row's foot at its foot to its top at
@@ -134,6 +146,7 @@ impl Landing {
         let seq = now.jump.as_ref().map(|jump| jump.seq);
         if seq != self.seen {
             self.seen = seq;
+            self.kept = None;
             let resumed = now.jump.as_ref().is_some_and(|jump| jump.resumed);
             let place = if resumed { Place::Top } else { Place::Middle };
             let target = |event: &EventId| Target {
@@ -151,12 +164,14 @@ impl Landing {
             return;
         };
         let newest = now.rows.iter().rev().find_map(|row| row.event_id.as_ref());
-        if newest != Some(kept) {
-            self.room = Some(Target {
-                event: kept.clone(),
-                place: Place::Top,
-            });
+        // The rows can come after the core says that loading is over.
+        if newest == Some(kept) {
+            return;
         }
+        self.room = Some(Target {
+            event: kept.clone(),
+            place: Place::Foot,
+        });
         if !now.past.is_some_and(|past| past.loading) {
             self.kept = None;
         }
@@ -173,6 +188,25 @@ impl Landing {
     /// Newer messages are asked for: `newest`, the last row now, stays in view.
     pub fn keep(&mut self, newest: Option<EventId>) {
         self.kept = newest;
+    }
+
+    /// How long the end of an older part of the room is in view before the next messages are asked
+    /// for. `None` while the timeline still has to scroll: the end is in view only until then.
+    /// Those asked for last can come a moment after loading ended, so they get some time.
+    #[must_use]
+    pub const fn ask_newer_after(&self) -> Option<Duration> {
+        if self.room.is_some() {
+            None
+        } else if self.kept.is_some() {
+            Some(ROWS_COME_WITHIN)
+        } else {
+            Some(Duration::ZERO)
+        }
+    }
+
+    /// The user goes to the room's newest messages, wherever they were.
+    pub fn let_go(&mut self) {
+        self.kept = None;
     }
 
     /// `event`'s row, in the open thread or else in the room, grew or shrank: read on from its
@@ -233,8 +267,12 @@ pub fn is_target(vm: &TimelineVm, event: Option<&EventId>) -> bool {
 }
 
 /// The line after the newest row of an older part of the room.
+///
+/// After `ask_after` in view it asks for the next messages by itself, see
+/// [`Landing::ask_newer_after`]. `shown` counts the timelines shown, so that a page with nothing
+/// to show brings the next.
 #[must_use]
-pub fn newer_line<'a>(past: Past) -> iced::Element<'a, Message> {
+pub fn newer_line<'a>(past: Past, ask_after: Option<Duration>, shown: u64) -> iced::Element<'a, Message> {
     let words = |words| text(words).size(look::size::SMALL).style(look::faint_text);
     let load = |label| {
         focusable_button(
@@ -250,10 +288,19 @@ pub fn newer_line<'a>(past: Past) -> iced::Element<'a, Message> {
             .spacing(8)
             .align_y(iced::Alignment::Center)
             .boxed()
+    } else if let Some(delay) = ask_after {
+        sensor(load(tr(LOAD_NEWER)))
+            .key(shown)
+            .delay(delay)
+            .on_show(|_| Message::Jump(JumpMsg::LoadNewer))
+            .boxed()
     } else {
         load(tr(LOAD_NEWER)).boxed()
     };
-    container(line).center_x(Length::Fill).boxed()
+    container(line)
+        .center_x(Length::Fill)
+        .padding(iced::Padding::ZERO.bottom(UNDER_PILL))
+        .boxed()
 }
 
 /// The pill over the foot of the timeline, `None` when there is nothing to say.
@@ -440,6 +487,37 @@ mod tests {
         assert_eq!(target(&landing, false), None, "kept for good");
     }
 
+    #[test]
+    fn rows_that_come_after_loading_ended_still_keep_the_newest_in_view() {
+        let past = |loading, events: &[&str]| TimelineVm {
+            past: Some(Past {
+                loading,
+                failed: false,
+            }),
+            ..vm(events)
+        };
+        let mut landing = Landing::default();
+        landing.keep(Some(EventId::new("$2")));
+        let ended = past(false, &["$1", "$2"]);
+        landing.follow(&past(true, &["$1", "$2"]), &ended);
+        assert_eq!(landing.ask_newer_after(), Some(ROWS_COME_WITHIN));
+        landing.follow(&ended, &past(false, &["$1", "$2", "$3"]));
+        assert_eq!(target(&landing, false), Some("$2"));
+        assert_eq!(landing.room.as_ref().map(|target| target.place), Some(Place::Foot));
+        assert_eq!(landing.ask_newer_after(), None, "asked with the end in view for a moment");
+        landing.landed(false);
+        assert_eq!(landing.ask_newer_after(), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn going_to_the_newest_messages_keeps_no_row() {
+        let mut landing = Landing::default();
+        landing.keep(Some(EventId::new("$2")));
+        landing.let_go();
+        landing.follow(&vm(&["$1", "$2"]), &vm(&["$1", "$2", "$3"]));
+        assert_eq!(target(&landing, false), None);
+    }
+
     fn offset(in_thread: bool, place: Place, from_top: f32) -> f32 {
         let land = Land {
             scroll: thread_scroll_id(),
@@ -470,6 +548,7 @@ mod tests {
         assert_eq!(offset(false, Place::Nearest, 500.0), 300.0);
         let foot = 300.0 - (840.0 + JUMP_MARGIN + JUMP_MARGIN - 700.0);
         assert_eq!(offset(false, Place::Nearest, 800.0), foot);
+        assert_eq!(offset(false, Place::Foot, 800.0), foot);
         // A thread counts from its top.
         assert_eq!(offset(true, Place::Middle, 500.0), 400.0);
     }

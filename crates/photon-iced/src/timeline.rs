@@ -702,8 +702,9 @@ impl TimelineArea {
     }
 
     /// The view is on its way back to the newest messages.
-    pub const fn going_to_newest(&mut self) {
+    pub fn going_to_newest(&mut self) {
         self.away = false;
+        self.landing.let_go();
     }
 
     /// Newer messages are asked for: the newest row now stays in view when they come.
@@ -1305,7 +1306,7 @@ impl TimelineArea {
             lines = lines.push(text(failure.to_string()).boxed());
         }
         if let Some(past) = vm.past {
-            lines = lines.push(jump::newer_line(past));
+            lines = lines.push(jump::newer_line(past, self.landing.ask_newer_after(), self.shown));
         }
         // Anchored at the bottom: the newest message shows, and older history loaded above
         // leaves the rows in view where they were.
