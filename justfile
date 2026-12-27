@@ -250,8 +250,8 @@ web-build features="":
     chmod -R u+w target/web
     du -h target/web/photon-bevy_bg.wasm target/web/assets/fonts/*
 
-# The iced browser build into target/web-iced/ (spec 017, T075), beside the Bevy one, which the
-# hosted copy still deploys. The same host page, loading photon-iced-web.js instead; iced ships
+# The iced browser build into target/web-iced/ (spec 017, T075), which the hosted copy deploys.
+# The same host page as `web-build`'s, loading photon-iced-web.js instead; iced ships
 # Fira Sans inside the module, and the fonts beside the page draw the rest (emoji, CJK, Arabic,
 # symbols). Serve it as `web-build`'s output.
 web-build-iced:
