@@ -247,8 +247,9 @@ pub fn is_target(vm: &TimelineVm, event: Option<&EventId>) -> bool {
         .is_some_and(|(jump, event)| jump.event == *event || jump.in_room() == event)
 }
 
-/// The line after the newest row of an older part of the room. Once in view it asks for the next
-/// messages by itself, unless the timeline still has to scroll (`settled` is false). `shown`
+/// The line after the newest row of an older part of the room.
+///
+/// Once in view it asks for the next messages by itself, unless the timeline still has to scroll (`settled` is false). `shown`
 /// counts the timelines shown, so that a page with nothing to show brings the next.
 #[must_use]
 pub fn newer_line<'a>(past: Past, settled: bool, shown: u64) -> iced::Element<'a, Message> {
