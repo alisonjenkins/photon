@@ -19,6 +19,7 @@ use crate::client_port::{ClientPort, ClientPortError, OpenedRoom};
 use crate::runtime::{AsyncBridge, Reply};
 use photon_api::drafts::{MentionSpan, MentionTarget};
 use photon_api::ids::{RoomId, UserId};
+use photon_api::profiles::ProfilesApi;
 use photon_api::rooms::{RoomsApi, RoomsFailure};
 use photon_api::session::{
     Session, SessionFailure, SessionState, SessionVm, SignedOut, UserSummary,
