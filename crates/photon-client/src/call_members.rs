@@ -19,6 +19,7 @@ use futures_util::StreamExt;
 use futures_util::future::{Either, select};
 use matrix_sdk::Client;
 use matrix_sdk::Room;
+use matrix_sdk::StateStoreExt as _;
 use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState;
 use matrix_sdk::event_handler::EventHandlerDropGuard;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType};
@@ -249,10 +250,15 @@ async fn is_joined(room: &Room, user_id: &str) -> Result<bool, CallMemberReadErr
     let Ok(user_id) = UserId::parse(user_id) else {
         return Ok(false);
     };
-    let member = room
-        .get_member_no_sync(&user_id)
+    // Only the event: the SDK's room member also reads their name, everybody who shares it and
+    // the room's power levels, which adds up over the people of a large call.
+    let client = room.client();
+    let member = client
+        .state_store()
+        .get_member_event(room.room_id(), &user_id)
         .await
-        .map_err(|error| CallMemberReadError::Store(error.to_string()))?;
+        .map_err(|error| CallMemberReadError::Store(error.to_string()))?
+        .and_then(|member| member.deserialize().ok());
     Ok(member.is_some_and(|member| *member.membership() == MembershipState::Join))
 }
 
