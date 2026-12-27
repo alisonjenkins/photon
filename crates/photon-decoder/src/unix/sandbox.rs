@@ -1,4 +1,4 @@
-//! Photon's side of a macOS decoder child: starting it, and the line to it.
+//! Photon's side of a decoder child on macOS, OpenBSD or FreeBSD: starting it, and the line to it.
 
 use std::ffi::OsString;
 use std::io::{self, Read as _, Write as _};
@@ -26,20 +26,20 @@ const SEND_PATIENCE: Duration = Duration::from_millis(1);
 /// The decoder child's program, next to Photon's own.
 const PROGRAM: &str = "photon-decoder";
 
-/// Starts `photon-decoder`, which confines itself with the system's sandbox.
+/// Starts `photon-decoder`, which confines itself.
 #[derive(Debug, Clone)]
-pub struct MacSandbox {
+pub struct UnixSandbox {
     program: PathBuf,
     arguments: Vec<OsString>,
 }
 
-impl Default for MacSandbox {
+impl Default for UnixSandbox {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl MacSandbox {
+impl UnixSandbox {
     /// Children run the `photon-decoder` that lies next to this executable. Without it, no
     /// child starts and nothing is decoded.
     #[must_use]
@@ -82,7 +82,7 @@ impl MacSandbox {
     }
 }
 
-impl DecoderSandbox for MacSandbox {
+impl DecoderSandbox for UnixSandbox {
     fn spawn(&self, kind: MediaKind) -> Result<Started, SpawnError> {
         // Decoding on the graphics card needs a child that may use its driver.
         if kind == MediaKind::VideoOnCard {
@@ -96,7 +96,7 @@ impl DecoderSandbox for MacSandbox {
         let child = self
             .start(kind, theirs, object)
             .map_err(SpawnError::Start)?;
-        let mut link = MacLink {
+        let mut link = UnixLink {
             child: Some(child),
             socket,
             memory,
@@ -134,10 +134,10 @@ impl DecoderSandbox for MacSandbox {
 }
 
 /// The line to one child.
-struct MacLink {
+struct UnixLink {
     /// `None` once it has ended.
     child: Option<Child>,
-    /// A stream: the system has no socket that keeps messages whole and also says when the
+    /// A stream: not every one of these systems has a socket that keeps messages whole and also says when the
     /// other end is gone. Every message has the same length, so nothing is lost by that.
     socket: UnixStream,
     memory: SharedMemory,
@@ -146,7 +146,7 @@ struct MacLink {
     closed: bool,
 }
 
-impl MacLink {
+impl UnixLink {
     fn read_reply(&mut self, patience: Duration) -> Result<Reply, LinkError> {
         let until = Instant::now().checked_add(patience);
         let mut bytes = [0; REPLY_BYTES];
@@ -181,7 +181,7 @@ fn socket_error(error: io::Error) -> LinkError {
     }
 }
 
-impl DecoderLink for MacLink {
+impl DecoderLink for UnixLink {
     fn send(&mut self, request: Request, packet: &[u8]) -> Result<(), LinkError> {
         if u32::try_from(packet.len()).map_or(true, |len| len > self.kind.packet_room()) {
             return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
@@ -231,7 +231,7 @@ impl DecoderLink for MacLink {
     }
 }
 
-impl Drop for MacLink {
+impl Drop for UnixLink {
     fn drop(&mut self) {
         if self.child.is_some() {
             let _ = self.end();

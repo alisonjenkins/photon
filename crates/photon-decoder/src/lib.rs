@@ -13,28 +13,44 @@
 //!   [`link::DecoderLink`]). Everything above it is shared.
 //! - [`wire`]: the fixed-size messages both sides exchange. Whatever the child says is
 //!   treated as hostile.
-//! - `linux`, `macos` and `windows`: the child on that system and how it is confined.
+//! - `linux`, `unix` (macOS, OpenBSD and FreeBSD) and `windows`: the child on that system and how it is confined.
 //!
 //! H.264 is decoded on the graphics card where that is known to work, in a child of its own
 //! that is allowed what the card's driver needs, and otherwise in software.
 //!
 //! There is no fallback to decoding in Photon's own process, on any system.
 
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "freebsd",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "openbsd",
+    windows
+))]
 mod decode;
 pub mod decoders;
 pub mod host;
 pub mod link;
 #[cfg(target_os = "linux")]
 pub mod linux;
-#[cfg(target_os = "macos")]
-pub mod macos;
 mod on_card;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "freebsd",
+    target_os = "macos",
+    target_os = "openbsd",
+    windows
+))]
 mod serve;
 mod spent;
 mod tally;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "freebsd", target_os = "macos", target_os = "openbsd"))]
+pub mod unix;
+#[cfg(any(
+    target_os = "freebsd",
+    target_os = "macos",
+    target_os = "openbsd",
+    windows
+))]
 mod view;
 #[cfg(windows)]
 pub mod windows;
@@ -70,9 +86,9 @@ fn run_child(kind: Option<wire::MediaKind>, _: impl Iterator<Item = OsString>) -
     kind.map_or_else(|| ExitCode::from(2), linux::child::run)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "freebsd", target_os = "macos", target_os = "openbsd"))]
 fn run_child(kind: Option<wire::MediaKind>, _: impl Iterator<Item = OsString>) -> ExitCode {
-    kind.map_or_else(|| ExitCode::from(2), macos::child::run)
+    kind.map_or_else(|| ExitCode::from(2), unix::child::run)
 }
 
 #[cfg(windows)]
@@ -81,7 +97,13 @@ fn run_child(kind: Option<wire::MediaKind>, rest: impl Iterator<Item = OsString>
 }
 
 /// No sandbox here yet, so no decoder child either.
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(not(any(
+    target_os = "freebsd",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "openbsd",
+    windows
+)))]
 fn run_child(_: Option<wire::MediaKind>, _: impl Iterator<Item = OsString>) -> ExitCode {
     ExitCode::from(2)
 }

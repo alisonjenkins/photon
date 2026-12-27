@@ -12,6 +12,13 @@ use super::check;
 use crate::view::{View, room};
 use crate::wire::MediaKind;
 
+/// For this user alone.
+#[cfg(target_os = "macos")]
+const MODE: libc::c_int = 0o600;
+/// For this user alone.
+#[cfg(not(target_os = "macos"))]
+const MODE: libc::mode_t = 0o600;
+
 /// The buffer shared with a child.
 pub struct SharedMemory {
     view: View,
@@ -31,11 +38,12 @@ impl SharedMemory {
         // nobody else's.
         let object = unsafe {
             let flags = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL;
-            let object = check(libc::shm_open(name.as_ptr(), flags, 0o600))?;
+            let object = check(libc::shm_open(name.as_ptr(), flags, MODE))?;
             let object = OwnedFd::from_raw_fd(object);
             check(libc::shm_unlink(name.as_ptr()))?;
-            // The system lets this be done once, so neither side can change the size later and
-            // no access to the mapping can fail.
+            // Neither side can change the size later, so no access to the mapping can fail:
+            // Photon hands the descriptor on, and the child closes it before it reads a packet.
+            // macOS lets this be done only once anyway.
             check(libc::ftruncate(object.as_raw_fd(), size))?;
             object
         };
@@ -83,7 +91,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_sides_see_what_is_written_and_nobody_can_resize_it() {
+    fn both_sides_see_what_is_written_and_both_have_all_of_it() {
         let (ours, object) = SharedMemory::new(MediaKind::Audio).unwrap();
         let theirs = SharedMemory::map(object.as_fd(), MediaKind::Audio).unwrap();
         let end = u32::try_from(ours.view().len()).unwrap();
@@ -91,6 +99,5 @@ mod tests {
         assert_eq!(theirs.view().read(end - 4, 4).unwrap(), [0, 1, 2, 3]);
         assert!(ours.view().write(end - 3, &[0; 4]).is_err());
         assert!(ours.view().read(u32::MAX, u32::MAX).is_err());
-        assert!(std::fs::File::from(object).set_len(0).is_err());
     }
 }

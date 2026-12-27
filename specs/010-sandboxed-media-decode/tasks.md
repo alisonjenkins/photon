@@ -39,4 +39,4 @@
 - [x] T019 Pictures lent across the socket as DMA-BUFs, without a copy
 - [x] T020 Software in the child for the rest of the call after a forbidden call
 
-Windows is in [windows.md](./windows.md) and macOS in [macos.md](./macos.md). OpenBSD and FreeBSD get their own task lists in that order.
+Windows is in [windows.md](./windows.md), macOS in [macos.md](./macos.md), OpenBSD and FreeBSD in [bsd.md](./bsd.md).

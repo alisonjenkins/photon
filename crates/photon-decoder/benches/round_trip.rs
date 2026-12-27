@@ -11,7 +11,13 @@
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "freebsd",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "openbsd",
+    windows
+))]
 fn round_trip(c: &mut Criterion) {
     use std::sync::Arc;
 
@@ -19,8 +25,8 @@ fn round_trip(c: &mut Criterion) {
     use photon_decoder::host::DecoderHost;
     #[cfg(target_os = "linux")]
     use photon_decoder::linux::LinuxSandbox as Sandbox;
-    #[cfg(target_os = "macos")]
-    use photon_decoder::macos::MacSandbox as Sandbox;
+    #[cfg(any(target_os = "freebsd", target_os = "macos", target_os = "openbsd"))]
+    use photon_decoder::unix::UnixSandbox as Sandbox;
     #[cfg(windows)]
     use photon_decoder::windows::WindowsSandbox as Sandbox;
     use photon_decoder::wire::{MediaKind, TrackCodec};
@@ -75,7 +81,13 @@ fn round_trip(c: &mut Criterion) {
     group.finish();
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(not(any(
+    target_os = "freebsd",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "openbsd",
+    windows
+)))]
 fn round_trip(_: &mut Criterion) {}
 
 criterion_group!(benches, round_trip);
