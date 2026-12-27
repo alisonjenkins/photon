@@ -5,12 +5,14 @@ mod support;
 
 use iced::widget::text_editor::Action;
 use iced::widget::text_editor::Edit;
+use iced_test::simulator;
 use photon_api::DraftId;
 use photon_api::RoomId;
 use photon_api::drafts::DraftsApi;
 use photon_api::settings::SettingsApi;
 use photon_core::FakeCore;
 use photon_iced::composer::ComposerMsg;
+use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
 use support::client;
@@ -55,4 +57,23 @@ fn a_pasted_short_word_stays_as_it_is() {
     let mut shell = in_general();
     act(&mut shell, Edit::Paste("brb ".to_owned().into()));
     assert_eq!(written(&shell), "brb ");
+}
+
+#[test]
+fn a_long_text_leaves_room_for_the_word_and_its_remove_button() {
+    let mut shell = in_general();
+    let long = format!("aaa = {}", "one two three ".repeat(12));
+    let kept = shell
+        .core()
+        .edit_setting("text-shortcuts", "new", photon_api::settings::Edit::Text(long));
+    kept.expect("the long shortcut is kept");
+    send(&mut shell, Message::Settings(SettingsMsg::Toggle));
+    send(&mut shell, Message::Settings(SettingsMsg::Page("text-shortcuts")));
+
+    let mut ui = simulator(shell.view());
+    let word = ui.find("“aaa”").expect("the short word").bounds();
+    assert!(word.width > 10.0, "the short word is squeezed away: {word:?}");
+    // The first of the two rows, as they are sorted.
+    let remove = ui.find("Remove").expect("its button").bounds();
+    assert!(remove.width > 35.0, "the button is squeezed: {remove:?}");
 }

@@ -10,7 +10,8 @@ use std::sync::Arc;
 use iced::widget::{
     Column, Row as WidgetRow, Space, column, container, row, scrollable, text,
 };
-use iced::{Center, Element, Fill};
+use iced::widget::text::Wrapping;
+use iced::{Center, Element, Fill, Fit};
 use photon_api::frontend::SettingsView;
 use photon_api::settings::{Control, Edit, Page, Row, SettingsVm};
 use photon_api::settings_search::find_settings;
@@ -23,6 +24,9 @@ use crate::icons;
 use crate::icons::Icon;
 use crate::look;
 use crate::shell::Message;
+
+/// The width of a row's value, and no more of the card.
+const VALUE_WIDTH: f32 = 280.0;
 
 /// What the settings screen reacts to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -439,12 +443,12 @@ impl SettingsArea {
                 controls = controls.push(self.field(page, line, value.clone(), placeholder, 240.0));
             }
             Control::Value(value) => {
-                controls = controls.push(
-                    text(value.as_str())
-                        .size(look::size::BODY)
-                        .style(look::quiet_text)
-                        .boxed(),
-                );
+                // A long one takes more lines, or it would push the buttons out of the card.
+                let value = text(value.as_str())
+                    .size(look::size::BODY)
+                    .style(look::quiet_text)
+                    .wrapping(Wrapping::WordOrGlyph);
+                controls = controls.push(container(value).width(Fit.max(VALUE_WIDTH)).boxed());
             }
             Control::None => {}
         }
