@@ -1,18 +1,15 @@
 //! The decoder child: see that it is confined, then decode what arrives until the pipe closes.
 
-use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read as _, Write as _};
 use std::os::windows::io::{FromRawHandle as _, OwnedHandle, RawHandle};
 use std::process::ExitCode;
 
-use photon_types::PlaintextMedia;
-
 use super::confine::confine;
 use super::memory::SharedMemory;
-use crate::decode::{SoftwareDecoder, answer};
-use crate::wire::{MediaKind, REQUEST_BYTES, Refusal, Reply, Request, TrackCodec};
+use crate::serve::{Line, serve};
+use crate::wire::{MediaKind, REQUEST_BYTES, Reply, Request};
 
 /// Run as a decoder child until Photon closes the pipe. The handles follow in `arguments`.
 #[must_use]
@@ -110,51 +107,24 @@ impl Channel {
     ///
     /// [`io::ErrorKind::InvalidInput`] if they do not fit.
     pub fn write_output(&self, kind: MediaKind, bytes: &[u8]) -> io::Result<()> {
-        self.memory.write(kind.packet_room(), bytes)
+        self.memory.view().write(kind.packet_room(), bytes)
     }
 }
 
-fn serve(kind: MediaKind, channel: &Channel) -> io::Result<()> {
-    let mut decoders: HashMap<u32, (TrackCodec, SoftwareDecoder)> = HashMap::new();
-    while let Some(request) = channel.next()? {
-        match request {
-            Request::Forget { track } => {
-                decoders.remove(&track);
-            }
-            // Nothing is lent here.
-            Request::Return { .. } => {}
-            Request::Decode {
-                seq,
-                track,
-                codec,
-                len,
-                lend: _,
-            } => {
-                // Photon decrypts before it sends; see `SandboxedDecoders`.
-                let packet = PlaintextMedia::from_decrypted(channel.memory.read(0, len)?);
-                let decoded = decoder(&mut decoders, track, codec)
-                    .and_then(|decoder| decoder.decode(&packet));
-                let reply = answer(kind, seq, decoded, |bytes| {
-                    channel.write_output(kind, bytes)
-                })?;
-                channel.reply(reply)?;
-            }
-        }
+impl Line for Channel {
+    fn next(&self) -> io::Result<Option<Request>> {
+        Self::next(self)
     }
-    Ok(())
-}
 
-/// The track's decoder. A track that changes codec starts over.
-fn decoder(
-    decoders: &mut HashMap<u32, (TrackCodec, SoftwareDecoder)>,
-    track: u32,
-    codec: TrackCodec,
-) -> Result<&mut SoftwareDecoder, Refusal> {
-    if decoders.get(&track).is_none_or(|(of, _)| *of != codec) {
-        decoders.insert(track, (codec, SoftwareDecoder::new(codec)?));
+    fn packet(&self, len: u32) -> io::Result<Vec<u8>> {
+        self.memory.view().read(0, len)
     }
-    decoders
-        .get_mut(&track)
-        .map(|(_, decoder)| decoder)
-        .ok_or(Refusal::Start)
+
+    fn write_output(&self, kind: MediaKind, bytes: &[u8]) -> io::Result<()> {
+        Self::write_output(self, kind, bytes)
+    }
+
+    fn reply(&self, reply: Reply) -> io::Result<()> {
+        Self::reply(self, reply)
+    }
 }

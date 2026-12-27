@@ -136,7 +136,7 @@ impl DecoderLink for WindowsLink {
         if u32::try_from(packet.len()).map_or(true, |len| len > self.kind.packet_room()) {
             return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
         }
-        self.memory.write(0, packet)?;
+        self.memory.view().write(0, packet)?;
         self.pipe.send(&request.to_bytes())
     }
 
@@ -147,7 +147,7 @@ impl DecoderLink for WindowsLink {
     }
 
     fn output(&mut self, len: u32) -> Result<Vec<u8>, LinkError> {
-        Ok(self.memory.read(self.kind.packet_room(), len)?)
+        Ok(self.memory.view().read(self.kind.packet_room(), len)?)
     }
 
     fn end(&mut self) -> ChildEnd {

@@ -53,9 +53,9 @@ child that has been taken over can still start threads and make calls that open 
 
 ## Tasks
 
-- [ ] W001 The software decoders and the answer to a packet shared between systems
-- [ ] W002 The child, its confinement and the line to it; each forbidden action tried in and outside it
-- [ ] W003 The same decoding, hostile child and recovery tests as on Linux, on Windows in CI
+- [x] W001 The software decoders and the answer to a packet shared between systems
+- [x] W002 The child, its confinement and the line to it; each forbidden action tried in and outside it
+- [x] W003 The same decoding, hostile child and recovery tests as on Linux, on Windows in CI
 - [ ] W004 The rest of Photon builds for Windows (not part of the sandbox)
 - [ ] W005 The installer ships `photon-decoder.exe`, and a test starts it from an installed copy; the
   uninstaller deletes the two profiles

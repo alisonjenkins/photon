@@ -27,6 +27,9 @@ libc = "0.2"
 rustix = { version = "1", features = ["event", "fs", "mm", "net", "process", "stdio", "termios", "thread", "pipe"] }
 seccompiler = "0.5.0"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
@@ -46,7 +49,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_System_WindowsProgramming",
 ] }
 
-# The decoder child's program on Windows, which is installed next to Photon's.
+# The decoder child's program on macOS and Windows, which is installed next to Photon's.
 [[bin]]
 name = "photon-decoder"
 test = false

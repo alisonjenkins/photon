@@ -1,4 +1,4 @@
-//! The decoder child as a program of its own, for Windows (see `photon_decoder::windows`).
+//! The decoder child as a program of its own, for macOS and Windows.
 
 use std::process::ExitCode;
 
