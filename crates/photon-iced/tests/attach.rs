@@ -20,8 +20,10 @@ use photon_api::drafts::PASTED_TEXT_NAME;
 use photon_core::FakeCore;
 use photon_iced::attach::{Attachments, MAX_ATTACH_BYTES};
 use photon_iced::composer::{ATTACH, ComposerMsg, PASTE_AS_TEXT, REMOVE};
+use photon_iced::send_files::ADD_FILES;
 use photon_iced::send_files::CAPTION;
 use photon_iced::send_files::LEAVE_OUT;
+use photon_iced::send_files::SEND_EARLIER;
 use photon_iced::send_files::SEND_FILES;
 use photon_iced::send_files::SendFilesMsg;
 use photon_iced::shell::{Message, Shell};
@@ -183,6 +185,28 @@ fn dropped_files_gather_on_one_card_and_a_folder_says_why_it_is_not_there() {
     assert!(shows(&shell, "Send this file?") && !shows(&shell, "one.txt"));
     click(&mut shell, SEND_FILES);
     assert_eq!(sent(&client), [("two.txt".to_owned(), None)]);
+}
+
+#[test]
+fn files_go_in_the_order_and_under_the_names_given_on_the_card() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let desk = Arc::new(Desk::default());
+    let (mut shell, client) = opened(&desk);
+    for path in files(&folder, &["one.txt", "two.txt"]) {
+        send(&mut shell, Message::SendFiles(SendFilesMsg::Dropped(path)));
+    }
+    *desk.chooser.lock().expect("chooser") = Some(Ok(files(&folder, &["three.txt"])));
+    click(&mut shell, ADD_FILES);
+    assert!(shows(&shell, "Send these 3 files?"));
+
+    // The first file has no such button.
+    click(&mut shell, SEND_EARLIER);
+    let renamed = SendFilesMsg::Rename(0, "second to none".to_owned());
+    send(&mut shell, Message::SendFiles(renamed));
+    click(&mut shell, SEND_FILES);
+
+    let names: Vec<String> = sent(&client).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["second to none.txt", "one.txt", "three.txt"]);
 }
 
 #[test]
