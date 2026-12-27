@@ -188,6 +188,18 @@ pub struct Placed {
 }
 
 impl Placed {
+    /// Whether the open room's chat has a place, though the room drawer may cover it.
+    #[must_use]
+    pub const fn has_chat(&self) -> bool {
+        !matches!(self.stage, Some(Stage::Alone)) && !matches!(self.rooms, Rooms::Alone)
+    }
+
+    /// Whether the room list has a place.
+    #[must_use]
+    pub const fn has_rooms(&self) -> bool {
+        matches!(self.rooms, Rooms::Column(_) | Rooms::Above | Rooms::Drawer | Rooms::Alone)
+    }
+
     /// Whether the handle right of the room list can be dragged.
     #[must_use]
     pub const fn rooms_handle(&self) -> bool {

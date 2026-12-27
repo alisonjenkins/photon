@@ -171,7 +171,7 @@ fn draw_centre_with(
     pipeline: &mut TilePipeline,
     format: wgpu::TextureFormat,
 ) -> [u8; 4] {
-    let picture = frames.picture(&camera()).expect("a picture is kept");
+    let picture = frames.picture(&camera()).expect("a picture is kept").newest();
     let size = wgpu::Extent3d {
         width: TILE.0,
         height: TILE.1,
@@ -188,7 +188,7 @@ fn draw_centre_with(
         view_formats: &[],
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let primitive = TilePrimitive::new(camera(), Arc::clone(picture), frames.gpu().clone());
+    let primitive = TilePrimitive::new(camera(), Arc::clone(&picture), frames.gpu().clone());
     let bounds = Rectangle::new(iced::Point::ORIGIN, Size::new(TILE.0 as f32, TILE.1 as f32));
     let viewport = Viewport::with_physical_size(Size::new(TILE.0, TILE.1), Scale::default());
     primitive.prepare(pipeline, device, queue, &bounds, &viewport);
@@ -271,7 +271,7 @@ fn a_gpu_frame_before_iced_connects_its_device_is_dropped_and_the_next_one_impor
     assert!(slot.takes_gpu_frames(), "the track stays on the GPU");
     let counts = slot.frame_counts();
     assert_eq!((counts.imported_gpu, counts.cpu_copied), (1, 0));
-    let picture = frames.picture(&camera()).expect("the second frame is kept");
+    let picture = frames.picture(&camera()).expect("the second frame is kept").newest();
     assert_eq!(picture.format, PictureFormat::Gpu);
 }
 
@@ -300,7 +300,8 @@ fn an_accepted_gpu_stream_is_never_copied_to_memory_and_draws_in_the_right_colou
 
     let picture = frames
         .picture(&camera())
-        .expect("the newest picture is kept");
+        .expect("the newest picture is kept")
+        .newest();
     assert_eq!(picture.format, PictureFormat::Gpu);
     assert_eq!((picture.width, picture.height), (WIDTH, HEIGHT));
     assert!(

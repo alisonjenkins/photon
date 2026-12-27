@@ -11,13 +11,15 @@ use super::Message;
 use super::Shell;
 use crate::call_window;
 use crate::long_press::long_press;
+use crate::picture_wakes::picture_wakes;
 
 impl<C: PhotonCore> Shell<C> {
     /// What window `id` shows: the screen it was popped out for, the call in small, or else
     /// the main window.
     #[must_use]
     pub fn view_of(&self, id: window::Id) -> Element<'_, Message> {
-        long_press(self.named_window(id, self.shown_in(id)))
+        let shown = long_press(self.named_window(id, self.shown_in(id)));
+        picture_wakes(shown, || self.woken_in_place(), || Message::CoreChanged)
     }
 
     fn shown_in(&self, id: window::Id) -> Element<'_, Message> {

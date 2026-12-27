@@ -11,14 +11,14 @@ use std::sync::Arc;
 
 use iced::advanced::renderer::Scale;
 use iced::wgpu;
-use iced::widget::shader::{Pipeline, Primitive, Viewport};
-use iced::{Rectangle, Size};
+use iced::widget::shader::{self, Pipeline, Primitive, Program as _, Viewport};
+use iced::{Event, Rectangle, Size, mouse};
 use photon_api::frames::{FrameTarget, VideoTrack};
 use photon_api::ids::{DeviceId, UserId};
 use photon_api::share_zoom::{Point, View};
 use photon_core::call::frames::show;
 use photon_iced::gpu::GpuSlot;
-use photon_iced::tile::{SHADER, TilePipeline, TilePrimitive, drawn_size, fit};
+use photon_iced::tile::{Drawn, SHADER, TilePipeline, TilePrimitive, VideoTile, drawn_size, fit};
 use photon_iced::video::{Picture, VideoFrames};
 use photon_types::{I420Frame, VideoFrame, VideoPicture};
 
@@ -138,7 +138,7 @@ const fn pixels(side: u32, data: Vec<u8>) -> VideoPicture {
 fn kept(frames: &mut VideoFrames, picture: VideoPicture) -> Arc<Picture> {
     let camera = camera();
     show(frames, &camera, picture).expect("a valid picture");
-    Arc::clone(frames.picture(&camera).expect("the picture is kept"))
+    frames.picture(&camera).expect("the picture is kept").newest()
 }
 
 /// The decoder pads rows; the padding must reach neither the picture's edge nor the next row.
@@ -360,4 +360,64 @@ fn camera() -> FrameTarget {
         device: DeviceId::new("BOBPHONE"),
         track: VideoTrack::Camera,
     }
+}
+
+/// A tile asks for a frame only when a picture came that it has not drawn, so a window whose
+/// tiles have nothing new is not drawn again.
+#[test]
+fn a_tile_wants_a_frame_for_a_newer_picture_alone() {
+    let bounds = Rectangle::with_size(Size::new(8.0, 8.0));
+    let away = mouse::Cursor::Unavailable;
+    let mut frames = VideoFrames::default();
+    show(&mut frames, &camera(), pixels(1, vec![1; 4])).expect("a valid picture");
+    let track = frames.picture(&camera()).expect("the picture is kept").clone();
+    let tile = VideoTile::new(camera(), track, GpuSlot::default());
+    let mut drawn = Drawn::default();
+    let mut wants = |event: Event| {
+        let asked: Option<shader::Action<()>> = tile.update(&mut drawn, &event, bounds, away);
+        let _ = shader::Program::<()>::draw(&tile, &drawn, away, bounds);
+        asked.is_some()
+    };
+    assert!(!wants(Event::Window(iced::window::Event::Focused)));
+    assert!(!wants(Event::Waken), "drawn already");
+
+    let mut in_place = frames.in_place();
+    show(&mut in_place, &camera(), pixels(1, vec![2; 4])).expect("a valid picture");
+    assert!(!in_place.left_over);
+    assert!(wants(Event::Waken), "a newer picture");
+    assert!(!wants(Event::Waken), "drawn already");
+}
+
+/// What the window is built from (which tracks have a picture, and of what size) changes only
+/// when the window is to be built again.
+#[test]
+fn pictures_shown_in_place_leave_what_the_window_is_built_from_alone() {
+    let mut frames = VideoFrames::default();
+    let sizes = |frames: &VideoFrames| -> Vec<u32> {
+        frames.pictures().map(|(_, picture)| picture.width).collect()
+    };
+    let put = |frames: &VideoFrames, side: u32| {
+        let texels = usize::try_from(side.pow(2)).expect("small picture");
+        let mut sink = frames.in_place();
+        show(&mut sink, &camera(), pixels(side, vec![0; texels * 4])).expect("a valid picture");
+        sink.left_over
+    };
+    assert!(put(&frames, 1), "its first picture");
+    assert!(sizes(&frames).is_empty());
+    frames.settle();
+    assert_eq!(sizes(&frames), [1]);
+    assert!(!put(&frames, 1));
+
+    assert!(put(&frames, 2), "another size");
+    assert!(put(&frames, 1), "not shown before the one that waits");
+    assert_eq!(sizes(&frames), [1]);
+    frames.settle();
+    let newest = frames.picture(&camera()).expect("kept").newest();
+    assert_eq!((newest.width, sizes(&frames)), (1, vec![1]), "the last one stands");
+
+    let mut sink = frames.in_place();
+    photon_api::frames::FrameSink::clear(&mut sink, &camera());
+    assert!(sink.left_over, "its tile is to go");
+    frames.settle();
+    assert!(sizes(&frames).is_empty());
 }

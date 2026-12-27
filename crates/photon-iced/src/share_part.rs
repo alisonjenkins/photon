@@ -4,7 +4,6 @@
 //! What goes out is the core's to say ([`ShareCut`]); the card is open while that says a part
 //! is being marked. It keeps only what was drawn and not yet sent.
 
-use std::sync::Arc;
 
 use iced::Element;
 use iced::Event;
@@ -49,7 +48,7 @@ use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::shell::Message;
 use crate::tile::VideoTile;
-use crate::video::Picture;
+use crate::video::TrackPicture;
 use crate::video::VideoFrames;
 
 /// The most room the picture takes on the card.
@@ -205,14 +204,14 @@ fn waiting<'a>() -> Element<'a, Message> {
 }
 
 /// The largest size within [`PICTURE`] with the aspect ratio of `picture`.
-fn fitted(picture: &Picture) -> Size {
+fn fitted(picture: &TrackPicture) -> Size {
     let [across, down] = crate::tile::fit(picture.width, picture.height, PICTURE);
     Size::new(PICTURE.width * across, PICTURE.height * down)
 }
 
 /// The whole source, with what stays private in the shade.
 fn drawing<'a>(
-    picture: &Arc<Picture>,
+    picture: &TrackPicture,
     frames: &VideoFrames,
     marked: Option<SharePart>,
 ) -> Element<'a, Message> {
@@ -222,7 +221,7 @@ fn drawing<'a>(
         track: VideoTrack::Screen,
         ..preview()
     };
-    let video = VideoTile::new(tile, Arc::clone(picture), frames.gpu().clone());
+    let video = VideoTile::new(tile, picture.clone(), frames.gpu().clone());
     let video = shader(video).width(size.width).height(size.height);
     container(stack![video, PartPicker { marked, size }])
         .center_x(Fill)

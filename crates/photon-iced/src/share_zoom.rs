@@ -19,7 +19,7 @@ use photon_text::tr;
 use crate::focusable_button::focusable_button;
 use crate::shell::Message;
 use crate::stage::StageMsg;
-use crate::tile::{TilePrimitive, VideoTile, fit};
+use crate::tile::{Drawn, TilePrimitive, VideoTile, fit};
 
 /// Pixels of a smooth-scrolling wheel that count as one notch.
 const PIXELS_PER_NOTCH: f32 = 40.0;
@@ -180,26 +180,33 @@ impl ZoomableTile {
     }
 }
 
-impl shader::Program<StageMsg> for ZoomableTile {
+/// What a [`ZoomableTile`] keeps from one event to the next.
+#[derive(Debug, Default)]
+pub struct Held {
     /// The modifier keys held: a wheel event does not carry them.
-    type State = keyboard::Modifiers;
+    keys: keyboard::Modifiers,
+    drawn: Drawn,
+}
+
+impl shader::Program<StageMsg> for ZoomableTile {
+    type State = Held;
     type Primitive = TilePrimitive;
 
     fn update(
         &self,
-        held: &mut keyboard::Modifiers,
+        state: &mut Held,
         event: &Event,
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<Action<StageMsg>> {
         match event {
             Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
-                *held = *modifiers;
+                state.keys = *modifiers;
                 None
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 let pointer = cursor.position_in(bounds)?;
-                let (ctrl, shift) = (held.control(), held.shift());
+                let (ctrl, shift) = (state.keys.control(), state.keys.shift());
                 // A fitted picture has nowhere to pan, so the wheel goes on to what is under it.
                 if !ctrl && !self.zoom.is_zoomed() {
                     return None;
@@ -213,17 +220,17 @@ impl shader::Program<StageMsg> for ZoomableTile {
                 };
                 Some(Action::publish(StageMsg::Zoom(self.target.clone(), zoom)).and_capture())
             }
-            _ => None,
+            _ => self.tile.update(&mut state.drawn, event, bounds, cursor),
         }
     }
 
     fn draw(
         &self,
-        _: &keyboard::Modifiers,
+        state: &Held,
         cursor: mouse::Cursor,
         bounds: Rectangle,
     ) -> TilePrimitive {
-        <VideoTile as shader::Program<StageMsg>>::draw(&self.tile, &(), cursor, bounds)
+        <VideoTile as shader::Program<StageMsg>>::draw(&self.tile, &state.drawn, cursor, bounds)
             .with_view(self.zoom.view())
     }
 }
