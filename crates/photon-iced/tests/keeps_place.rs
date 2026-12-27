@@ -37,7 +37,7 @@ fn after(then: &[Message]) -> Shell<FakeCore> {
     shell
 }
 
-fn place<'a>(ui: &mut Simulator<'a, Message>, text: &str) -> Option<Rectangle> {
+fn place(ui: &mut Simulator<'_, Message>, text: &str) -> Option<Rectangle> {
     ui.find(text).ok()?.visible_bounds()
 }
 
