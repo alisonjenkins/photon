@@ -4,6 +4,7 @@
 use photon_api::EventId;
 use photon_api::RoomId;
 use photon_api::timeline::TimelineRow;
+use photon_client::EventItem;
 use photon_client::EventRef;
 use photon_client::ItemBody;
 use photon_client::TimelineItem;
@@ -23,16 +24,27 @@ fn has_message(items: &[TimelineItem], id: &str) -> bool {
     })
 }
 
+/// The message `id` among `items`, as the homeserver knows it.
+pub fn message<'a>(items: &'a [TimelineItem], id: &EventId) -> Option<&'a EventItem> {
+    items.iter().find_map(|item| match &item.body {
+        ItemBody::Event(event) => match &event.event_ref {
+            EventRef::Remote { event_id } if event_id == id.as_str() => Some(&**event),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
 impl<P> Core<P> {
     /// The room of the message `id`, an event or an unsent one: the kept thread's or
     /// the kept room when the message is there, else the open room.
     pub(crate) fn room_with(&self, id: &str) -> Option<String> {
         self.kept_thread
             .room()
-            .filter(|_| has_message(&self.kept_thread.items(), id))
+            .filter(|_| self.kept_thread.read(|items| has_message(items, id)))
             .or_else(|| {
                 let kept = self.kept_room.open()?;
-                has_message(&self.kept_room.items(), id).then_some(kept.room)
+                self.kept_room.read(|items| has_message(items, id)).then_some(kept.room)
             })
             .or_else(|| self.timeline.open().map(|showing| showing.room))
     }
@@ -66,11 +78,13 @@ impl<P> Core<P> {
         })
     }
 
-    /// The raw messages on show anywhere.
-    pub(crate) fn items_on_show(&self) -> impl Iterator<Item = TimelineItem> {
-        let room = self.timeline.items().into_iter();
-        room.chain(self.thread.items())
-            .chain(self.kept_thread.items())
-            .chain(self.kept_room.items())
+    /// The raw message `event`, wherever it is on show.
+    pub(crate) fn message_on_show(&self, event: &EventId) -> Option<EventItem> {
+        let find = |items: &[TimelineItem]| message(items, event).cloned();
+        self.timeline
+            .read(find)
+            .or_else(|| self.thread.read(find))
+            .or_else(|| self.kept_thread.read(find))
+            .or_else(|| self.kept_room.read(find))
     }
 }

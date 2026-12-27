@@ -9,6 +9,7 @@ use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, HistoryVisibility, ItemBody, ItemContent,
     JoinRule, MemberChange, Mention, MentionTarget, NameChange, Reaction, ReplyQuote, RoomChange,
     SendFailure, SendState, Sender, ThreadMessage, TimelineItem, Trust, TrustDoubt,
+    ListDiff, ListDiffError, apply_diffs,
 };
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::{EventId, UnsentId, UserId};
@@ -24,6 +25,9 @@ use photon_api::timeline::{
 use photon_api::voice_messages::Loudness;
 use photon_text::tr;
 use photon_text::trn;
+use crate::hidden_words::Covers;
+use crate::hidden_words::Words;
+use crate::link_names::LinkNames;
 use crate::local_time::Clock;
 
 /// How many replies a thread has, in words.
@@ -763,13 +767,22 @@ fn summary(run: &[TimelineRow]) -> String {
     }
 }
 
-/// The rows built for the last update, by item id, each with the event it was built from.
+/// A row as it was built, its links named.
+#[derive(Debug)]
+struct Built {
+    row: TimelineRow,
+    /// Where it has one of the hidden words.
+    words: Words,
+}
+
+/// The rows built so far, by item id.
 ///
 /// An event that has not changed since gets its row back, strings and all, so an update to
-/// one message does not copy the text of every other message in the room.
+/// one message neither copies nor reads the text of every other message in the room. The items
+/// must change through [`Self::apply`] alone, which drops the rows of the events that changed.
 #[derive(Debug, Default)]
 pub struct RowCache {
-    rows: HashMap<String, (Box<EventItem>, TimelineRow)>,
+    rows: HashMap<String, Built>,
     redact_others: bool,
     /// UTC, until [`Self::set_clock`].
     clock: Clock,
@@ -778,6 +791,65 @@ pub struct RowCache {
 }
 
 impl RowCache {
+    /// Apply `diffs` to `items`, which the rows are of.
+    ///
+    /// # Errors
+    /// As [`apply_diffs`]: the diffs before the one that does not fit stay applied.
+    pub fn apply(
+        &mut self,
+        items: &mut Vec<TimelineItem>,
+        diffs: Vec<ListDiff<TimelineItem>>,
+    ) -> Result<(), ListDiffError> {
+        for diff in diffs {
+            self.drop_changed(items, &diff);
+            apply_diffs(items, [diff])?;
+        }
+        Ok(())
+    }
+
+    /// Drop the rows of the events of `items` that `diff` takes away or changes.
+    fn drop_changed(&mut self, items: &[TimelineItem], diff: &ListDiff<TimelineItem>) {
+        let gone = match diff {
+            // An event may come in again as it was, as when a timeline is opened once more.
+            ListDiff::Reset { values } => {
+                let values: HashMap<&str, &TimelineItem> =
+                    values.iter().map(|item| (item.id.as_str(), item)).collect();
+                for item in items {
+                    if values.get(item.id.as_str()) != Some(&item) {
+                        self.rows.remove(&item.id);
+                    }
+                }
+                return;
+            }
+            ListDiff::Set { index, value } => items.get(*index).filter(|item| *item != value),
+            ListDiff::Remove { index } => items.get(*index),
+            ListDiff::PopFront => items.first(),
+            ListDiff::PopBack => items.last(),
+            ListDiff::Clear => {
+                self.clear();
+                return;
+            }
+            ListDiff::Truncate { length } => {
+                for item in items.iter().skip(*length) {
+                    self.rows.remove(&item.id);
+                }
+                return;
+            }
+            ListDiff::Append { .. }
+            | ListDiff::PushFront { .. }
+            | ListDiff::PushBack { .. }
+            | ListDiff::Insert { .. } => return,
+        };
+        if let Some(item) = gone {
+            self.rows.remove(&item.id);
+        }
+    }
+
+    /// Build every row again next time: what the links or the hidden words are has changed.
+    pub fn clear(&mut self) {
+        self.rows.clear();
+    }
+
     /// Whether the account may delete other people's messages in the room the rows are for.
     /// A change drops every kept row, since each was built with the old answer.
     pub fn set_redact_others(&mut self, redact_others: bool) {
@@ -810,9 +882,31 @@ impl RowCache {
 /// [`rows`], taking back from `cache` the row of each event that has not changed, and leaving
 /// in it the rows built now.
 pub fn rows_reusing(items: &[TimelineItem], cache: &mut RowCache) -> Vec<TimelineRow> {
-    let mut previous = std::mem::take(&mut cache.rows);
+    placed_rows(items, cache, &LinkNames::default(), &Covers::default()).0
+}
+
+/// [`rows_reusing`], with the links as `names` has them, and what `covers` hides covered.
+pub(crate) fn told_rows(
+    items: &[TimelineItem],
+    cache: &mut RowCache,
+    names: &LinkNames,
+    covers: &Covers,
+) -> Vec<TimelineRow> {
+    let (mut rows, words) = placed_rows(items, cache, names, covers);
+    covers.cover(&mut rows, &words, items);
+    rows
+}
+
+/// The rows of `items`, and which of them, by index, have hidden words.
+fn placed_rows(
+    items: &[TimelineItem],
+    cache: &mut RowCache,
+    names: &LinkNames,
+    covers: &Covers,
+) -> (Vec<TimelineRow>, Vec<(usize, Words)>) {
     let mut day: Option<String> = None;
-    let mut rows: Vec<TimelineRow> = Vec::new();
+    let mut rows: Vec<TimelineRow> = Vec::with_capacity(items.len());
+    let mut worded = Vec::new();
     // The sender and time of the last call notice shown, until a message comes between.
     let mut last_call: Option<(Arc<str>, u64)> = None;
     for item in items {
@@ -823,9 +917,13 @@ pub fn rows_reusing(items: &[TimelineItem], cache: &mut RowCache) -> Vec<Timelin
                     || says_nothing(event)
                     || cache.hidden.hides(event) => {}
             ItemBody::Event(event) => {
-                let (kept, mut row) = match previous.remove_entry(&item.id) {
-                    Some((id, (old, row))) if *old == **event => (Some((id, old)), row),
-                    _ => (None, build_row(&item.id, event, cache.redact_others, &cache.clock)),
+                let Built { row, words } = if let Some(built) = cache.rows.get_mut(&item.id) {
+                    built
+                } else {
+                    let mut row = build_row(&item.id, event, cache.redact_others, &cache.clock);
+                    names.tell(&mut row);
+                    let words = covers.words_in(&row);
+                    cache.rows.entry(item.id.clone()).or_insert(Built { row, words })
                 };
                 let timestamp_ms = event.timestamp_ms;
                 if row.kind == RowKind::Call {
@@ -834,7 +932,6 @@ pub fn rows_reusing(items: &[TimelineItem], cache: &mut RowCache) -> Vec<Timelin
                             *who == row.sender && timestamp_ms.saturating_sub(*when) <= SAME_CALL_MS
                         });
                     if repeat {
-                        keep(cache, item, kept, row);
                         continue;
                     }
                     last_call = Some((Arc::clone(&row.sender), timestamp_ms));
@@ -845,8 +942,10 @@ pub fn rows_reusing(items: &[TimelineItem], cache: &mut RowCache) -> Vec<Timelin
                 if row.day.as_deref() != opens.as_deref() {
                     row.day = opens.map(Into::into);
                 }
+                if words.any() {
+                    worded.push((rows.len(), *words));
+                }
                 rows.push(row.clone());
-                keep(cache, item, kept, row);
             }
             ItemBody::DateDivider { timestamp_ms } => {
                 day = Some(cache.clock.day(*timestamp_ms));
@@ -854,23 +953,7 @@ pub fn rows_reusing(items: &[TimelineItem], cache: &mut RowCache) -> Vec<Timelin
             ItemBody::ReadMarker | ItemBody::TimelineStart => {}
         }
     }
-    rows
-}
-
-/// Put `row` back in `cache` under `item`, with the event it was built from: the one taken
-/// out of the cache when it was reused, a copy of `item`'s otherwise.
-fn keep(
-    cache: &mut RowCache,
-    item: &TimelineItem,
-    reused: Option<(String, Box<EventItem>)>,
-    row: TimelineRow,
-) {
-    let (id, event) = match (reused, &item.body) {
-        (Some(kept), _) => kept,
-        (None, ItemBody::Event(event)) => (item.id.clone(), event.clone()),
-        (None, _) => return,
-    };
-    cache.rows.insert(id, (event, row));
+    (rows, worded)
 }
 
 /// The row of `event`, whose item is `id`, before it is placed after a date divider.

@@ -8,7 +8,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use photon_client::Media;
-use photon_client::{TimelineItem, apply_diffs};
+use photon_client::TimelineItem;
 use photon_api::observable::ObservableList;
 use photon_api::rooms::RoomRow;
 use photon_api::timeline::{ThreadFailed, ThreadVm};
@@ -104,6 +104,7 @@ impl ThreadShared {
     pub fn hide_words(&self, words: &HiddenWords) {
         let mut state = self.lock();
         if state.covers.hide(words) {
+            state.rows.clear();
             self.publish(&mut state);
         }
     }
@@ -127,9 +128,8 @@ impl ThreadShared {
     fn publish(&self, state: &mut State) {
         let clock = state.time.clock();
         state.rows.set_clock(clock);
-        let mut rows = present::rows_reusing(&state.items, &mut state.rows);
-        state.names.tell(&mut rows);
-        state.covers.cover(&mut rows, &state.items);
+        let mut rows =
+            present::told_rows(&state.items, &mut state.rows, &state.names, &state.covers);
         // Every row is in the thread already.
         for row in &mut rows {
             row.thread = None;
@@ -153,6 +153,11 @@ impl ThreadShared {
     #[must_use]
     pub fn items(&self) -> Vec<TimelineItem> {
         self.lock().items.clone()
+    }
+
+    /// What `read` makes of the raw items of the open thread, without a copy of them.
+    pub(crate) fn read<T>(&self, read: impl FnOnce(&[TimelineItem]) -> T) -> T {
+        read(&self.lock().items)
     }
 
     /// The media named `key` of a picture or file in the open thread. The room's own timeline
@@ -274,6 +279,7 @@ impl ThreadShared {
     pub fn name_links(&self, list: &ObservableList<RoomRow>) {
         let mut state = self.lock();
         if state.names.update(list) {
+            state.rows.clear();
             self.publish(&mut state);
         }
     }
@@ -315,6 +321,7 @@ impl ThreadShared {
         let mut state = self.lock();
         let mut changed = false;
         while let Some(update) = next() {
+            let state = &mut *state;
             let current = state
                 .open
                 .as_ref()
@@ -324,7 +331,7 @@ impl ThreadShared {
             }
             changed = true;
             state.loading = false;
-            if let Err(error) = apply_diffs(&mut state.items, update.diffs) {
+            if let Err(error) = state.rows.apply(&mut state.items, update.diffs) {
                 tracing::warn!(%error, room_id = %update.room_id, root = %update.root, "thread diff did not fit; the thread may be stale");
                 state.failure = Some(ThreadFailed::OutOfSync);
             }

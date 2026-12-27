@@ -79,24 +79,25 @@ impl LinkNames {
         })
     }
 
-    /// Name the links of `rows` that are written as the address they open.
-    pub fn tell(&self, rows: &mut [TimelineRow]) {
-        for row in rows.iter_mut().filter(|row| row.kind == RowKind::Message) {
-            if row.links.iter().any(|link| self.name(&link.href).is_some()) {
-                row.links = row
-                    .links
-                    .iter()
-                    .map(|link| LinkSpan {
-                        name: self.name(&link.href),
-                        ..link.clone()
-                    })
-                    .collect();
-            }
-            if let Some(body) = &mut row.formatted
-                && self.names_any(body)
-            {
-                body.blocks = self.blocks(&body.blocks);
-            }
+    /// Name the links of `row` that are written as the address they open.
+    pub fn tell(&self, row: &mut TimelineRow) {
+        if row.kind != RowKind::Message {
+            return;
+        }
+        if row.links.iter().any(|link| self.name(&link.href).is_some()) {
+            row.links = row
+                .links
+                .iter()
+                .map(|link| LinkSpan {
+                    name: self.name(&link.href),
+                    ..link.clone()
+                })
+                .collect();
+        }
+        if let Some(body) = &mut row.formatted
+            && self.names_any(body)
+        {
+            body.blocks = self.blocks(&body.blocks);
         }
     }
 

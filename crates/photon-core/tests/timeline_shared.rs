@@ -5,11 +5,15 @@
 
 mod support;
 
+use std::sync::Arc;
+
 use photon_client::ListDiff;
 use photon_client::fake::FakeClient;
 use photon_api::session::{Session, SignedIn};
+use photon_api::Millis;
 use photon_api::timeline::{OutgoingMessage, OutgoingStatus, TimelineApi};
 use photon_core::FakeCore;
+use photon_core::timeline::Receipting;
 use photon_core::client_port::{RoomsPort, TimelineUpdate};
 use support::{
     block_on, fake_client, fake_core, fresh_signed_in, message_from_other, room_summary,
@@ -184,4 +188,45 @@ fn typing_from_the_port_room_is_not_shown_once_another_room_is_shown() {
     core.pump();
 
     assert!(core.timeline().snapshot().typing.is_empty());
+}
+
+#[test]
+fn what_is_said_around_the_rows_leaves_them_as_they_are() {
+    let (core, client, _session) = open_room();
+    let service = core.timeline_service();
+    let rows = || Arc::clone(&core.timeline().snapshot().rows);
+    let before = rows();
+
+    client.set_others_typing(ROOM, &["Bob"]);
+    core.pump();
+    assert_eq!(core.timeline().snapshot().typing.len(), 1);
+    assert!(Arc::ptr_eq(&before, &rows()), "typing built the rows again");
+
+    if let Receipting::Send { showing, latest } = service.begin_receipt(Millis(0)) {
+        service.receipt_done(&showing, latest, Ok(()));
+    }
+    assert!(core.timeline().snapshot().read_up_to.is_some());
+    assert!(Arc::ptr_eq(&before, &rows()), "a receipt built the rows again");
+
+    empty_page(&core);
+    assert!(Arc::ptr_eq(&before, &rows()), "a page with nothing in it built the rows again");
+
+    // A message that comes in along with someone typing still shows.
+    client.set_others_typing(ROOM, &[]);
+    core.port().deliver(ROOM, message_from_other("$m1", "and this"));
+    core.pump();
+    assert_eq!(core.timeline().snapshot().typing.len(), 0);
+    assert_eq!(rows().len(), before.len() + 1);
+}
+
+#[test]
+fn a_message_that_came_while_history_loaded_shows_with_it() {
+    let (core, _client, _session) = open_room();
+    let service = core.timeline_service();
+    let asked = service.begin_older().expect("history can be asked for");
+    core.port().deliver(ROOM, message_from_other("$m1", "meanwhile"));
+    service.older_done(&asked, Ok(true), core.port());
+    let shown = core.timeline().snapshot();
+    assert!(shown.at_start);
+    assert_eq!(shown.rows.len(), 2);
 }

@@ -114,7 +114,7 @@ impl TimelineShared {
         // With another timeline on its way, the rows shown now are about to go.
         if state.next.is_none() && has_event(&state.items, event) {
             jump_to(&mut state, event.clone(), None, resumed);
-            self.publish(&mut state);
+            self.publish_around(&mut state);
             return Jumping::Loaded;
         }
         let asked = self.ask(&mut state, room.to_string(), Some(event.to_string()));
@@ -131,7 +131,7 @@ impl TimelineShared {
             state.replies.remove(0);
         }
         state.replies.push(reply.clone());
-        self.publish(&mut state);
+        self.publish_around(&mut state);
     }
 
     /// The reply the user left last, and its room. It is no longer one to go back to.
@@ -139,7 +139,7 @@ impl TimelineShared {
         let mut state = self.lock();
         let room = RoomId::new(state.room.as_deref()?);
         let reply = state.replies.pop()?;
-        self.publish(&mut state);
+        self.publish_around(&mut state);
         Some((room, reply))
     }
 
@@ -147,7 +147,7 @@ impl TimelineShared {
     pub fn stayed_at(&self, reply: &EventId) {
         let mut state = self.lock();
         if state.replies.pop_if(|last| last == reply).is_some() {
-            self.publish(&mut state);
+            self.publish_around(&mut state);
         }
     }
 
@@ -156,7 +156,7 @@ impl TimelineShared {
         let mut state = self.lock();
         if !state.replies.is_empty() {
             state.replies.clear();
-            self.publish(&mut state);
+            self.publish_around(&mut state);
         }
     }
 
@@ -171,13 +171,13 @@ impl TimelineShared {
     pub fn jump_in_thread(&self, event: &EventId, root: EventId) {
         let mut state = self.lock();
         jump_to(&mut state, event.clone(), Some(root), false);
-        self.publish(&mut state);
+        self.publish_around(&mut state);
     }
 
     fn ask(&self, state: &mut State, room: String, around: Option<String>) -> Asked {
         state.asked = state.asked.saturating_add(1);
         state.next = Some(Next { around });
-        self.publish(state);
+        self.publish_around(state);
         Asked {
             room,
             ticket: state.asked,
@@ -201,7 +201,7 @@ impl TimelineShared {
         let mut state = self.lock();
         Self::drain(&mut state, port);
         if state.asked != asked.ticket {
-            self.publish(&mut state);
+            self.publish_around(&mut state);
             return Err(JumpFailed::Superseded);
         }
         let outcome = match result {
@@ -221,7 +221,7 @@ impl TimelineShared {
                 }
             }
         };
-        self.publish(&mut state);
+        self.publish_around(&mut state);
         outcome
     }
 
@@ -236,7 +236,7 @@ impl TimelineShared {
             loading: true,
             failed: false,
         };
-        self.publish(&mut state);
+        self.publish_around(&mut state);
         Some(showing)
     }
 
@@ -251,7 +251,7 @@ impl TimelineShared {
         let mut state = self.lock();
         Self::drain(&mut state, port);
         if state.generation != showing.generation || state.next.is_some() {
-            self.publish(&mut state);
+            self.publish_around(&mut state);
             return None;
         }
         let reached_end = match result {
@@ -266,7 +266,7 @@ impl TimelineShared {
             return Some(self.ask(&mut state, showing.room.clone(), None));
         }
         state.past.loading = false;
-        self.publish(&mut state);
+        self.publish_around(&mut state);
         None
     }
 
@@ -306,6 +306,6 @@ impl TimelineShared {
                 state.past.failed = true;
             }
         }
-        self.publish(&mut state);
+        self.publish_around(&mut state);
     }
 }

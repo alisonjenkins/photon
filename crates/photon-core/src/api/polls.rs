@@ -8,8 +8,6 @@ use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use photon_api::timeline::TimelineError;
 use photon_client::EventItem;
-use photon_client::EventRef;
-use photon_client::ItemBody;
 use photon_client::ItemContent;
 use photon_client::Poll;
 use tracing::Instrument;
@@ -31,18 +29,8 @@ async fn answered(
 
 impl<P> Core<P> {
     /// The message `event` with its poll, if it is one.
-    fn poll(&self, event: &EventId) -> Option<(Box<EventItem>, Poll)> {
-        let found = self
-            .items_on_show()
-            .find_map(|item| match item.body {
-                ItemBody::Event(message)
-                    if matches!(&message.event_ref, EventRef::Remote { event_id }
-                        if event_id == event.as_str()) =>
-                {
-                    Some(message)
-                }
-                _ => None,
-            })?;
+    fn poll(&self, event: &EventId) -> Option<(EventItem, Poll)> {
+        let found = self.message_on_show(event)?;
         let ItemContent::Poll(poll) = &found.content else {
             return None;
         };

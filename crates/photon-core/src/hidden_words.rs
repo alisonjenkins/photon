@@ -90,38 +90,57 @@ impl Covers {
         self.shown.insert(event.clone())
     }
 
-    /// Cover those of `rows` that someone else wrote with one of the words in it, and quotes of
-    /// such messages. `items` are what the rows were built from.
-    pub fn cover(&self, rows: &mut [TimelineRow], items: &[TimelineItem]) {
-        self.emoji.cover(rows, items);
-        let words: Vec<String> = self.words.words.iter().map(|word| lower(word)).collect();
-        if words.is_empty() {
-            return;
+    /// Where `row` has one of the words.
+    pub fn words_in(&self, row: &TimelineRow) -> Words {
+        if self.words.words.is_empty() || row.kind != RowKind::Message {
+            return Words::default();
         }
+        let words: Vec<String> = self.words.words.iter().map(|word| lower(word)).collect();
         let hides = |text: &str| {
             let text = lower(text);
             words.iter().any(|word| has_word(&text, word))
         };
-        // Only what others wrote can be reported, and only that is hidden.
-        let own: HashSet<EventId> = rows
-            .iter()
-            .filter(|row| !row.acts.report)
-            .filter_map(|row| row.event_id.clone())
-            .collect();
-        let shown = |row: &TimelineRow| {
-            row.event_id.as_ref().is_some_and(|event| self.shown.contains(event))
+        // The name before it is not part of what they wrote.
+        let quote = row.quote.as_deref();
+        let quote = quote.map(|quote| quote.split_once(": ").map_or(quote, |(_, said)| said));
+        Words {
+            quoted: quote.is_some_and(hides),
+            // Only what others wrote can be reported, and only that is hidden.
+            said: row.acts.report && said(row).iter().any(|text| hides(text)),
+        }
+    }
+
+    /// Cover those of `rows` that someone else wrote with one of the words in it, and quotes of
+    /// such messages. `worded` says which have words, by index, and `items` are what the rows
+    /// were built from.
+    pub fn cover(
+        &self,
+        rows: &mut [TimelineRow],
+        worded: &[(usize, Words)],
+        items: &[TimelineItem],
+    ) {
+        self.emoji.cover(rows, items);
+        let own: HashSet<EventId> = if worded.iter().any(|(_, words)| words.quoted) {
+            rows.iter()
+                .filter(|row| !row.acts.report)
+                .filter_map(|row| row.event_id.clone())
+                .collect()
+        } else {
+            HashSet::new()
         };
-        for row in rows.iter_mut().filter(|row| row.kind == RowKind::Message && !shown(row)) {
+        for (at, words) in worded {
+            let Some(row) = rows.get_mut(*at) else {
+                continue;
+            };
+            if row.event_id.as_ref().is_some_and(|event| self.shown.contains(event)) {
+                continue;
+            }
             let seen = |event: &EventId| own.contains(event) || self.shown.contains(event);
-            // The name before it is not part of what they wrote.
-            let quote = row.quote.as_deref();
-            let quote = quote.map(|quote| quote.split_once(": ").map_or(quote, |(_, said)| said));
-            let quoted = quote.is_some_and(hides);
-            if quoted && !row.quoted.as_ref().is_some_and(seen) {
+            if words.quoted && !row.quoted.as_ref().is_some_and(seen) {
                 row.quote = Some(tr(COVERED_QUOTE).into());
                 row.acts.uncover = true;
             }
-            if row.acts.report && said(row).iter().any(|text| hides(text)) {
+            if words.said {
                 row.body = tr(COVER).into();
                 row.mentions = Arc::default();
                 row.links = Arc::default();
@@ -132,6 +151,21 @@ impl Covers {
                 row.acts.uncover = true;
             }
         }
+    }
+}
+
+/// Where a message has one of the hidden words.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Words {
+    /// In the message it quotes.
+    quoted: bool,
+    /// In what someone else wrote.
+    said: bool,
+}
+
+impl Words {
+    pub const fn any(self) -> bool {
+        self.quoted || self.said
     }
 }
 

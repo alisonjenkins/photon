@@ -3,9 +3,11 @@
 #![allow(clippy::expect_used, clippy::indexing_slicing)]
 
 use jiff::tz::TimeZone;
+use std::sync::Arc;
+
 use photon_client::{
     CallIntent, Decryption, EventItem, EventRef, ItemBody, ItemContent, Media, MemberChange,
-    Mention, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendFailure, SendState, Sender,
+    ListDiff, Mention, NameChange, QuotedEvent, Reaction, ReplyQuote, RoomChange, SendFailure, SendState, Sender,
     TimelineItem, Trust, TrustDoubt,
 };
 use photon_api::{UnsentId, UserId};
@@ -964,4 +966,50 @@ fn a_notice_and_a_deleted_message_carry_no_doubt() {
     };
     assert_eq!(trust_of(content(renamed)), None);
     assert_eq!(trust_of(content(deleted)), None);
+}
+
+#[test]
+fn rows_follow_every_kind_of_change_to_the_items() {
+    let said = |id: &str, body: &str| item(id, text(id, "alice", body));
+    let changes = vec![
+        ListDiff::Append { values: vec![said("b", "b"), said("c", "c"), said("d", "d")] },
+        ListDiff::PushFront { value: said("a", "a") },
+        ListDiff::PushBack { value: said("e", "e") },
+        ListDiff::Set { index: 1, value: said("b", "b, edited") },
+        // The same message comes in elsewhere, with another text.
+        ListDiff::Remove { index: 2 },
+        ListDiff::Insert { index: 0, value: said("c", "c, again") },
+        ListDiff::PopFront,
+        ListDiff::PushFront { value: said("c", "c, a third time") },
+        ListDiff::PopBack,
+        ListDiff::PushBack { value: said("e", "e, again") },
+        ListDiff::Truncate { length: 3 },
+        ListDiff::Append { values: vec![said("d", "d, again"), said("e", "e, a third time")] },
+        ListDiff::Reset { values: vec![said("a", "a"), said("b", "b, reset"), said("f", "f")] },
+        ListDiff::Clear,
+        ListDiff::PushBack { value: said("a", "a, after all") },
+    ];
+    let mut cache = RowCache::default();
+    let mut items = Vec::new();
+    for (step, change) in changes.into_iter().enumerate() {
+        cache.apply(&mut items, vec![change]).expect("the change fits");
+        assert!(rows_reusing(&items, &mut cache) == rows(&items), "stale rows after change {step}");
+    }
+}
+
+#[test]
+fn a_message_that_comes_again_as_it_was_keeps_its_text() {
+    let said = |id: &str, body: &str| item(id, text(id, "alice", body));
+    let mut cache = RowCache::default();
+    let mut items = Vec::new();
+    let mut shown = |change| {
+        cache.apply(&mut items, vec![change]).expect("the change fits");
+        rows_reusing(&items, &mut cache)
+    };
+    let first = shown(ListDiff::Append { values: vec![said("a", "a"), said("b", "b")] });
+    let set = shown(ListDiff::Set { index: 0, value: said("a", "a") });
+    let reset = shown(ListDiff::Reset { values: vec![said("z", "z"), said("a", "a"), said("b", "B")] });
+    assert!(Arc::ptr_eq(&first[0].body, &set[0].body));
+    assert!(Arc::ptr_eq(&first[0].body, &reset[1].body));
+    assert_eq!(&*reset[2].body, "B");
 }
