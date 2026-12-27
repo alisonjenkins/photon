@@ -42,7 +42,7 @@ use crate::screen_control::{self, ControlLayer};
 use crate::share_marks::{self, MarkLayer};
 use crate::share_window::{self, BRING_BACK};
 use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
-use crate::stage_pages::{self, GAP, Page, tile_height};
+use crate::stage_pages::{self, GAP, Page, Split, tile_height};
 use crate::take_out::{self, TakingOut};
 use crate::breakout;
 use crate::call_stage;
@@ -863,7 +863,7 @@ pub fn slots<'a>(
     slots
 }
 
-/// The grid's column count for `count` cells: as square as the count allows.
+/// How many of `count` people are heard side by side: as square as the count allows.
 #[must_use]
 pub fn columns(count: usize) -> usize {
     (1..=count)
@@ -871,8 +871,10 @@ pub fn columns(count: usize) -> usize {
         .unwrap_or(1)
 }
 
-/// Where across the grid each person is, from -1 on the left to 1 on the right. Making one
-/// tile large moves nobody, so voices do not jump about while people take turns.
+/// Where each person is heard, from -1 on the left to 1 on the right, as in a square grid.
+///
+/// Making one tile large, or the window another shape, moves nobody: voices do not jump about,
+/// and stay apart where the tiles are all above each other.
 #[must_use]
 pub fn places(slots: &[Slot]) -> Vec<(UserId, f32)> {
     let share = |slot: &Slot| matches!(slot, Slot::Video(t) if t.track == VideoTrack::Screen);
@@ -970,29 +972,33 @@ impl Stage {
             };
             let rest: Vec<&Slot> = slots.iter().filter(|slot| !large.contains(slot)).collect();
             let strip = !large.is_empty();
-            let share = if strip { 0.25 } else { 1.0 };
+            let screens = large.iter().filter(|slot| is_screen(slot)).count();
             let fit = |height: f32| {
-                let room = Size::new(size.width * share, height);
-                (Page::fit(room, rest.len(), self.page, strip), room)
+                let room = Size::new(size.width, height);
+                let split = strip.then(|| Split::of(room, large.len(), screens));
+                let room = split.map_or(room, |split| split.strip);
+                (Page::fit(room, rest.len(), self.page), room, split)
             };
-            let (mut page, mut room) = fit(size.height);
+            let (mut page, mut room, mut split) = fit(size.height);
             let bar = everybody.is_some() || page.of > 1;
             if bar {
-                (page, room) = fit(size.height - stage_pages::BAR);
+                (page, room, split) = fit(size.height - stage_pages::BAR);
             }
             let shown = rest.get(page.tiles.clone()).unwrap_or_default();
             let small = grid(shown, (page.across, page.rows), room, page.of > 1);
-            let tiles = if strip {
-                let large: Vec<&Slot> = large.iter().collect();
-                let across = columns(large.len());
-                let rows = large.len().div_ceil(across);
-                let room = Size::new(size.width * (1.0 - share), room.height);
-                row![
-                    container(grid(&large, (across, rows), room, false)).width(Length::FillPortion(3)),
-                    small.width(Length::FillPortion(1)),
-                ]
-                .spacing(GAP)
-                .boxed()
+            let tiles = if let Some(split) = split {
+                let cells: Vec<&Slot> = large.iter().collect();
+                let large = grid(&cells, (split.across, split.rows), split.large, false);
+                if split.below {
+                    container(column![large, small].spacing(GAP)).center(Length::Fill).boxed()
+                } else {
+                    row![
+                        container(large).width(Length::FillPortion(3)),
+                        small.width(Length::FillPortion(1)),
+                    ]
+                    .spacing(GAP)
+                    .boxed()
+                }
             } else {
                 container(small).center(Length::Fill).boxed()
             };

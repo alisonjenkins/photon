@@ -561,6 +561,44 @@ fn a_small_call_has_no_pages() {
     }
 }
 
+/// Where the names of the first `N` people are in a stage of this size.
+fn names_at<const N: usize>(area: &CallArea, size: (f32, f32)) -> [iced::Point; N] {
+    let view = area.view(&photon_iced::tile_chrome::Faces::default());
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), size, view);
+    std::array::from_fn(|n| {
+        let name = format!("p{}", n.saturating_add(100));
+        ui.find(name.as_str()).expect("a name").bounds().position()
+    })
+}
+
+#[test]
+fn tiles_stack_in_a_narrow_window_and_sit_side_by_side_in_a_wide_one() {
+    let area = crowd(2);
+    let narrow = names_at(&area, (420.0, 800.0));
+    let [first, second] = narrow;
+    assert!((first.x - second.x).abs() < 1.0 && second.y > first.y + 100.0, "{narrow:?}");
+
+    let wide = names_at(&area, (1400.0, 600.0));
+    let [first, second] = wide;
+    assert!((first.y - second.y).abs() < 1.0 && second.x > first.x + 100.0, "{wide:?}");
+}
+
+#[test]
+fn the_others_go_below_a_large_tile_in_a_narrow_window_and_beside_it_in_a_wide_one() {
+    let mut area = crowd(3);
+    let picked = Slot::Person(UserId::new("@p100:example.org"));
+    area.stage_update(StageMsg::Focus(picked));
+
+    let narrow = names_at(&area, (420.0, 800.0));
+    let [large, second, third] = narrow;
+    assert!(second.y > large.y + 50.0 && third.y > large.y + 50.0, "{narrow:?}");
+    assert!((large.x - second.x).abs() < 1.0, "{narrow:?}");
+
+    let wide = names_at(&area, (1400.0, 700.0));
+    let [large, second, third] = wide;
+    assert!(second.x > large.x + 500.0 && third.x > large.x + 500.0, "{wide:?}");
+}
+
 /// The names on the tiles of a page are as far from each other in every row, so none is cut off.
 #[test]
 fn every_row_of_a_page_is_as_high() {
