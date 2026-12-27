@@ -110,6 +110,7 @@ use crate::strings::StringsApi;
 use crate::sync::SyncApi;
 use crate::take_out::TakeOutApi;
 use crate::text_file::TextFileApi;
+use crate::text_shortcuts::TextShortcutsApi;
 use crate::thread_list::ThreadListApi;
 use crate::thread_window::ThreadWindowApi;
 use crate::timeline::TimelineApi;
@@ -239,6 +240,7 @@ pub trait PhotonCore:
     + CloseRoomApi
     + TakeOutApi
     + TextFileApi
+    + TextShortcutsApi
     + ThreadListApi
     + ThreadWindowApi
     + CommandsApi
@@ -363,6 +365,7 @@ impl<T> PhotonCore for T where
         + CloseRoomApi
         + TakeOutApi
         + TextFileApi
+        + TextShortcutsApi
         + ThreadListApi
         + ThreadWindowApi
         + CommandsApi

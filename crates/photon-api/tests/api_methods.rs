@@ -542,6 +542,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("TextFileApi", "close_text_file", Gui(CLOSES)),
     ("TextFileApi", "open_text_file", User(&[ReadFile])),
     ("TextFileApi", "text_file", Gui(SHOWN)),
+    ("TextShortcutsApi", "longer_text", Gui(LOOP)),
     ("ThreadListApi", "close_thread_list", User(&[ListThreads])),
     ("ThreadListApi", "list_threads", User(&[ListThreads])),
     ("ThreadListApi", "more_threads", User(&[ListThreads])),

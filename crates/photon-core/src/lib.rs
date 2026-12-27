@@ -184,6 +184,7 @@ mod streamer;
 pub mod strings;
 pub mod sync;
 mod text_file;
+mod text_shortcuts;
 pub mod thread;
 mod thread_list;
 pub mod timeline;
