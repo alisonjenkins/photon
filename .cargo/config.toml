@@ -17,3 +17,8 @@ rustflags = ["-C", "target-feature=+crt-static"]
 # tests in photon-browser (real peer connections, several seconds each) need longer.
 [env]
 WASM_BINDGEN_TEST_TIMEOUT = "180"
+
+# OpenBSD refuses a confined program new executable memory only if its functions are looked up on
+# their first call. The table they are kept in is still protected, by the system itself.
+[target.'cfg(target_os = "openbsd")']
+rustflags = ["-C", "relro-level=partial", "-C", "link-arg=-Wl,-z,lazy"]

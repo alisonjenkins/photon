@@ -50,9 +50,21 @@ fn promise(promises: &CStr) -> io::Result<()> {
     check(unsafe { libc::pledge(promises.as_ptr(), ptr::null()) }).map(drop)
 }
 
-/// Ask whether Photon could be sent a signal.
+/// Ask whether Photon could be sent a signal, and for memory to run code from.
+///
+/// The system allows the second to every program for as long as its functions may still be
+/// being looked up, which it takes to be over once the first one was looked up on its first
+/// call. `.cargo/config.toml` has the program linked for that; one that is not is not confined.
 pub fn try_another_call() -> io::Result<()> {
-    #[allow(unsafe_code, reason = "a call whose effect is wanted, or its absence")]
-    // SAFETY: takes numbers, and signal 0 is none.
-    check(unsafe { libc::kill(libc::getppid(), 0) }).map(drop)
+    #[allow(unsafe_code, reason = "calls whose effect is wanted, or its absence")]
+    // SAFETY: the first takes numbers, and signal 0 is none. The second is a new mapping at an
+    // address the system picks, which is never touched.
+    unsafe {
+        let access = libc::PROT_READ | libc::PROT_EXEC;
+        let private = libc::MAP_PRIVATE | libc::MAP_ANON;
+        if libc::mmap(ptr::null_mut(), 4096, access, private, -1, 0) != libc::MAP_FAILED {
+            return Ok(());
+        }
+        check(libc::kill(libc::getppid(), 0)).map(drop)
+    }
 }
