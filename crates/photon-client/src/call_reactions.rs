@@ -31,6 +31,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
 use crate::SignedIn;
 use crate::call_alerts::{AnnounceCallError, own_membership};
 use crate::call_members::{CallMemberReadError, room_memberships};
+use crate::rooms::{TaskGuard, spawn_guarded};
 
 /// The type of an emoji sent in a call.
 const EMOJI_TYPE: &str = "io.element.call.reaction";
@@ -99,6 +100,7 @@ impl CallReaction {
 /// The [`CallReaction`]s of one session. Drop it to stop listening.
 pub struct CallReactionWatch {
     reactions: UnboundedReceiver<CallReaction>,
+    _memberships: TaskGuard,
     _handler: EventHandlerDropGuard,
 }
 
@@ -113,12 +115,15 @@ impl CallReactionWatch {
     #[must_use]
     pub fn start(client: &matrix_sdk::Client) -> Self {
         let (sender, reactions) = unbounded();
+        let (changed, to_read) = unbounded();
+        let memberships = spawn_guarded(tell_memberships(to_read, sender.clone()));
         let handle = client.add_event_handler(move |raw: Raw<AnySyncTimelineEvent>, room: Room| {
-            let sender = sender.clone();
-            async move { heard(raw, room, sender).await }
+            let (sender, changed) = (sender.clone(), changed.clone());
+            async move { heard(raw, room, sender, changed).await }
         });
         Self {
             reactions,
+            _memberships: memberships,
             _handler: client.event_handler_drop_guard(handle),
         }
     }
@@ -153,7 +158,12 @@ fn kind_of(raw: &Raw<AnySyncTimelineEvent>) -> Option<Kind> {
     }
 }
 
-async fn heard(raw: Raw<AnySyncTimelineEvent>, room: Room, sender: UnboundedSender<CallReaction>) {
+async fn heard(
+    raw: Raw<AnySyncTimelineEvent>,
+    room: Room,
+    sender: UnboundedSender<CallReaction>,
+    changed: UnboundedSender<Room>,
+) {
     match kind_of(&raw) {
         None => {}
         Some(Kind::Encrypted) => {
@@ -162,7 +172,66 @@ async fn heard(raw: Raw<AnySyncTimelineEvent>, room: Room, sender: UnboundedSend
                 matrix_sdk::executor::spawn(read_later(raw, room, sender));
             }
         }
+        Some(Kind::Membership) => {
+            // Not read here: sync waits for its handlers, and when hundreds join a call each of
+            // them would mean reading all the others.
+            let _ = changed.unbounded_send(room);
+        }
         Some(kind) => pass_on(kind, &raw, &room, &sender).await,
+    }
+}
+
+/// Tells the call memberships of each room that comes from `to_read`, read once for all the
+/// changes that came meanwhile.
+#[cfg_attr(
+    target_arch = "wasm32",
+    allow(
+        clippy::future_not_send,
+        reason = "matrix-sdk's futures are not Send in the browser, where nothing needs them to be"
+    )
+)]
+async fn tell_memberships(
+    mut to_read: UnboundedReceiver<Room>,
+    sender: UnboundedSender<CallReaction>,
+) {
+    let mut rooms = Vec::<Room>::new();
+    loop {
+        if rooms.is_empty() {
+            let Some(room) = to_read.next().await else {
+                return;
+            };
+            rooms.push(room);
+        }
+        add_changed(&mut to_read, &mut rooms);
+        let room = rooms.remove(0);
+        let Ok(memberships) = memberships(&room).await else {
+            continue;
+        };
+        add_changed(&mut to_read, &mut rooms);
+        if rooms.iter().any(|again| again.room_id() == room.room_id()) {
+            // Told now, this would take down the hand of somebody who joined during the reading.
+            continue;
+        }
+        let told = CallReaction::Memberships {
+            room_id: room.room_id().to_string(),
+            memberships: memberships
+                .into_iter()
+                .map(|(event_id, _)| event_id)
+                .collect(),
+        };
+        // The watch was dropped; this goes with it.
+        if sender.unbounded_send(told).is_ok() {
+            ui_wake::request();
+        }
+    }
+}
+
+/// Adds the rooms that wait in `to_read` to `rooms`, each once.
+fn add_changed(to_read: &mut UnboundedReceiver<Room>, rooms: &mut Vec<Room>) {
+    while let Ok(room) = to_read.try_recv() {
+        if !rooms.iter().any(|known| known.room_id() == room.room_id()) {
+            rooms.push(room);
+        }
     }
 }
 
@@ -250,16 +319,8 @@ async fn reaction_of(
             // Newer room versions keep it in the content.
             event_id: text(event, "/redacts").or_else(|| text(event, "/content/redacts"))?,
         }),
-        Kind::Membership => Some(CallReaction::Memberships {
-            room_id,
-            memberships: memberships(room)
-                .await
-                .ok()?
-                .into_iter()
-                .map(|(event_id, _)| event_id)
-                .collect(),
-        }),
-        Kind::Encrypted => None,
+        // Told by `tell_memberships`.
+        Kind::Membership | Kind::Encrypted => None,
     }
 }
 
@@ -505,6 +566,35 @@ pub async fn react_in_call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn changes_that_come_together_are_told_once_for_each_room() {
+        use matrix_sdk::ruma::room_id;
+
+        let server = matrix_sdk::test_utils::mocks::MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let call = server
+            .sync_joined_room(&client, room_id!("!call:example.org"))
+            .await;
+        let other = server
+            .sync_joined_room(&client, room_id!("!other:example.org"))
+            .await;
+        let (sender, told) = unbounded();
+        let (changed, to_read) = unbounded();
+        for room in [&call, &other, &call, &call] {
+            let _ = changed.unbounded_send(room.clone());
+        }
+        drop(changed);
+
+        tell_memberships(to_read, sender).await;
+
+        let rooms: Vec<String> = told
+            .map(|told| told.room_id().to_owned())
+            .collect()
+            .await;
+        assert_eq!(rooms, ["!call:example.org", "!other:example.org"]);
+    }
 
     fn reaction(key: &str) -> Value {
         json!({

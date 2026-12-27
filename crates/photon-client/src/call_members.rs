@@ -19,15 +19,15 @@ use futures_util::StreamExt;
 use futures_util::future::{Either, select};
 use matrix_sdk::Client;
 use matrix_sdk::Room;
-use matrix_sdk::StateStoreExt as _;
 use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState;
 use matrix_sdk::event_handler::EventHandlerDropGuard;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::events::room::member::MembershipState;
-use matrix_sdk::ruma::{OwnedRoomId, RoomId, UserId};
+use matrix_sdk::ruma::{OwnedRoomId, RoomId};
+use serde::Deserialize;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::BTreeSet;
+use std::collections::HashSet;
 use std::sync::OnceLock;
 use tokio::sync::Mutex;
 
@@ -223,20 +223,16 @@ async fn only_joined(room: &Room, events: &mut Vec<Value>) -> Result<(), CallMem
     {
         tracing::warn!(%error, "the room's members could not be fetched; call members not known to be in the room are left out");
     }
-    let mut joined: HashMap<String, bool> = HashMap::new();
-    for event in events.iter().filter(|event| stands(event)) {
-        let Some(sender) = sender(event) else {
-            continue;
-        };
-        if !joined.contains_key(sender) {
-            let is_joined = is_joined(room, sender).await?;
-            joined.insert(sender.to_owned(), is_joined);
-        }
-    }
+    let senders: BTreeSet<&str> = events
+        .iter()
+        .filter(|event| stands(event))
+        .filter_map(sender)
+        .collect();
+    let joined = joined_among(room, &senders.into_iter().collect::<Vec<_>>()).await?;
     let before = events.len();
     events.retain(|event| {
         !stands(event)
-            || sender(event).is_some_and(|sender| joined.get(sender).copied().unwrap_or(false))
+            || sender(event).is_some_and(|sender| joined.contains(sender))
     });
     let left_out = before.saturating_sub(events.len());
     if left_out > 0 {
@@ -245,21 +241,38 @@ async fn only_joined(room: &Room, events: &mut Vec<Value>) -> Result<(), CallMem
     Ok(())
 }
 
-/// Whether `user_id` is joined to `room`, as the store has it.
-async fn is_joined(room: &Room, user_id: &str) -> Result<bool, CallMemberReadError> {
-    let Ok(user_id) = UserId::parse(user_id) else {
-        return Ok(false);
-    };
-    // Only the event: the SDK's room member also reads their name, everybody who shares it and
-    // the room's power levels, which adds up over the people of a large call.
+/// Those of `users` who are joined to `room`, as the store has it.
+async fn joined_among(room: &Room, users: &[&str]) -> Result<HashSet<String>, CallMemberReadError> {
+    #[derive(Deserialize)]
+    struct Member {
+        state_key: String,
+        content: Content,
+    }
+    #[derive(Deserialize)]
+    struct Content {
+        membership: String,
+    }
+    // Only the events, and all in one reading: the SDK's room member also reads their name,
+    // everybody who shares it and the room's power levels, which adds up over the people of a
+    // large call.
     let client = room.client();
-    let member = client
+    let members = client
         .state_store()
-        .get_member_event(room.room_id(), &user_id)
+        .get_state_events_for_keys(room.room_id(), StateEventType::RoomMember, users)
         .await
-        .map_err(|error| CallMemberReadError::Store(error.to_string()))?
-        .and_then(|member| member.deserialize().ok());
-    Ok(member.is_some_and(|member| *member.membership() == MembershipState::Join))
+        .map_err(|error| CallMemberReadError::Store(error.to_string()))?;
+    Ok(members
+        .iter()
+        .filter_map(|member| {
+            let json = match member {
+                RawAnySyncOrStrippedState::Sync(raw) => raw.json(),
+                RawAnySyncOrStrippedState::Stripped(raw) => raw.json(),
+            };
+            serde_json::from_str::<Member>(json.get()).ok()
+        })
+        .filter(|member| member.content.membership == "join")
+        .map(|member| member.state_key)
+        .collect())
 }
 
 /// Whether a membership event says its sender is in the call, rather than that they left it.
