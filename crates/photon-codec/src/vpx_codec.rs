@@ -1,5 +1,7 @@
 //! VP8 video encoding and decoding via raw libvpx FFI.
 
+use std::ffi::{c_long, c_ulong};
+
 use photon_types::{I420Frame, PlaintextMedia};
 
 use crate::codec_error::{Codec, CodecError, CodecErrorKind, VpxStatus};
@@ -489,8 +491,8 @@ impl Vp8Encoder {
                 std::ptr::addr_of_mut!(self.ctx),
                 img,
                 self.pts,
-                u64::try_from(self.frame_duration_ticks).unwrap_or(3_000),
-                i64::from(flags),
+                c_ulong::try_from(self.frame_duration_ticks).unwrap_or(3_000),
+                c_long::from(flags.cast_signed()),
                 VPX_DL_REALTIME.into(),
             );
             if ret != VPX_CODEC_OK {
