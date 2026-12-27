@@ -14,6 +14,9 @@ and compute (`pledge` with `stdio`).** It first promises that with `error`, whic
 refuse what it would otherwise end the process for. So the child can try what it must not be able
 to do and report it. Then it promises the same without `error`. From there on anything else ends
 it, which Photon counts as a crash of that stream.
+OpenBSD refuses new executable memory only to a program whose functions are looked up on their first
+call, so `.cargo/config.toml` links it that way. A child linked otherwise reports that it is not
+confined, and Photon does not use it.
 
 **B2. On FreeBSD the child enters capability mode (`cap_enter`)**, in which nothing can be named:
 no file, address or other process. All it can still use is the socket, on which it may only read and

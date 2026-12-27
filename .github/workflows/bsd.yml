@@ -10,7 +10,7 @@ on:
       - "crates/photon-codec/**"
       - "crates/photon-decoder/**"
   push:
-    branches: [main, feat/bsd-decoder-sandbox]
+    branches: [main]
     paths:
       - ".github/workflows/bsd.yml"
       - "crates/photon-codec/**"
@@ -32,7 +32,6 @@ env:
   CHECKS: >-
     cargo test --locked -p photon-decoder --no-fail-fast
     && cargo test --locked -p photon-codec --lib --no-fail-fast
-    && cargo clippy --locked -p photon-decoder --all-targets
 
 jobs:
   openbsd:
@@ -50,8 +49,9 @@ jobs:
           release: "8.0"
           envs: CARGO_INCREMENTAL CARGO_PROFILE_DEV_DEBUG CARGO_PROFILE_TEST_DEBUG CHECKS
           copyback: false
-          # OpenBSD builds its own compiler, so this is the version it ships.
-          prepare: pkg_add rust rust-clippy cmake libvpx llvm%21
+          # OpenBSD builds its own compiler, so this is the version it ships. The lints of another
+          # version differ, so only FreeBSD runs them.
+          prepare: pkg_add rust cmake libvpx llvm%21
           run: |
             export LIBCLANG_PATH=/usr/local/llvm21/lib
             ulimit -d "$(ulimit -Hd)"
@@ -76,3 +76,4 @@ jobs:
           run: |
             . "$HOME/.cargo/env"
             eval "$CHECKS"
+            cargo clippy --locked -p photon-decoder --all-targets
