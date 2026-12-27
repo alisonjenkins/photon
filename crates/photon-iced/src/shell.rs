@@ -2709,11 +2709,12 @@ impl<C: PhotonCore> Shell<C> {
         }
         // The lines come and go in one place of the widget tree, so none of them loses where the
         // lists below were scrolled to.
-        let gap = if lines.is_empty() { 0 } else { GAP };
+        let gap = if lines.is_empty() { 0.0 } else { GAP };
         let mut lines = iced::widget::Column::<Element<'_, Message>>::new()
             .push(
                 iced::widget::container(iced::widget::Column::with_children(lines).spacing(GAP))
-                    .padding(iced::Padding::default().bottom(gap)),
+                    .padding(iced::Padding::default().bottom(gap))
+                    .boxed(),
             )
             .push(self.gui.view())
             .padding(GAP);

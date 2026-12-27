@@ -5,7 +5,7 @@
 //! a lane that changes one area does not touch the placing.
 
 use iced::Widget as _;
-use iced::widget::{Row, Space, column, container, mouse_area, opaque, row, stack, text};
+use iced::widget::{Space, column, container, mouse_area, opaque, row, stack, text};
 use iced::{Element, Fill, FillPortion};
 
 use photon_api::keymap::Action;
