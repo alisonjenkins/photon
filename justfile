@@ -73,6 +73,14 @@ test-homeserver:
         --test emoji_on_homeserver \
         --test offline_on_homeserver --test verification_on_homeserver -- --ignored
 
+# How long a call of `people` takes on the test homeserver until everybody can hear everybody,
+# and what one of them leaving costs. Prints the times.
+test-big-call people="50":
+    cd test-env && ./configure-synapse.sh
+    cd test-env && docker compose up -d --wait synapse rtc-transports
+    PHOTON_TEST_CALL_SIZE={{people}} cargo test -p photon-core --features fake \
+        --test big_call_on_homeserver -- --ignored --nocapture
+
 # SC-005 against the new app: set PHOTON_KEYFRAME_WATCH_MS=600000 for the full ten minutes.
 test-native-keyframe-rate:
     cargo build -p photon-bevy --features test-control
