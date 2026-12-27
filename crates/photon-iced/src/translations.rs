@@ -211,7 +211,7 @@ fn list<'a>(event: &EventId, side: Side, all: &'a [Language]) -> Element<'a, Mes
         .style(look::plain_row)
         .boxed()
     });
-    container(scrollable(Column::with_children(lines)))
+    container(scrollable(Column::with_children(lines)).spacing(look::space::BESIDE_BAR))
         .width(LIST_WIDTH)
         .height(Fit.max(LIST_HEIGHT))
         .padding(4)

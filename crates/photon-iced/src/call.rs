@@ -583,7 +583,8 @@ impl CallArea {
                 .extend(self.link_button())
                 .extend(self.lock_control())
         };
-        let status = status.spacing(4).align_y(iced::Center);
+        // On a phone the topic and the buttons take a line more, and no button folds its words.
+        let status = status.spacing(4).align_y(iced::Center).wrap();
         let area = column![status]
             .extend(self.lock_lines())
             .spacing(6);

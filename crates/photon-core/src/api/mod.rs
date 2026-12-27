@@ -105,6 +105,7 @@ mod streamer;
 mod strings;
 mod take_out;
 mod text_file;
+mod text_shortcuts;
 mod thread_list;
 mod thread_window;
 mod translations;

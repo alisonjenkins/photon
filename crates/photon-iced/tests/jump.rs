@@ -176,3 +176,22 @@ fn sending_goes_back_to_the_newest_messages() {
     assert!(shows(&shell, "back again"), "the sent message is not shown");
     assert!(!shows(&shell, SHOW_LATEST), "still in the past");
 }
+
+#[test]
+fn a_room_left_among_old_messages_opens_there_again() {
+    let mut shell = opened(rooms("4"), "General");
+    click(&mut shell, QUOTE);
+    support::draw(&mut shell);
+
+    click(&mut shell, "Random");
+    assert!(shows(&shell, "in random"));
+    click(&mut shell, "General");
+
+    assert!(shows(&shell, "old 4"), "it opened somewhere else");
+    assert!(!shows(&shell, "that one"), "it opened at its newest messages");
+
+    click(&mut shell, SHOW_LATEST);
+    click(&mut shell, "Random");
+    click(&mut shell, "General");
+    assert!(shows(&shell, "that one"), "left at its newest messages, it opened elsewhere");
+}

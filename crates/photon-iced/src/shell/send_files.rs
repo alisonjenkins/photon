@@ -78,6 +78,14 @@ impl<C: PhotonCore> Shell<C> {
                 }
                 Task::none()
             }
+            SendFilesMsg::Earlier(row) => {
+                self.files_at(at).send_earlier(row);
+                Task::none()
+            }
+            SendFilesMsg::Rename(row, name) => {
+                self.files_at(at).rename(row, name);
+                Task::none()
+            }
             SendFilesMsg::Remove(row) => {
                 self.files_at(at).remove(row);
                 Task::none()
@@ -90,10 +98,14 @@ impl<C: PhotonCore> Shell<C> {
                 self.files_at(at).make_smaller(on);
                 Task::none()
             }
-            SendFilesMsg::Read(Ok(file)) => match self.files_at(at).shrinks(&file) {
-                Some(kind) => self.shrink_file(at, kind, file),
-                None => self.send_read_file(at, file),
-            },
+            SendFilesMsg::Read(Ok(file)) => {
+                let files = self.files_at(at);
+                let file = files.named(file);
+                match files.shrinks(&file) {
+                    Some(kind) => self.shrink_file(at, kind, file),
+                    None => self.send_read_file(at, file),
+                }
+            }
             SendFilesMsg::Shrunk(file) => {
                 self.files_at(at).shrinking = None;
                 self.send_read_file(at, file)

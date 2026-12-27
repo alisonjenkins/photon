@@ -135,6 +135,7 @@ pub mod style;
 pub mod sync;
 pub mod take_out;
 pub mod text_file;
+pub mod text_shortcuts;
 pub mod thread_list;
 pub mod thread_window;
 pub mod timeline;

@@ -14,6 +14,7 @@ use super::Held;
 use super::Message;
 use super::Shell;
 use super::emoji_suggestions::types_colon;
+use super::text_shortcuts::ends_a_word;
 use crate::composer::ComposerMsg;
 use crate::send_files::At;
 use crate::send_files::SendFilesMsg;
@@ -113,10 +114,14 @@ impl<C: PhotonCore> Shell<C> {
                     return Task::none();
                 }
                 let typed_colon = types_colon(&action);
+                let word_ends = ends_a_word(&action);
                 let edits = self.gui.own_window(which).composer.perform(action);
                 self.edit_window_draft(which, edits);
                 if typed_colon {
                     self.finish_emoji_in_window(which);
+                }
+                if word_ends {
+                    self.write_in_full_in_window(which);
                 }
                 self.after_writing(which)
             }

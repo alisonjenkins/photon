@@ -11,6 +11,7 @@
 //! area shows it instead: its root, then its replies, with a way back to the room.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::HashSet;
 
 use iced::time::Instant;
@@ -392,6 +393,8 @@ pub struct TimelineArea {
     line_above: bool,
     /// The view is scrolled up from the newest messages, so a way back shows.
     away: bool,
+    /// The key of the first of the room's lines that is whole in view, as it was last drawn.
+    first: Cell<Option<u64>>,
     /// The room's rows as lines, and the open thread's.
     lines: Lines,
     thread_lines: Lines,
@@ -523,6 +526,7 @@ impl TimelineView for TimelineArea {
         self.landing.follow(&self.timeline, timeline);
         if self.timeline.room != timeline.room {
             self.away = false;
+            self.first.set(None);
             self.keyed = None;
             self.picture_menu = None;
             let _ = self.selection.stop();
@@ -679,6 +683,22 @@ impl TimelineArea {
     pub fn landed(&mut self) {
         let in_thread = self.thread_root().is_some();
         self.landing.landed(in_thread);
+    }
+
+    /// The message to come back to in the open room: the first in view, or `None` at its newest
+    /// messages.
+    #[must_use]
+    pub fn left_at(&self) -> Option<EventId> {
+        if !self.away && self.timeline.past.is_none() {
+            return None;
+        }
+        let first = self.first.get()?;
+        let placed = &self.lines.placed;
+        let from = placed.iter().position(|(_, row)| row.key == first)?;
+        placed.iter().skip(from).find_map(|(line, _)| match line {
+            Line::Row(at) => self.timeline.rows.get(*at)?.event_id.clone(),
+            _ => None,
+        })
     }
 
     /// The view is on its way back to the newest messages.
@@ -1435,6 +1455,7 @@ impl TimelineArea {
             0.0
         };
         let rows = NearRows::new(sized, build)
+            .first_in(matches!(place, Place::Room).then_some(&self.first))
             .mark(mark)
             .arriving(arrival)
             .passing(days, below);
@@ -3517,6 +3538,24 @@ pub(crate) mod tests {
         let away = Message::Timeline(TimelineMsg::Scrolled { away: true });
         assert_eq!(wheeled(&area, 50.0), []);
         assert_eq!(wheeled(&area, 600.0), [away]);
+    }
+
+    #[test]
+    fn a_room_is_left_at_the_first_message_in_view_or_at_its_newest() {
+        let mut area = numbered(0..60);
+        wheeled(&area, 600.0);
+        assert_eq!(area.left_at(), None, "at the newest messages");
+
+        area.update(TimelineMsg::Scrolled { away: true });
+        let left = area.left_at();
+        let among = |event: &EventId| (20..50).any(|at| event.as_str() == format!("$e{at}"));
+        assert!(left.as_ref().is_some_and(among), "left at {left:?}");
+
+        area.show_timeline(&TimelineVm {
+            room: Some(RoomId::new("!elsewhere:example.org")),
+            ..TimelineVm::default()
+        });
+        assert_eq!(area.left_at(), None);
     }
 
     #[test]

@@ -1611,6 +1611,21 @@ msgstr "Rechtschreibung beim Schreiben prüfen"
 msgid "Misspelled words turn red. Right-click one, or press the Menu key in it, for corrections. Your messages are checked on this computer only."
 msgstr "Falsch geschriebene Wörter werden rot. Klicke mit der rechten Maustaste auf eines oder drücke darin die Menütaste, um Vorschläge zu sehen. Deine Nachrichten werden nur auf diesem Computer geprüft."
 
+msgid "Text shortcuts"
+msgstr "Textkürzel"
+
+msgid "New shortcut"
+msgstr "Neues Kürzel"
+
+msgid "brb = be right back"
+msgstr "bgw = bin gleich wieder da"
+
+msgid "Type a short word, = and what it stands for, then press Enter. In a message the short word turns into the longer text as you type a space, a dot, a comma, ! or ? after it."
+msgstr "Schreibe ein kurzes Wort, = und wofür es steht, dann drücke die Eingabetaste. In einer Nachricht wird aus dem kurzen Wort der längere Text, sobald du ein Leerzeichen, einen Punkt, ein Komma, ! oder ? dahinter schreibst."
+
+msgid "There is no room for more shortcuts. Remove one to add another."
+msgstr "Mehr Kürzel haben keinen Platz. Entferne eines, um ein anderes hinzuzufügen."
+
 msgid "Words you added"
 msgstr "Von dir hinzugefügte Wörter"
 
@@ -4398,6 +4413,15 @@ msgstr "Ohne Ton: {why}"
 
 msgid "Add a caption"
 msgstr "Text dazu schreiben"
+
+msgid "File name"
+msgstr "Dateiname"
+
+msgid "Send earlier"
+msgstr "Früher senden"
+
+msgid "Add files"
+msgstr "Dateien hinzufügen"
 
 msgid "Send from my computer to theirs"
 msgstr "Von meinem Computer zu dem der anderen Person senden"

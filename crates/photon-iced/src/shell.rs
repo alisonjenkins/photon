@@ -287,6 +287,7 @@ mod suggestions;
 mod switcher;
 mod sync;
 mod text_file;
+mod text_shortcuts;
 mod thread_list;
 mod thread_window;
 mod thread_window_lists;
@@ -1978,11 +1979,15 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         }
         let typed_colon = emoji_suggestions::types_colon(&action);
+        let word_ends = text_shortcuts::ends_a_word(&action);
         self.gui.spelling.close();
         let edits = self.gui.composer_area().perform(action);
         self.apply_draft_edits(edits);
         if typed_colon {
             self.finish_emoji();
+        }
+        if word_ends {
+            self.write_in_full();
         }
         self.suggest_commands();
         let suggested = self.suggest_emoji();
@@ -2418,6 +2423,7 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Show `room`'s timeline now and ask the core to open it, which fills the timeline.
     fn open_room(&mut self, room: RoomId) -> Task<Message> {
+        self.leave_place();
         let Held::SignedIn(session) = &self.session else {
             tracing::debug!(%room, "room ignored: nobody is signed in");
             return Task::none();
