@@ -10,6 +10,7 @@ use std::pin::pin;
 
 use futures_util::{FutureExt as _, StreamExt as _, pin_mut, select};
 use matrix_sdk::encryption::LocalTrust;
+use matrix_sdk::encryption::identities::UserIdentity;
 use matrix_sdk::ruma::MilliSecondsSinceUnixEpoch;
 use matrix_sdk::ruma::{OwnedUserId, RoomId, UserId};
 use matrix_sdk::send_queue::{LocalEchoContent, SendQueueRoomError};
@@ -121,7 +122,7 @@ async fn look_at_everyone(client: &Client) {
     let Some(own) = client.user_id() else { return };
     let identity = match encryption.get_user_identity(own).await {
         // Without a verified identity of its own, the account has verified nobody.
-        Ok(identity) => identity.filter(|identity| identity.is_verified()),
+        Ok(identity) => identity.filter(UserIdentity::is_verified),
         Err(error) => {
             tracing::warn!(%error, "the account's own identity was not read");
             return;

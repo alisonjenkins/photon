@@ -203,7 +203,8 @@ mod tests {
         for minutes in [15, 30, 60, 120, 240, 480, 960, 1440, 1440] {
             missed.note("A".to_owned(), Fetched::NotInBackup, now);
             let wait = Duration::from_mins(minutes);
-            assert!(!missed.is_due("A", now + wait - Duration::from_secs(1)), "{minutes}");
+            let just_before = wait.saturating_sub(Duration::from_secs(1));
+            assert!(!missed.is_due("A", now + just_before), "{minutes}");
             assert!(missed.is_due("A", now + wait), "{minutes}");
             now += wait;
         }

@@ -166,7 +166,7 @@ mod measure {
         for at in 0..TIMES {
             let receipt = f.read_receipts().add(
                 two,
-                &person(at),
+                person(at),
                 ReceiptType::Read,
                 ReceiptThread::Unthreaded,
             );
@@ -179,7 +179,7 @@ mod measure {
             }
             waits.push(synced.elapsed());
         }
-        let used = (cpu() - before) / u32::try_from(TIMES).expect("few");
+        let used = cpu().saturating_sub(before) / u32::try_from(TIMES).expect("few");
         println!(
             "{readers} readers: a receipt shows {:.2?} after its sync (median), {used:.2?} of \
              processor time each with the sync",
@@ -196,7 +196,7 @@ mod measure {
             .sender(user_id!("@alice:example.org"));
         let mut room = JoinedRoomBuilder::new(id).add_state_event(f.room_encryption());
         for at in 0..people {
-            room = room.add_state_event(f.member(&person(at)).membership(MembershipState::Join));
+            room = room.add_state_event(f.member(person(at)).membership(MembershipState::Join));
         }
         server.sync_room(&client, room).await;
         // With an identity of its own that is verified, as an account in use has.
@@ -216,12 +216,12 @@ mod measure {
             loop {
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 let now = cpu();
-                if now - last < Duration::from_micros(500) {
+                if now.saturating_sub(last) < Duration::from_micros(500) {
                     break;
                 }
                 last = now;
             }
-            used.push(last - before);
+            used.push(last.saturating_sub(before));
         }
         println!(
             "{} people followed: {:.1?} of processor time at the first start, then {:.1?} (median)",
@@ -231,10 +231,7 @@ mod measure {
         );
     }
 
-    pub async fn run() {
-        let mut args = std::env::args().skip(1).map_while(|n| n.parse().ok());
-        let readers = args.next().unwrap_or(150);
-        let people = args.next().unwrap_or(2000);
+    pub async fn run(readers: usize, people: usize) {
         let server = MatrixMockServer::new().await;
         server.mock_versions().ok().mount().await;
         server.mock_upload_keys().ok().mount().await;
@@ -255,7 +252,13 @@ mod measure {
 #[cfg(target_os = "linux")]
 #[tokio::main]
 async fn main() {
-    measure::run().await;
+    let mut args = std::env::args().skip(1);
+    let mut number = |otherwise| {
+        let given = args.next().and_then(|n| n.parse().ok());
+        given.unwrap_or(otherwise)
+    };
+    let (readers, people) = (number(150), number(2000));
+    measure::run(readers, people).await;
 }
 
 #[cfg(not(target_os = "linux"))]
