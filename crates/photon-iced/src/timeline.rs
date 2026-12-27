@@ -686,7 +686,8 @@ impl TimelineArea {
     }
 
     /// The message to come back to in the open room: the first in view, or `None` at its newest
-    /// messages.
+    /// messages. For a reply in a thread it is the nearest message that is not one, as going to
+    /// a reply opens its thread.
     #[must_use]
     pub fn left_at(&self) -> Option<EventId> {
         if !self.away && self.timeline.past.is_none() {
@@ -695,10 +696,23 @@ impl TimelineArea {
         let first = self.first.get()?;
         let placed = &self.lines.placed;
         let from = placed.iter().position(|(_, row)| row.key == first)?;
-        placed.iter().skip(from).find_map(|(line, _)| match line {
-            Line::Row(at) => self.timeline.rows.get(*at)?.event_id.clone(),
+        let to_come_back_to = |(line, _): &(Line, _)| match line {
+            Line::Row(at) => {
+                let row = self.timeline.rows.get(*at)?;
+                let event = row.event_id.as_ref()?;
+                let a_reply = row.thread.as_ref().is_some_and(|link| link.root != *event);
+                (!a_reply).then(|| event.clone())
+            }
             _ => None,
-        })
+        };
+        let (before, after) = placed.split_at_checked(from)?;
+        let found = |(away, line)| Some((away, to_come_back_to(line)?));
+        let next = after.iter().enumerate().find_map(found);
+        let last = (1_usize..).zip(before.iter().rev()).find_map(found);
+        next.into_iter()
+            .chain(last)
+            .min_by_key(|(away, _)| *away)
+            .map(|(_, event)| event)
     }
 
     /// The view is on its way back to the newest messages.
@@ -3557,6 +3571,36 @@ pub(crate) mod tests {
             ..TimelineVm::default()
         });
         assert_eq!(area.left_at(), None);
+    }
+
+    #[test]
+    fn a_room_left_among_replies_in_threads_is_left_at_the_nearest_other_message() {
+        let mut area = numbered(0..60);
+        wheeled(&area, 600.0);
+        area.update(TimelineMsg::Scrolled { away: true });
+        let at = |area: &TimelineArea| {
+            let left = area.left_at()?;
+            left.as_str().strip_prefix("$e")?.parse::<usize>().ok()
+        };
+        let first = at(&area).unwrap_or_default();
+        assert!((20..50).contains(&first), "left at {first}");
+        let mut in_thread = |rows: std::ops::Range<usize>| {
+            let mut all = area.timeline.rows.to_vec();
+            for (index, row) in all.iter_mut().enumerate() {
+                let root = if rows.contains(&index) { 0 } else { index };
+                row.thread = Some(ThreadLink {
+                    root: EventId::new(format!("$e{root}")),
+                    label: Arc::from("In a thread"),
+                });
+            }
+            area.timeline.rows = all.into();
+            at(&area)
+        };
+
+        assert_eq!(in_thread(0..0), Some(first), "one that starts a thread will do");
+        assert_eq!(in_thread(first - 5..first + 2), Some(first + 2));
+        assert_eq!(in_thread(first - 1..first + 9), Some(first - 2));
+        assert_eq!(in_thread(1..60), Some(0));
     }
 
     #[test]
