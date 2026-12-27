@@ -11,7 +11,7 @@
 
 use criterion::{Criterion, criterion_group, criterion_main};
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 fn round_trip(c: &mut Criterion) {
     use std::sync::Arc;
 
@@ -19,6 +19,8 @@ fn round_trip(c: &mut Criterion) {
     use photon_decoder::host::DecoderHost;
     #[cfg(target_os = "linux")]
     use photon_decoder::linux::LinuxSandbox as Sandbox;
+    #[cfg(target_os = "macos")]
+    use photon_decoder::macos::MacSandbox as Sandbox;
     #[cfg(windows)]
     use photon_decoder::windows::WindowsSandbox as Sandbox;
     use photon_decoder::wire::{MediaKind, TrackCodec};
@@ -44,7 +46,9 @@ fn round_trip(c: &mut Criterion) {
 
         let mut group = c.benchmark_group(name);
         let mut here = Vp8Decoder::new().unwrap();
-        group.bench_function("in this process", |b| b.iter(|| here.decode(packet).unwrap()));
+        group.bench_function("in this process", |b| {
+            b.iter(|| here.decode(packet).unwrap());
+        });
         let mut there = host(MediaKind::Video).track(TrackCodec::Vp8);
         group.bench_function("in a confined child", |b| {
             b.iter(|| there.decode(packet.as_bytes()).unwrap());
@@ -71,7 +75,7 @@ fn round_trip(c: &mut Criterion) {
     group.finish();
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn round_trip(_: &mut Criterion) {}
 
 criterion_group!(benches, round_trip);

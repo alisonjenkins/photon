@@ -196,6 +196,156 @@ mod system {
     }
 }
 
+#[cfg(target_os = "macos")]
+mod system {
+    use std::fs::File;
+    use std::io;
+    use std::net::{TcpStream, UdpSocket};
+    use std::os::unix::net::UnixStream;
+    use std::process::Command;
+
+    use photon_decoder::macos::child::Channel;
+    use photon_decoder::macos::confine::{confine as confine_calls, drop_inherited};
+    use photon_decoder::wire::MediaKind;
+
+    pub fn channel(kind: MediaKind, _: &[&str]) -> io::Result<Channel> {
+        Channel::from_standard_streams(kind)
+    }
+
+    pub fn confine(kind: MediaKind) -> bool {
+        // Photon's number, which cannot be asked for later.
+        calls::parent();
+        drop_inherited().is_ok() && confine_calls(kind).is_ok()
+    }
+
+    #[allow(clippy::unnecessary_wraps, reason = "elsewhere it can fail")]
+    pub const fn prepare(_: &str, _: MediaKind, _: &Channel) -> io::Result<()> {
+        Ok(())
+    }
+
+    pub fn misbehave(_: &str, _: u32, _: &Channel) -> io::Result<()> {
+        Err(io::ErrorKind::InvalidInput.into())
+    }
+
+    /// One thing a decoder has no business doing.
+    pub fn attempt(what: &str) -> io::Result<()> {
+        match what {
+            "nothing" => Ok(()),
+            "read-a-file" => File::open("/etc/passwd").map(drop),
+            "write-a-file" => {
+                let path = format!("/tmp/probe-{}", std::process::id());
+                File::create(&path)?;
+                std::fs::remove_file(path)
+            }
+            "list-a-folder" => std::fs::read_dir("/").map(drop),
+            "udp-socket" => UdpSocket::bind("127.0.0.1:0").map(drop),
+            // Refused by whoever is not listening, which already took a socket.
+            "tcp-connect" => match TcpStream::connect("127.0.0.1:9") {
+                Err(error) if error.kind() != io::ErrorKind::ConnectionRefused => Err(error),
+                _ => Ok(()),
+            },
+            "unix-socket" => UnixStream::pair().map(drop),
+            "run-a-program" => Command::new("/usr/bin/true").status().map(drop),
+            "start-a-thread" => std::thread::Builder::new()
+                .spawn(|| {})?
+                .join()
+                .map_err(|_| io::Error::other("the thread panicked")),
+            "signal-photon" => calls::signal_parent(),
+            "look-at-photon" => calls::look_at_parent(),
+            "find-a-service" => calls::find_a_service(),
+            "executable-memory" => calls::executable_memory(),
+            "make-memory-executable" => calls::make_executable(),
+            "too-much-memory" => {
+                let mut hoard: Vec<u8> = Vec::new();
+                hoard
+                    .try_reserve_exact(2 * 1024 * 1024 * 1024)
+                    .map_err(io::Error::other)
+            }
+            _ => Err(io::ErrorKind::InvalidInput.into()),
+        }
+    }
+
+    #[allow(unsafe_code, reason = "the calls being tried have no safe form")]
+    mod calls {
+        use std::io;
+        use std::ptr;
+        use std::sync::OnceLock;
+
+        const PAGE: usize = 16 * 1024;
+
+        unsafe extern "C" {
+            static bootstrap_port: libc::c_uint;
+            fn bootstrap_look_up(
+                from: libc::c_uint,
+                name: *const libc::c_char,
+                service: *mut libc::c_uint,
+            ) -> libc::c_int;
+        }
+
+        pub fn parent() -> i32 {
+            static PARENT: OnceLock<i32> = OnceLock::new();
+            *PARENT.get_or_init(|| std::os::unix::process::parent_id().cast_signed())
+        }
+
+        pub fn signal_parent() -> io::Result<()> {
+            // SAFETY: takes numbers; signal 0 only asks whether another would be allowed.
+            failed_if(unsafe { libc::kill(parent(), 0) } != 0)
+        }
+
+        /// The least that can be asked about another process.
+        pub fn look_at_parent() -> io::Result<()> {
+            let mut path = [0_u8; 4096];
+            // SAFETY: the buffer is as large as it is said to be.
+            let len = unsafe { libc::proc_pidpath(parent(), path.as_mut_ptr().cast(), 4096) };
+            failed_if(len <= 0)
+        }
+
+        /// The clipboard's, which every program of this user may use.
+        pub fn find_a_service() -> io::Result<()> {
+            let mut service = 0;
+            // SAFETY: the name is a constant; the system sets the port once, at the start.
+            let result = unsafe {
+                let name = c"com.apple.pasteboard.1".as_ptr();
+                bootstrap_look_up(bootstrap_port, name, &raw mut service)
+            };
+            if result == 0 {
+                Ok(())
+            } else {
+                Err(io::ErrorKind::PermissionDenied.into())
+            }
+        }
+
+        /// As a browser's script engine does it.
+        pub fn executable_memory() -> io::Result<()> {
+            let all = libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC;
+            map(all, libc::MAP_JIT).map(drop)
+        }
+
+        pub fn make_executable() -> io::Result<()> {
+            let page = map(libc::PROT_READ | libc::PROT_WRITE, 0)?;
+            // SAFETY: the page was made for this and nothing else knows of it.
+            let result = unsafe { libc::mprotect(page, PAGE, libc::PROT_READ | libc::PROT_EXEC) };
+            failed_if(result != 0)
+        }
+
+        fn map(protection: libc::c_int, how: libc::c_int) -> io::Result<*mut libc::c_void> {
+            let private = libc::MAP_PRIVATE | libc::MAP_ANON | how;
+            // SAFETY: a new mapping at an address the system picks.
+            let page = unsafe { libc::mmap(ptr::null_mut(), PAGE, protection, private, -1, 0) };
+            failed_if(page == libc::MAP_FAILED)?;
+            Ok(page)
+        }
+
+        /// The error of the call that has just returned.
+        fn failed_if(failed: bool) -> io::Result<()> {
+            if failed {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        }
+    }
+}
+
 #[cfg(windows)]
 mod system {
     use std::ffi::OsString;
@@ -368,7 +518,7 @@ mod system {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod probe {
     pub fn run(_: &[String]) -> std::process::ExitCode {
         super::outcome(&Err(std::io::ErrorKind::Unsupported.into()))
@@ -376,7 +526,7 @@ mod probe {
 }
 
 /// What does not depend on the system.
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod probe {
     use std::io;
     use std::process::ExitCode;

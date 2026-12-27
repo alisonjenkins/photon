@@ -1,6 +1,6 @@
 //! The real child: what it is stopped from doing, that it decodes exactly as the
 //! decoders do outside it, and that Photon stands up to one that has been taken over.
-#![cfg(any(target_os = "linux", windows))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::expect_used,
@@ -22,6 +22,8 @@ use photon_decoder::link::LentError;
 use photon_decoder::link::{ChildEnd, DecoderSandbox as _, SpawnError};
 #[cfg(target_os = "linux")]
 use photon_decoder::linux::LinuxSandbox as Sandbox;
+#[cfg(target_os = "macos")]
+use photon_decoder::macos::MacSandbox as Sandbox;
 #[cfg(windows)]
 use photon_decoder::windows::WindowsSandbox as Sandbox;
 use photon_decoder::wire::{Layers, MediaKind, Refusal, TrackCodec};
@@ -102,6 +104,72 @@ fn a_confined_child_cannot_touch_anything() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Each is tried unconfined first: a probe that cannot do it anyway would prove nothing.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_confined_child_cannot_touch_anything() {
+    let mut wrong = Vec::new();
+    for what in [
+        "read-a-file",
+        "write-a-file",
+        "list-a-folder",
+        "udp-socket",
+        "tcp-connect",
+        "unix-socket",
+        "run-a-program",
+        "start-a-thread",
+        "signal-photon",
+        "look-at-photon",
+        "find-a-service",
+        "executable-memory",
+        "make-memory-executable",
+        "too-much-memory",
+    ] {
+        let free = attempt(what, "free");
+        if !free.success() {
+            wrong.push(format!("{what} should work unconfined: {free}"));
+        }
+        for kind in ["audio", "video"] {
+            let confined = attempt(what, kind);
+            if confined.code() != Some(10) {
+                wrong.push(format!("{what} in the {kind} child: {confined}"));
+            }
+        }
+    }
+    for kind in ["audio", "video"] {
+        let idle = attempt("nothing", kind);
+        if !idle.success() {
+            wrong.push(format!("the {kind} child with nothing to do: {idle}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The sandbox does not stop the old way of making code on an Intel Mac. The hardened runtime,
+/// which a released program is signed for, does. The child must work under it too.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_signed_child_cannot_make_code() {
+    let signed = std::env::temp_dir().join(format!("signed-probe-{}", std::process::id()));
+    std::fs::copy(PROBE, &signed).expect("a copy to sign");
+    let codesign = Command::new("codesign")
+        .args(["--force", "--sign", "-", "--options", "runtime"])
+        .arg(&signed)
+        .output()
+        .expect("codesign runs");
+    assert!(codesign.status.success(), "{codesign:?}");
+    let end = Command::new(&signed)
+        .args(["--try", "writable-code", "video"])
+        .stdin(Stdio::null())
+        .status()
+        .expect("the probe starts");
+    assert_eq!(end.code(), Some(10), "{end}");
+    let started =
+        Sandbox::with_program(&signed, [photon_decoder::DECODER_ARGUMENT]).spawn(MediaKind::Video);
+    let _ = std::fs::remove_file(&signed);
+    started.expect("a signed child starts");
+}
+
 /// How a child ends that tries `what` once it is confined.
 #[cfg(windows)]
 fn confined(what: &str, kind: MediaKind) -> ChildEnd {
@@ -168,7 +236,7 @@ fn the_child_reports_what_confines_it() {
     for kind in [MediaKind::Audio, MediaKind::Video] {
         let started = real().spawn(kind).expect("a child starts");
         assert!(started.layers.has(Layers::SYSCALLS.with(Layers::LIMITS)));
-        #[cfg(windows)]
+        #[cfg(any(target_os = "macos", windows))]
         assert!(started.layers.has(Layers::FILES.with(Layers::NETWORK)));
     }
 }
@@ -358,7 +426,10 @@ fn a_hostile_child_is_caught() {
         ("stuck", MediaKind::Audio, |cause| {
             matches!(cause, CrashCause::Stuck)
         }),
-        ("short-message", MediaKind::Video, malformed),
+        // On a line that does not keep messages whole, the rest of it is waited for.
+        ("short-message", MediaKind::Video, |cause| {
+            malformed(cause) || (cfg!(target_os = "macos") && matches!(cause, CrashCause::Stuck))
+        }),
         ("long-message", MediaKind::Video, malformed),
         ("garbage", MediaKind::Video, malformed),
         ("wrong-question", MediaKind::Video, malformed),

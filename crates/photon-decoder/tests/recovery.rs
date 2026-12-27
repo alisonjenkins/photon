@@ -1,6 +1,6 @@
 //! A decoder child that dies under a running call. In a test program of its own, because it
 //! kills every video child of this process.
-#![cfg(any(target_os = "linux", windows))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use std::process::Command;
@@ -14,10 +14,23 @@ use photon_decoder::host::{
 use photon_decoder::link::ChildEnd;
 #[cfg(target_os = "linux")]
 use photon_decoder::linux::LinuxSandbox as Sandbox;
+#[cfg(target_os = "macos")]
+use photon_decoder::macos::MacSandbox as Sandbox;
 #[cfg(windows)]
 use photon_decoder::windows::WindowsSandbox as Sandbox;
 use photon_decoder::wire::{MediaKind, TrackCodec};
 use photon_types::I420Frame;
+
+/// Kill the child under a running call, as a crash would.
+#[cfg(target_os = "macos")]
+fn kill_child() {
+    let own = std::process::id().to_string();
+    let killed = Command::new("pkill")
+        .args(["-9", "-P", &own, "decoder-probe"])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+}
 
 /// Kill the child under a running call, as a crash would.
 #[cfg(windows)]
