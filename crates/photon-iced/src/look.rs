@@ -233,12 +233,17 @@ pub fn has_sky(theme: &Theme) -> bool {
     colours(theme) == Look::Dark.colours()
 }
 
+/// What a floating island is filled with.
+pub fn island_fill(theme: &Theme) -> Color {
+    color(colours(theme).card_background)
+}
+
 /// A floating island: the frosted glass card each column sits on.
 #[must_use]
 pub fn island(theme: &Theme) -> container::Style {
     container::Style {
         text_color: Some(main(theme)),
-        background: Some(Background::Color(color(colours(theme).card_background))),
+        background: Some(Background::Color(island_fill(theme))),
         border: Border {
             color: edge(theme),
             width: 1.0,
