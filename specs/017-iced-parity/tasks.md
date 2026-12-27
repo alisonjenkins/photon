@@ -166,8 +166,8 @@ between the long ones in any lane.
 Deferred by Alison (2026-12-18: "Plain iced theme for now"). Planned when parity is done, as
 its own small spec or an amendment here, starting with the blur and prism question.
 
-- [ ] T090 [US7] Design tokens in `photon_api::style` (R8); Bevy's `ui/style.rs` reads them
-- [ ] T091 [US7] iced theme from the tokens: floating islands, type scale, avatars, focus rings
-- [ ] T092 [US7] Signed-out screen with the Photon logo (row 9)
-- [ ] T093 [US7] Message arrival rise and channel-switch fade, frames only while running (row 31)
-- [ ] T094 [US7] Side-by-side screenshots against the redesign set in project files
+- [x] T090 [US7] Design tokens in `photon_api::style` (R8); Bevy's `ui/style.rs` reads them
+- [x] T091 [US7] iced theme from the tokens: floating islands, type scale, avatars, focus rings
+- [x] T092 [US7] Signed-out screen with the Photon logo (row 9) (#1784)
+- [x] T093 [US7] Message arrival rise and channel-switch fade, frames only while running (row 31) (#1786)
+- [x] T094 [US7] Side-by-side screenshots against the redesign set in project files (#1785, #1788 to #1790)
