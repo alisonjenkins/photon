@@ -11,8 +11,9 @@ use photon_text::trn;
 
 use crate::call_bar::CallBarMsg;
 use crate::call_bar::Style;
-use crate::call_bar::control;
+use crate::call_bar::bare;
 use crate::call_bar::tip;
+use crate::call_bar::worded;
 use crate::icons::Icon;
 use crate::shell::Message;
 
@@ -32,7 +33,11 @@ pub fn button<'a>(clip: &ClipVm) -> Option<Element<'a, Message>> {
         ClipState::Saved { file } => (tr!("Clip saved"), Style::On, tr!("In Downloads: {file}", file = file)),
         ClipState::Failed(why) => (tr!("Not saved"), Style::Off, why.to_string()),
     };
-    let button = control(Icon::Scissors, label, CallBarMsg::SaveClip, style);
+    let button = if matches!(clip.last, ClipState::Idle) {
+        bare(Icon::Scissors, label, CallBarMsg::SaveClip, style)
+    } else {
+        worded(Icon::Scissors, label, CallBarMsg::SaveClip, style)
+    };
     Some(tip(button, words))
 }
 

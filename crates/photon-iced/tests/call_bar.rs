@@ -10,7 +10,7 @@ use photon_client::CallMember;
 use photon_core::FakeCallCommand;
 use photon_iced::call_bar::{BACKGROUND_MENU, MICROPHONE_MENU};
 use photon_iced::shell::Message;
-use support::{click, client, room, send, settle_hides, settle_shows, shell_with_port, shows};
+use support::{click, client, named_button, room, send, settle_hides, settle_shows, shell_with_port, shows};
 
 const GENERAL: &str = "!general:example.org";
 
@@ -504,7 +504,7 @@ fn a_screen_share_puts_the_obs_button_aside() {
 fn hover_shows(shell: &photon_iced::shell::Shell<photon_core::FakeCore>, label: &str, tip: &str) -> bool {
     use iced::{Event, mouse};
     let mut ui = iced_test::simulator(shell.view());
-    let Ok(over) = ui.find(label).map(|found| found.bounds().center()) else {
+    let Some(over) = named_button(shell.view(), label) else {
         return false;
     };
     ui.point_at(over);
@@ -520,7 +520,7 @@ fn the_obs_button_says_where_obs_streams_on_hover_without_a_line_of_its_own() {
         !shows(&shell, "OBS: making a stream key…"),
         "the OBS line takes a row over the bar"
     );
-    assert!(hover_shows(&shell, "Share OBS", "OBS: making a stream key…"));
+    assert!(hover_shows(&shell, "Share OBS", "Share OBS\nOBS: making a stream key…"));
 
     // With no secret store the page has nowhere to keep a key, and the tip says so.
     core.obs().start(None);
@@ -528,7 +528,7 @@ fn the_obs_button_says_where_obs_streams_on_hover_without_a_line_of_its_own() {
     assert!(hover_shows(
         &shell,
         "Share OBS",
-        "OBS has no stream key: this system has no secret store to keep it in"
+        "Share OBS\nOBS has no stream key: this system has no secret store to keep it in"
     ));
 }
 
@@ -569,7 +569,7 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
         backgrounds: std::sync::Arc::from([]),
     };
     let place = |menu: Option<BarMenu>| {
-        let stage = column![
+        let stage = || column![
             container(text("a tile")).center(Fill),
             call_bar::view(
                 &call,
@@ -588,21 +588,21 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
         ]
         .boxed();
         let mut ui =
-            Simulator::with_size(iced::Settings::default(), Size::new(1000.0, 700.0), stage);
+            Simulator::with_size(iced::Settings::default(), Size::new(1000.0, 700.0), stage());
         let tile = ui.find("a tile").map(|found| found.bounds()).ok();
-        let caption = ui.find("Mic").map(|found| found.bounds()).ok();
+        let microphone = named_button(stage(), "Mic");
         let caret = ui
             .find(iced_test::selector::id(BACKGROUND_MENU))
             .map(|found| found.bounds())
             .ok();
         let blur = ui.find("Strong blur").map(|found| found.bounds()).ok();
-        (tile, caption, caret, blur)
+        (tile, microphone, caret, blur)
     };
-    let (tile, caption, _, shut) = place(None);
-    assert!(tile.is_some() && caption.is_some() && shut.is_none());
-    let (open_tile, open_caption, caret, blur) = place(Some(BarMenu::Background));
+    let (tile, microphone, _, shut) = place(None);
+    assert!(tile.is_some() && microphone.is_some() && shut.is_none());
+    let (open_tile, open_microphone, caret, blur) = place(Some(BarMenu::Background));
     assert_eq!(open_tile, tile, "the menu moved the tile");
-    assert_eq!(open_caption, caption, "the menu moved the bar");
+    assert_eq!(open_microphone, microphone, "the menu moved the bar");
     // The menu opens right above the ▾ that opened it, not somewhere else on the stage.
     assert!(
         caret.zip(blur).is_some_and(|(caret, blur)| blur.y < caret.y
@@ -647,4 +647,21 @@ fn from_another_room_the_bar_leads_back_to_the_calls_own_chat() {
         Some(&photon_api::RoomId::new(GENERAL))
     );
     assert!(!shows(&shell, "Call's chat"));
+}
+
+#[test]
+fn the_bar_is_one_low_line_of_icons_with_their_words_in_a_tip() {
+    let (mut shell, _port) = shell_with_port(client().with_room(busy_room(), Vec::new()));
+    support::sign_in(&mut shell);
+    click(&mut shell, "General");
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Join call");
+    settle_shows(&mut shell, "Leave");
+
+    let mut ui = iced_test::simulator(shell.view());
+    assert!(ui.find("Raise hand").is_err(), "its words take room in the bar");
+    drop(ui);
+    assert!(hover_shows(&shell, "Raise hand", "Raise hand"));
+    let middle = |name| named_button(shell.view(), name).map(|middle| middle.y);
+    assert_eq!(middle("Mic"), middle("Leave"), "the bar has a second line");
 }

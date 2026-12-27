@@ -458,7 +458,7 @@ pub fn view<'a>(
         voice.map(|_| (BarMenu::Microphone, MICROPHONE_MENU, tr!("Microphone options"))),
         open_card(BarMenu::Microphone),
     )]
-    .spacing(6)
+    .spacing(BETWEEN)
     .align_y(Center);
     controls = controls.push(crate::second_device::over(
         deafen(call, keys),
@@ -472,12 +472,15 @@ pub fn view<'a>(
     // One share at a time: each share button steps aside while the other is in use.
     let nothing_to_share = call.cannot_share_screen && call.local_share.is_none();
     if !stream && !nothing_to_share {
-        let share = if call.local_share.is_some() {
-            control(Icon::MonitorX, tr!("Stop sharing"), CallBarMsg::ToggleShare, Style::On)
+        let (icon, words, style) = if call.local_share.is_some() {
+            (Icon::MonitorX, tr!("Stop sharing"), Style::On)
         } else {
-            control(Icon::MonitorUp, tr!("Share screen"), CallBarMsg::ToggleShare, Style::Quiet)
+            (Icon::MonitorUp, tr!("Share screen"), Style::Quiet)
         };
-        let share = key_tip(share, keys, Action::ToggleScreenShare);
+        let share = tip(
+            bare(icon, words, CallBarMsg::ToggleShare, style),
+            keys.with_keys(words, Action::ToggleScreenShare),
+        );
         let card = (menu == Some(BarMenu::Share))
             .then(|| menu_card(tr!("Share"), crate::share_part::menu(call)))
             .map(|card| crate::share_sound::menu(call, crate::share_camera::menu(call, card)));
@@ -500,28 +503,24 @@ pub fn view<'a>(
         ))
         .extend(crate::captions::button(captions, menu == Some(BarMenu::Captions)))
         .extend(crate::recording::record(recording, menu == Some(BarMenu::Recording)))
-        .push(key_tip(
+        .push(tip(
             icon_button(
                 Icon::Sliders,
                 tr!("Devices"),
                 Message::DevicePicker(DevicePickerMsg::Open),
-                look::secondary,
+                Style::Quiet,
+                CONTROL,
             ),
-            keys,
-            Action::DevicePicker,
+            keys.with_keys(tr!("Devices"), Action::DevicePicker),
         ))
         .extend(way_back(call, open))
-        .push(key_tip(
-            control(Icon::PhoneOff, tr!("Leave"), CallBarMsg::Leave, Style::End),
-            keys,
-            Action::JoinOrLeaveCall,
-        ));
+        .push(leave(keys));
     bar = bar.extend(reactions.failure.as_ref().map(why_not));
     // The controls float as one card, centred at the foot of the stage. Where the stage is too
     // narrow for them they go on in a second line, so that none, Leave above all, is cut off.
     bar.push(
         container(
-            container(controls.wrap().vertical_spacing(6))
+            container(controls.wrap().vertical_spacing(BETWEEN))
                 .padding(BAR_PADDING)
                 .align_y(Center)
                 .style(look::raised),
@@ -546,13 +545,12 @@ pub(crate) fn small<'a>(
     voice: Option<&VoiceVm>,
     keys: &KeymapVm,
 ) -> Element<'a, Message> {
-    let leave = control(Icon::PhoneOff, tr!("Leave"), CallBarMsg::Leave, Style::End);
     row![
         mic(call, voice, keys),
         camera_control(call, keys),
-        key_tip(leave, keys, Action::JoinOrLeaveCall),
+        leave(keys),
     ]
-    .spacing(6)
+    .spacing(BETWEEN)
     .boxed()
 }
 
@@ -566,7 +564,8 @@ fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Mes
         Icon::MessageSquare,
         tr!("Call's chat"),
         Message::OpenRoom(room),
-        look::secondary,
+        Style::Quiet,
+        CONTROL,
     );
     Some(tip(button, tr!("Go to the room this call is in")))
 }
@@ -577,11 +576,17 @@ fn obs_share<'a>(call: &CallVm, stream: bool) -> Option<Element<'a, Message>> {
     if !stream && call.local_share.is_some() {
         return None;
     }
-    let style = if stream { Style::On } else { Style::Quiet };
-    let button = control(Icon::Radio, obs_label(call), CallBarMsg::ToggleObsShare, style);
+    let toggle = CallBarMsg::ToggleObsShare;
+    let button = if stream {
+        worded(Icon::Radio, obs_label(call), toggle, Style::On)
+    } else if call.share_prompt == Some(SharePromptVm::WaitingForStream) {
+        worded(Icon::Radio, obs_label(call), toggle, Style::Quiet)
+    } else {
+        bare(Icon::Radio, obs_label(call), toggle, Style::Quiet)
+    };
     // Where to point OBS shows on hover, not as a line of its own over the bar.
     Some(if call.local_share.is_none() {
-        tip(button, obs_line(endpoint))
+        tip(button, format!("{}\n{}", obs_label(call), obs_line(endpoint)))
     } else {
         button
     })
@@ -611,7 +616,8 @@ fn share_controls<'a>(share: &ShareVm, clip: &ClipVm) -> Vec<Element<'a, Message
     } else {
         (tr!("Follow active tab"), Style::Quiet)
     };
-    let follow = control(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
+    // In words, as it has the icon of the share button.
+    let follow = worded(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
     let filmed = matches!(share.video, SharedVideo::Camera { .. } | SharedVideo::SoundOnly);
     let follow = (!filmed && !IN_A_PAGE).then_some(follow);
     let pause = if share.flow == ShareFlow::Paused {
@@ -626,15 +632,15 @@ fn share_controls<'a>(share: &ShareVm, clip: &ClipVm) -> Vec<Element<'a, Message
 /// How many people watch the own share, and who on hover. It is there from the start of the
 /// share, so that no control moves when somebody begins to watch.
 fn watchers<'a>(users: &[UserId]) -> Element<'a, Message> {
-    let face = column![
+    let face = row![
         icons::tinted(Icon::Eye, ICON_SIZE, look::quiet),
         text(trn!(users.len(), "One watching", "{n} watching"))
-            .size(look::size::CAPTION)
+            .size(look::size::SMALL)
             .style(look::quiet_text)
     ]
-    .spacing(4)
-    .align_x(Center)
-    .width(CONTROL_WIDTH);
+    .spacing(6)
+    .padding([0, 8])
+    .align_y(Center);
     tip(face.boxed(), watcher_names(users))
 }
 
@@ -681,14 +687,14 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
     let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
     if call.mute.talking_muted {
         tip(
-            control(Icon::MicOff, tr!("Muted!"), toggle, Style::End),
+            bare(Icon::MicOff, tr!("Muted!"), toggle, Style::End),
             says(tr!("You are talking, but nobody hears you. Unmute")),
         )
     } else if call.mute.microphone_muted {
-        tip(control(Icon::MicOff, tr!("Muted"), toggle, Style::Off), says("Unmute"))
+        tip(bare(Icon::MicOff, tr!("Muted"), toggle, Style::Off), says("Unmute"))
     } else if call.microphone_trouble == Some(MicrophoneTrouble::Silent) {
         tip(
-            control(Icon::Mic, tr!("No sound"), toggle, Style::End),
+            worded(Icon::Mic, tr!("No sound"), toggle, Style::End),
             tr!("Your microphone gives only silence. It may be switched off, or the wrong one: \
              pick another under Devices."),
         )
@@ -699,16 +705,16 @@ fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'
         );
         tip(
             if voice.talking {
-                control(Icon::Mic, tr!("Talking"), toggle, Style::On)
+                bare(Icon::Mic, tr!("Talking"), toggle, Style::On)
             } else {
-                control(Icon::Mic, tr!("Push to talk"), toggle, Style::Quiet)
+                bare(Icon::MicOff, tr!("Push to talk"), toggle, Style::Quiet)
             },
             words,
         )
     } else if call.microphone_trouble == Some(MicrophoneTrouble::Noisy) {
-        tip(control(Icon::Mic, tr!("Noisy"), toggle, Style::Quiet), noisy(voice))
+        tip(worded(Icon::Mic, tr!("Noisy"), toggle, Style::Quiet), noisy(voice))
     } else {
-        tip(control(Icon::Mic, tr!("Mic"), toggle, Style::Quiet), says(tr!("Mute")))
+        tip(bare(Icon::Mic, tr!("Mic"), toggle, Style::Quiet), says(tr!("Mute")))
     }
 }
 
@@ -738,12 +744,12 @@ fn deafen<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
     let says = |words| keys.with_keys(words, Action::ToggleDeafen);
     if call.mute.deafened {
         tip(
-            control(Icon::HeadphonesOff, tr!("Deafened"), toggle, Style::Off),
+            bare(Icon::HeadphonesOff, tr!("Deafened"), toggle, Style::Off),
             says(tr!("Hear everyone again")),
         )
     } else {
         tip(
-            control(Icon::Headphones, tr!("Sound"), toggle, Style::Quiet),
+            bare(Icon::Headphones, tr!("Sound"), toggle, Style::Quiet),
             says(tr!("Deafen: mute everyone and your microphone")),
         )
     }
@@ -755,22 +761,20 @@ fn camera_control<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
     let toggle = CallBarMsg::ToggleCamera;
     let says = |words| keys.with_keys(words, Action::ToggleCamera);
     if call.mute.camera_on {
-        tip(control(Icon::Video, tr!("Camera"), toggle, Style::Quiet), says("Turn camera off"))
+        tip(bare(Icon::Video, tr!("Camera"), toggle, Style::Quiet), says("Turn camera off"))
     } else {
-        tip(control(Icon::VideoOff, tr!("Camera off"), toggle, Style::Quiet), says(tr!("Turn camera on")))
+        tip(bare(Icon::VideoOff, tr!("Camera off"), toggle, Style::Quiet), says(tr!("Turn camera on")))
     }
 }
 
-/// `control`, whose caption says what it does, with the keys of `action` in a tip over it.
-fn key_tip<'a>(
-    control: Element<'a, Message>,
-    keys: &KeymapVm,
-    action: Action,
-) -> Element<'a, Message> {
-    match keys.label(action) {
-        Some(keys) => tip(control, keys.to_owned()),
-        None => control,
-    }
+/// The control that leaves the call: red, and the widest.
+fn leave<'a>(keys: &KeymapVm) -> Element<'a, Message> {
+    let message = Message::CallBar(CallBarMsg::Leave);
+    let words = tr!("Leave");
+    tip(
+        icon_button(Icon::PhoneOff, words, message, Style::End, LEAVE_WIDTH),
+        keys.with_keys(words, Action::JoinOrLeaveCall),
+    )
 }
 
 /// `control` with `words` in a tip over it while the pointer rests on it.
@@ -810,7 +814,7 @@ fn with_menu<'a>(
         }),
     )
     .named(name)
-    .padding([20, 4])
+    .padding([13, 2])
     .style(if open { look::selected_row } else { look::ghost });
     // The id lets a test find the ▾, which has no words.
     let caret = popover(container(caret).id(id), card)
@@ -823,14 +827,18 @@ fn with_menu<'a>(
         .boxed()
 }
 
-/// How wide each control is, so the bar reads as one even row.
-const CONTROL_WIDTH: f32 = 84.0;
+/// The side of a control that shows only its icon.
+const CONTROL: f32 = 40.0;
+/// How wide Leave is: wider than the others, as the one to find in a hurry.
+const LEAVE_WIDTH: f32 = 52.0;
 /// The bar's card around its controls.
-const BAR_PADDING: [f32; 2] = [8.0, 8.0];
+const BAR_PADDING: [f32; 2] = [6.0, 6.0];
+/// The room between two controls.
+const BETWEEN: f32 = 4.0;
 /// The room between an open menu and its ▾.
 pub(crate) const MENU_GAP: f32 = 6.0;
 /// An icon's size in the bar.
-const ICON_SIZE: f32 = 22.0;
+const ICON_SIZE: f32 = 20.0;
 
 /// How a control in the bar is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -845,47 +853,104 @@ pub(crate) enum Style {
     End,
 }
 
-/// A control: its icon over a caption of `label`, which is also what it does.
+impl Style {
+    const fn of_button(
+        self,
+    ) -> fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style {
+        match self {
+            Self::Quiet => look::secondary,
+            Self::On => look::selected_row,
+            Self::Off => off,
+            Self::End => look::danger,
+        }
+    }
+}
+
+/// A control: its icon, with `label` in a tip over it and for a screen reader. The label is
+/// also what it does.
 pub(crate) fn control<'a>(
+    icon: Icon,
+    label: impl Into<String>,
+    message: CallBarMsg,
+    style: Style,
+) -> Element<'a, Message> {
+    let label = label.into();
+    tip(bare(icon, label.clone(), message, style), label)
+}
+
+/// A [`control`] with no tip: for one whose caller says more in a tip of its own, or whose menu
+/// is open where the tip would be.
+pub(crate) fn bare<'a>(
+    icon: Icon,
+    label: impl Into<String>,
+    message: CallBarMsg,
+    style: Style,
+) -> Element<'a, Message> {
+    icon_button(icon, label, Message::CallBar(message), style, CONTROL)
+}
+
+/// The control that opens a menu right above itself: a [`control`], without its tip while the
+/// menu is `open`, as both want the same place.
+pub(crate) fn opener<'a>(
+    icon: Icon,
+    label: &'static str,
+    message: CallBarMsg,
+    open: bool,
+) -> Element<'a, Message> {
+    let control = if open { bare } else { control };
+    control(icon, label, message, Style::Quiet)
+}
+
+/// A control with its words beside the icon: for a state that the icon alone does not tell,
+/// such as a microphone that gives no sound.
+pub(crate) fn worded<'a>(
     icon: Icon,
     label: impl text::IntoFragment<'a>,
     message: CallBarMsg,
     style: Style,
 ) -> Element<'a, Message> {
-    icon_button(
-        icon,
-        label,
-        Message::CallBar(message),
-        match style {
-            Style::Quiet => look::secondary,
-            Style::On => look::selected_row,
-            Style::Off => off,
-            Style::End => look::danger,
-        },
-    )
+    let style = style.of_button();
+    let face = row![
+        in_its_colour(icon, style),
+        text(label).size(look::size::SMALL)
+    ]
+    .spacing(6)
+    .height(CONTROL)
+    .align_y(Center);
+    focusable_button(face, Message::CallBar(message))
+        .padding([0, 10])
+        .style(style)
+        .boxed()
 }
 
 fn icon_button<'a>(
     icon: Icon,
-    label: impl text::IntoFragment<'a>,
+    label: impl Into<String>,
     message: Message,
-    style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
+    style: Style,
+    width: f32,
 ) -> Element<'a, Message> {
-    let face = column![
-        // In the colour of the words beside it, as the button's own colour differs by look.
-        icons::tinted(icon, ICON_SIZE, move |theme| {
-            style(theme, iced::widget::button::Status::Active).text_color
-        }),
-        text(label).size(look::size::CAPTION)
-    ]
-    .spacing(4)
-    .align_x(Center)
-    .width(Fill);
+    let style = style.of_button();
+    let face = container(in_its_colour(icon, style))
+        .center_x(Fill)
+        .center_y(CONTROL);
     focusable_button(face, message)
-        .width(CONTROL_WIDTH)
-        .padding([8, 4])
+        .named(label)
+        .width(width)
+        .padding(0)
         .style(style)
         .boxed()
+}
+
+/// `icon` in the colour of the words on a button drawn with `style`, which differs by look.
+fn in_its_colour<'a>(
+    icon: Icon,
+    style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
+) -> Element<'a, Message> {
+    icons::tinted(icon, ICON_SIZE, move |theme| {
+        style(theme, iced::widget::button::Status::Active).text_color
+    })
+    .boxed()
 }
 
 /// A control the user turned off: the danger colour, faint, so a muted microphone shows.

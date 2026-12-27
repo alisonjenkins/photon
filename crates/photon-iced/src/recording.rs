@@ -18,6 +18,8 @@ use crate::call_bar::CallBarMsg;
 use crate::call_bar::MENU_GAP;
 use crate::call_bar::Style;
 use crate::call_bar::control;
+use crate::call_bar::opener;
+use crate::call_bar::worded;
 use crate::focusable_button::focusable_button;
 use crate::icons::Icon;
 use crate::look;
@@ -36,7 +38,7 @@ pub fn record<'a>(recording: &RecordingVm, open: bool) -> Option<Element<'a, Mes
     let stop = CallBarMsg::Record(false);
     Some(match recording.recording {
         Recording::On => control(Icon::Record, tr!("Stop recording"), stop, Style::Off),
-        Recording::Starting => control(Icon::Record, tr!("Starting\u{2026}"), stop, Style::Quiet),
+        Recording::Starting => worded(Icon::Record, tr!("Starting\u{2026}"), stop, Style::Quiet),
         Recording::Off | Recording::Saved { .. } | Recording::Failed(_) => {
             let toggle = if open {
                 // The click also counts as outside the card, so both close it.
@@ -45,7 +47,7 @@ pub fn record<'a>(recording: &RecordingVm, open: bool) -> Option<Element<'a, Mes
                 CallBarMsg::Menu(BarMenu::Recording)
             };
             popover(
-                control(Icon::Record, tr!("Record"), toggle, Style::Quiet),
+                opener(Icon::Record, tr!("Record"), toggle, open),
                 open.then(card),
             )
             .position(iced::widget::popover::Position::Top)

@@ -3,6 +3,8 @@
 
 #![allow(clippy::expect_used)]
 
+mod support;
+
 use iced::window;
 use iced_test::simulator;
 use photon_api::calls::{CallStatus, CallVm, LinkQuality, ParticipantRow};
@@ -18,6 +20,7 @@ use photon_iced::shell::Message;
 use photon_iced::stage::{Slot, StageMsg};
 use photon_iced::tile_chrome::Faces;
 use photon_types::{VideoFrame, VideoPicture};
+use support::named_button;
 
 fn user(name: &str) -> UserId {
     UserId::new(format!("@{name}:example.org"))
@@ -181,8 +184,11 @@ fn its_controls_are_the_bars_and_a_lost_call_says_so() {
         ("Leave", CallBarMsg::Leave),
     ] {
         let window = area.small_view(&Faces::default(), None, &KeymapVm::default());
+        let button = named_button(window, words).unwrap_or_else(|| panic!("no {words}"));
+        let window = area.small_view(&Faces::default(), None, &KeymapVm::default());
         let mut ui = simulator(window);
-        assert!(ui.click(words).is_ok(), "no {words}");
+        ui.point_at(button);
+        ui.simulate(iced_test::simulator::click());
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::CallBar(message)]);
     }
     area.show_call(&CallVm {
