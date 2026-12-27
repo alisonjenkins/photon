@@ -13,8 +13,6 @@ use photon_api::session::Session;
 use photon_api::session::SignedIn;
 use photon_api::timeline::TimelineError;
 use photon_client::EventItem;
-use photon_client::EventRef;
-use photon_client::ItemBody;
 use photon_client::ItemContent;
 use photon_client::PlannedCall;
 use photon_client::SavedRef;
@@ -23,24 +21,17 @@ use tracing::Instrument;
 use crate::Core;
 use crate::client_port::MessagesPort;
 use crate::client_port::RemindersPort;
+use crate::message_place::message;
 use crate::planned_calls;
 
 impl<P> Core<P> {
     /// The message `event` of the open room, if it plans a call.
-    fn planned_call(&self, event: &EventId) -> Option<Box<EventItem>> {
-        self.timeline
-            .items()
-            .into_iter()
-            .find_map(|item| match item.body {
-                ItemBody::Event(message)
-                    if matches!(&message.event_ref, EventRef::Remote { event_id }
-                        if event_id == event.as_str())
-                        && matches!(message.content, ItemContent::PlannedCall(_)) =>
-                {
-                    Some(message)
-                }
-                _ => None,
-            })
+    fn planned_call(&self, event: &EventId) -> Option<EventItem> {
+        self.timeline.read(|items| {
+            message(items, event)
+                .filter(|message| matches!(message.content, ItemContent::PlannedCall(_)))
+                .cloned()
+        })
     }
 }
 

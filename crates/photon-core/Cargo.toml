@@ -92,3 +92,7 @@ photon-api = { workspace = true, features = ["implementor", "contract-tests"] }
 
 [lints]
 workspace = true
+
+[[example]]
+name = "timeline_cost"
+required-features = ["fake"]

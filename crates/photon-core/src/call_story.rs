@@ -32,9 +32,13 @@ pub fn tell(rows: &mut [TimelineRow], items: &[TimelineItem], direct: bool, to_n
     if lines.is_empty() {
         return;
     }
+    let is_notice = |item: &TimelineItem| {
+        event_of(item).is_some_and(|event| matches!(event.content, ItemContent::CallNotice { .. }))
+    };
     let places: HashMap<&str, usize> = items
         .iter()
         .enumerate()
+        .filter(|(_, item)| is_notice(item))
         .map(|(at, item)| (item.id.as_str(), at))
         .collect();
     // Backwards, so that each call reaches to the one after it.

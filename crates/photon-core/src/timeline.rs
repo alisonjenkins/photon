@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use photon_client::{
     EventRef, ItemBody, ItemContent, ListDiff, Media, Mention,
-    MentionTarget as ClientMentionTarget, TimelineItem, apply_diffs,
+    MentionTarget as ClientMentionTarget, TimelineItem,
 };
 use photon_api::capabilities::{CanEdit, CanRedact};
 use photon_api::drafts::MentionTarget;
@@ -25,8 +25,9 @@ use photon_api::observable::ObservableList;
 use photon_api::rooms::RoomRow;
 use photon_api::session::{BoxFuture, Session, SignedIn};
 use photon_api::timeline::{
-    EditFailed, FileToSend, MarkRead, MessageStyle, OutgoingMessage, OutgoingStatus, SendFileFailed,
-    ThreadFailed, ThreadVm, TimelineApi, TimelineError, TimelineFailure, TimelineVm,
+    EditFailed, FileToSend, MarkRead, MessageStyle, NoticeFold, OutgoingMessage, OutgoingStatus,
+    SendFileFailed, ThreadFailed, ThreadVm, TimelineApi, TimelineError, TimelineFailure, TimelineRow,
+    TimelineVm,
 };
 use photon_api::{DraftId, EventId, Millis, Observable, RoomId, UnsentId, UserId};
 use tracing::Instrument;
@@ -178,6 +179,8 @@ struct State {
     covers: Covers,
     /// The rows last published, so an unchanged message keeps its strings.
     rows: present::RowCache,
+    /// What the rows last published were made from has changed since.
+    stale: bool,
     /// How the rows tell the time.
     time: TimePrefs,
     /// The changes the user chose not to see.
@@ -196,6 +199,14 @@ struct State {
     /// Counts the jumps and the timelines asked for. Kept across rooms, so neither a jump's
     /// number nor a request's ticket is ever used twice.
     asked: u64,
+}
+
+/// What a [`TimelineVm`] says of the messages, made from the items.
+struct Shown {
+    rows: Arc<[TimelineRow]>,
+    folds: Arc<[NoticeFold]>,
+    new_messages_line: Option<EventId>,
+    new_messages: usize,
 }
 
 /// What the timeline service shares with the futures it hands out.
@@ -263,6 +274,7 @@ impl TimelineShared {
     pub fn hide_words(&self, words: &HiddenWords) {
         let mut state = self.lock();
         if state.covers.hide(words) {
+            state.rows.clear();
             self.publish(&mut state);
         }
     }
@@ -283,27 +295,34 @@ impl TimelineShared {
         }
     }
 
+    /// Tell of `state` as it is now, its rows built again.
     fn publish(&self, state: &mut State) {
-        let clock = state.time.clock();
-        state.rows.set_clock(clock);
-        state.rows.hide(state.hidden);
-        let mut rows = present::rows_reusing(&state.items, &mut state.rows);
-        state.names.tell(&mut rows);
-        state.covers.cover(&mut rows, &state.items);
-        crate::call_story::tell(&mut rows, &state.items, state.direct, state.around.is_none());
-        // An older part of the room says nothing about what is new, unless the user marked the
-        // room unread from a message in it.
-        let marked_here = matches!(&state.anchor, Anchor::From(event)
-            if jump::has_event(&state.items, &EventId::new(event.as_str())));
-        let (new_messages_line, new_messages) = if state.around.is_some() && !marked_here {
-            (None, 0)
+        state.stale = true;
+        self.publish_around(state);
+    }
+
+    /// Tell of a change to what is said around the rows, such as who types. They are built again
+    /// only when the items changed too.
+    fn publish_around(&self, state: &mut State) {
+        let Shown {
+            rows,
+            folds,
+            new_messages_line,
+            new_messages,
+        } = if std::mem::take(&mut state.stale) {
+            Self::rows(state)
         } else {
-            unread::line(&rows, &state.items, &state.anchor)
+            let shown = self.vm.snapshot();
+            Shown {
+                rows: Arc::clone(&shown.rows),
+                folds: Arc::clone(&shown.folds),
+                new_messages_line: shown.new_messages_line.clone(),
+                new_messages: shown.new_messages,
+            }
         };
-        let folds = present::folds(&rows).into();
         self.vm.publish(TimelineVm {
             room: state.room.as_deref().map(RoomId::new),
-            rows: rows.into(),
+            rows,
             typing: state
                 .typing
                 .iter()
@@ -329,10 +348,39 @@ impl TimelineShared {
         });
     }
 
+    fn rows(state: &mut State) -> Shown {
+        let clock = state.time.clock();
+        state.rows.set_clock(clock);
+        state.rows.hide(state.hidden);
+        let mut rows =
+            present::told_rows(&state.items, &mut state.rows, &state.names, &state.covers);
+        crate::call_story::tell(&mut rows, &state.items, state.direct, state.around.is_none());
+        // An older part of the room says nothing about what is new, unless the user marked the
+        // room unread from a message in it.
+        let marked_here = matches!(&state.anchor, Anchor::From(event)
+            if jump::has_event(&state.items, &EventId::new(event.as_str())));
+        let (new_messages_line, new_messages) = if state.around.is_some() && !marked_here {
+            (None, 0)
+        } else {
+            unread::line(&rows, &state.items, &state.anchor)
+        };
+        Shown {
+            folds: present::folds(&rows).into(),
+            rows: rows.into(),
+            new_messages_line,
+            new_messages,
+        }
+    }
+
     /// The raw items of the open room, for what has not moved behind the view-model yet.
     #[must_use]
     pub fn items(&self) -> Vec<TimelineItem> {
         self.lock().items.clone()
+    }
+
+    /// What `read` makes of the raw items of the open room, without a copy of them.
+    pub(crate) fn read<T>(&self, read: impl FnOnce(&[TimelineItem]) -> T) -> T {
+        read(&self.lock().items)
     }
 
     /// The media of the open room's picture or file named `key`, with the sender's thumbnail
@@ -424,6 +472,7 @@ impl TimelineShared {
     pub fn name_links(&self, list: &ObservableList<RoomRow>) {
         let mut state = self.lock();
         if state.names.update(list) {
+            state.rows.clear();
             self.publish(&mut state);
         }
     }
@@ -465,14 +514,14 @@ impl TimelineShared {
     fn send_asked(&self) {
         let mut state = self.lock();
         state.outgoing.pending = state.outgoing.pending.saturating_add(1);
-        self.publish(&mut state);
+        self.publish_around(&mut state);
     }
 
     /// One send is no longer pending.
     fn send_left(&self) {
         let mut state = self.lock();
         state.outgoing.pending = state.outgoing.pending.saturating_sub(1);
-        self.publish(&mut state);
+        self.publish_around(&mut state);
     }
 
     /// Record how a send ended: either counted or the reason it failed.
@@ -498,7 +547,7 @@ impl TimelineShared {
                 Err(error)
             }
         };
-        self.publish(&mut state);
+        self.publish_around(&mut state);
         outcome
     }
 
@@ -512,7 +561,7 @@ impl TimelineShared {
     pub fn pump(&self, port: &(impl MessagesPort + TypingPort)) {
         let mut state = self.lock();
         if Self::drain(&mut state, port) {
-            self.publish(&mut state);
+            self.publish_around(&mut state);
         }
     }
 
@@ -520,7 +569,7 @@ impl TimelineShared {
     pub fn pump_kept(&self, port: &impl MessagesPort) {
         let mut state = self.lock();
         if Self::drain_kept(&mut state, port) {
-            self.publish(&mut state);
+            self.publish_around(&mut state);
         }
     }
 
@@ -551,7 +600,7 @@ impl TimelineShared {
     pub fn apply_batch(&self, update: TimelineUpdate) {
         let mut state = self.lock();
         if Self::apply_timeline(&mut state, update) {
-            self.publish(&mut state);
+            self.publish_around(&mut state);
         }
     }
 
@@ -580,7 +629,8 @@ impl TimelineShared {
         if !state.synced {
             return false;
         }
-        if let Err(error) = apply_diffs(&mut state.items, diffs) {
+        state.stale = true;
+        if let Err(error) = state.rows.apply(&mut state.items, diffs) {
             tracing::warn!(%error, room_id = %room_id, "timeline diff did not fit; the timeline may be stale");
             state.failure = Some(TimelineFailure::OutOfSync);
         }
@@ -653,7 +703,7 @@ impl TimelineShared {
             state.empty_pages = 0;
         }
         state.items_before_page = state.items.len();
-        self.publish(&mut state);
+        self.publish_around(&mut state);
         Some(showing)
     }
 
@@ -689,7 +739,7 @@ impl TimelineShared {
         result: Result<bool, ClientPortError>,
     ) {
         if state.generation != showing.generation {
-            self.publish(&mut state);
+            self.publish_around(&mut state);
             return;
         }
         state.loading_older = false;
@@ -712,7 +762,7 @@ impl TimelineShared {
                 tracing::warn!(room_id = %showing.room, %error, cause = ?std::error::Error::source(&error), "older history not loaded");
             }
         }
-        self.publish(&mut state);
+        self.publish_around(&mut state);
     }
 
     /// Decide whether a receipt goes out now.
@@ -771,7 +821,7 @@ impl TimelineShared {
                 receipt.failures = receipt.failures.saturating_add(1);
             }
         }
-        self.publish(&mut state);
+        self.publish_around(&mut state);
     }
 }
 
@@ -1029,7 +1079,7 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         let timeline = self.timeline.vm();
         let version = timeline.version();
         if self.forum.wants(timeline.snapshot().room.as_ref(), version) {
-            self.forum.messages(version, &self.timeline.items());
+            self.timeline.read(|items| self.forum.messages(version, items));
         }
         self.thread.pump(&self.port);
         self.kept_thread.pump_kept(&self.port);
