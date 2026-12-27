@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 use std::sync::PoisonError;
 use std::time::Duration;
 
+use photon_native::memory_in_call::MemoryInCall;
 use photon_platform::ui_wake;
 use iced::Element;
 use iced::Size;
@@ -749,6 +750,8 @@ pub struct Shell<C> {
     idle: Option<Call<Idle>>,
     /// The call this window is in; `None` while not in one.
     joined: Option<Call<Joined>>,
+    /// Logs the memory a call takes, for as long as it runs.
+    memory_in_call: Option<MemoryInCall>,
     /// The room whose ringing call the user picked while another call was still in the way.
     answering: Option<(RoomId, CallKind)>,
     /// The user's own picture behind the panels; `None` for the night sky.
@@ -912,6 +915,7 @@ impl<C: PhotonCore> Shell<C> {
         let mut shell = Self {
             idle: Some(core.idle_call()),
             joined: None,
+            memory_in_call: None,
             answering: None,
             core,
             gui: IcedFrontend::new::<C>(),
@@ -1418,6 +1422,7 @@ impl<C: PhotonCore> Shell<C> {
     fn call_left(&mut self, result: &Handoff<Call<Idle>>) -> Task<Message> {
         if let Some(call) = result.take() {
             tracing::info!("left the call");
+            self.memory_in_call = None;
             photon_native::memory::log_breakdown("left the call");
             photon_native::allocator::release_soon("released the call's memory");
             self.gui.device_picker_area().set_open(false);
@@ -1439,6 +1444,7 @@ impl<C: PhotonCore> Shell<C> {
             Some(Ok(call)) => {
                 tracing::info!(room = %call.room(), "joined the call");
                 photon_native::memory::log_breakdown("joined the call");
+                self.memory_in_call = Some(MemoryInCall::start());
                 self.joined = Some(call);
             }
             Some(Err(JoinFailed { call, failure })) => {

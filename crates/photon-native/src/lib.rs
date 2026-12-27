@@ -40,6 +40,7 @@ pub mod logging;
 #[cfg(target_os = "linux")]
 pub mod matrix_links;
 pub mod memory;
+pub mod memory_in_call;
 #[cfg(target_os = "linux")]
 mod model_file;
 #[cfg(target_os = "linux")]
