@@ -22,7 +22,7 @@ mod common;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use common::{FakePort, FakeToDevice, entry, percent_decode};
+use common::{FakePort, FakeToDevice, entry, percent_decode, SendNow as _};
 use photon_matrixrtc::http::{HttpError, HttpPort, HttpRequest, HttpResponse, Method};
 use photon_matrixrtc::keys::{CallKey, CallKeyRing, KeySource, Recipient};
 use photon_matrixrtc::membership_send::{JoinParams, send_join, send_leave};

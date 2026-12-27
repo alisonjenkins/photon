@@ -12,9 +12,9 @@
 use std::sync::{Arc, Mutex};
 
 use photon_client::{CallAccount, CallKeyInbox, ClientToDevice};
-use photon_matrixrtc::keys::EVENT_TYPE;
+use photon_matrixrtc::keys::{EVENT_TYPE, Recipient};
 use photon_matrixrtc::peer_word::PeerWord;
-use photon_matrixrtc::to_device::{ToDeviceMessage, ToDevicePort};
+use photon_matrixrtc::to_device::{ToDeviceBatch, ToDeviceMessage, ToDevicePort};
 use futures_util::StreamExt as _;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::mocks::encryption::PendingToDeviceMessages;
@@ -87,6 +87,59 @@ async fn a_device_the_client_does_not_know_is_a_failed_send_not_a_plaintext_one(
 
     assert!(!error.reason.contains(KEY_TEXT));
     assert!(queue.lock().unwrap().is_empty(), "nothing was sent");
+}
+
+/// How many requests with to-device messages reached the homeserver.
+async fn sends_to(server: &MatrixMockServer) -> usize {
+    let requests = server.server().received_requests().await.unwrap();
+    requests
+        .iter()
+        .filter(|request| request.url.path().contains("/sendToDevice/"))
+        .count()
+}
+
+#[tokio::test]
+async fn a_batch_goes_out_in_one_request_and_names_who_missed_it() {
+    let server = MatrixMockServer::new().await;
+    server.mock_crypto_endpoints_preset().await;
+    let (alice, bob) = server.set_up_alice_and_bob_for_encryption().await;
+    let carl = server.set_up_carl_for_encryption(&alice, &bob).await;
+    let queue: Arc<Mutex<PendingToDeviceMessages>> = Arc::default();
+    let _guard = server
+        .capture_put_to_device_traffic(queue.clone())
+        .await;
+    let mut feeds = [&bob, &carl].map(|client| CallKeyInbox::start(client).feed(ROOM));
+    let port = ClientToDevice::new(alice);
+    let before = sends_to(&server).await;
+    let unknown = Recipient::new("@bob:example.org", "NOSUCHDEVICE");
+    let no_user = Recipient::new("not a user id", "DEVICE");
+    let sent = message("@bob:example.org", "B0B0B0B0B", EVENT_TYPE);
+
+    let mut missed = port
+        .send_batch(ToDeviceBatch {
+            event_type: sent.event_type,
+            recipients: vec![
+                Recipient::new("@bob:example.org", "B0B0B0B0B"),
+                unknown.clone(),
+                Recipient::new("@carlg:example.org", "CARL_DEVICE"),
+                no_user.clone(),
+            ],
+            content: sent.content,
+        })
+        .await
+        .expect("sent");
+
+    missed.sort();
+    assert_eq!(missed, [unknown, no_user]);
+    assert_eq!(sends_to(&server).await - before, 1);
+    for (client, feed) in [&bob, &carl].into_iter().zip(&mut feeds) {
+        server
+            .sync_back_pending_to_device_messages(queue.clone(), client)
+            .await;
+        let received = feed.events.next().await.expect("an event");
+        assert_eq!(received.user_id, "@alice:example.org");
+        assert_eq!(received.content["media_key"]["key"], json!(KEY_TEXT));
+    }
 }
 
 #[tokio::test]
