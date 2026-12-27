@@ -29,7 +29,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 6 | Sync-lost banner with retry | `ui/sync_banner` | API (`SyncApi`) | done (#672, #754) | T012, T036 |
 | 7 | Reconnect when the network changes | `network.rs` | Helper (`network`) + Platform | done (`photon_native::network::follow`, T029) | T020 |
 | 8 | Browser passphrase gate for the secret store | `ui/passphrase` | Helper (`passphrase`) | done (#702) | T013, T048 |
-| 9 | Signed-out backdrop and logo | `ui/backdrop`, `ui/logo` | Bevy (3D) | – | look pass T092 (not in parity) |
+| 9 | Signed-out backdrop and logo | `ui/backdrop`, `ui/logo` | iced (2D) | – | look pass T092: still starfield, prism over the form (#1784) |
 
 ## Room list and navigation
 
@@ -61,7 +61,7 @@ tasks.md id that closes the row; contract tasks (Phase 2) come before drawing ta
 | 28 | Mark read while reading, focus aware | `client_bridge/receipts` | API | done (#829) | T034 |
 | 29 | Load older history, keep place | `ui/timeline/history` | API | done (#829) | T034 |
 | 30 | Who is typing | `ui/typing` | API | done (#855) | T034 |
-| 31 | Arrival rise and channel-switch fade | `ui/timeline/arrive` | Bevy | – | look pass T093 (not in parity) |
+| 31 | Arrival rise and channel-switch fade | `ui/timeline/arrive` | iced | – | look pass T093 (#1786) |
 | 32 | Mention highlight in messages | `ui/timeline` | API (`mentions_me`) | done (#787) | T034 |
 | 33 | Quoted reply line | `ui/reply` | API (`quote`, `DraftsApi::reply_to`) | done (#697, #812) | T016, T035 |
 | 34 | Reaction chips, press to toggle | `ui/timeline` | API | done | T035 |
