@@ -357,7 +357,7 @@ fn creating_a_space_turns_the_rail_to_it_and_closes_the_card() {
     click(&mut shell, "Create space");
     send(&mut shell, Message::CoreChanged);
 
-    assert!(!shows(&shell, "Create a space"), "the card stays open");
+    assert!(!support::says(&shell, "Create a space"), "the card stays open");
     let nav = shell.core().navigation().snapshot();
     assert_eq!(&*nav.title, "Work");
     assert!(matches!(nav.shown, RailEntry::Space(_)));

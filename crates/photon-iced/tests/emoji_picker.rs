@@ -101,7 +101,7 @@ fn a_search_reacts_as_the_text_it_is() {
     assert!(shows(&shell, "sounds good 1"), "the text is not a reaction");
 
     open_picker(&mut shell);
-    assert!(!shows(&shell, "Recently used"), "a text is among the emoji");
+    assert!(!support::says(&shell, "Recently used"), "a text is among the emoji");
     let long = "long ".repeat(9);
     send(&mut shell, query(&long));
     assert!(!shows(&shell, &react_with(long.trim())), "a long text is offered");
