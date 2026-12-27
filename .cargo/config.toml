@@ -8,6 +8,11 @@ incremental = true
 [target.x86_64-unknown-linux-gnu]
 linker = "scripts/cc-lld.sh"
 
+# The decoder child on Windows may open no file outside the system's own folder, so it cannot
+# load a C runtime that is installed next to Photon.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
 # wasm-bindgen-test-runner caps a whole test binary at 20 s by default; the browser loopback
 # tests in photon-browser (real peer connections, several seconds each) need longer.
 [env]

@@ -43,13 +43,16 @@ impl SandboxedDecoders {
 
     /// Children confined the way this operating system allows.
     ///
-    /// The running executable must call [`crate::run_as_decoder_child`] first in `main`.
+    /// The running executable must call [`crate::run_as_decoder_child`] first in `main`. On
+    /// Windows, `photon-decoder.exe` must lie next to it.
     /// Where Photon has no sandbox yet, every packet is refused.
     #[must_use]
     pub fn for_this_system() -> Self {
         #[cfg(target_os = "linux")]
         let sandbox = crate::linux::LinuxSandbox::new();
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        let sandbox = crate::windows::WindowsSandbox::new();
+        #[cfg(not(any(target_os = "linux", windows)))]
         let sandbox = NoSandbox;
         Self::new(Arc::new(sandbox))
     }
@@ -81,10 +84,10 @@ impl SandboxedDecoders {
 }
 
 /// A system Photon cannot confine a decoder on yet, so it decodes nothing there.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 struct NoSandbox;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 impl DecoderSandbox for NoSandbox {
     fn spawn(&self, _: MediaKind) -> Result<crate::link::Started, crate::link::SpawnError> {
         Err(crate::link::SpawnError::Unsupported)

@@ -1,6 +1,6 @@
-//! The real Linux child: what it is stopped from doing, that it decodes exactly as the
+//! The real child: what it is stopped from doing, that it decodes exactly as the
 //! decoders do outside it, and that Photon stands up to one that has been taken over.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::expect_used,
@@ -8,6 +8,7 @@
     clippy::unwrap_used
 )]
 
+#[cfg(target_os = "linux")]
 use std::os::unix::process::ExitStatusExt as _;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::Arc;
@@ -16,22 +17,27 @@ use std::time::{Duration, Instant};
 use photon_codec::h264_codec::{H264Decoder, H264Encoder};
 use photon_codec::{OpusDecoder, OpusEncoder, VideoDecoder, VideoEncoder, Vp8Decoder, Vp8Encoder};
 use photon_decoder::host::{CrashCause, DecoderHost, MalformedAnswer, Output, SandboxError};
-use photon_decoder::link::{ChildEnd, DecoderSandbox as _, LentError, SpawnError};
-use photon_decoder::linux::LinuxSandbox;
+#[cfg(target_os = "linux")]
+use photon_decoder::link::LentError;
+use photon_decoder::link::{ChildEnd, DecoderSandbox as _, SpawnError};
+#[cfg(target_os = "linux")]
+use photon_decoder::linux::LinuxSandbox as Sandbox;
+#[cfg(windows)]
+use photon_decoder::windows::WindowsSandbox as Sandbox;
 use photon_decoder::wire::{Layers, MediaKind, Refusal, TrackCodec};
 use photon_types::{AudioFrame, I420Frame, PlaintextMedia};
 
 const PROBE: &str = env!("CARGO_BIN_EXE_decoder-probe");
 
-fn real() -> LinuxSandbox {
-    LinuxSandbox::with_program(PROBE, [photon_decoder::DECODER_ARGUMENT])
+fn real() -> Sandbox {
+    Sandbox::with_program(PROBE, [photon_decoder::DECODER_ARGUMENT])
 }
 
-fn hostile(how: &str) -> LinuxSandbox {
-    LinuxSandbox::with_program(PROBE, ["--hostile", how])
+fn hostile(how: &str) -> Sandbox {
+    Sandbox::with_program(PROBE, ["--hostile", how])
 }
 
-fn host(sandbox: LinuxSandbox, kind: MediaKind) -> DecoderHost {
+fn host(sandbox: Sandbox, kind: MediaKind) -> DecoderHost {
     DecoderHost::new(Arc::new(sandbox), kind)
 }
 
@@ -46,6 +52,57 @@ fn attempt(what: &str, confinement: &str) -> ExitStatus {
 }
 
 /// Each is tried unconfined first: a probe that cannot do it anyway would prove nothing.
+#[cfg(windows)]
+#[test]
+fn a_confined_child_cannot_touch_anything() {
+    let photon = format!("open-process:{}", std::process::id());
+    let mut wrong = Vec::new();
+    for what in [
+        "read-a-file",
+        "write-a-file",
+        "list-a-folder",
+        "udp-socket",
+        "tcp-connect",
+        "run-a-program",
+        "read-settings",
+        "open-the-clipboard",
+        "executable-memory",
+        "make-memory-executable",
+        "too-much-memory",
+        &photon,
+    ] {
+        let free = attempt(what, "free");
+        if !free.success() {
+            wrong.push(format!("{what} should work unconfined: {free}"));
+        }
+        for kind in [MediaKind::Audio, MediaKind::Video] {
+            let end = confined(what, kind);
+            if end != (ChildEnd::Exited { code: 10 }) {
+                wrong.push(format!("{what} in the {kind:?} child {end}"));
+            }
+        }
+    }
+    for kind in [MediaKind::Audio, MediaKind::Video] {
+        let end = confined("nothing", kind);
+        if end != (ChildEnd::Exited { code: 0 }) {
+            wrong.push(format!("the {kind:?} child {end} with nothing to do"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// How a child ends that tries `what` once it is confined.
+#[cfg(windows)]
+fn confined(what: &str, kind: MediaKind) -> ChildEnd {
+    match Sandbox::with_program(PROBE, ["--try", what]).spawn(kind) {
+        Err(SpawnError::NotReady { end, .. }) => end,
+        Err(error) => panic!("{what} in the {kind:?} child: {error:?}"),
+        Ok(_) => panic!("{what} in the {kind:?} child: it greeted"),
+    }
+}
+
+/// Each is tried unconfined first: a probe that cannot do it anyway would prove nothing.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_confined_child_cannot_touch_anything() {
     let refused = ["read-a-file", "write-a-file", "list-a-folder"];
@@ -85,6 +142,7 @@ fn a_confined_child_cannot_touch_anything() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_confined_child_has_a_memory_limit() {
     assert!(attempt("too-much-memory", "free").success());
@@ -99,6 +157,8 @@ fn the_child_reports_what_confines_it() {
     for kind in [MediaKind::Audio, MediaKind::Video] {
         let started = real().spawn(kind).expect("a child starts");
         assert!(started.layers.has(Layers::SYSCALLS.with(Layers::LIMITS)));
+        #[cfg(windows)]
+        assert!(started.layers.has(Layers::FILES.with(Layers::NETWORK)));
     }
 }
 
@@ -259,13 +319,23 @@ fn assert_survives(codec: TrackCodec, result: &Result<Output, SandboxError>) {
 #[test]
 fn a_hostile_child_is_caught() {
     type Expected = fn(&CrashCause) -> bool;
-    let caught: [(&str, MediaKind, Expected); 14] = [
+    let caught: &[(&str, MediaKind, Expected)] = &[
         ("exit", MediaKind::Video, |cause| {
             matches!(cause, CrashCause::Ended(ChildEnd::Exited { code: 0 }))
         }),
         ("abort", MediaKind::Video, |cause| {
-            matches!(cause, CrashCause::Ended(ChildEnd::Signalled { signal: 6 }))
+            // `SIGABRT`, and `STATUS_STACK_BUFFER_OVERRUN`, which is how Windows calls it.
+            matches!(
+                cause,
+                CrashCause::Ended(
+                    ChildEnd::Signalled { signal: 6 }
+                        | ChildEnd::Exited {
+                            code: -1_073_740_791
+                        }
+                )
+            )
         }),
+        #[cfg(target_os = "linux")]
         ("forbidden-ioctl", MediaKind::VideoOnCard, |cause| {
             let CrashCause::Ended(end) = cause else {
                 return false;
@@ -288,7 +358,7 @@ fn a_hostile_child_is_caught() {
         ("not-a-number", MediaKind::Audio, malformed),
         ("ready-again", MediaKind::Video, malformed),
     ];
-    for (how, kind, expected) in caught {
+    for &(how, kind, expected) in caught {
         let codec = match kind {
             MediaKind::Audio => TrackCodec::Opus,
             MediaKind::Video | MediaKind::VideoOnCard => TrackCodec::Vp8,
@@ -322,6 +392,7 @@ fn a_flood_of_answers_is_caught() {
     assert!(caught, "{results:?}");
 }
 
+#[cfg(target_os = "linux")]
 /// A lent picture is taken only as graphics buffers in a plain order, and only when asked for.
 #[test]
 fn a_false_loan_is_caught() {
@@ -389,7 +460,7 @@ fn a_child_that_is_not_confined_gets_no_packet() {
         Some(SpawnError::NotReady { .. })
     ));
     assert!(matches!(
-        LinuxSandbox::with_program("/does/not/exist", [""; 0])
+        Sandbox::with_program("/does/not/exist", [""; 0])
             .spawn(MediaKind::Video)
             .err(),
         Some(SpawnError::Start(_))
