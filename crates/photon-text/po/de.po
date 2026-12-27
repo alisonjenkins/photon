@@ -6064,6 +6064,21 @@ msgstr "In eigenes Fenster"
 msgid "Popped out into its own window"
 msgstr "In einem eigenen Fenster"
 
+msgid "Previous page"
+msgstr "Vorige Seite"
+
+msgid "Next page"
+msgstr "Nächste Seite"
+
+msgid "Page {number} of {of}"
+msgstr "Seite {number} von {of}"
+
+msgid "Show everybody"
+msgstr "Alle zeigen"
+
+msgid "Follow the speaker"
+msgstr "Wer spricht, wird groß"
+
 msgid "Asked. They see it if they use Photon."
 msgstr "Gefragt. Die Person sieht es, wenn sie Photon benutzt."
 
