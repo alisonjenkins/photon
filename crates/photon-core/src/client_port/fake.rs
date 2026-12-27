@@ -69,6 +69,8 @@ pub struct FakePort {
     recovery_failure: Arc<Mutex<Option<ClientPortError>>>,
     /// The search index was cleared.
     index_cleared: Arc<std::sync::atomic::AtomicBool>,
+    /// Whether a room is opened with the replies in its threads among its messages.
+    replies: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// The open room and the diffs not yet polled.
@@ -129,6 +131,7 @@ impl FakePort {
             open_gate: OpenGate::default(),
             recovery_failure: Arc::default(),
             index_cleared: Arc::default(),
+            replies: Arc::default(),
         }
     }
 

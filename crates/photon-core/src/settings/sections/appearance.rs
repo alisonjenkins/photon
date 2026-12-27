@@ -33,6 +33,7 @@ const OWN_MESSAGES: &str = "own-messages";
 const OWN_REACTIONS: &str = "own-reactions";
 const MESSAGE_SIZE: &str = "message-size";
 const NAME_COLOURS: &str = "name-colours";
+const REPLIES: &str = "thread-replies";
 const PROFILES: &str = "profile-changes";
 const SKIN_TONE: &str = "skin-tone";
 const TEXT_SIZE: &str = "text-size";
@@ -88,6 +89,8 @@ pub struct AppearancePrefs {
     pub moving_emoji: bool,
     /// Show people joining and leaving a room.
     pub show_joins: bool,
+    /// Show the replies in threads among a room's other messages too.
+    pub show_replies: bool,
     /// Show people changing their name or picture.
     pub show_profile_changes: bool,
     /// The place in [`TONES`] of the skin tone emoji start with.
@@ -113,6 +116,7 @@ impl Default for AppearancePrefs {
             enter_sends: Appearance::default().enter_sends,
             moving_emoji: Appearance::default().moving_emoji,
             show_joins: true,
+            show_replies: false,
             show_profile_changes: true,
             skin_tone: 0,
             show_unknown: true,
@@ -190,6 +194,12 @@ pub fn hidden(settings: &SettingsService) -> HiddenNotices {
     }
 }
 
+/// Whether `settings` show the replies in threads among a room's messages.
+pub fn shows_replies(settings: &SettingsService) -> bool {
+    let prefs = settings.value::<AppearancePrefs>().unwrap_or_default();
+    prefs.show_replies
+}
+
 impl Setting for AppearancePrefs {
     const KEY: &'static str = "appearance";
 }
@@ -251,6 +261,8 @@ impl SettingsPage for AppearancePrefs {
                 "Show name and picture changes",
                 self.show_profile_changes,
             ),
+            Row::toggle(REPLIES, "Show replies in threads among the messages", self.show_replies)
+                .hint("Each leads to its thread. For rooms you open from now on."),
             Row::toggle(MOVING_EMOJI, "Play moving emoji and stickers", self.moving_emoji)
                 .hint("Only while you use the window, to save power. When off, they move only while you point at them."),
             Row::choice(
@@ -300,6 +312,7 @@ impl SettingsPage for AppearancePrefs {
             (ENTER_SENDS, Edit::Toggle(sends)) => Applied::of(&mut self.enter_sends, *sends),
             (MOVING_EMOJI, Edit::Toggle(moving)) => Applied::of(&mut self.moving_emoji, *moving),
             (JOINS, Edit::Toggle(show)) => Applied::of(&mut self.show_joins, *show),
+            (REPLIES, Edit::Toggle(show)) => Applied::of(&mut self.show_replies, *show),
             (PROFILES, Edit::Toggle(show)) => Applied::of(&mut self.show_profile_changes, *show),
             (SKIN_TONE, Edit::Choose(index)) if *index < TONES.len() => {
                 Applied::of(&mut self.skin_tone, *index)

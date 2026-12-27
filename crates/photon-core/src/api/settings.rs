@@ -197,6 +197,8 @@ impl<P> SettingsApi for Core<P> {
                 .publish(appearance_page::chosen(&self.settings));
             self.timeline.hide(appearance_page::hidden(&self.settings));
             self.kept_room.hide(appearance_page::hidden(&self.settings));
+            self.port
+                .show_replies_in_rooms(appearance_page::shows_replies(&self.settings));
             return edited;
         }
         if page == calls_page::PAGE.id && row == calls_page::SPEAKER {

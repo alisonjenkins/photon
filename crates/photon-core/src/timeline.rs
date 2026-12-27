@@ -342,6 +342,18 @@ impl TimelineShared {
         media_in(&self.lock().items, key)
     }
 
+    /// The thread that the message `event` of the open room is a reply in.
+    fn thread_of(&self, event: &EventId) -> Option<EventId> {
+        self.lock().items.iter().find_map(|item| match &item.body {
+            ItemBody::Event(reply)
+                if matches!(&reply.event_ref, EventRef::Remote { event_id } if event_id == event.as_str()) =>
+            {
+                reply.thread_root.as_deref().map(EventId::new)
+            }
+            _ => None,
+        })
+    }
+
     /// Whether the open timeline has had its first `Reset`.
     #[must_use]
     pub fn synced(&self) -> bool {
@@ -1191,6 +1203,8 @@ impl<P: TimelinePort + Clone + Send + 'static> TimelineApi for Core<P> {
         let Some(showing) = self.timeline.open() else {
             return Box::pin(std::future::ready(Err(ThreadFailed::NoRoomOpen)));
         };
+        // No thread starts from a reply in one, so that opens its own.
+        let root = &self.timeline.thread_of(root).unwrap_or_else(|| root.clone());
         let opening = self.thread.begin(ThreadRef {
             room: showing.room.clone(),
             root: root.to_string(),

@@ -164,18 +164,21 @@ impl RoomsPort for RealPort {
                     operation: "Subscribing to the room",
                     source: cause(&error),
                 })?;
+            let replies = inner.replies_in_rooms.load(Ordering::Relaxed).into();
             // The browser build has no timer here to bound a wait with, so it looks once.
             #[cfg(not(target_arch = "wasm32"))]
             let opened = TimelineHandle::open_by_id_within(
                 &signed_in,
                 &room_id,
                 &signed_in.session_id,
+                replies,
                 ROOM_SYNC_WAIT,
             )
             .await;
             #[cfg(target_arch = "wasm32")]
             let opened =
-                TimelineHandle::open_by_id(&signed_in, &room_id, &signed_in.session_id).await;
+                TimelineHandle::open_by_id(&signed_in, &room_id, &signed_in.session_id, replies)
+                    .await;
             let handle =
                 opened.map_err(|error| map_timeline("Opening the room", &room_id, &error))?;
             let sender = handle.sender();
