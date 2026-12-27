@@ -334,12 +334,12 @@ mod tests {
         ui
     }
 
-    fn zoomed<'a>(
-        ui: Simulator<'a, Turned>,
+    fn zoomed(
+        ui: Simulator<'_, Turned>,
         natural: (u32, u32),
         scale: f32,
         about: Option<Point>,
-    ) -> Simulator<'a, Turned> {
+    ) -> Simulator<'_, Turned> {
         let mut ui = ui.rebuild(pane(natural, scale, about));
         ui.draw(&Theme::Dark);
         ui
@@ -383,7 +383,10 @@ mod tests {
             Event::Keyboard(keyboard::Event::ModifiersChanged(keys)),
             Event::Mouse(mouse::Event::WheelScrolled { delta }),
         ]);
-        let later = iced::time::Instant::now() + std::time::Duration::from_secs(5);
+        let now = iced::time::Instant::now();
+        let later = now
+            .checked_add(std::time::Duration::from_secs(5))
+            .unwrap_or(now);
         ui.simulate([Event::Window(window::Event::RedrawRequested(later))]);
     }
 
