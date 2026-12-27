@@ -13,7 +13,7 @@ use iced::window;
 use iced::widget::popover;
 use iced::widget::popover::Position;
 use iced::widget::{Space, column, container, mouse_area, opaque, responsive, row, shader, slider, stack, text};
-use iced::{Element, Length};
+use iced::{Element, Length, Size};
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::call_trust::CallTrustVm;
 use photon_api::calls::LinkQuality;
@@ -42,6 +42,7 @@ use crate::screen_control::{self, ControlLayer};
 use crate::share_marks::{self, MarkLayer};
 use crate::share_window::{self, BRING_BACK};
 use crate::share_zoom::{self, ZoomMsg, ZoomableTile};
+use crate::stage_pages::{self, GAP, Page, tile_height};
 use crate::take_out::{self, TakingOut};
 use crate::breakout;
 use crate::call_stage;
@@ -51,7 +52,7 @@ use photon_text::tr;
 
 use crate::tile::VideoTile;
 use crate::tile_chrome::Faces;
-use crate::tile_chrome::{TILE_HEIGHT, TileChrome, fallback_name};
+use crate::tile_chrome::{TileChrome, fallback_name};
 use crate::tile_order::{Step, TileOrder};
 use crate::video::VideoFrames;
 use crate::windows::Windows;
@@ -91,6 +92,10 @@ pub enum StageMsg {
     AlsoLarge(Slot),
     /// Verify this person: their menu closes, and the encryption area does the rest.
     Verify(UserId),
+    /// Show this page of the tiles.
+    TurnTo(usize),
+    /// Show everybody in a grid, however many send video, or whoever speaks large again.
+    ShowEverybody(bool),
     /// Keep the sharer's camera over their screen where it fills a window, or not.
     Presenter(bool),
     /// Swap this tile with the one before or after it.
@@ -181,6 +186,10 @@ pub struct Stage {
     /// Shown large beside `pinned`, in the order they were picked.
     also_large: Vec<Slot>,
     order: TileOrder,
+    /// The page of tiles on show, from 0. Drawing takes the last there is when it is past that.
+    page: usize,
+    /// Everybody shows in a grid, though there are enough of them to follow the speaker.
+    everybody: bool,
     menu: Option<UserId>,
     /// The person with the open menu was asked to mute since it opened.
     asked: bool,
@@ -237,6 +246,15 @@ impl Stage {
                     self.pinned = Some(slot);
                     self.also_large.clear();
                 }
+                None
+            }
+            StageMsg::TurnTo(page) => {
+                self.page = page;
+                None
+            }
+            StageMsg::ShowEverybody(on) => {
+                self.everybody = on;
+                self.page = 0;
                 None
             }
             StageMsg::Presenter(shown) => {
@@ -665,17 +683,20 @@ impl Stage {
         }
     }
 
+    /// Whether there are so many tiles that whoever speaks is shown large: [`SPEAKER_VIEW_FROM`]
+    /// videos, or more people than a page holds, where the speaker could be on another.
+    fn follows_speaker(slots: &[Slot]) -> bool {
+        let videos = slots.iter().filter(|slot| matches!(slot, Slot::Video(_)));
+        videos.count() >= SPEAKER_VIEW_FROM || slots.len() > stage_pages::PAGE
+    }
+
     /// The cell shown large, if any: the user's first pick while it is still on the stage, else the
-    /// speaker once there are [`SPEAKER_VIEW_FROM`] videos.
+    /// speaker in a call [`large enough`](Self::follows_speaker) unless they want everybody.
     pub fn shown_focus(&self, slots: &[Slot], people: &[ParticipantRow]) -> Option<Slot> {
         if let Some(pinned) = self.pins().find(|pin| slots.contains(pin)) {
             return Some(pinned.clone());
         }
-        let videos = slots
-            .iter()
-            .filter(|slot| matches!(slot, Slot::Video(_)))
-            .count();
-        if videos < SPEAKER_VIEW_FROM {
+        if self.everybody || !Self::follows_speaker(slots) {
             return None;
         }
         let mut last = self.last_speaker.borrow_mut();
@@ -683,13 +704,6 @@ impl Stage {
         last.clone_from(&speaker);
         speaker
     }
-}
-
-/// The height of a tile's picture: the stage's large tiles and its strip's, in pixels.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TileSizes {
-    pub main: f32,
-    pub strip: f32,
 }
 
 /// The button of a person's volume card that turns everyone else down while they speak.
@@ -708,40 +722,8 @@ const POP_OUT: &str = "Pop out";
 const CORNER: f32 = 8.0;
 const SPEAKER: f32 = 28.0;
 
-/// Room under each picture for a share's buttons and the gaps.
-const TILE_EXTRAS: f32 = 48.0;
-
 /// The button of a person's card that starts verifying them.
 pub const VERIFY: &str = "Verify";
-
-impl TileSizes {
-    /// Pictures as large as a stage of `size` allows for `count` tiles, 16:9 where the width
-    /// limits them, never smaller than [`TILE_HEIGHT`]; the `large` ones among them share three
-    /// quarters of the width and the others share the strip beside it.
-    #[must_use]
-    pub fn fit(size: iced::Size, count: usize, large: usize) -> Self {
-        let height_for = |width: f32, rows: usize, per: usize| {
-            let rows = f32::from(u16::try_from(rows.max(1)).unwrap_or(u16::MAX));
-            let per = f32::from(u16::try_from(per.max(1)).unwrap_or(u16::MAX));
-            let cell_width = 8.0f32.mul_add(-(per - 1.0), width) / per;
-            let cell_height = 8.0f32.mul_add(-(rows - 1.0), size.height) / rows - TILE_EXTRAS;
-            (cell_width * 9.0 / 16.0).min(cell_height).max(TILE_HEIGHT)
-        };
-        if large > 0 {
-            let others = count.saturating_sub(large);
-            let per_row = columns(large);
-            let rows = large.div_ceil(per_row.max(1));
-            return Self {
-                main: height_for(size.width * 0.75, rows, per_row),
-                strip: height_for(size.width * 0.25, others, 1),
-            };
-        }
-        let per_row = columns(count);
-        let rows = count.div_ceil(per_row.max(1));
-        let main = height_for(size.width, rows, per_row);
-        Self { main, strip: main }
-    }
-}
 
 /// What a popped-out screen's or camera's tile shows on the stage while the picture is in its own window.
 fn popped_out<'a>(height: f32) -> Element<'a, StageMsg> {
@@ -808,6 +790,10 @@ fn ask_to_mute<'a>(person: &ParticipantRow, asked: bool) -> Option<Element<'a, S
         .style(look::ghost)
         .boxed(),
     )
+}
+
+const fn is_screen(slot: &Slot) -> bool {
+    matches!(slot, Slot::Video(target) if matches!(target.track, VideoTrack::Screen))
 }
 
 /// Whether `slot` is the first of its person's cells.
@@ -962,38 +948,60 @@ impl Stage {
         }
         let zoomable = self.zoomable(&slots, people);
         let faces = faces.clone();
+        let everybody = (self.pins().next().is_none() && Self::follows_speaker(&on_stage))
+            .then_some(self.everybody);
         // The tiles grow to fill the stage, as large as its size allows.
         responsive(move |size| {
-            let sizes = TileSizes::fit(size, slots.len(), large.len());
             let tile = |slot: &Slot, height: f32| {
                 self.tile((slot, is_first(slot, &slots)), people, frames, (windows, &faces), zoomable.as_ref(), height)
             };
-            let grid = |cells: &[Slot], per_row: usize| {
-                column(cells.chunks(per_row).map(|cells| {
-                    row(cells.iter().map(|slot| tile(slot, sizes.main)))
-                        .spacing(8)
+            let grid = |cells: &[&Slot], (across, rows): (usize, usize), room: Size, pad: bool| {
+                let screens = cells.iter().filter(|slot| is_screen(slot)).count();
+                let height = tile_height(room, across, rows, screens);
+                column(cells.chunks(across).map(|cells| {
+                    // On the last of several pages a tile is no wider than on the others.
+                    let spare = if pad { across.saturating_sub(cells.len()) } else { 0 };
+                    row(cells.iter().map(|slot| tile(slot, height)))
+                        .extend((0..spare).map(|_| Space::new().width(Length::Fill).boxed()))
+                        .spacing(GAP)
                         .boxed()
                 }))
-                .spacing(8)
+                .spacing(GAP)
             };
-            if !large.is_empty() {
-                let strip = column(
-                    slots
-                        .iter()
-                        .filter(|slot| !large.contains(slot))
-                        .map(|slot| tile(slot, sizes.strip)),
-                )
-                .spacing(8)
-                .width(Length::FillPortion(1));
-                return row![
-                    container(grid(&large, columns(large.len()))).width(Length::FillPortion(3)),
-                    strip
-                ]
-                .spacing(8)
-                .boxed();
+            let rest: Vec<&Slot> = slots.iter().filter(|slot| !large.contains(slot)).collect();
+            let strip = !large.is_empty();
+            let share = if strip { 0.25 } else { 1.0 };
+            let fit = |height: f32| {
+                let room = Size::new(size.width * share, height);
+                (Page::fit(room, rest.len(), self.page, strip), room)
+            };
+            let (mut page, mut room) = fit(size.height);
+            let bar = everybody.is_some() || page.of > 1;
+            if bar {
+                (page, room) = fit(size.height - stage_pages::BAR);
             }
-            container(grid(&slots, columns(slots.len())))
-                .center(Length::Fill)
+            let shown = rest.get(page.tiles.clone()).unwrap_or_default();
+            let small = grid(shown, (page.across, page.rows), room, page.of > 1);
+            let tiles = if strip {
+                let large: Vec<&Slot> = large.iter().collect();
+                let across = columns(large.len());
+                let rows = large.len().div_ceil(across);
+                let room = Size::new(size.width * (1.0 - share), room.height);
+                row![
+                    container(grid(&large, (across, rows), room, false)).width(Length::FillPortion(3)),
+                    small.width(Length::FillPortion(1)),
+                ]
+                .spacing(GAP)
+                .boxed()
+            } else {
+                container(small).center(Length::Fill).boxed()
+            };
+            if !bar {
+                return tiles;
+            }
+            let bar = container(stage_pages::bar(&page, everybody)).center_x(Length::Fill);
+            column![container(tiles).height(Length::Fill), bar]
+                .spacing(GAP)
                 .boxed()
         })
         .boxed()
@@ -1270,20 +1278,6 @@ mod tests {
     use photon_api::ids::DeviceId;
 
     use super::*;
-
-    #[test]
-    fn tiles_grow_to_fill_the_stage() {
-        let one = TileSizes::fit(iced::Size::new(1600.0, 900.0), 1, 0);
-        assert!(one.main > 700.0, "{one:?}");
-        let four = TileSizes::fit(iced::Size::new(1600.0, 900.0), 4, 0);
-        assert!(four.main > 350.0 && four.main < one.main, "{four:?}");
-        let tiny = TileSizes::fit(iced::Size::new(100.0, 100.0), 9, 0);
-        assert!(tiny.main >= TILE_HEIGHT, "{tiny:?}");
-        let focused = TileSizes::fit(iced::Size::new(1600.0, 900.0), 3, 1);
-        assert!(focused.main > focused.strip, "{focused:?}");
-        let two = TileSizes::fit(iced::Size::new(1600.0, 900.0), 3, 2);
-        assert!(two.main > two.strip && two.main < focused.main, "{two:?}");
-    }
 
     fn user(name: &str) -> UserId {
         UserId::new(format!("@{name}:example.org"))

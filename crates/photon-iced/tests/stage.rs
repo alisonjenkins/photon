@@ -14,6 +14,7 @@ use photon_iced::call::CallArea;
 use photon_iced::shell::Message;
 use photon_api::call_reactions::CallReactionsVm;
 use photon_api::frontend::CallReactionsView as _;
+use photon_iced::stage_pages::{NEXT, PREVIOUS, SHOW_GRID, SHOW_SPEAKER};
 use photon_iced::stage::{
     HEAR_FIRST, HIDE_REACTIONS, SHOW_REACTIONS, Slot, StageMsg, VOLUME_BUTTON, VolumeChange,
 };
@@ -483,4 +484,101 @@ fn a_tile_moves_past_the_one_beside_it_from_its_card() {
     });
     area.stage_update(moved.expect("the button moves the tile"));
     assert!(shows(&area, EARLIER) && !shows(&area, LATER));
+}
+
+/// Everybody in a call of `count`, named p100 and up so that no name is part of another.
+fn crowd(count: usize) -> CallArea {
+    let names: Vec<String> = (100..).take(count).map(|n| format!("p{n}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    area(&names)
+}
+
+fn shown(area: &CallArea, count: usize) -> Vec<usize> {
+    let mut ui = simulator(area.view(&photon_iced::tile_chrome::Faces::default()));
+    (0..count)
+        .filter(|n| ui.find(format!("p{}", n.saturating_add(100)).as_str()).is_ok())
+        .collect()
+}
+
+/// Presses `label` and does what it says.
+fn press(area: &mut CallArea, label: &str) {
+    for message in click(area, label) {
+        if let Message::Stage(message) = message {
+            let _ = area.stage_update(message);
+        }
+    }
+}
+
+#[test]
+fn a_large_call_has_pages_with_everybody_on_one_of_them() {
+    let mut area = crowd(60);
+    press(&mut area, SHOW_GRID);
+    assert!(area_lacks(&area, PREVIOUS));
+    let first = shown(&area, 60);
+    assert!(first.len() > 30 && first.len() < 60, "{first:?}");
+
+    press(&mut area, NEXT);
+    assert!(area_lacks(&area, NEXT));
+    assert!(shows(&area, "Page 2 of 2"));
+    let both = [first, shown(&area, 60)].concat();
+    assert_eq!(both, (0..60).collect::<Vec<_>>());
+
+    // They leave, and with them the second page.
+    let names: Vec<String> = (100..103).map(|n| format!("p{n}")).collect();
+    area.show_call(&call(&names.iter().map(String::as_str).collect::<Vec<_>>()));
+    assert_eq!(shown(&area, 60), [0, 1, 2]);
+    assert!(area_lacks(&area, PREVIOUS));
+}
+
+#[test]
+fn a_large_call_shows_the_speaker_large_until_everybody_is_wanted() {
+    let mut area = crowd(60);
+    let mut call = area.vm().clone();
+    call.participants = call
+        .participants
+        .iter()
+        .cloned()
+        .map(|mut person| {
+            person.speaking = person.user.as_str().contains("p159");
+            person
+        })
+        .collect();
+    area.show_call(&call);
+    assert!(shown(&area, 60).contains(&59), "the last of them is on the first page");
+
+    press(&mut area, SHOW_GRID);
+    assert!(!shown(&area, 60).contains(&59));
+    press(&mut area, SHOW_SPEAKER);
+    assert!(shown(&area, 60).contains(&59));
+}
+
+#[test]
+fn a_small_call_has_no_pages() {
+    let area = crowd(8);
+    assert_eq!(shown(&area, 8).len(), 8);
+    for label in [PREVIOUS, NEXT, SHOW_GRID, SHOW_SPEAKER] {
+        assert!(area_lacks(&area, label), "{label}");
+    }
+}
+
+/// The names on the tiles of a page are as far from each other in every row, so none is cut off.
+#[test]
+fn every_row_of_a_page_is_as_high() {
+    let mut area = crowd(60);
+    press(&mut area, SHOW_GRID);
+    let mut ui = simulator(area.view(&photon_iced::tile_chrome::Faces::default()));
+    let mut rows: Vec<f32> = (100..160)
+        .filter_map(|n| ui.find(format!("p{n}").as_str()).ok())
+        .map(|name| name.bounds().y)
+        .collect();
+    rows.dedup();
+    let next = rows.iter().skip(1);
+    let steps: Vec<f32> = rows.iter().zip(next).map(|(row, next)| next - row).collect();
+    let first = steps.first().copied().unwrap_or_default();
+    assert!(steps.len() > 3, "{rows:?}");
+    assert!(steps.iter().all(|step| (step - first).abs() < 1.0), "{steps:?}");
+}
+
+fn area_lacks(area: &CallArea, text: &str) -> bool {
+    !shows(area, text)
 }
