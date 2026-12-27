@@ -15,7 +15,7 @@ use photon_api::timeline::TimelineRow;
 use photon_api::timeline::TimelineVm;
 use photon_text::trn;
 
-use crate::read_aloud::words;
+use crate::read_aloud::words_unopened;
 
 /// The most messages said one by one. More came in while the network was away, or belong to a
 /// busy room, and are only counted.
@@ -72,7 +72,7 @@ impl NewlySaid {
         if new.len() > MOST {
             return vec![trn!(new.len(), "One new message", "{n} new messages")];
         }
-        new.into_iter().map(words).collect()
+        new.into_iter().map(words_unopened).collect()
     }
 }
 
