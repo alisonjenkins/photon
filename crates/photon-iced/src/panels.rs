@@ -42,6 +42,9 @@ pub const CHAT_MIN: f32 = 360.0;
 /// The narrowest chat with the composer's buttons beside its field, which then still holds a
 /// line of some 30 letters.
 const TOOLS_BESIDE: f32 = 600.0;
+/// The narrowest chat with the buttons of the side panel's pages on the line of the room's name,
+/// which then still has room for some 25 letters.
+const OPENERS_BESIDE: f32 = 800.0;
 /// The narrowest chat with all of a message's quick actions beside the name, also where the
 /// name has a warning after it.
 const ACTIONS_BESIDE: f32 = 560.0;
@@ -504,6 +507,14 @@ impl PanelsArea {
         self.chat_beside(placed, side_open) >= TOOLS_BESIDE
     }
 
+    /// Whether the buttons of the side panel's pages fit beside the room's name as `placed`,
+    /// rather than on a line of their own. The room drawer covers that line.
+    #[must_use]
+    pub fn openers_fit(&self, placed: &Placed) -> bool {
+        !matches!(placed.rooms, Rooms::Drawer)
+            && placed.chat_column(self.size.width) >= OPENERS_BESIDE
+    }
+
     /// Whether a message's name and all its quick actions fit on one line as `placed`, with the
     /// side panel open or not.
     #[must_use]
@@ -677,6 +688,15 @@ mod tests {
         );
         assert!(crate::side::fits(least));
         assert!(!crate::side::fits(least - 1.0));
+    }
+
+    #[test]
+    fn the_openers_join_the_rooms_name_in_a_wide_chat_only() {
+        let mut panels = PanelsArea::default();
+        for (width, beside) in [(1920.0, true), (1024.0, false), (420.0, false)] {
+            panels.update(PanelMsg::Resized(Size::new(width, 768.0)), false);
+            assert_eq!(panels.openers_fit(&panels.place(false)), beside, "{width}");
+        }
     }
 
     #[test]

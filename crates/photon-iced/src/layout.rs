@@ -41,6 +41,10 @@ pub struct Areas<'a> {
     pub side: Option<Side<'a>>,
     pub stage: Element<'a, Message>,
     pub settings: Element<'a, Message>,
+    /// The open room's name, over its chat.
+    pub title: Option<Element<'a, Message>>,
+    /// The buttons of the side panel's pages, where they fit beside that name.
+    pub openers: Option<Element<'a, Message>>,
     /// The button that folds the chat of a call away, or shows it again.
     pub chat_button: Option<Element<'a, Message>>,
     /// The shortcuts in force, for the tips of the buttons that have one.
@@ -82,7 +86,11 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         .boxed();
     // The Settings button shares the row the room list's button already heads, so it
     // takes no height of its own from the chat or the stage.
-    let toggle = heading(toggle, areas.settings);
+    let toggle = if matches!(placed.rooms, Rooms::Drawer) {
+        heading(toggle, None, None, areas.settings)
+    } else {
+        heading(toggle, areas.title, areas.openers, areas.settings)
+    };
     // The spaces rail goes with the room list, as in Bevy: hidden, above or in the drawer
     // together.
     // The rail floats on the sky; the room list sits on its own island.
@@ -193,7 +201,7 @@ fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a
     let stage = island(stage);
     let body: Element<'_, Message> = if matches!(placed.rooms, Rooms::Drawer) {
         let over = column![
-            heading(toggle, settings),
+            heading(toggle, None, None, settings),
             row![].extend(rail).push(island(rooms)).spacing(GAP)
         ]
         .spacing(8);
@@ -224,9 +232,14 @@ fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a
 /// The room list's button with the Settings button at the row's right end.
 fn heading<'a>(
     toggle: Element<'a, Message>,
+    title: Option<Element<'a, Message>>,
+    openers: Option<Element<'a, Message>>,
     settings: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    row![toggle, Space::new().width(Fill), settings]
+    row![toggle, title.unwrap_or_else(|| Space::new().width(Fill).boxed())]
+        .extend(openers)
+        .push(settings)
+        .spacing(8)
         .align_y(iced::Center)
         .boxed()
 }

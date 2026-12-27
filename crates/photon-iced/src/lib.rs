@@ -116,6 +116,7 @@ pub mod right_click;
 pub mod ring_ask;
 pub mod ringing;
 pub mod room_files;
+pub mod room_heading;
 pub mod room_filter;
 pub mod room_access;
 pub mod room_info;
