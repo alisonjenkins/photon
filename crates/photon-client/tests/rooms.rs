@@ -156,6 +156,72 @@ async fn room_list_publishes_the_joined_rooms() {
     assert_eq!(ids, vec!["!room:example.org"]);
 }
 
+/// Many rooms are read from the store at a time, and a space takes longer than a room does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn many_rooms_read_at_once_keep_their_order() {
+    use matrix_sdk::ruma::RoomId;
+    use matrix_sdk::ruma::events::AnySyncStateEvent;
+    use matrix_sdk::ruma::serde::Raw;
+    use matrix_sdk_test::JoinedRoomBuilder;
+    use serde_json::json;
+
+    const ROOMS: usize = 40;
+    let state = |at: usize, kind: &str, key: &str, content: serde_json::Value| {
+        let event = json!({
+            "type": kind,
+            "event_id": format!("$e{at}-{kind}-{}", key.len()),
+            "sender": "@alice:example.org",
+            "origin_server_ts": 1,
+            "state_key": key,
+            "content": content,
+        });
+        Raw::new(&event).expect("it is JSON").cast_unchecked::<AnySyncStateEvent>()
+    };
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    server
+        .mock_sync()
+        .ok_and_run(&client, |sync| {
+            for at in 0..ROOMS {
+                let id = RoomId::parse(format!("!r{at}:example.org")).expect("a room id");
+                let mut create = json!({ "room_version": "11" });
+                let mut room = JoinedRoomBuilder::new(&id);
+                if at.is_multiple_of(4) {
+                    create = json!({ "room_version": "11", "type": "m.space" });
+                    let via = json!({ "via": ["example.org"] });
+                    room = room.add_state_event(state(at, "m.space.child", "!r1:example.org", via));
+                }
+                let name = json!({ "name": format!("Room {at:02}") });
+                sync.add_joined_room(
+                    room.add_state_event(state(at, "m.room.create", "", create))
+                        .add_state_event(state(at, "m.room.name", "", name)),
+                );
+            }
+        })
+        .await;
+    let handle = SyncHandle::new(client, &CorrelationId::new())
+        .await
+        .expect("builds");
+    let mut list = handle.room_list().await.expect("opens");
+    let mut mirror = ListMirror::default();
+    for _ in 0..500 {
+        mirror.sync(&mut list.updates).expect("fits");
+        if mirror.items().len() == ROOMS {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let shown: Vec<(String, String)> = mirror
+        .items()
+        .iter()
+        .map(|room| (room.room_id.clone(), room.display_name.clone()))
+        .collect();
+    let by_name: Vec<(String, String)> = (0..ROOMS)
+        .map(|at| (format!("!r{at}:example.org"), format!("Room {at:02}")))
+        .collect();
+    assert_eq!(shown, by_name);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_space_put_in_order_on_another_device_moves_here_too() {
     use matrix_sdk::ruma::events::AnyRoomAccountDataEvent;
