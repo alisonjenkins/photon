@@ -136,6 +136,7 @@ impl<P: ProfilesPort + Clone + Send + 'static> ProfilesApi for Core<P> {
     fn presence_refresh(&self) -> Option<BoxFuture<()>> {
         let (user, generation) = self.profiles.start_refresh()?;
         let every = self.profiles.refresh_every();
+        let looking = self.looking.clone();
         // Lazy: it asks the server only once awaited, after the wait.
         let ask = self.port.fetch_presence(user.as_str().to_owned());
         let shared = Arc::clone(&self.profiles);
@@ -145,12 +146,18 @@ impl<P: ProfilesPort + Clone + Send + 'static> ProfilesApi for Core<P> {
             async move {
                 let _ended = ended;
                 runtime::sleep(every).await;
-                if shared.is_open(generation) {
+                if !looking.now() {
+                    shared.tick(generation);
+                } else if shared.is_open(generation) {
                     shared.presence_arrived(generation, ask.await);
                 }
             }
             .instrument(tracing::info_span!("profile.presence_refresh")),
         ))
+    }
+
+    fn looks_at_people(&self, looking: bool) {
+        self.looking.set(looking);
     }
 
     #[tracing::instrument(name = "profile.tell_when_online", skip(self, _session, user))]

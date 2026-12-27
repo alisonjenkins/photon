@@ -11,6 +11,7 @@ use photon_api::UserId;
 use photon_api::friends::Friend;
 use photon_api::friends::FriendsApi;
 use photon_api::profiles::Presence;
+use photon_api::profiles::ProfilesApi;
 use photon_api::session::SessionApi;
 use photon_client::SeenPresence;
 use photon_client::fake::Operation;
@@ -67,6 +68,30 @@ fn presences_are_asked_for_again_only_while_the_list_is_open() {
     assert_eq!(presence, Some(Presence::DoNotDisturb));
     core.close_friends();
     assert!(core.friends_refresh().is_none());
+}
+
+#[test]
+fn nobody_is_asked_about_until_the_user_looks_again() {
+    let client = fake_client().with_friend(BOB);
+    let (core, session) = signed_in_core(&client);
+    core.set_presence_refresh(Duration::ZERO);
+    block_on(core.open_friends(&session));
+    client.set_seen_presence(BOB, SeenPresence::Online);
+    core.looks_at_people(false);
+    let mut refresh = core.friends_refresh().expect("the list is open");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .expect("a runtime");
+    let shown = || friends(&core).first().and_then(|friend| friend.presence);
+    let away = Duration::from_millis(50);
+    runtime
+        .block_on(async { tokio::time::timeout(away, &mut refresh).await })
+        .expect_err("it asked while the user looked elsewhere");
+    assert_eq!(shown(), Some(Presence::Offline));
+    core.looks_at_people(true);
+    runtime.block_on(refresh);
+    assert_eq!(shown(), Some(Presence::Online));
 }
 
 #[test]

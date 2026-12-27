@@ -8,6 +8,7 @@ use photon_client::{RoomMember, SeenPresence};
 use photon_api::RoomId;
 use photon_api::members::{MemberGroup, MembersApi, MembersVm};
 use photon_api::profiles::Presence;
+use photon_api::profiles::ProfilesApi;
 use support::{USER, block_on, fake_client, room_summary, signed_in_core};
 
 const GAMES: &str = "!games:example.org";
@@ -173,5 +174,36 @@ fn members_show_their_presence_and_a_refresh_keeps_it_fresh_while_open() {
     assert!(
         core.members_presence_refresh().is_none(),
         "nothing refreshes once it closes"
+    );
+}
+
+#[test]
+fn a_member_list_waits_for_the_user_to_look_before_it_asks_again() {
+    let client = fake_client()
+        .with_room(room_summary(GAMES), Vec::new())
+        .with_members(GAMES, vec![member("@bob:example.org", "Bob", 0)]);
+    let (core, session) = signed_in_core(&client);
+    core.set_presence_refresh(std::time::Duration::ZERO);
+    block_on(
+        core.open_members(&session, RoomId::new(GAMES))
+            .unwrap_or_else(|| panic!("the core reads the members")),
+    );
+    client.set_seen_presence("@bob:example.org", SeenPresence::Online);
+    core.looks_at_people(false);
+    let mut refresh = core
+        .members_presence_refresh()
+        .unwrap_or_else(|| panic!("an open list refreshes"));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let away = std::time::Duration::from_millis(50);
+    let asked = runtime.block_on(async { tokio::time::timeout(away, &mut refresh).await });
+    assert!(asked.is_err(), "it asked while the user looked elsewhere");
+    core.looks_at_people(true);
+    runtime.block_on(refresh);
+    assert_eq!(
+        presence_of(&list(&core), "@bob:example.org"),
+        Some(Presence::Online)
     );
 }

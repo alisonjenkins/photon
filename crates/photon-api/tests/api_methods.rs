@@ -327,6 +327,7 @@ const METHODS: &[(&str, &str, By)] = &[
     ("PollsApi", "end_poll", User(&[EndPoll])),
     ("PollsApi", "vote", User(&[VotePoll])),
     ("ProfilesApi", "close_profile", Gui(CLOSES)),
+    ("ProfilesApi", "looks_at_people", Gui(LOOP)),
     ("ProfilesApi", "my_presence", Gui(SHOWN)),
     ("ProfilesApi", "notice_idle", Gui(LOOP)),
     ("ProfilesApi", "open_profile", User(&[OpenProfile])),

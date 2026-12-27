@@ -129,7 +129,8 @@ pub trait MembersApi: Sized {
     /// Close the open list. Answers still on their way for it are dropped.
     fn close_members(&self);
 
-    /// Ask again, after a minute, for the open list's presences. `None` when no list is open
+    /// Ask again, after a minute or, while the server tells nothing, longer, for the open list's
+    /// presences. `None` when no list is open
     /// or a refresh for it is already on its way; a GUI runs each future it gets and asks
     /// again once it ends, so the presences stay fresh while the list is open and nothing
     /// runs once it closes.

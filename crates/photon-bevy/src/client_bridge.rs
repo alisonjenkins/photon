@@ -587,6 +587,7 @@ fn forward_focus(
     let focused = windows.is_empty() || windows.iter().any(|window| window.focused);
     if told.replace(focused) != Some(focused) {
         client.core().focus_changed(focused);
+        client.core().looks_at_people(focused);
     }
 }
 

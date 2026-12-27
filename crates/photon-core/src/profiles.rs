@@ -260,7 +260,7 @@ impl ProfilesShared {
         answer: Result<SeenPresence, ClientPortError>,
     ) -> bool {
         let presence = match answer {
-            Ok(seen) => Some(presence_of(seen)),
+            Ok(seen) => presence_of(seen),
             Err(error) => {
                 tracing::debug!(%error, "presence not read; the card shows none");
                 None
@@ -275,13 +275,23 @@ impl ProfilesShared {
             return false;
         };
         open.presence = presence;
+        drop(state);
+        self.tick(generation);
+        true
+    }
+
+    /// Show the card `generation` as it is now, if it is still open: their presence, or the
+    /// minute on their clock, may have moved on.
+    pub fn tick(&self, generation: u64) {
+        let state = self.state();
+        if !state.open.as_ref().is_some_and(|open| open.generation == generation) {
+            return;
+        }
         let card = card_of(&state);
         drop(state);
-        // Their presence, or the minute on their clock, may have moved on.
         if *self.vm.snapshot() != card {
             self.vm.publish(card);
         }
-        true
     }
 
     /// Start a presence refresh for the open card: its person and generation, unless no card
@@ -397,14 +407,15 @@ impl ProfilesShared {
     }
 }
 
-/// A presence as the card shows it.
-pub const fn presence_of(seen: SeenPresence) -> Presence {
-    match seen {
+/// A presence as the card shows it; `None` when their server does not tell.
+pub const fn presence_of(seen: SeenPresence) -> Option<Presence> {
+    Some(match seen {
         SeenPresence::Online => Presence::Online,
         SeenPresence::Unavailable => Presence::Away,
         SeenPresence::Busy => Presence::DoNotDisturb,
-        SeenPresence::Offline => Presence::Offline,
-    }
+        SeenPresence::NeverActive | SeenPresence::Offline => Presence::Offline,
+        SeenPresence::NotTold => return None,
+    })
 }
 
 /// The room a notice about `open`'s person opens: the chat with them, else the room the card

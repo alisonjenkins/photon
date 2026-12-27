@@ -525,6 +525,11 @@ pub trait ProfilesApi: Sized {
     /// runs once it closes.
     fn presence_refresh(&self) -> Option<BoxFuture<()>>;
 
+    /// Whether the user looks at the window the card, the member list and the friends are in. While
+    /// they do not, nobody's presence is asked for again; it is as soon as they look, if it is due.
+    /// True until a GUI says otherwise.
+    fn looks_at_people(&self, looking: bool);
+
     /// Push a notice the next time `user`, whose card is open and offers it, comes online; or,
     /// with `on` false, no longer. It is said once. The future, when there is one, waits for
     /// them and must be run by the GUI; it ends when the wait does.

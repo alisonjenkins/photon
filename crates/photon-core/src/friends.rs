@@ -9,11 +9,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use photon_api::friends::{Friend, FriendsVm};
-use photon_api::profiles::Presence;
 use photon_api::rooms::RoomsFailure;
 use photon_api::{Observable, UserId};
 
-use crate::profiles::PRESENCE_REFRESH;
+use crate::presence_asks::{Answer, Pace};
+use crate::profiles::{PRESENCE_REFRESH, presence_of};
 use crate::request_ui_wake;
 
 /// How many friends, from the top of the list, are asked about. Each is two requests, the
@@ -42,6 +42,7 @@ struct State {
     refreshing: bool,
     /// How long one waits; a minute unless a test says otherwise.
     refresh_every: Option<Duration>,
+    pace: Pace,
 }
 
 impl FriendsShared {
@@ -144,7 +145,12 @@ impl FriendsShared {
     }
 
     /// The presences asked for arrived; one that could not be read shows none.
-    pub fn seen(&self, answers: Vec<(UserId, Option<Presence>)>) {
+    pub fn seen(&self, answers: Vec<Answer>) {
+        self.state().pace.heard(&answers);
+        let answers = answers
+            .into_iter()
+            .map(|(user, answer)| (user, answer.ok().and_then(presence_of)))
+            .collect();
         self.update(answers, |friend, presence| friend.presence = presence);
     }
 
@@ -176,7 +182,9 @@ impl FriendsShared {
 
     /// How long a presence refresh waits before it asks.
     pub fn refresh_every(&self) -> Duration {
-        self.state().refresh_every.unwrap_or(PRESENCE_REFRESH)
+        let state = self.state();
+        let every = state.refresh_every.unwrap_or(PRESENCE_REFRESH);
+        state.pace.wait(every)
     }
 
     /// Wait `every` before each presence refresh from now on.
@@ -189,6 +197,7 @@ impl FriendsShared {
         self.change(|state| {
             state.generation = state.generation.wrapping_add(1);
             state.vm = FriendsVm::default();
+            state.pace = Pace::default();
             Some(())
         });
     }
@@ -241,7 +250,10 @@ impl Drop for RefreshEnds {
 
 #[cfg(test)]
 mod tests {
+    use photon_client::SeenPresence;
+
     use super::*;
+    use crate::client_port::ClientPortError;
 
     const BOB: &str = "@bob:example.org";
     const EVE: &str = "@eve:example.org";
@@ -278,7 +290,7 @@ mod tests {
         shared.read(0, Ok(vec![BOB.to_owned(), EVE.to_owned()]));
         shared.named(vec![named(BOB, "robert"), named(EVE, "Evelyn")]);
         assert_eq!(names(&shared), ["Evelyn", "robert"]);
-        shared.seen(vec![(UserId::new(BOB), Some(Presence::Away))]);
+        shared.seen(vec![(UserId::new(BOB), Ok(SeenPresence::Unavailable))]);
         shared.read(0, Ok(vec![BOB.to_owned()]));
         assert_eq!(names(&shared), ["robert"]);
         assert_eq!(shared.vm().snapshot().who(true).count(), 1);
@@ -306,7 +318,7 @@ mod tests {
         let shared = FriendsShared::new();
         shared.read(0, Ok(vec![BOB.to_owned()]));
         let version = shared.vm().version();
-        shared.seen(vec![(UserId::new(BOB), None)]);
+        shared.seen(vec![(UserId::new(BOB), Err(ClientPortError::NotSignedIn))]);
         assert_eq!(shared.vm().version(), version);
     }
 

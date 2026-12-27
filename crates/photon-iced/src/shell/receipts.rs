@@ -103,6 +103,7 @@ impl<C: PhotonCore> Shell<C> {
         let read = self.is_read();
         self.told_read = Some(read);
         self.core.focus_changed(read);
+        self.core.looks_at_people(self.focused);
         self.tell_room_window_focus();
     }
 
