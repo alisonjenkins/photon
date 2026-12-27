@@ -3,7 +3,9 @@
 **Date**: 2026-12-27 | **Spec**: [spec.md](./spec.md) | **Linux**: [plan.md](./plan.md)
 
 What the host, the messages and the checks do is in the Linux plan and is the same here. This
-says only what differs. It is tested on macOS 15 (Intel) and macOS 26 (Apple silicon).
+says only what differs. Its tests passed on macOS 15 (Intel) and macOS 26 (Apple silicon) on
+2026-12-27. CI does not run on Macs, so they have to be run by hand on a Mac after a change to the
+child and before a release: `cargo test --locked -p photon-decoder`.
 
 ## Decisions
 
@@ -54,7 +56,7 @@ both writable and executable. On an Intel Mac that is left to how the program is
 ## Tasks
 
 - [x] M001 The child, its confinement and the line to it; each forbidden action tried in and outside it
-- [x] M002 The same decoding, hostile child and recovery tests as on Linux, on Macs in CI
+- [x] M002 The same decoding, hostile child and recovery tests as on Linux, run on Macs
 - [ ] M003 The rest of Photon builds for macOS (not part of the sandbox)
 - [ ] M004 The app bundle holds `photon-decoder`, signed for the hardened runtime without entitlements, and a test starts it from an installed copy
 - [ ] M005 Decide on hardware H.264
