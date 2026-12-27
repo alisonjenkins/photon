@@ -33,7 +33,7 @@ pub(super) struct Next {
 #[derive(Debug, Clone)]
 pub struct Asked {
     pub room: String,
-    asked: u64,
+    ticket: u64,
     /// The user goes back to where they left the room.
     resumed: bool,
 }
@@ -180,7 +180,7 @@ impl TimelineShared {
         self.publish(state);
         Asked {
             room,
-            asked: state.asked,
+            ticket: state.asked,
             resumed: false,
         }
     }
@@ -200,7 +200,7 @@ impl TimelineShared {
     ) -> Result<Option<EventId>, JumpFailed> {
         let mut state = self.lock();
         Self::drain(&mut state, port);
-        if state.asked != asked.asked {
+        if state.asked != asked.ticket {
             self.publish(&mut state);
             return Err(JumpFailed::Superseded);
         }
@@ -296,7 +296,7 @@ impl TimelineShared {
     ) {
         let mut state = self.lock();
         Self::drain(&mut state, port);
-        if state.asked == asked.asked
+        if state.asked == asked.ticket
             && let Err(error) = result
         {
             state.next = None;
