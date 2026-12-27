@@ -530,12 +530,15 @@ impl TimelineArea {
     /// What `next` has that the messages on show have not.
     fn arrives(&self, next: &TimelineVm) -> Arrives {
         let shown = &self.timeline;
-        let names = |timeline: &TimelineVm| timeline.rows.iter().map(|row| Arc::clone(&row.id));
+        let grew = || {
+            let names = shown.rows.iter().map(|row| &row.id);
+            arrival::grew(names, next.rows.iter().map(|row| &row.id))
+        };
         if next.rows.is_empty() {
             Arrives::Nothing
         } else if shown.room != next.room || shown.rows.is_empty() {
             Arrives::Room
-        } else if !self.away && next.past.is_none() && arrival::grew(names(shown), names(next)) {
+        } else if !self.away && next.past.is_none() && grew() {
             Arrives::Message
         } else {
             Arrives::Nothing
