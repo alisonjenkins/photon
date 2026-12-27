@@ -73,8 +73,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Inert<'_, Message> {
         viewport: &Rectangle,
     ) {
         // Window events only (a redraw, a resize), so widgets keep the look they settle on
-        // each frame; no key, click or touch, and the mouse counts as away.
-        if matches!(event, Event::Window(_)) {
+        // each frame, and the wake that has a video behind the card draw its new picture; no key,
+        // click or touch, and the mouse counts as away.
+        if matches!(event, Event::Window(_) | Event::Waken) {
             self.content.update(
                 tree,
                 event,

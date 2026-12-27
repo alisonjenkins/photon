@@ -205,6 +205,11 @@ impl CallArea {
         &self.frames
     }
 
+    /// Take in the pictures that could not be shown in the tiles as they were built.
+    pub fn settle_frames(&mut self) {
+        self.frames.settle();
+    }
+
     /// Where across the stage each person in the call is; see [`crate::stage::places`].
     #[must_use]
     pub fn places(&self) -> Vec<(photon_api::UserId, f32)> {

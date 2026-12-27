@@ -71,7 +71,8 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Hand the newest picture of the video in hand to its row.
     pub(super) fn show_video_picture(&mut self) {
-        self.core
-            .show_video(&mut self.gui.timeline_area().videos.frames);
+        let frames = &mut self.gui.timeline_area().videos.frames;
+        frames.settle();
+        self.core.show_video(frames);
     }
 }

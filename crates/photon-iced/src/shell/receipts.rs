@@ -130,9 +130,15 @@ impl<C: PhotonCore> Shell<C> {
         if !area.has_line() || area.landing().is_some() {
             return Task::none();
         }
-        operate(marked_spot(area.scroll_id())).map(|spot| {
+        let finder = area.line.finder();
+        operate(marked_spot(area.scroll_id())).then(move |spot| {
             let above = spot.is_some_and(|spot| spot.above);
-            Message::Timeline(TimelineMsg::LinePlaced(above))
+            // Every message builds the window again, so there is none for a line that stayed.
+            if finder.found(above) {
+                Task::done(Message::Timeline(TimelineMsg::LinePlaced(above)))
+            } else {
+                Task::none()
+            }
         })
     }
 

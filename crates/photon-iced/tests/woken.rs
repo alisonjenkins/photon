@@ -8,6 +8,8 @@ mod support;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use iced::Event;
+use iced_test::simulator;
 use photon_api::Frontend;
 use photon_api::encryption::EncryptionApi;
 use photon_client::{BackupStatus, EncryptionStatus, OlderHistory, RecoveryStatus};
@@ -120,6 +122,41 @@ fn a_new_picture_is_shown_without_looking_for_other_changes() {
     let _ = shell.update(Message::Woken);
     assert_eq!(width(&mut shell), Some(4));
     assert!(core.encryption().version() > settled, "the change was lost");
+
+    // An open window is told without a message, which would have it built again.
+    let waken = |shell: &mut Shell<_>| {
+        let mut window = simulator(shell.view_of(iced::window::Id::unique()));
+        let _ = window.simulate([Event::Waken]);
+        let messages: Vec<Message> = window.into_messages().collect();
+        // It is closed now, and may have been told of something it did not show.
+        assert_eq!(ui_wake::frame_started(), Waiting::Anything, "a closed window asks again");
+        for message in &messages {
+            let _ = shell.update(message.clone());
+        }
+        messages.len()
+    };
+    let generation = |shell: &mut Shell<_>| {
+        let call = shell.gui().call();
+        let kept = call.video().picture(&camera.target);
+        kept.map(|kept| kept.newest().generation)
+    };
+    wait_for_quiet();
+    let last = generation(&mut shell);
+    camera.slot.put(picture(4));
+    assert_eq!(waken(&mut shell), 0, "a picture had the window built again");
+    assert!(generation(&mut shell) > last, "the picture is not in its tile");
+
+    // A picture of another size moves what is around it, so the window is built again.
+    wait_for_quiet();
+    camera.slot.put(picture(6));
+    assert_eq!(waken(&mut shell), 1);
+    assert_eq!(width(&mut shell), Some(6));
+
+    // So is it for a change that waits with a picture.
+    wait_for_quiet();
+    camera.slot.put(picture(6));
+    ui_wake::request();
+    assert_eq!(waken(&mut shell), 1);
 
     // Nothing here draws the pictures, as in a hidden window. Pictures alone find that out,
     // and the camera rests.

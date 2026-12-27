@@ -128,6 +128,7 @@ use crate::picture_edit::PictureEditMsg;
 use crate::phone_sign_in::PhoneSignInMsg;
 use crate::picture_menu::PictureCopies;
 use crate::picture_menu::PictureMenuMsg;
+use crate::picture_wakes;
 use crate::pins::PinsMsg;
 use crate::planned_calls::PlannedCallMsg;
 use crate::polls::PollsMsg;
@@ -2867,6 +2868,9 @@ fn core_wakes() -> impl iced::futures::Stream<Item = Message> {
     iced::stream::channel(1, async |sender| {
         let sender = Mutex::new(sender);
         ui_wake::install(move || {
+            if ui_wake::only_pictures() && picture_wakes::wake() {
+                return;
+            }
             // A full channel already holds a wake that will copy this change too.
             let _ = sender
                 .lock()

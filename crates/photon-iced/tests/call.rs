@@ -132,10 +132,10 @@ fn an_rgba_picture_is_kept_for_its_track() {
     });
     show(area.frames(), &camera, picture).expect("a 2x1 RGBA picture is valid");
 
-    let kept = area.video().picture(&camera).expect("the picture is kept");
+    let kept = area.video().picture(&camera).expect("the picture is kept").newest();
     assert_eq!((kept.width, kept.height), (2, 1));
     assert_eq!(kept.format, PictureFormat::Rgba);
-    assert_eq!(planes(kept), [(vec![1, 2, 3, 4, 5, 6, 7, 8], 8)]);
+    assert_eq!(planes(&kept), [(vec![1, 2, 3, 4, 5, 6, 7, 8], 8)]);
 }
 
 #[test]
@@ -153,10 +153,10 @@ fn a_padded_i420_picture_is_kept_in_the_decoders_buffer() {
     let frame = I420Frame::from_padded(2, 2, data, 4, 3, 0).expect("a valid padded frame");
     show(area.frames(), &camera, VideoPicture::I420(frame)).expect("the picture is valid");
 
-    let kept = area.video().picture(&camera).expect("the picture is kept");
+    let kept = area.video().picture(&camera).expect("the picture is kept").newest();
     assert_eq!(kept.format, PictureFormat::I420);
     assert_eq!(
-        planes(kept),
+        planes(&kept),
         [
             (vec![10, 11, 0, 0, 12, 13, 0, 0], 4),
             (vec![20, 0, 0], 3),
@@ -185,18 +185,18 @@ fn a_newer_picture_replaces_the_last_and_tracks_stay_apart() {
         })
     };
     show(area.frames(), &camera, rgba(1)).expect("valid");
-    let first = area.video().picture(&camera).expect("kept").generation;
+    let first = area.video().picture(&camera).expect("kept").newest().generation;
     show(area.frames(), &camera, rgba(2)).expect("valid");
     show(area.frames(), &screen, rgba(9)).expect("valid");
 
-    let camera_kept = area.video().picture(&camera).expect("kept");
-    assert_eq!(planes(camera_kept), [(vec![2; 4], 4)]);
+    let camera_kept = area.video().picture(&camera).expect("kept").newest();
+    assert_eq!(planes(&camera_kept), [(vec![2; 4], 4)]);
     assert_ne!(
         camera_kept.generation, first,
         "the renderer must see a new picture"
     );
-    let screen_kept = area.video().picture(&screen).expect("kept");
-    assert_eq!(planes(screen_kept), [(vec![9; 4], 4)]);
+    let screen_kept = area.video().picture(&screen).expect("kept").newest();
+    assert_eq!(planes(&screen_kept), [(vec![9; 4], 4)]);
 }
 
 #[test]

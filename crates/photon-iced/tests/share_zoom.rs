@@ -19,7 +19,7 @@ use photon_api::share_zoom::{Point, ShareZoom};
 use photon_core::call::frames::show;
 use photon_iced::call::CallArea;
 use photon_iced::gpu::GpuSlot;
-use photon_iced::share_zoom::{ZoomMsg, ZoomableTile, bar, typing_in_a_field, zoom_key};
+use photon_iced::share_zoom::{Held, ZoomMsg, ZoomableTile, bar, typing_in_a_field, zoom_key};
 use photon_iced::shell::Message;
 use photon_iced::stage::{Slot, Stage, StageMsg};
 use photon_iced::tile::VideoTile;
@@ -187,7 +187,7 @@ fn tile(zoom: ShareZoom) -> ZoomableTile {
     show(&mut frames, &screen(), picture).expect("a 160x90 RGBA picture is valid");
     let picture = frames.picture(&screen()).expect("the picture is kept");
     ZoomableTile::new(
-        VideoTile::new(screen(), Arc::clone(picture), GpuSlot::default()),
+        VideoTile::new(screen(), picture.clone(), GpuSlot::default()),
         screen(),
         zoom,
         (160, 90),
@@ -228,7 +228,7 @@ fn wheeled_by(
     delta: mouse::ScrollDelta,
 ) -> Option<(StageMsg, bool)> {
     let tile = tile(zoom);
-    let mut state = keyboard::Modifiers::empty();
+    let mut state = Held::default();
     assert!(
         tile.update(
             &mut state,

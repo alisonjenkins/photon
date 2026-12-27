@@ -374,7 +374,7 @@ impl VideosArea {
         let newest = self.frames.picture(&target).filter(|_| in_hand);
         let drawn: Element<'a, Message> = match (newest, poster) {
             (Some(picture), _) => {
-                let picture = Arc::clone(picture);
+                let picture = picture.clone();
                 shader(VideoTile::new(target, picture, self.frames.gpu().clone()))
                     .width(Fill)
                     .height(Fill)

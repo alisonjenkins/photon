@@ -71,6 +71,7 @@ pub mod layout;
 pub mod key_check;
 pub mod keys;
 pub mod leave;
+pub mod line_place;
 pub mod link_previews;
 pub mod link_device;
 pub mod link_warning;
@@ -99,6 +100,7 @@ pub mod people;
 pub mod picture_edit;
 pub mod phone_sign_in;
 pub mod picture_menu;
+pub mod picture_wakes;
 pub mod pins;
 #[cfg(all(feature = "bin", target_os = "linux"))]
 pub mod platform;

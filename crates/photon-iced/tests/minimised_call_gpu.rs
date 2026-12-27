@@ -176,7 +176,7 @@ fn a_call_started_minimised_moves_to_zero_copy_once_the_call_area_draws() {
                 .call()
                 .video()
                 .picture(&camera.target)
-                .map(|picture| picture.format);
+                .map(|picture| picture.newest().format);
             if shown < MINIMISED_FRAMES {
                 assert_eq!(picture, None, "frame {shown} drawn before the call area");
             } else {

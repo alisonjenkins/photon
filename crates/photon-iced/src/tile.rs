@@ -9,19 +9,20 @@
 //! [`GpuConnector`] is the other half of the GPU path: iced shows its device only inside a
 //! shader widget, so a one-pixel widget in the call area hands it to the slot.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use iced::time::{Duration, Instant};
-use iced::widget::shader::{self, Pipeline, Primitive, Viewport};
-use iced::{Rectangle, Size, mouse, wgpu};
+use iced::widget::shader::{self, Action, Pipeline, Primitive, Viewport};
+use iced::{Event, Rectangle, Size, mouse, wgpu};
 use photon_api::frames::FrameTarget;
 use photon_api::frames::Plane;
 use photon_api::share_zoom::Point;
 use photon_api::share_zoom::View;
 
 use crate::gpu::GpuSlot;
-use crate::video::{Picture, PictureFormat};
+use crate::video::{Picture, PictureFormat, TrackPicture};
 use crate::visibility::TileSights;
 
 /// The tile's WGSL source.
@@ -79,7 +80,7 @@ pub fn drawn_size(scale: [f32; 2], bounds: Size, scale_factor: f32) -> (u32, u32
 #[derive(Debug)]
 pub struct VideoTile {
     target: FrameTarget,
-    picture: Arc<Picture>,
+    picture: TrackPicture,
     gpu: GpuSlot,
     mirrored: bool,
     sights: Option<TileSights>,
@@ -89,7 +90,7 @@ pub struct VideoTile {
 impl VideoTile {
     /// `gpu` is the slot a [`PictureFormat::Gpu`] picture's texture is kept in.
     #[must_use]
-    pub const fn new(target: FrameTarget, picture: Arc<Picture>, gpu: GpuSlot) -> Self {
+    pub const fn new(target: FrameTarget, picture: TrackPicture, gpu: GpuSlot) -> Self {
         Self {
             target,
             picture,
@@ -130,16 +131,31 @@ pub const MIRRORED: View = View {
     max: Point::new(0.0, 1.0),
 };
 
+/// Which picture a tile drew last, by its generation; 0 before the first.
+#[derive(Debug, Default)]
+pub struct Drawn(Cell<u64>);
+
 impl<Message> shader::Program<Message> for VideoTile {
-    type State = ();
+    type State = Drawn;
     type Primitive = TilePrimitive;
 
-    fn draw(&self, (): &(), _: mouse::Cursor, _: Rectangle) -> TilePrimitive {
-        let mut primitive = TilePrimitive::new(
-            self.target.clone(),
-            Arc::clone(&self.picture),
-            self.gpu.clone(),
-        );
+    /// Ask for a frame when a newer picture has come than the one drawn last, so that nothing
+    /// but the frame is needed to show it.
+    fn update(
+        &self,
+        drawn: &mut Drawn,
+        event: &Event,
+        _: Rectangle,
+        _: mouse::Cursor,
+    ) -> Option<Action<Message>> {
+        let newer = || self.picture.newest().generation != drawn.0.get();
+        (matches!(event, Event::Waken) && newer()).then(Action::request_redraw)
+    }
+
+    fn draw(&self, drawn: &Drawn, _: mouse::Cursor, _: Rectangle) -> TilePrimitive {
+        let picture = self.picture.newest();
+        drawn.0.set(picture.generation);
+        let mut primitive = TilePrimitive::new(self.target.clone(), picture, self.gpu.clone());
         primitive.sights.clone_from(&self.sights);
         primitive.aside = self.aside;
         if self.mirrored {

@@ -67,6 +67,7 @@ use crate::focusable_button::focusable_button;
 use crate::emoticon;
 use crate::formatted;
 use crate::forward::ForwardMsg;
+use crate::line_place::LinePlace;
 use crate::long_message::SHOW_ALL;
 use crate::long_message::SHOW_LESS;
 use crate::long_message::long_message;
@@ -389,8 +390,8 @@ pub struct TimelineArea {
     open_long: HashSet<Arc<str>>,
     /// The spoilers the person opened, by their row's id and their place in its message.
     open_spoilers: HashSet<(Arc<str>, u32)>,
-    /// The "New messages" line is scrolled out of view above, so the pill shows.
-    line_above: bool,
+    /// Where the "New messages" line was last found, for the pill.
+    pub(crate) line: LinePlace,
     /// The view is scrolled up from the newest messages, so a way back shows.
     away: bool,
     /// The key of the first of the room's lines that is whole in view, as it was last drawn.
@@ -928,9 +929,9 @@ impl TimelineArea {
                 self.away = away;
                 return self.has_line().then_some(TimelineRequest::PlaceLine);
             }
-            TimelineMsg::LinePlaced(above) => self.line_above = above,
+            TimelineMsg::LinePlaced(above) => self.line.show(above),
             TimelineMsg::JumpToNew => {
-                self.line_above = false;
+                self.line.jumped();
                 return self.has_line().then_some(TimelineRequest::JumpToLine);
             }
             TimelineMsg::HidePicture(row) => return Some(self.hide_picture(row)),
@@ -1016,7 +1017,7 @@ impl TimelineArea {
     /// The pill's words while it shows: the line is out of view above and messages are new.
     #[must_use]
     pub fn pill(&self) -> Option<String> {
-        let shows = self.line_above && self.has_line() && self.thread_root().is_none();
+        let shows = self.line.is_above() && self.has_line() && self.thread_root().is_none();
         shows.then(|| new_messages_pill(self.timeline.new_messages))?
     }
 

@@ -203,7 +203,7 @@ fn picture<'a>(
             .boxed()
     };
     let inside: Element<'a, Message> = shown.map_or_else(why_none, |picture| {
-        let video = VideoTile::new(target, Arc::clone(picture), frames.gpu().clone());
+        let video = VideoTile::new(target, picture.clone(), frames.gpu().clone());
         shader(video.mirrored(true)).width(Fill).height(Fill).boxed()
     });
     container(inside)

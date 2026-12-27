@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use iced::Element;
 use iced::Widget as _;
+use iced::widget::Space;
 use iced::widget::column;
 use photon_api::EventId;
 use photon_api::Frontend;
@@ -470,12 +471,14 @@ impl IcedFrontend {
         let placed = self
             .panels
             .place_folded(self.call.held(), self.watch.chat_folded());
-        let side = self.side_page();
+        // What has no place is not built: a call that fills the window draws no chat.
+        let has_chat = placed.has_chat();
+        let side = has_chat.then(|| self.side_page()).flatten();
         let tools_fit = self.panels.tools_fit(&placed, side.is_some());
         let actions_fit = self.panels.actions_fit(&placed, side.is_some());
         // An invitation has no pages to open, and its card names the room.
         let room = self.call_room();
-        let openers_fit = room.is_some() && self.panels.openers_fit(&placed);
+        let openers_fit = has_chat && room.is_some() && self.panels.openers_fit(&placed);
         let base = layout::arrange(Areas {
             banner: column![
                 self.banner.view(),
@@ -485,38 +488,28 @@ impl IcedFrontend {
             .boxed(),
             sign_in: self.sign_in.view(self.accounts.instead()),
             rail: (!self.rail.is_hidden()).then(|| self.rail.view(&self.pictures)),
-            rooms: self.room_list.view(&self.pictures),
-            // The command, emoji or mention list sits between the timeline and the composer it fills.
-            timeline: column![self.open_room(actions_fit, !openers_fit)]
-                .extend(
-                    self.commands
-                        .view(self.composer.draft())
-                        .map(|list| list.map(Message::Command).boxed()),
-                )
-                .extend(
-                    self.emoji_suggestions
-                        .view(self.composer.draft(), self.emoji_source())
-                        .map(|list| list.map(Message::EmojiSuggestion).boxed()),
-                )
-                .extend(
-                    self.mentions
-                        .view()
-                        .map(|list| list.map(Message::Mention).boxed()),
-                )
-                .extend(
-                    self.spelling
-                        .view(self.composer.draft())
-                        .map(|list| list.map(Message::Spelling).boxed()),
-                )
-                .boxed(),
-            composer: column![
-                crate::identity::line(
-                    self.encryption.changed_identities(),
-                    self.open_room.as_ref(),
-                ),
-                self.composer_unless_invited(tools_fit),
-            ]
-            .boxed(),
+            rooms: if placed.has_rooms() {
+                self.room_list.view(&self.pictures)
+            } else {
+                Space::new().boxed()
+            },
+            timeline: if has_chat {
+                self.chat(actions_fit, !openers_fit)
+            } else {
+                Space::new().boxed()
+            },
+            composer: if has_chat {
+                column![
+                    crate::identity::line(
+                        self.encryption.changed_identities(),
+                        self.open_room.as_ref(),
+                    ),
+                    self.composer_unless_invited(tools_fit),
+                ]
+                .boxed()
+            } else {
+                Space::new().boxed()
+            },
             side: side.map(|page| Side {
                 page,
                 covers: !self.panels.side_fits(&placed),
@@ -553,7 +546,7 @@ impl IcedFrontend {
                 stage.boxed()
             }),
             title: room
-                .filter(|_| !matches!(placed.rooms, crate::panels::Rooms::Drawer))
+                .filter(|_| has_chat && !matches!(placed.rooms, crate::panels::Rooms::Drawer))
                 .map(|room| room_heading::title(room, &self.pictures)),
             openers: openers_fit.then(|| self.heading_openers()).flatten(),
             placed,
@@ -566,6 +559,32 @@ impl IcedFrontend {
             settings: with_keys(self.settings.opener(), keys, KeyAction::OpenSettings),
         });
         self.ringing.over(cards::layer(base, card, self.panels.is_phone()), &self.pictures)
+    }
+
+    /// The open room's messages, over the command, emoji or mention list that fills the composer.
+    fn chat(&self, actions_fit: bool, openers_in_menu: bool) -> Element<'_, Message> {
+        column![self.open_room(actions_fit, openers_in_menu)]
+            .extend(
+                self.commands
+                    .view(self.composer.draft())
+                    .map(|list| list.map(Message::Command).boxed()),
+            )
+            .extend(
+                self.emoji_suggestions
+                    .view(self.composer.draft(), self.emoji_source())
+                    .map(|list| list.map(Message::EmojiSuggestion).boxed()),
+            )
+            .extend(
+                self.mentions
+                    .view()
+                    .map(|list| list.map(Message::Mention).boxed()),
+            )
+            .extend(
+                self.spelling
+                    .view(self.composer.draft())
+                    .map(|list| list.map(Message::Spelling).boxed()),
+            )
+            .boxed()
     }
 
     /// Whether the open room's chat is drawn: neither folded away beside a call, nor behind the

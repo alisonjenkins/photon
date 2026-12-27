@@ -138,6 +138,15 @@ pub fn frame_started() -> Waiting {
     }
 }
 
+/// Whether nothing but videos' pictures is waiting for the next frame.
+///
+/// For the hook, which may wake a UI in a cheaper way for those. [`frame_started`] still has the
+/// last word, as a change may come in between.
+#[must_use]
+pub fn only_pictures() -> bool {
+    !CHANGED.load(Ordering::Acquire)
+}
+
 /// How many requests have woken the UI since start-up.
 #[must_use]
 pub fn wakes() -> u64 {
@@ -226,7 +235,9 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 6, "a picture need not wait for another");
         assert_eq!(frame_started(), Waiting::Pictures);
         request_picture();
+        assert!(only_pictures());
         request();
+        assert!(!only_pictures());
         assert_eq!(calls.load(Ordering::SeqCst), 7, "one frame shows both");
         assert_eq!(frame_started(), Waiting::Anything, "a change behind a picture is not lost");
         assert_eq!(frame_started(), Waiting::Pictures, "the last frame took the change in");

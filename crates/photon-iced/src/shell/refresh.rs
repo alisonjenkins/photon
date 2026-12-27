@@ -403,6 +403,7 @@ impl<C: PhotonCore> Shell<C> {
     /// Hand the call's newest video frames to the call area. Not gated on a version: a new
     /// frame wakes the UI without moving any view-model.
     pub(super) fn show_call_frames(&mut self) {
+        self.gui.call_area().settle_frames();
         self.core.show_frames(self.gui.call().frames());
     }
 

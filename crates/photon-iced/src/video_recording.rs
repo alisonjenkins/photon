@@ -4,7 +4,6 @@
 //! The core makes the recording ([`photon_api::video_recording`]). Once it is attached it is
 //! the draft's, like any other file.
 
-use std::sync::Arc;
 
 use iced::Center;
 use iced::Element;
@@ -134,7 +133,7 @@ fn picture(source: FilmSource, frames: &VideoFrames) -> Element<'_, Message> {
     let inside = frames.picture(&target).map_or_else(
         || note(tr(OPENING)),
         |picture| {
-            let video = VideoTile::new(target.clone(), Arc::clone(picture), frames.gpu().clone());
+            let video = VideoTile::new(target.clone(), picture.clone(), frames.gpu().clone());
             shader(video.mirrored(source == FilmSource::Camera)).width(Fill).height(Fill).boxed()
         },
     );
