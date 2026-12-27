@@ -7,6 +7,7 @@ use photon_api::read_aloud::{ReadAloudFailure, ReadAloudVm};
 use photon_api::timeline::TimelineRow;
 use photon_api::{EventId, Observable};
 use photon_platform::speech::{Speech, SpeechError};
+use photon_text::tr;
 
 use crate::request_ui_wake;
 
@@ -116,10 +117,26 @@ impl ReadAloudShared {
 
 /// What is read of `row`: who wrote it, then what they wrote, as it shows.
 pub fn words(row: &TimelineRow) -> String {
+    said_of(row, Spoilers::Open)
+}
+
+/// What is said of `row` by itself as it comes in, when nobody has opened its spoilers yet.
+pub fn words_unopened(row: &TimelineRow) -> String {
+    said_of(row, Spoilers::Closed)
+}
+
+/// Whether what spoilers hide is said.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Spoilers {
+    Open,
+    Closed,
+}
+
+fn said_of(row: &TimelineRow, spoilers: Spoilers) -> String {
     let mut said = format!("{}: ", row.sender);
     match &row.formatted {
         // The sender can make the plain body say something else.
-        Some(formatted) => say_blocks(&formatted.blocks, &mut said),
+        Some(formatted) => say_blocks(&formatted.blocks, spoilers, &mut said),
         None => say_body(row, &mut said),
     }
     if let Some((end, _)) = said.char_indices().nth(LONGEST) {
@@ -149,17 +166,17 @@ fn link_words(shown: &str) -> &str {
 }
 
 /// Each block on a line of its own, which the voice pauses at.
-fn say_blocks(blocks: &[Block], said: &mut String) {
+fn say_blocks(blocks: &[Block], spoilers: Spoilers, said: &mut String) {
     for block in blocks {
         match block {
-            Block::Paragraph(text) | Block::Heading { text, .. } => say_runs(text, said),
+            Block::Paragraph(text) | Block::Heading { text, .. } => say_runs(text, spoilers, said),
             Block::Code(code) => said.push_str(&code.code),
-            Block::Quote(quoted) => say_blocks(quoted, said),
-            Block::List { items, .. } => items.iter().for_each(|item| say_blocks(item, said)),
+            Block::Quote(quoted) => say_blocks(quoted, spoilers, said),
+            Block::List { items, .. } => items.iter().for_each(|item| say_blocks(item, spoilers, said)),
             Block::Rule => {}
             Block::Table(table) => {
                 for cell in table.rows.iter().flat_map(|row| row.iter()) {
-                    say_runs(cell, said);
+                    say_runs(cell, spoilers, said);
                     said.push('\n');
                 }
             }
@@ -168,8 +185,21 @@ fn say_blocks(blocks: &[Block], said: &mut String) {
     }
 }
 
-fn say_runs(runs: &[TextRun], said: &mut String) {
+fn say_runs(runs: &[TextRun], spoilers: Spoilers, said: &mut String) {
+    // The closed spoiler the last run was in, whose other runs add nothing.
+    let mut closed = None;
     for run in runs {
+        if let Some(spoiler) = run.spoiler.as_ref().filter(|_| spoilers == Spoilers::Closed) {
+            if closed.replace(spoiler.index) != Some(spoiler.index) {
+                said.push_str(tr!("Spoiler"));
+                if let Some(reason) = &spoiler.reason {
+                    said.push_str(": ");
+                    said.push_str(reason);
+                }
+            }
+            continue;
+        }
+        closed = None;
         said.push_str(match run.link {
             Some(_) => link_words(&run.text),
             None => &run.text,

@@ -167,6 +167,18 @@ fn what_others_say_is_new_once() {
 }
 
 #[test]
+fn what_a_spoiler_hides_is_not_said() {
+    let (core, _voice, _session) = in_general();
+    let _ = core.newly_said(Some(InFront::Main));
+    let html = "<p>so <span data-mx-spoiler=\"the end\">the <b>butler</b></span> did it</p>\
+                <blockquote><span data-mx-spoiler>a gardener</span></blockquote>";
+    arrive(&core, [formatted("four", "a spoiler", html)]);
+    let said = core.newly_said(Some(InFront::Main)).concat();
+    assert!(said.contains("so Spoiler: the end did it"), "{said}");
+    assert!(!said.contains("butler") && !said.contains("gardener"), "{said}");
+}
+
+#[test]
 fn own_messages_are_not_new() {
     let (core, _voice, session) = in_general();
     let _ = core.newly_said(Some(InFront::Main));
