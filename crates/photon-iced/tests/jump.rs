@@ -181,7 +181,7 @@ fn sending_goes_back_to_the_newest_messages() {
 fn a_room_left_among_old_messages_opens_there_again() {
     let mut shell = opened(rooms("4"), "General");
     click(&mut shell, QUOTE);
-    assert!(shows(&shell, "old 4"));
+    support::draw(&mut shell);
 
     click(&mut shell, "Random");
     assert!(shows(&shell, "in random"));

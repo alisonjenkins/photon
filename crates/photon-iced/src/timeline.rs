@@ -3521,9 +3521,9 @@ pub(crate) mod tests {
         assert_eq!(area.left_at(), None, "at the newest messages");
 
         area.update(TimelineMsg::Scrolled { away: true });
-        let left = area.left_at().expect("a message is in view");
-        let at: usize = left.as_str().trim_start_matches("$e").parse().expect("a number");
-        assert!((20..50).contains(&at), "left at {at}");
+        let left = area.left_at();
+        let among = |event: &EventId| (20..50).any(|at| event.as_str() == format!("$e{at}"));
+        assert!(left.as_ref().is_some_and(among), "left at {left:?}");
 
         area.show_timeline(&TimelineVm {
             room: Some(RoomId::new("!elsewhere:example.org")),
