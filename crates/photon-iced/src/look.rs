@@ -234,7 +234,6 @@ pub fn has_sky(theme: &Theme) -> bool {
 }
 
 /// What a floating island is filled with.
-#[must_use]
 pub fn island_fill(theme: &Theme) -> Color {
     color(colours(theme).card_background)
 }

@@ -63,10 +63,10 @@ fn ease_out_rest(gone: f32) -> f32 {
 /// message just sent gets another name once the homeserver has it, which is not a new one.
 #[must_use]
 pub fn grew<'a, T: PartialEq + 'a>(
-    before: impl DoubleEndedIterator<Item = T>,
+    mut before: impl DoubleEndedIterator<Item = T>,
     now: impl DoubleEndedIterator<Item = T>,
 ) -> bool {
-    let Some(last) = before.rev().next() else {
+    let Some(last) = before.next_back() else {
         return false;
     };
     // Older history is long, and what is new is at the end.
@@ -84,10 +84,11 @@ mod tests {
         let start = Instant::now();
         let row = Arrival::Row(7, start);
         assert_eq!(row.at(start), Drawn::Lowered(7, RISE));
-        let Drawn::Lowered(7, half) = row.at(start + RISES_FOR / 2) else {
-            panic!("still on its way");
-        };
-        assert!(half > 0.0 && half < RISE / 2.0, "{half}");
+        let half = row.at(start + RISES_FOR / 2);
+        assert!(
+            matches!(half, Drawn::Lowered(7, left) if left > 0.0 && left < RISE / 2.0),
+            "{half:?}"
+        );
         assert_eq!(row.at(start + RISES_FOR), Drawn::Still);
     }
 
