@@ -93,6 +93,7 @@ pub mod own_picture;
 pub mod own_windows;
 pub mod pack_editor;
 pub mod panels;
+pub mod passing_day;
 pub mod past_calls;
 pub mod people;
 pub mod picture_edit;
