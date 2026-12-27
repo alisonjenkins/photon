@@ -184,7 +184,7 @@ fn its_controls_are_the_bars_and_a_lost_call_says_so() {
         ("Leave", CallBarMsg::Leave),
     ] {
         let window = area.small_view(&Faces::default(), None, &KeymapVm::default());
-        let button = named_button(window, words).unwrap_or_else(|| panic!("no {words}"));
+        let button = named_button(window, words).expect("each control has its name");
         let window = area.small_view(&Faces::default(), None, &KeymapVm::default());
         let mut ui = simulator(window);
         ui.point_at(button);
