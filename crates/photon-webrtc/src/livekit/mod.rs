@@ -25,6 +25,7 @@ pub mod signaling;
 pub mod transport;
 mod trust;
 pub mod video_router;
+mod voice_seats;
 mod wanted_sizes;
 mod write_wake;
 
