@@ -28,6 +28,8 @@ pub mod paused;
 pub mod peer_words;
 pub mod presence_feed;
 pub mod pump;
+#[cfg(not(target_arch = "wasm32"))]
+mod quiet_mic;
 pub mod remote;
 pub mod running_time;
 pub mod screen_control;

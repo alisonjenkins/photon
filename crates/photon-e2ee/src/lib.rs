@@ -1583,6 +1583,25 @@ mod tests {
         assert_eq!(decrypted.as_bytes(), original);
     }
 
+    /// A packet that only names a silence is an Opus header byte and nothing to encrypt.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn an_opus_packet_of_one_byte_survives_the_round_trip() {
+        let ctx = E2eeContext::new(E2eeOptions::default());
+        ctx.set_local_identity("alice");
+        ctx.set_key("alice", 0, b"test-key-material-1234567890abc");
+
+        let silence = PlaintextMedia::from_encoder(vec![0x78]);
+        let encrypted = ctx
+            .encrypt_frame(&silence, MediaKind::Audio)
+            .expect("encryption should succeed");
+        let decrypted = ctx
+            .decrypt_frame(&encrypted, "alice", MediaKind::Audio)
+            .expect("decryption should not error")
+            .expect("decryption should produce output");
+        assert_eq!(decrypted.as_bytes(), [0x78]);
+    }
+
     /// The IV a frame carries in its trailer: the 12 bytes before `[IV_LENGTH][key_index]`.
     #[allow(clippy::expect_used)]
     fn trailer_iv(frame: &WireMedia) -> [u8; IV_SIZE] {

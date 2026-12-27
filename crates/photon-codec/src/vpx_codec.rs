@@ -6,6 +6,28 @@ use photon_types::{I420Frame, PlaintextMedia};
 
 use crate::codec_error::{Codec, CodecError, CodecErrorKind, VpxStatus};
 
+/// How many threads encode a picture of this size on a computer with `cores` cores.
+///
+/// Threads share out the rows of a picture and wait for each other between them, so a small
+/// picture costs more CPU the more of them there are. Measured on 4 cores against a thread a
+/// core, for the same picture: one thread saves a quarter at 320x180 and a fifth at 640x360,
+/// and two save a few percent at 720p and a tenth at 1080p. One would save more there, but two
+/// leave a slow computer time to spare in each frame. Pictures larger than 1080p were not
+/// measured, and get a thread a core up to eight.
+fn threads_for(width: u32, height: u32, cores: u32) -> u32 {
+    const SMALL: u32 = 640 * 360;
+    const LARGE: u32 = 1920 * 1080;
+    let pixels = width.saturating_mul(height);
+    let most = if pixels <= SMALL {
+        1
+    } else if pixels <= LARGE {
+        2
+    } else {
+        8
+    };
+    cores.clamp(1, most)
+}
+
 /// How much encoding quality to trade for speed, 0 (best quality) to 16 (fastest).
 ///
 /// libvpx defaults VP8 to 0, and the `vpx-encode` wrapper this code used to go through
@@ -205,8 +227,9 @@ impl Vp8Encoder {
             // Let libvpx recover from packet loss without needing a fresh keyframe for
             // every damaged frame.
             cfg.g_error_resilient = vpx_sys::VPX_ERROR_RESILIENT_DEFAULT;
-            cfg.g_threads = std::thread::available_parallelism()
-                .map_or(4, |n| u32::try_from(n.get()).unwrap_or(4).clamp(1, 8));
+            let cores = std::thread::available_parallelism()
+                .map_or(4, |n| u32::try_from(n.get()).unwrap_or(4));
+            cfg.g_threads = threads_for(width, height, cores);
 
             let mut ctx = MaybeUninit::zeroed().assume_init();
             let ret = vpx_codec_enc_init_ver(
@@ -1082,6 +1105,19 @@ mod tests {
     /// smaller multiple, not a larger one. Pinned because the derivation reads backwards:
     /// the multiple falls as the frame rate falls, while the keyframe's absolute size does
     /// not change.
+    #[test]
+    fn a_smaller_picture_is_encoded_by_fewer_threads() {
+        assert_eq!(threads_for(320, 180, 16), 1);
+        assert_eq!(threads_for(640, 360, 16), 1);
+        assert_eq!(threads_for(360, 640, 16), 1, "a phone held upright");
+        assert_eq!(threads_for(1280, 720, 16), 2);
+        assert_eq!(threads_for(1920, 1080, 16), 2);
+        assert_eq!(threads_for(2560, 1440, 16), 8);
+        assert_eq!(threads_for(2560, 1440, 4), 4);
+        assert_eq!(threads_for(1280, 720, 1), 1);
+        assert_eq!(threads_for(1280, 720, 0), 1);
+    }
+
     #[test]
     fn the_keyframe_cap_tracks_the_frame_rate() {
         assert_eq!(max_intra_bitrate_pct(30), 900, "600ms of buffer, halved, at 30fps");

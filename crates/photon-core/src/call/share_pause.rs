@@ -92,6 +92,10 @@ impl MediaWriter for GatedWriter {
         self.inner.write(track, media)
     }
 
+    fn left_out(&self, track: TrackKind, frames: u32) {
+        self.inner.left_out(track, frames);
+    }
+
     fn paused(&self, track: TrackKind) -> bool {
         matches!(track, TrackKind::Screen | TrackKind::ScreenAudio)
             && self.paused.load(Ordering::Acquire)

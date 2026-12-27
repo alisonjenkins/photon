@@ -986,6 +986,78 @@ mod encoder_tuning_tests {
             .collect()
     }
 
+    /// 20 ms of a voice that rises and falls, `n` frames in.
+    fn voice(n: u16) -> AudioFrame {
+        let data = (0..960_u16)
+            .map(|i| {
+                let t = f32::from(n).mul_add(960.0, f32::from(i)) / 48_000.0;
+                let turn = std::f32::consts::TAU * t;
+                let pitch = turn.mul_add(180.0, 2.0 * (turn * 3.0).sin());
+                let voiced = 0.5_f32.mul_add((pitch * 4.0).sin(), pitch.sin());
+                0.2 * voiced * (turn * 2.0).sin().abs()
+            })
+            .collect();
+        AudioFrame {
+            sample_rate: 48_000,
+            channels: 1,
+            data,
+            timestamp_us: 0,
+        }
+    }
+
+    fn power(samples: impl Iterator<Item = f32>) -> f32 {
+        samples.map(|sample| sample * sample).sum()
+    }
+
+    /// The microphone names a long pause with one-byte packets instead of sending it
+    /// (photon-core's `quiet_mic`). They must decode to silence, and what is said after the
+    /// pause must come out as well as if the pause had been sent.
+    #[test]
+    fn a_pause_that_is_only_named_is_silent_and_the_speech_after_it_whole() {
+        const PAUSE: u16 = 60;
+        const SENT: u16 = 10;
+        let heard_after =
+            |named: bool| {
+                let mut encoder = OpusEncoder::new(48_000, 1).unwrap();
+                let mut decoder = OpusDecoder::new(48_000, 1).unwrap();
+                let mut speech: Vec<f32> = Vec::new();
+                for n in 0..50 {
+                    let packet = encoder.encode(&voice(n)).unwrap();
+                    decoder.decode(&packet, 960).unwrap();
+                }
+                let mut quiet = voice(0);
+                quiet.data.fill(0.0);
+                let mut header = 0;
+                for n in 0..PAUSE {
+                    let packet = if named && n >= SENT {
+                        if !(n - SENT).is_multiple_of(20) {
+                            continue;
+                        }
+                        PlaintextMedia::from_encoder(vec![header & !0b11])
+                    } else {
+                        encoder.encode(&quiet).unwrap()
+                    };
+                    header = *packet.as_bytes().first().unwrap();
+                    let heard = decoder.decode(&packet, 960).unwrap().data;
+                    assert_eq!(heard.len(), 960);
+                    if n >= SENT {
+                        let loudest = heard.iter().fold(0.0_f32, |most, s| most.max(s.abs()));
+                        assert!(loudest < 1e-3, "frame {n} of the pause is heard: {loudest}");
+                    }
+                }
+                for n in 0..50 {
+                    let packet = encoder.encode(&voice(n)).unwrap();
+                    speech.extend(decoder.decode(&packet, 960).unwrap().data);
+                }
+                speech
+            };
+        let (sent, named) = (heard_after(false), heard_after(true));
+        assert_eq!(sent.len(), named.len());
+        let difference = power(sent.iter().zip(&named).map(|(a, b)| a - b));
+        let share = difference / power(sent.iter().copied());
+        assert!(share < 0.02, "the speech differs by {share}");
+    }
+
     #[test]
     fn music_is_the_audio_application_at_a_music_bitrate_with_fec() {
         let stereo = OpusEncoderConfig::music(2);

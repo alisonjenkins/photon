@@ -62,6 +62,9 @@ pub enum IoCommand {
     /// once a share is running -- the microphone and the shared application -- and they go
     /// to different m-lines.
     WriteAudio(MediaTrackKey, PlaintextMedia),
+    /// The next audio frame of this track comes after so many 20 ms frames of silence that
+    /// were not sent. See [`crate::peer_connection::leave_out_audio`].
+    LeaveOutAudio(MediaTrackKey, u32),
     /// Write an encoded video frame to the peer connection. See [`IoCommand::WriteAudio`].
     ///
     /// The codec travels with the frame rather than being assumed. Two things downstream
@@ -791,6 +794,10 @@ fn drain_io_commands(
                     return false;
                 }
             }
+            Ok(IoCommand::LeaveOutAudio(key, frames)) => {
+                peer_connection::leave_out_audio(&mut lock_pc(handle), key, frames);
+                pacing.last_write = None;
+            }
             Ok(IoCommand::WriteVideo(key, frame, codec)) => {
                 handle_write_video(handle, e2ee, key, frame, codec);
             }
@@ -1372,6 +1379,13 @@ impl platform::MediaWriter for LiveKitWriter {
             mpsc::error::TrySendError::Full(_) => platform::WriteError::Full,
             mpsc::error::TrySendError::Closed(_) => platform::WriteError::Closed,
         })
+    }
+
+    fn left_out(&self, track: platform::TrackKind, frames: u32) {
+        let command = IoCommand::LeaveOutAudio(track_key(track), frames);
+        if self.media.try_send(command).is_err() {
+            tracing::debug!(?track, frames, "the transport did not hear of a pause");
+        }
     }
 
     fn take_keyframe_request(&self, track: platform::TrackKind) -> bool {
@@ -2013,9 +2027,14 @@ mod media_writer_tests {
             codecs: std::sync::Mutex::default(),
             publisher: None,
         };
+        writer.left_out(TrackKind::Microphone, 19);
         writer.write(TrackKind::Microphone, media()).expect("room");
         writer.write(TrackKind::Camera, media()).expect("room");
 
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(IoCommand::LeaveOutAudio(key, 19)) if key == MediaTrackKey::microphone()
+        ));
         assert!(matches!(
             rx.try_recv(),
             Ok(IoCommand::WriteAudio(key, _)) if key == MediaTrackKey::microphone()

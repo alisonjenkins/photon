@@ -81,6 +81,7 @@ use photon_types::scaled_dimensions;
 use photon_types::{AudioFrame, I420Frame, MjpegFrame, PlaintextMedia, VideoPicture};
 
 use super::controls::{MediaTap, error_chain};
+use super::quiet_mic::{MicFrame, QuietMic};
 use super::share_cut::{Cutter, ShareCutControl};
 use super::video_quality::{SendLimits, VideoQuality, VideoQualityControl};
 use super::topic::TopicControl;
@@ -513,6 +514,17 @@ struct AudioStage {
     pending: Vec<f32>,
     /// The microphone's voice chain; `None` for share audio, which is sent as it is.
     voice: Option<VoiceProcessor>,
+    /// Leaves out the silence of a microphone tuned for speech.
+    quiet: QuietMic,
+    /// Frames left out since the last packet.
+    left_out: u32,
+}
+
+/// One Opus packet to send.
+struct SentAudio {
+    /// 20 ms frames of silence left out just before it.
+    after: u32,
+    packet: PlaintextMedia,
 }
 
 struct Encoded<T> {
@@ -530,6 +542,8 @@ impl AudioStage {
             tuning: profile.tuning,
             pending: Vec::new(),
             voice: None,
+            quiet: QuietMic::default(),
+            left_out: 0,
         }
     }
 
@@ -541,7 +555,7 @@ impl AudioStage {
         }
     }
 
-    fn push(&mut self, frame: &AudioFrame) -> Encoded<PlaintextMedia> {
+    fn push(&mut self, frame: &AudioFrame) -> Encoded<SentAudio> {
         let mut out = Encoded {
             packets: Vec::new(),
             failed: 0,
@@ -570,6 +584,7 @@ impl AudioStage {
                     self.encoder = Some(encoder);
                     self.channels = channels;
                     self.tuning = self.profile.tuning;
+                    self.quiet = QuietMic::default();
                 }
                 Err(error) => {
                     self.encoder = None;
@@ -602,6 +617,21 @@ impl AudioStage {
             let mut data: Vec<f32> = self.pending.drain(..per_frame).collect();
             if let Some(voice) = self.voice.as_mut() {
                 voice.process(&mut data, channels);
+                // Music keeps every frame, its silences included.
+                if self.tuning == AudioTuning::Voice {
+                    match self.quiet.next(&data) {
+                        MicFrame::Encode => {}
+                        MicFrame::Silence(packet) => {
+                            let after = std::mem::take(&mut self.left_out);
+                            out.packets.push(SentAudio { after, packet });
+                            continue;
+                        }
+                        MicFrame::Nothing => {
+                            self.left_out = self.left_out.saturating_add(1);
+                            continue;
+                        }
+                    }
+                }
             }
             let chunk = AudioFrame {
                 sample_rate: OPUS_RATE,
@@ -610,7 +640,11 @@ impl AudioStage {
                 timestamp_us: frame.timestamp_us,
             };
             match encoder.encode(&chunk) {
-                Ok(packet) => out.packets.push(packet),
+                Ok(packet) => {
+                    self.quiet.encoded(&packet);
+                    let after = std::mem::take(&mut self.left_out);
+                    out.packets.push(SentAudio { after, packet });
+                }
                 Err(error) => {
                     out.failed = out.failed.saturating_add(1);
                     tracing::warn!(error = %error_chain(&error), "an Opus frame failed to encode");
@@ -619,6 +653,19 @@ impl AudioStage {
         }
         out
     }
+}
+
+/// Puts `picture` in the self-view slot, unless nobody can see it there: each one put wakes
+/// the window. `false` when it was left out for that.
+fn show_if_seen(preview: Option<&FrameSlot>, picture: impl FnOnce() -> VideoPicture) -> bool {
+    let Some(preview) = preview else {
+        return true;
+    };
+    let seen = preview.is_watched();
+    if seen {
+        preview.put(picture());
+    }
+    seen
 }
 
 /// Encodes captured pictures in the track's codec.
@@ -640,6 +687,8 @@ struct VideoStage {
     keyframe_answers: u64,
     /// The camera's background effect; `None` for the screen, which is sent as it is.
     effect: Option<CameraEffectRunner>,
+    /// The last picture was not copied for the self-view, which nobody could see.
+    preview_owed: bool,
 }
 
 /// A picture as the encoder takes it.
@@ -755,6 +804,7 @@ impl VideoStage {
             keyframe_asks: 0,
             keyframe_answers: 0,
             effect: None,
+            preview_owed: false,
         }
     }
 
@@ -811,7 +861,8 @@ impl VideoStage {
     /// as soon as the encoder no longer needs it, before the encode: the self-view gets the
     /// captured buffer itself rather than a copy, and does not wait for the encoder. Only an
     /// I420 picture sent at its own size is both kept for repeats and shown, so that one is
-    /// copied (planes only, no colour conversion).
+    /// copied (planes only, no colour conversion). While nobody can see the self-view it gets
+    /// none; [`Self::catch_up_preview`] makes up for the last one.
     fn push(
         &mut self,
         frame: VideoPicture,
@@ -819,11 +870,9 @@ impl VideoStage {
         asked: bool,
         preview: Option<&FrameSlot>,
     ) -> Encoded<(PlaintextMedia, bool)> {
-        let release = |frame: VideoPicture| {
-            if let Some(preview) = preview {
-                preview.put(frame);
-            }
-        };
+        self.preview_owed = false;
+        let mut owed = false;
+        let mut release = |frame: VideoPicture| owed = !show_if_seen(preview, || frame);
         self.note_ask(asked);
         let mut out = Encoded {
             packets: Vec::new(),
@@ -867,7 +916,7 @@ impl VideoStage {
                 }
             }
             VideoPicture::I420(frame) if size == captured => {
-                release(VideoPicture::I420(frame.clone()));
+                owed = !show_if_seen(preview, || VideoPicture::I420(frame.clone()));
                 Some(frame)
             }
             VideoPicture::I420(frame) => {
@@ -876,6 +925,7 @@ impl VideoStage {
                 scaled
             }
         };
+        self.preview_owed = owed;
         let Some(picture) = picture else {
             out.failed = 1;
             return out;
@@ -933,9 +983,7 @@ impl VideoStage {
         if let Some(effect) = self.effect.as_mut() {
             effect.apply(&mut picture, now);
         }
-        if let Some(preview) = preview {
-            preview.put(picture.clone());
-        }
+        self.preview_owed = !show_if_seen(preview, || picture.clone().into());
         if !self.ensure_encoder(size) {
             out.failed = 1;
             return out;
@@ -972,7 +1020,9 @@ impl VideoStage {
             match &self.picture {
                 // Decoded here because the encoder could not take it: show those pixels
                 // rather than decode the JPEG a second time.
-                Some(Staged::Planar(pixels)) => preview.put(pixels.clone()),
+                Some(Staged::Planar(pixels)) => {
+                    self.preview_owed = !show_if_seen(Some(preview), || pixels.clone().into());
+                }
                 Some(Staged::Jpeg(jpeg)) if preview.is_watched() => {
                     let jpeg = jpeg.clone();
                     match self.encoder.as_mut().and_then(|e| e.mjpeg_picture()) {
@@ -989,6 +1039,29 @@ impl VideoStage {
             }
         }
         out
+    }
+
+    /// Shows the last picture in a self-view that can be seen again, if it went without: a
+    /// still screen may not give another.
+    fn catch_up_preview(&mut self, preview: Option<&FrameSlot>) {
+        if self.preview_owed
+            && preview.is_some()
+            && let Some(Staged::Planar(pixels)) = &self.picture
+        {
+            self.preview_owed = !show_if_seen(preview, || pixels.clone().into());
+        }
+    }
+
+    /// The self-view of a picture that waits for a transport: a copy, as it is kept to send
+    /// once one is bound. Shown as it `arrived`, or when it can be seen again.
+    fn show_unsent(&mut self, preview: Option<&FrameSlot>, picture: &VideoPicture, arrived: bool) {
+        let Some(preview) = preview.filter(|_| arrived || self.preview_owed) else {
+            return;
+        };
+        self.preview_owed = !preview.is_watched();
+        if !self.preview_owed {
+            show(&*self.encoders, preview, picture.clone());
+        }
     }
 
     /// A camera JPEG as pixels at `size`, decoded and shrunk by the GPU that encodes it.
@@ -1163,7 +1236,12 @@ fn run_audio(
         counters
             .encode_failures
             .fetch_add(out.failed, Ordering::Relaxed);
-        for packet in out.packets {
+        for SentAudio { after, packet } in out.packets {
+            if after > 0
+                && let Some(writer) = shared.writer()
+            {
+                writer.left_out(stage.profile.track, after);
+            }
             counters.record_encoded(packet.len(), false);
             shared.write(counters, stage.profile.track, packet);
         }
@@ -1231,11 +1309,7 @@ fn run_video(
         let Some(writer) = shared.writer() else {
             if let Some(frame) = unsent.as_ref() {
                 bump(&counters.skipped_unbound);
-                // Kept to send once a transport is bound, so the self-view gets a copy. Only
-                // until then: once bound, the picture itself goes to the preview.
-                if arrived && let Some(preview) = preview {
-                    show(&*shared.encoders, preview, frame.clone());
-                }
+                stage.show_unsent(preview, frame, arrived);
             }
             // Wake on the next picture, or on the next interval to look for a transport.
             wake_at = profile.next_look(started);
@@ -1254,6 +1328,7 @@ fn run_video(
         }
         stage.use_codec(encodable(writer.video_codec(stage.profile.track)));
         stage.use_limits(limits);
+        stage.catch_up_preview(cutter.preview(preview));
         let asked = writer.take_keyframe_request(stage.profile.track);
         // While the user pauses the share only the picture sent last is sent again; the newest
         // one, and a new choice of how much of it goes out, wait here for the end of the pause.
@@ -1901,6 +1976,66 @@ mod tests {
         assert_eq!(microphone.channels, 1);
     }
 
+    /// Packets that `frames` frames of silence turn into on `stage`, each with the frames left
+    /// out before it.
+    fn silence(stage: &mut AudioStage, frames: usize) -> Vec<(u32, usize)> {
+        let mut quiet = buffer(1);
+        quiet.data.fill(0.0);
+        (0..frames)
+            .flat_map(|_| stage.push(&quiet).packets)
+            .map(|sent| (sent.after, sent.packet.len()))
+            .collect()
+    }
+
+    #[test]
+    fn a_silent_microphone_sends_next_to_nothing_and_says_what_it_left_out() {
+        let mut microphone = AudioStage::microphone(Arc::default(), fake());
+        // The fake encoder's packets are two bytes; one that only names the silence is one.
+        let mut expected = vec![(0, 2); 10];
+        expected.extend([(0, 1), (19, 1)]);
+        assert_eq!(silence(&mut microphone, 35), expected);
+
+        let speech = microphone.push(&buffer(1)).packets;
+        let sent: Vec<_> = speech.iter().map(|s| (s.after, s.packet.len())).collect();
+        assert_eq!(sent, [(4, 2)], "the first word is sent at once");
+    }
+
+    #[test]
+    fn silence_in_music_and_in_a_shares_sound_is_sent_whole() {
+        use photon_api::voice::{InputProfile, VoiceStages};
+
+        let control = Arc::new(VoiceControl::default());
+        control.set(crate::voice::MicVoice {
+            stages: VoiceStages::of(InputProfile::MusicAndTeaching).unwrap(),
+            music_stereo: false,
+            talk_release: None,
+        });
+        let mut music = AudioStage::microphone(control, fake());
+        assert_eq!(silence(&mut music, 40), vec![(0, 3); 40]);
+        let mut share = AudioStage::new(SCREEN_AUDIO, fake());
+        assert_eq!(silence(&mut share, 40), vec![(0, 3); 40]);
+    }
+
+    #[test]
+    fn the_transport_is_told_how_long_a_pause_was() {
+        let _gate = bind_gate();
+        let pipeline = MediaPipeline::start(fake()).unwrap();
+        let recorder = Arc::new(Recorder::default());
+        pipeline.bind(Some(Arc::<Recorder>::clone(&recorder)));
+        let mut quiet = buffer(1);
+        quiet.data.fill(0.0);
+        let sink = pipeline.audio_sink();
+        for _ in 0..31 {
+            sink(quiet.clone());
+        }
+        assert!(wait_for_packets(&recorder, 12), "ten whole and two that name it");
+        assert_eq!(
+            *lock(&recorder.left_out),
+            [(TrackKind::Microphone, 19)],
+            "said once, before the second"
+        );
+    }
+
     #[test]
     fn music_is_sent_in_stereo_with_music_tuning_and_a_change_rebuilds_the_encoder() {
         use photon_api::voice::{InputProfile, VoiceStages};
@@ -1910,7 +2045,7 @@ mod tests {
         let packet = |stage: &mut AudioStage| {
             let out = stage.push(&buffer(2));
             assert_eq!(out.packets.len(), 1);
-            out.packets.first().unwrap().as_bytes().to_vec()
+            out.packets.first().unwrap().packet.as_bytes().to_vec()
         };
         assert_eq!(packet(&mut microphone), [b'A', 1], "speech is mono");
         let music = crate::voice::MicVoice {
@@ -2120,9 +2255,14 @@ mod tests {
         /// Set: every video track is published as H.264.
         h264: std::sync::atomic::AtomicBool,
         paused: std::sync::atomic::AtomicBool,
+        left_out: Mutex<Vec<(TrackKind, u32)>>,
     }
 
     impl MediaWriter for Recorder {
+        fn left_out(&self, track: TrackKind, frames: u32) {
+            lock(&self.left_out).push((track, frames));
+        }
+
         fn write(
             &self,
             track: TrackKind,
@@ -2212,6 +2352,47 @@ mod tests {
             .unwrap();
         assert_eq!((shown.width, shown.height), (320, 240));
         assert_eq!(shown.data.as_ptr(), sent, "the captured buffer, not a copy");
+    }
+
+    /// A still share whose self-view nobody can see: no copy is made for it, and once it can
+    /// be seen again it gets the last picture, though no other comes.
+    #[test]
+    fn a_hidden_self_view_gets_no_picture_until_it_is_seen_again() {
+        for (width, height) in [(320, 240), (3840, 2160)] {
+            let _gate = bind_gate();
+            let preview = FrameSlot::default();
+            preview.set_watched(false);
+            let pipeline =
+                MediaPipeline::start_with_previews(fake(), None, Some(preview.clone())).unwrap();
+            let recorder = Arc::new(Recorder::default());
+            pipeline.bind(Some(Arc::<Recorder>::clone(&recorder)));
+            let luma = vec![0; usize::try_from(width * height).unwrap()];
+            let frame = I420Frame::from_planes(width, height, &luma, &luma, &luma, 0).unwrap();
+            pipeline.screen_sink()(frame.into());
+            assert!(wait_for_packets(&recorder, 2), "the share is sent all the same");
+            assert!(preview.take_picture().is_none(), "nobody could see it");
+
+            preview.set_watched(true);
+            assert!(next_shown(&preview).is_some(), "seen again, and empty");
+            let before = recorder.written.lock().unwrap().len();
+            assert!(wait_for_packets(&recorder, before + 1), "no repeat");
+            assert!(preview.take_picture().is_none(), "shown once is enough");
+        }
+    }
+
+    /// The same before a transport is there.
+    #[test]
+    fn a_hidden_self_view_is_caught_up_before_the_call_is_connected() {
+        let _gate = bind_gate();
+        let preview = FrameSlot::default();
+        preview.set_watched(false);
+        let pipeline =
+            MediaPipeline::start_with_previews(fake(), None, Some(preview.clone())).unwrap();
+        pipeline.screen_sink()(picture(320, 240).into());
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(preview.take_picture().is_none(), "nobody could see it");
+        preview.set_watched(true);
+        assert!(next_shown(&preview).is_some(), "seen again, and empty");
     }
 
     fn jpeg(width: u32, height: u32) -> MjpegFrame {
