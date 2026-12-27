@@ -56,6 +56,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          cache-directories: C:\vcpkg\installed
           # Only main writes the cache, so a PR cannot poison it for others.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 

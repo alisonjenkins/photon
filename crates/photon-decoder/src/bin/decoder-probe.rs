@@ -202,6 +202,7 @@ mod system {
     use std::fs::File;
     use std::io;
     use std::net::{TcpStream, UdpSocket};
+    use std::path::Path;
     use std::process::Command;
 
     use photon_decoder::windows::child::Channel;
@@ -231,16 +232,14 @@ mod system {
         if let Some(process) = what.strip_prefix("open-process:") {
             return calls::open_process(process.parse().map_err(io::Error::other)?);
         }
+        if let Some(folder) = what.strip_prefix("write-in:") {
+            return write_in(folder);
+        }
         match what {
             "nothing" => Ok(()),
             "read-a-file" => File::open(std::env::current_exe()?).map(drop),
-            // The one folder that everybody may write to.
-            "write-a-file" => {
-                let name = format!("probe-{}", std::process::id());
-                let path = std::path::Path::new(r"C:\Users\Public").join(name);
-                File::create(&path)?;
-                std::fs::remove_file(path)
-            }
+            // Every user may write to this one.
+            "write-a-file" => write_in(r"C:\Users\Public"),
             "list-a-folder" => std::fs::read_dir(r"C:\Users").map(drop),
             "udp-socket" => UdpSocket::bind("127.0.0.1:0").map(drop),
             // Refused by whoever is not listening, which already took a socket.
@@ -263,6 +262,12 @@ mod system {
             "make-memory-executable" => calls::make_executable(),
             _ => Err(io::ErrorKind::InvalidInput.into()),
         }
+    }
+
+    fn write_in(folder: &str) -> io::Result<()> {
+        let path = Path::new(folder).join(format!("probe-{}", std::process::id()));
+        File::create(&path)?;
+        std::fs::remove_file(path)
     }
 
     #[allow(unsafe_code, reason = "the calls being tried have no safe form")]

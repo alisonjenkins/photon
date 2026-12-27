@@ -83,6 +83,17 @@ fn a_confined_child_cannot_touch_anything() {
         }
     }
     for kind in [MediaKind::Audio, MediaKind::Video] {
+        // The one folder that Windows makes for programs confined like this.
+        let name = format!("photon.decoder.{}", kind.as_argument());
+        let packages = std::env::var("LOCALAPPDATA").expect("a folder for settings");
+        let own = format!(r"write-in:{packages}\Packages\{name}\AC");
+        let free = attempt(&own, "free");
+        let end = confined(&own, kind);
+        if !free.success() || end != (ChildEnd::Exited { code: 10 }) {
+            wrong.push(format!(
+                "{own}: unconfined {free}, in the {kind:?} child {end}"
+            ));
+        }
         let end = confined("nothing", kind);
         if end != (ChildEnd::Exited { code: 0 }) {
             wrong.push(format!("the {kind:?} child {end} with nothing to do"));

@@ -6,10 +6,17 @@ use std::mem::size_of_val;
 use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
-use windows::Win32::Security::Isolation::DeriveAppContainerSidFromAppContainerName;
-use windows::Win32::Security::{FreeSid, PSID, SECURITY_CAPABILITIES};
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, HLOCAL, LocalFree};
+use windows::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows::Win32::Security::Isolation::{
+    CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
+};
+use windows::Win32::Security::{
+    FreeSid, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES,
+};
 use windows::Win32::System::JobObjects::{
     CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
@@ -28,7 +35,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::WindowsProgramming::{
     PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, PROCESS_CREATION_CHILD_PROCESS_RESTRICTED,
 };
-use windows::core::{HSTRING, PCWSTR, PWSTR};
+use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 use super::confine::memory_limit;
 use super::{raw, system_error};
@@ -85,7 +92,7 @@ pub fn start(
     handles: [&OwnedHandle; 2],
 ) -> io::Result<Confined> {
     let job = job(kind).map_err(|error| system_error(&error))?;
-    let container = Container::new().map_err(|error| system_error(&error))?;
+    let container = Container::new(kind).map_err(|error| system_error(&error))?;
     let capabilities = SECURITY_CAPABILITIES {
         AppContainerSid: container.0,
         ..Default::default()
@@ -119,6 +126,8 @@ pub fn start(
             .chain(numbers.iter().map(OsString::as_os_str)),
     )?;
     let (environment, folder) = surroundings()?;
+    let descriptor = Closed::new().map_err(|error| system_error(&error))?;
+    let closed = descriptor.attributes()?;
     let mut started = PROCESS_INFORMATION::default();
     #[allow(
         unsafe_code,
@@ -131,8 +140,8 @@ pub fn start(
         CreateProcessW(
             &HSTRING::from(program.as_os_str()),
             Some(PWSTR(line.as_mut_ptr())),
-            None,
-            None,
+            Some(&raw const closed),
+            Some(&raw const closed),
             true,
             EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
             Some(environment.as_ptr().cast()),
@@ -194,15 +203,63 @@ fn job(kind: MediaKind) -> windows::core::Result<OwnedHandle> {
 struct Container(PSID);
 
 impl Container {
-    /// One that nothing on this computer has heard of, so nothing is open to it. Each child
-    /// has its own, so that they cannot touch each other either.
-    fn new() -> windows::core::Result<Self> {
-        static STARTED: AtomicU32 = AtomicU32::new(0);
-        let started = STARTED.fetch_add(1, Relaxed);
-        let name = format!("Photon.Decoder.{}.{started}", std::process::id());
+    /// The one for children of `kind`, which is given nothing. The system starts no process in
+    /// one that this user has no profile for, so the first child makes it and it stays.
+    ///
+    /// A profile comes with a folder and some settings that its processes may write to. The
+    /// child cannot: it gives up the level of trust they ask for (`confine.rs`).
+    fn new(kind: MediaKind) -> windows::core::Result<Self> {
+        let name = HSTRING::from(format!("Photon.Decoder.{}", kind.as_argument()));
         #[allow(unsafe_code, reason = "AppContainers have no safe wrapper")]
-        // SAFETY: the name ends in zero. The SID is freed when this is dropped.
-        unsafe { DeriveAppContainerSidFromAppContainerName(&HSTRING::from(name)) }.map(Self)
+        // SAFETY: the strings end in zero. The SID is freed when this is dropped.
+        unsafe {
+            match CreateAppContainerProfile(&name, &name, w!("Decodes media in Photon"), None) {
+                Err(error) if error.code() == ERROR_ALREADY_EXISTS.to_hresult() => {
+                    DeriveAppContainerSidFromAppContainerName(&name)
+                }
+                made => made,
+            }
+        }
+        .map(Self)
+    }
+}
+
+/// Who may open the child from outside: the system, and so none of this user's programs and no
+/// other child. Photon has the handle that starting it gave.
+struct Closed(PSECURITY_DESCRIPTOR);
+
+impl Closed {
+    fn new() -> windows::core::Result<Self> {
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        #[allow(unsafe_code, reason = "security descriptors have no safe wrapper")]
+        // SAFETY: the string is a constant. The descriptor is freed when this is dropped.
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                w!("D:P(A;;GA;;;SY)"),
+                SDDL_REVISION_1,
+                &raw mut descriptor,
+                None,
+            )?;
+        }
+        Ok(Self(descriptor))
+    }
+
+    fn attributes(&self) -> io::Result<SECURITY_ATTRIBUTES> {
+        Ok(SECURITY_ATTRIBUTES {
+            nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).map_err(io::Error::other)?,
+            lpSecurityDescriptor: self.0.0,
+            bInheritHandle: false.into(),
+        })
+    }
+}
+
+impl Drop for Closed {
+    fn drop(&mut self) {
+        #[allow(unsafe_code, reason = "security descriptors have no safe wrapper")]
+        // SAFETY: made by the call that says to free it with this one, and freed once.
+        unsafe {
+            LocalFree(Some(HLOCAL(self.0.0)));
+        }
     }
 }
 
