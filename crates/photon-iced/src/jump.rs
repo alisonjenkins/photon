@@ -3,6 +3,8 @@
 //! The core opens the timeline around the message ([`photon_api::jump`]); here the
 //! message's row is lit and brought into view.
 
+use std::time::Duration;
+
 use iced::Length;
 use iced::Theme;
 use iced::Widget as _;
@@ -42,6 +44,9 @@ pub const FINDING: &str = "Looking for the message…";
 
 /// The room under the last line of an older part of the room, where the pill lies.
 const UNDER_PILL: f32 = 34.0;
+
+/// Rows not here so long after they were loaded are none to show.
+const ROWS_COME_WITHIN: Duration = Duration::from_secs(1);
 
 /// Something about going to a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -185,6 +190,20 @@ impl Landing {
         self.kept = newest;
     }
 
+    /// How long the end of an older part of the room is in view before the next messages are asked
+    /// for. `None` while the timeline still has to scroll: the end is in view only until then.
+    /// Those asked for last can come a moment after loading ended, so they get some time.
+    #[must_use]
+    pub const fn ask_newer_after(&self) -> Option<Duration> {
+        if self.room.is_some() {
+            None
+        } else if self.kept.is_some() {
+            Some(ROWS_COME_WITHIN)
+        } else {
+            Some(Duration::ZERO)
+        }
+    }
+
     /// The user goes to the room's newest messages, wherever they were.
     pub fn let_go(&mut self) {
         self.kept = None;
@@ -249,10 +268,10 @@ pub fn is_target(vm: &TimelineVm, event: Option<&EventId>) -> bool {
 
 /// The line after the newest row of an older part of the room.
 ///
-/// Once in view it asks for the next messages by itself, unless the timeline still has to scroll (`settled` is false). `shown`
-/// counts the timelines shown, so that a page with nothing to show brings the next.
+/// `ask_after` as long in view it asks for the next messages by itself
+/// ([`Landing::ask_newer_after`]). `shown` counts the timelines shown, so that a page with nothing to show brings the next.
 #[must_use]
-pub fn newer_line<'a>(past: Past, settled: bool, shown: u64) -> iced::Element<'a, Message> {
+pub fn newer_line<'a>(past: Past, ask_after: Option<Duration>, shown: u64) -> iced::Element<'a, Message> {
     let words = |words| text(words).size(look::size::SMALL).style(look::faint_text);
     let load = |label| {
         focusable_button(
@@ -268,9 +287,10 @@ pub fn newer_line<'a>(past: Past, settled: bool, shown: u64) -> iced::Element<'a
             .spacing(8)
             .align_y(iced::Alignment::Center)
             .boxed()
-    } else if settled {
+    } else if let Some(delay) = ask_after {
         sensor(load(tr(LOAD_NEWER)))
             .key(shown)
+            .delay(delay)
             .on_show(|_| Message::Jump(JumpMsg::LoadNewer))
             .boxed()
     } else {
@@ -479,9 +499,13 @@ mod tests {
         landing.keep(Some(EventId::new("$2")));
         let ended = past(false, &["$1", "$2"]);
         landing.follow(&past(true, &["$1", "$2"]), &ended);
+        assert_eq!(landing.ask_newer_after(), Some(ROWS_COME_WITHIN));
         landing.follow(&ended, &past(false, &["$1", "$2", "$3"]));
         assert_eq!(target(&landing, false), Some("$2"));
-        assert_eq!(landing.room.map(|target| target.place), Some(Place::Foot));
+        assert_eq!(landing.room.as_ref().map(|target| target.place), Some(Place::Foot));
+        assert_eq!(landing.ask_newer_after(), None, "asked with the end in view for a moment");
+        landing.landed(false);
+        assert_eq!(landing.ask_newer_after(), Some(Duration::ZERO));
     }
 
     #[test]

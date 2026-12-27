@@ -1306,7 +1306,7 @@ impl TimelineArea {
             lines = lines.push(text(failure.to_string()).boxed());
         }
         if let Some(past) = vm.past {
-            lines = lines.push(jump::newer_line(past, self.landing.target(false).is_none(), self.shown));
+            lines = lines.push(jump::newer_line(past, self.landing.ask_newer_after(), self.shown));
         }
         // Anchored at the bottom: the newest message shows, and older history loaded above
         // leaves the rows in view where they were.
