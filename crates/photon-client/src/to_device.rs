@@ -12,6 +12,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use photon_matrixrtc::keys::{EVENT_TYPE, Recipient};
 use photon_matrixrtc::peer_word::PeerWord;
@@ -22,14 +23,20 @@ use photon_matrixrtc::to_device::{
 };
 use photon_matrixrtc::watch_word::WatchWord;
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures_util::StreamExt as _;
+use futures_util::future::{Either, select};
 use matrix_sdk::Client;
 use matrix_sdk::deserialized_responses::{EncryptionInfo, VerificationLevel, VerificationState};
 use matrix_sdk::event_handler::EventHandlerDropGuard;
-use matrix_sdk::ruma::events::{AnyToDeviceEvent, ToDeviceEventType};
+use matrix_sdk::ruma::events::{AnyToDeviceEvent, AnyToDeviceEventContent, ToDeviceEventType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::to_device::DeviceIdOrAllDevices;
-use matrix_sdk::ruma::{OwnedDeviceId, OwnedUserId};
+use matrix_sdk::ruma::{OwnedDeviceId, OwnedUserId, UserId};
 use serde_json::Value;
+
+/// How long a send waits for the devices this client does not know yet. Well under the time after
+/// which the call gives the whole send up.
+const DEVICE_PATIENCE: Duration = Duration::from_secs(5);
 
 /// Sends Olm-encrypted to-device messages with the SDK.
 #[derive(Clone)]
@@ -47,6 +54,70 @@ impl ClientToDevice {
     #[must_use]
     pub const fn new(client: Client) -> Self {
         Self { client }
+    }
+
+    /// Those of `recipients` whose device this client knows, and those whose device it does not
+    /// know yet. One that names no user counts as known: no wait would make it reachable.
+    async fn by_known_device(
+        &self,
+        recipients: Vec<Recipient>,
+    ) -> Result<(Vec<Recipient>, Vec<Recipient>), ToDeviceError> {
+        let encryption = self.client.encryption();
+        let (mut known, mut unknown) = (Vec::new(), Vec::new());
+        for recipient in recipients {
+            let is_known = match <&UserId>::try_from(recipient.user_id.as_str()) {
+                Ok(user_id) => encryption
+                    .get_device(user_id, recipient.device_id.as_str().into())
+                    .await
+                    .map_err(|_| refused("the known devices could not be read"))?
+                    .is_some(),
+                Err(_) => true,
+            };
+            if is_known {
+                known.push(recipient);
+            } else {
+                unknown.push(recipient);
+            }
+        }
+        Ok((known, unknown))
+    }
+
+    /// Sends to all of `recipients` in as few requests as the SDK makes of it, and says who
+    /// missed it.
+    async fn send_to(
+        &self,
+        event_type: &ToDeviceEventType,
+        recipients: Vec<Recipient>,
+        content: Raw<AnyToDeviceEventContent>,
+    ) -> Result<Vec<Recipient>, ToDeviceError> {
+        let mut devices = BTreeMap::<OwnedUserId, Vec<DeviceIdOrAllDevices>>::new();
+        let mut missed = Vec::new();
+        for recipient in recipients {
+            if let Ok(user_id) = OwnedUserId::try_from(recipient.user_id.as_str()) {
+                let device_id = OwnedDeviceId::from(recipient.device_id.as_str());
+                devices
+                    .entry(user_id)
+                    .or_default()
+                    .push(DeviceIdOrAllDevices::DeviceId(device_id));
+            } else {
+                missed.push(recipient);
+            }
+        }
+        if devices.is_empty() {
+            return Ok(missed);
+        }
+        let failed = self
+            .client
+            .send_encrypted_to_device(event_type, devices, content)
+            .await
+            // The SDK's error text can name the homeserver; the port's contract allows no content.
+            .map_err(|_| refused("the encrypted send failed"))?;
+        missed.extend(failed.iter().flat_map(|(user_id, devices)| {
+            devices
+                .iter()
+                .map(|device_id| Recipient::new(user_id.as_str(), device_id.as_str()))
+        }));
+        Ok(missed)
     }
 }
 
@@ -79,34 +150,38 @@ impl ToDevicePort for ClientToDevice {
         let content = Raw::new(&batch.content)
             .map_err(|_| refused("the content is not valid JSON"))?
             .cast_unchecked();
-        let mut recipients = BTreeMap::<OwnedUserId, Vec<DeviceIdOrAllDevices>>::new();
-        let mut missed = Vec::new();
-        for recipient in batch.recipients {
-            if let Ok(user_id) = OwnedUserId::try_from(recipient.user_id.as_str()) {
-                let device_id = OwnedDeviceId::from(recipient.device_id.as_str());
-                recipients
-                    .entry(user_id)
-                    .or_default()
-                    .push(DeviceIdOrAllDevices::DeviceId(device_id));
-            } else {
-                missed.push(recipient);
+        let event_type = ToDeviceEventType::from(batch.event_type.as_str());
+        // From before the devices are looked up, so that none is learnt of unheard.
+        let learnt = self
+            .client
+            .encryption()
+            .devices_stream()
+            .await
+            .map_err(|_| refused("the client is not signed in"))?;
+        let mut learnt = std::pin::pin!(learnt);
+        let mut patience = std::pin::pin!(matrix_sdk::sleep::sleep(DEVICE_PATIENCE));
+        let (known, mut unknown) = self.by_known_device(batch.recipients).await?;
+        let mut missed = self.send_to(&event_type, known, content.clone()).await?;
+        // Somebody who has just come into the room is in the call before the homeserver was asked
+        // for their devices. The answer is on its way, and comes sooner than another try.
+        while !unknown.is_empty() {
+            match select(learnt.next(), patience.as_mut()).await {
+                Either::Left((Some(_), _)) => {
+                    let (known, still_unknown) = self.by_known_device(unknown).await?;
+                    unknown = still_unknown;
+                    if known.is_empty() {
+                        continue;
+                    }
+                    let sent = self
+                        .send_to(&event_type, known.clone(), content.clone())
+                        .await;
+                    // The others have theirs, so a failure is these recipients' alone.
+                    missed.extend(sent.unwrap_or(known));
+                }
+                Either::Left((None, _)) | Either::Right(_) => break,
             }
         }
-        let failed = self
-            .client
-            .send_encrypted_to_device(
-                &ToDeviceEventType::from(batch.event_type.as_str()),
-                recipients,
-                content,
-            )
-            .await
-            // The SDK's error text can name the homeserver; the port's contract allows no content.
-            .map_err(|_| refused("the encrypted send failed"))?;
-        missed.extend(failed.iter().flat_map(|(user_id, devices)| {
-            devices
-                .iter()
-                .map(|device_id| Recipient::new(user_id.as_str(), device_id.as_str()))
-        }));
+        missed.append(&mut unknown);
         Ok(missed)
     }
 }
