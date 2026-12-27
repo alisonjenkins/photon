@@ -222,6 +222,16 @@ web-check:
     cargo clippy -p photon-bevy --target wasm32-unknown-unknown -- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync
     cargo clippy -p photon-iced --features web --target wasm32-unknown-unknown -- -D warnings -A clippy::future_not_send -A clippy::arc_with_non_send_sync
 
+# What wasm-opt may use: the wasm features rustc emits by default, which every browser has had for
+# years. Never `--all-features`: from Binaryen 132 on it writes the import list in a form that
+# Chrome and Edge refuse to load.
+wasm_features := "--enable-bulk-memory --enable-bulk-memory-opt --enable-call-indirect-overlong --enable-multivalue --enable-mutable-globals --enable-nontrapping-float-to-int --enable-reference-types --enable-sign-ext"
+
+# Fail unless `file` loads in V8, the engine of Chrome and Edge: a module it refuses is a page
+# that does not start. Node has an older V8 than the browsers, so it is the stricter one.
+web-loads file:
+    node -e 'WebAssembly.compile(require("fs").readFileSync(process.argv[1])).catch((why) => { console.error(String(why)); process.exit(1); })' '{{file}}'
+
 # Build the browser app into target/web/, ready for any static file server (T152).
 #
 # Tool (T013, R1): plain cargo, wasm-bindgen-cli and wasm-opt. No Trunk or Bevy CLI, so no tool
@@ -242,9 +252,9 @@ web-build features="":
     mkdir -p target/web/assets/fonts
     wasm-bindgen --target web --no-typescript --out-dir target/web --out-name photon-bevy \
         target/wasm32-unknown-unknown/web/photon-bevy.wasm
-    # Decided overnight, review: -Os as in the T013 spike, with every wasm feature rustc may
-    # emit enabled so wasm-opt does not reject the module.
-    wasm-opt -Os --all-features target/web/photon-bevy_bg.wasm -o target/web/photon-bevy_bg.wasm
+    # Decided overnight, review: -Os as in the T013 spike.
+    wasm-opt -Os {{wasm_features}} target/web/photon-bevy_bg.wasm -o target/web/photon-bevy_bg.wasm
+    just web-loads target/web/photon-bevy_bg.wasm
     cp web/index.html web/sso-callback.html target/web/
     cp "$PHOTON_WEB_FONTS"/* target/web/assets/fonts/
     chmod -R u+w target/web
@@ -263,7 +273,8 @@ web-build-iced:
     mkdir -p target/web-iced/assets/fonts
     wasm-bindgen --target web --no-typescript --out-dir target/web-iced --out-name photon-iced-web \
         target/wasm32-unknown-unknown/web/photon-iced-web.wasm
-    wasm-opt -Os --all-features target/web-iced/photon-iced-web_bg.wasm -o target/web-iced/photon-iced-web_bg.wasm
+    wasm-opt -Os {{wasm_features}} target/web-iced/photon-iced-web_bg.wasm -o target/web-iced/photon-iced-web_bg.wasm
+    just web-loads target/web-iced/photon-iced-web_bg.wasm
     sed -e 's|\./photon-bevy\.js|./photon-iced-web.js|' \
         -e 's|webGl2WillDo = false|webGl2WillDo = true|' web/index.html > target/web-iced/index.html
     grep -q 'photon-iced-web.js' target/web-iced/index.html
