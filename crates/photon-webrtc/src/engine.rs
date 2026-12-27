@@ -15,6 +15,7 @@ use crate::peer_connection::{
     self, PcEvent, PeerConnectionHandle, TrackLink, discover_and_add_srflx, inbound_links, lock_pc,
     outbound_links,
 };
+use crate::socket_reader::SocketReader;
 
 /// Bind a UDP socket at `addr` and look up its local address, tagging any failure with
 /// which `role` the socket was being set up for.
@@ -280,7 +281,7 @@ impl WebRtcEngine {
 /// the moment it is handed over. The capture thread already measures its *own* output
 /// cadence, and after fixing the input buffer that is a clean frame every 20ms -- but that
 /// is not the wire cadence. Between the two sits this I/O loop, which blocks in
-/// `recv_and_feed` for up to 20ms and then drains every queued command at once. If it does,
+/// `wait_for_datagram` for up to 20ms and then drains every queued command at once. If it does,
 /// smoothly-produced frames are handed to str0m in clumps and transmitted in clumps, and
 /// the far end's jitter buffer conceals the gaps -- robotic audio with, by construction,
 /// zero packet loss for RTCP to report.
@@ -290,13 +291,13 @@ impl WebRtcEngine {
 /// than being held for the rest of the iteration.
 fn recv_phase(
     handle: &PeerConnectionHandle,
-    socket: &UdpSocket,
+    reader: &mut SocketReader<'_>,
     recv_buf: &mut [u8],
     wait: Duration,
 ) -> bool {
     // Waited for with the connection unlocked: holding it across the wait starved every other
     // user of the connection (see `peer_connection::wait_for_datagram`).
-    let received = peer_connection::wait_for_datagram(socket, recv_buf, wait);
+    let received = peer_connection::wait_for_datagram(reader, recv_buf, wait);
     let mut pc = lock_pc(handle);
     if !pc.alive {
         tracing::info!(pc_id = %pc.id, "Peer connection no longer alive");
@@ -314,12 +315,17 @@ fn recv_phase(
         pc.alive = false;
         return false;
     }
-    match received
-        .and_then(|received| peer_connection::feed_received(&mut pc, socket, recv_buf, received))
-    {
-        Ok(true) => peer_connection::drain_backlog(&mut pc, socket, recv_buf),
+    match received.and_then(|received| {
+        peer_connection::feed_received(&mut pc, reader.socket(), recv_buf, received)
+    }) {
+        Ok(true) => peer_connection::drain_backlog(
+            &mut pc,
+            reader,
+            recv_buf,
+            peer_connection::SHORT_BACKLOG,
+        ),
         Ok(false) => {}
-        Err(e) => tracing::debug!("recv_and_feed: {e}"),
+        Err(e) => tracing::debug!("receiving failed: {e}"),
     }
     // Released explicitly: the caller's next step is `poll_once`, which takes the same
     // lock, and holding it until the end of scope would serialise the two needlessly.
@@ -811,6 +817,7 @@ fn io_loop(
     e2ee_ctx: &Arc<Mutex<EncryptionPolicy>>,
 ) {
     let mut recv_buf = vec![0u8; 2000];
+    let mut reader = SocketReader::new(socket);
     // Count of `PcEvent`s dropped because `event_tx` (io_loop -> `forward_events`, capacity
     // 256) was full. This is a gap `str0m`'s own `MediaData::contiguous` flag cannot see --
     // `contiguous` reflects RTP-level continuity as decoded by str0m, but a drop here
@@ -912,7 +919,7 @@ fn io_loop(
             .max(Duration::from_millis(1));
         let wait = wait.min(Duration::from_millis(20)); // Cap at 20ms for responsiveness
 
-        if !recv_phase(handle, socket, &mut recv_buf, wait) {
+        if !recv_phase(handle, &mut reader, &mut recv_buf, wait) {
             return;
         }
     }

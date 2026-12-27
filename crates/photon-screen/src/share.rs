@@ -952,9 +952,10 @@ const FOLLOW_FIRST_WAIT: std::time::Duration = std::time::Duration::from_millis(
 #[cfg(target_os = "linux")]
 const FOLLOW_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 
-/// How long the pump sleeps when the capture has no frame ready.
+/// How long the pump waits for sound before it looks whether to stop, or whether the stream
+/// went away.
 #[cfg(target_os = "linux")]
-const PUMP_IDLE: std::time::Duration = std::time::Duration::from_millis(2);
+const PUMP_LOOK: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// Capture exactly `node`, never falling back to another.
 #[cfg(target_os = "linux")]
@@ -1028,13 +1029,14 @@ fn pump_share_audio(
                 next_look = Instant::now().checked_add(wait).unwrap_or_else(Instant::now);
                 wait = wait.saturating_mul(2).min(FOLLOW_MAX_WAIT);
             }
-            std::thread::sleep(PUMP_IDLE);
+            std::thread::sleep(PUMP_LOOK);
             continue;
         }
-        if let Some(frame) = capture.try_recv() {
+        // Looked at again after the wait: nothing is handed over once stopped.
+        if let Some(frame) = capture.recv_timeout(PUMP_LOOK)
+            && running.load(Ordering::SeqCst)
+        {
             sink(frame);
-        } else {
-            std::thread::sleep(PUMP_IDLE);
         }
     }
     capture.stop();

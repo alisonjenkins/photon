@@ -279,6 +279,12 @@ impl AudioCapturer {
         self.receiver.try_recv().ok()
     }
 
+    /// The next audio frame, waiting up to `most` for it.
+    #[must_use]
+    pub fn recv_timeout(&self, most: std::time::Duration) -> Option<AudioFrame> {
+        crate::capture_queue::next_within(&self.receiver, most)
+    }
+
     #[must_use]
     pub const fn sample_rate(&self) -> u32 {
         self.sample_rate
