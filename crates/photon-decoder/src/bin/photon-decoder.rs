@@ -1,4 +1,4 @@
-//! The decoder child as a program of its own, for macOS and Windows.
+//! The decoder child as a program of its own, for every system but Linux.
 
 use std::process::ExitCode;
 

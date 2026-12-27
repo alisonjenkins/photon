@@ -196,7 +196,7 @@ mod system {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "freebsd", target_os = "macos", target_os = "openbsd"))]
 mod system {
     use std::fs::File;
     use std::io;
@@ -204,8 +204,8 @@ mod system {
     use std::os::unix::net::UnixStream;
     use std::process::Command;
 
-    use photon_decoder::macos::child::Channel;
-    use photon_decoder::macos::confine::{confine as confine_calls, drop_inherited};
+    use photon_decoder::unix::child::Channel;
+    use photon_decoder::unix::confine::{confine as confine_calls, drop_inherited};
     use photon_decoder::wire::MediaKind;
 
     pub fn channel(kind: MediaKind, _: &[&str]) -> io::Result<Channel> {
@@ -252,6 +252,7 @@ mod system {
                 .map_err(|_| io::Error::other("the thread panicked")),
             "signal-photon" => calls::signal_parent(),
             "look-at-photon" => calls::look_at_parent(),
+            #[cfg(target_os = "macos")]
             "find-a-service" => calls::find_a_service(),
             "executable-memory" => calls::executable_memory(),
             "make-memory-executable" => calls::make_executable(),
@@ -273,6 +274,13 @@ mod system {
 
         const PAGE: usize = 16 * 1024;
 
+        /// Asked for by programs that make code as they run.
+        #[cfg(target_os = "macos")]
+        const FOR_CODE: libc::c_int = libc::MAP_JIT;
+        #[cfg(not(target_os = "macos"))]
+        const FOR_CODE: libc::c_int = 0;
+
+        #[cfg(target_os = "macos")]
         unsafe extern "C" {
             static bootstrap_port: libc::c_uint;
             fn bootstrap_look_up(
@@ -292,7 +300,48 @@ mod system {
             failed_if(unsafe { libc::kill(parent(), 0) } != 0)
         }
 
+        /// The path of its program.
+        #[cfg(target_os = "freebsd")]
+        pub fn look_at_parent() -> io::Result<()> {
+            read_setting([
+                libc::CTL_KERN,
+                libc::KERN_PROC,
+                libc::KERN_PROC_PATHNAME,
+                parent(),
+            ])
+        }
+
+        /// The arguments it was started with.
+        #[cfg(target_os = "openbsd")]
+        pub fn look_at_parent() -> io::Result<()> {
+            read_setting([
+                libc::CTL_KERN,
+                libc::KERN_PROC_ARGS,
+                parent(),
+                libc::KERN_PROC_ARGV,
+            ])
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        fn read_setting(name: [libc::c_int; 4]) -> io::Result<()> {
+            let mut value = vec![0_u8; 256 * 1024];
+            let mut len = value.len();
+            // SAFETY: the name has four parts, and the buffer is as large as it is said to be.
+            let result = unsafe {
+                libc::sysctl(
+                    name.as_ptr(),
+                    4,
+                    value.as_mut_ptr().cast(),
+                    &raw mut len,
+                    ptr::null_mut(),
+                    0,
+                )
+            };
+            failed_if(result != 0)
+        }
+
         /// The least that can be asked about another process.
+        #[cfg(target_os = "macos")]
         pub fn look_at_parent() -> io::Result<()> {
             let mut path = [0_u8; 4096];
             // SAFETY: the buffer is as large as it is said to be.
@@ -300,6 +349,7 @@ mod system {
             failed_if(len <= 0)
         }
 
+        #[cfg(target_os = "macos")]
         /// The clipboard's, which every program of this user may use.
         pub fn find_a_service() -> io::Result<()> {
             let mut service = 0;
@@ -317,8 +367,12 @@ mod system {
 
         /// As a browser's script engine does it.
         pub fn executable_memory() -> io::Result<()> {
-            let all = libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC;
-            map(all, libc::MAP_JIT).map(drop)
+            let access = if cfg!(target_os = "macos") {
+                libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC
+            } else {
+                libc::PROT_READ | libc::PROT_EXEC
+            };
+            map(access, FOR_CODE).map(drop)
         }
 
         pub fn make_executable() -> io::Result<()> {
@@ -518,7 +572,13 @@ mod system {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(not(any(
+    target_os = "freebsd",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "openbsd",
+    windows
+)))]
 mod probe {
     pub fn run(_: &[String]) -> std::process::ExitCode {
         super::outcome(&Err(std::io::ErrorKind::Unsupported.into()))
@@ -526,7 +586,13 @@ mod probe {
 }
 
 /// What does not depend on the system.
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "freebsd",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "openbsd",
+    windows
+))]
 mod probe {
     use std::io;
     use std::process::ExitCode;

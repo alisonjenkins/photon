@@ -33,7 +33,7 @@ impl View {
         self.start
     }
 
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(any(unix, test))]
     pub const fn len(&self) -> usize {
         self.len
     }

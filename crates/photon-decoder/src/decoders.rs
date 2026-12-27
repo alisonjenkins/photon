@@ -44,17 +44,23 @@ impl SandboxedDecoders {
     /// Children confined the way this operating system allows.
     ///
     /// The running executable must call [`crate::run_as_decoder_child`] first in `main`. On
-    /// macOS and Windows, the program `photon-decoder` must lie next to it.
+    /// every other system but Linux, the program `photon-decoder` must lie next to it.
     /// Where Photon has no sandbox yet, every packet is refused.
     #[must_use]
     pub fn for_this_system() -> Self {
         #[cfg(target_os = "linux")]
         let sandbox = crate::linux::LinuxSandbox::new();
-        #[cfg(target_os = "macos")]
-        let sandbox = crate::macos::MacSandbox::new();
+        #[cfg(any(target_os = "freebsd", target_os = "macos", target_os = "openbsd"))]
+        let sandbox = crate::unix::UnixSandbox::new();
         #[cfg(windows)]
         let sandbox = crate::windows::WindowsSandbox::new();
-        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+        #[cfg(not(any(
+            target_os = "freebsd",
+            target_os = "linux",
+            target_os = "macos",
+            target_os = "openbsd",
+            windows
+        )))]
         let sandbox = NoSandbox;
         Self::new(Arc::new(sandbox))
     }
@@ -86,10 +92,22 @@ impl SandboxedDecoders {
 }
 
 /// A system Photon cannot confine a decoder on yet, so it decodes nothing there.
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(not(any(
+    target_os = "freebsd",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "openbsd",
+    windows
+)))]
 struct NoSandbox;
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(not(any(
+    target_os = "freebsd",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "openbsd",
+    windows
+)))]
 impl DecoderSandbox for NoSandbox {
     fn spawn(&self, _: MediaKind) -> Result<crate::link::Started, crate::link::SpawnError> {
         Err(crate::link::SpawnError::Unsupported)

@@ -1,0 +1,78 @@
+name: bsd
+
+# The decoder sandbox on OpenBSD and FreeBSD (spec 010). Nothing but the system itself can tell
+# whether it confines the child, so the tests that try each forbidden action run here.
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/bsd.yml"
+      - "crates/photon-codec/**"
+      - "crates/photon-decoder/**"
+  push:
+    branches: [main, feat/bsd-decoder-sandbox]
+    paths:
+      - ".github/workflows/bsd.yml"
+      - "crates/photon-codec/**"
+      - "crates/photon-decoder/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bsd-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  # Of photon-codec only the library: its other targets are for Linux's graphics cards.
+  CHECKS: >-
+    cargo test --locked -p photon-decoder --no-fail-fast
+    && cargo test --locked -p photon-codec --lib --no-fail-fast
+    && cargo clippy --locked -p photon-decoder --all-targets
+
+jobs:
+  openbsd:
+    name: decoder sandbox (OpenBSD)
+    # GitHub-hosted (free for a public repo), so it never takes a home runner slot. The system
+    # runs in a virtual machine there.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
+        with:
+          release: "8.0"
+          envs: CARGO_INCREMENTAL CARGO_PROFILE_DEV_DEBUG CARGO_PROFILE_TEST_DEBUG CHECKS
+          copyback: false
+          # OpenBSD builds its own compiler, so this is the version it ships.
+          prepare: pkg_add rust rust-clippy cmake libvpx llvm%21
+          run: |
+            export LIBCLANG_PATH=/usr/local/llvm21/lib
+            ulimit -d "$(ulimit -Hd)"
+            eval "$CHECKS"
+
+  freebsd:
+    name: decoder sandbox (FreeBSD)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        with:
+          release: "15.1"
+          envs: CARGO_INCREMENTAL CARGO_PROFILE_DEV_DEBUG CARGO_PROFILE_TEST_DEBUG CHECKS
+          copyback: false
+          prepare: |
+            pkg install -y cmake curl libvpx llvm pkgconf
+            curl -fsS https://sh.rustup.rs | sh -s -- -y --profile minimal --component clippy --default-toolchain 1.97.1
+          run: |
+            . "$HOME/.cargo/env"
+            eval "$CHECKS"

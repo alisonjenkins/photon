@@ -1,6 +1,12 @@
 //! The real child: what it is stopped from doing, that it decodes exactly as the
 //! decoders do outside it, and that Photon stands up to one that has been taken over.
-#![cfg(any(target_os = "linux", target_os = "macos", windows))]
+#![cfg(any(
+    target_os = "freebsd",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "openbsd",
+    windows
+))]
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::expect_used,
@@ -8,7 +14,7 @@
     clippy::unwrap_used
 )]
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use std::os::unix::process::ExitStatusExt as _;
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::Arc;
@@ -22,8 +28,8 @@ use photon_decoder::link::LentError;
 use photon_decoder::link::{ChildEnd, DecoderSandbox as _, SpawnError};
 #[cfg(target_os = "linux")]
 use photon_decoder::linux::LinuxSandbox as Sandbox;
-#[cfg(target_os = "macos")]
-use photon_decoder::macos::MacSandbox as Sandbox;
+#[cfg(any(target_os = "freebsd", target_os = "macos", target_os = "openbsd"))]
+use photon_decoder::unix::UnixSandbox as Sandbox;
 #[cfg(windows)]
 use photon_decoder::windows::WindowsSandbox as Sandbox;
 use photon_decoder::wire::{Layers, MediaKind, Refusal, TrackCodec};
@@ -105,33 +111,49 @@ fn a_confined_child_cannot_touch_anything() {
 }
 
 /// Each is tried unconfined first: a probe that cannot do it anyway would prove nothing.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "freebsd", target_os = "macos", target_os = "openbsd"))]
 #[test]
 fn a_confined_child_cannot_touch_anything() {
-    let mut wrong = Vec::new();
-    for what in [
+    let everywhere = [
         "read-a-file",
         "write-a-file",
         "list-a-folder",
         "udp-socket",
         "tcp-connect",
-        "unix-socket",
         "run-a-program",
-        "start-a-thread",
         "signal-photon",
         "look-at-photon",
-        "find-a-service",
-        "executable-memory",
-        "make-memory-executable",
         "too-much-memory",
-    ] {
+    ];
+    // What only some of these systems can refuse. On the others it leads nowhere.
+    let here: &[&str] = if cfg!(target_os = "macos") {
+        &[
+            "unix-socket",
+            "start-a-thread",
+            "find-a-service",
+            "executable-memory",
+            "make-memory-executable",
+        ]
+    } else if cfg!(target_os = "openbsd") {
+        &["executable-memory", "make-memory-executable"]
+    } else {
+        &[]
+    };
+    let mut wrong = Vec::new();
+    for what in everywhere.iter().chain(here) {
         let free = attempt(what, "free");
         if !free.success() {
             wrong.push(format!("{what} should work unconfined: {free}"));
         }
+        // OpenBSD ends a process that breaks its promise.
+        let expected = if cfg!(target_os = "openbsd") && *what != "too-much-memory" {
+            (None, Some(libc::SIGABRT))
+        } else {
+            (Some(10), None)
+        };
         for kind in ["audio", "video"] {
             let confined = attempt(what, kind);
-            if confined.code() != Some(10) {
+            if (confined.code(), confined.signal()) != expected {
                 wrong.push(format!("{what} in the {kind} child: {confined}"));
             }
         }
@@ -229,7 +251,12 @@ fn the_child_reports_what_confines_it() {
     for kind in [MediaKind::Audio, MediaKind::Video] {
         let started = real().spawn(kind).expect("a child starts");
         assert!(started.layers.has(Layers::SYSCALLS.with(Layers::LIMITS)));
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(
+            target_os = "freebsd",
+            target_os = "macos",
+            target_os = "openbsd",
+            windows
+        ))]
         assert!(started.layers.has(Layers::FILES.with(Layers::NETWORK)));
     }
 }
@@ -421,7 +448,9 @@ fn a_hostile_child_is_caught() {
         }),
         // On a line that does not keep messages whole, the rest of it is waited for.
         ("short-message", MediaKind::Video, |cause| {
-            malformed(cause) || (cfg!(target_os = "macos") && matches!(cause, CrashCause::Stuck))
+            malformed(cause)
+                || (cfg!(not(any(target_os = "linux", windows)))
+                    && matches!(cause, CrashCause::Stuck))
         }),
         ("long-message", MediaKind::Video, malformed),
         ("garbage", MediaKind::Video, malformed),
