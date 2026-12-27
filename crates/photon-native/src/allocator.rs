@@ -3,9 +3,9 @@
 //! glibc gives threads heaps of their own ("arenas"), up to eight per core, and keeps what is
 //! freed into them for the next allocation instead of handing it back. A call's threads fill
 //! about thirty of them with codec state and pictures; after the call that memory is free, but
-//! it still counts as Photon's. [`cap_arenas`] keeps the heaps few, and [`release_soon`] hands
-//! the free pages back once a call is over, and when the user leaves the computer: the pictures
-//! they looked at leave the same behind.
+//! it still counts as Photon's. [`limit_kept`] keeps the heaps few and what is free at the end
+//! of each small, and [`release_soon`] hands the free pages back once a call is over, and when the
+//! user leaves the computer: the pictures they looked at leave the same behind.
 //!
 //! Only glibc has these calls. Everywhere else the functions do nothing.
 #![cfg_attr(
@@ -22,16 +22,29 @@ use std::time::Duration;
 /// from a per-thread cache first, so a few serve every thread.
 pub const ARENAS: u8 = 4;
 
+/// How much may stay free at the end of a heap before `malloc` hands it back.
+///
+/// Left alone, glibc raises this to twice the largest block the program has freed, up to 64 MiB.
+/// It holds for each arena, and [`release_free`] does not reach the end of any but the main one.
+/// So one large picture lets every arena keep many MiB for the rest of the run.
+const KEPT_AT_END: i32 = 4 << 20;
+
+/// From what size a block gets a mapping of its own, given back when it is freed: the most glibc
+/// takes, and what it raises this to by itself. A video picture must stay below it, or each one
+/// would be mapped, faulted in and unmapped again.
+const OWN_MAPPING: i32 = 32 << 20;
+
 /// How long after a call ends its memory is released: the media threads drop their codecs and
 /// the last pictures just after the leave returns.
 const SETTLE: Duration = Duration::from_secs(2);
 
-/// Limit `malloc` to [`ARENAS`] arenas. Call it first in `main`: arenas that exist stay.
+/// Limit what `malloc` keeps: to [`ARENAS`] arenas, each with little free at its end. Call it
+/// first in `main`: arenas that exist stay.
 ///
-/// Returns whether the limit was taken.
+/// Returns whether every limit was taken.
 #[must_use]
-pub fn cap_arenas() -> bool {
-    sys::cap_arenas(ARENAS)
+pub fn limit_kept() -> bool {
+    sys::limit_kept(ARENAS, KEPT_AT_END, OWN_MAPPING)
 }
 
 /// Hand every free page of the heap back to the system. Returns whether any was.
@@ -83,10 +96,19 @@ fn release_after(wait: Duration, done: impl FnOnce(bool) + Send + 'static) {
 mod sys {
     pub const SUPPORTED: bool = true;
 
-    pub fn cap_arenas(most: u8) -> bool {
-        // SAFETY: `mallopt` takes two integers by value and only changes allocator settings,
-        // under the allocator's own lock.
-        unsafe { libc::mallopt(libc::M_ARENA_MAX, libc::c_int::from(most)) == 1 }
+    pub fn limit_kept(arenas: u8, at_end: libc::c_int, own_mapping: libc::c_int) -> bool {
+        [
+            (libc::M_ARENA_MAX, libc::c_int::from(arenas)),
+            (libc::M_TRIM_THRESHOLD, at_end),
+            (libc::M_MMAP_THRESHOLD, own_mapping),
+        ]
+        .into_iter()
+        .fold(true, |taken, (setting, value)| {
+            // SAFETY: `mallopt` takes two integers by value and only changes allocator settings,
+            // under the allocator's own lock.
+            let set = unsafe { libc::mallopt(setting, value) } == 1;
+            taken && set
+        })
     }
 
     pub fn release_free() -> bool {
@@ -107,7 +129,7 @@ mod sys {
 mod sys {
     pub const SUPPORTED: bool = false;
 
-    pub const fn cap_arenas(_: u8) -> bool {
+    pub const fn limit_kept(_: u8, _: i32, _: i32) -> bool {
         false
     }
 

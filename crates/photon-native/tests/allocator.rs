@@ -41,7 +41,7 @@ fn arenas() -> usize {
 
 #[test]
 fn a_burst_of_threads_leaves_few_arenas_and_its_memory_goes_back() {
-    assert!(allocator::cap_arenas(), "glibc takes the limit");
+    assert!(allocator::limit_kept(), "glibc takes the limits");
     let before = in_use_kib();
     let full = Arc::new(Barrier::new(THREADS + 1));
     let measured = Arc::new(Barrier::new(THREADS + 1));
