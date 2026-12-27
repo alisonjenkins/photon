@@ -401,6 +401,7 @@ fn the_people_of_the_rooms_read_longest_ago_are_dropped_but_not_of_the_one_typed
         let state = shared.state();
         let groups: HashSet<RoomId> = state.groups.keys().cloned().collect();
         let members: HashSet<RoomId> = state.members.keys().cloned().collect();
+        drop(state);
         assert_eq!(groups, members);
         members
     };
