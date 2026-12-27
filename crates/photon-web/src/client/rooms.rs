@@ -260,6 +260,12 @@ impl RoomsPort for WebClientPort {
         })
     }
 
+    fn show_replies_in_rooms(&self, show: bool) {
+        let _posted = self
+            .actor
+            .post(move |port| async move { port.show_replies_in_rooms(show) });
+    }
+
     fn open_room(
         &self,
         room_id: String,

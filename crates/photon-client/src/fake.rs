@@ -2103,6 +2103,19 @@ impl FakeClient {
     /// [`FakeError::UnknownRoom`] for a room that was not added.
     #[allow(clippy::unused_async, reason = "same shape as the real async API")]
     pub async fn open_timeline(&self, room_id: &str) -> Result<Vec<TimelineItem>, FakeError> {
+        self.open_timeline_with(room_id, crate::Replies::default()).await
+    }
+
+    /// [`Self::open_timeline`], with the replies in threads where `replies` says.
+    ///
+    /// # Errors
+    /// As [`Self::open_timeline`].
+    #[allow(clippy::unused_async, reason = "same shape as the real async API")]
+    pub async fn open_timeline_with(
+        &self,
+        room_id: &str,
+        replies: crate::Replies,
+    ) -> Result<Vec<TimelineItem>, FakeError> {
         let mut state = self.state();
         Self::check(&mut state, Operation::OpenTimeline)?;
         Self::signed_in(&state, Operation::OpenTimeline)?;
@@ -2115,7 +2128,10 @@ impl FakeClient {
         Ok(items
             .iter()
             .filter(
-                |item| !matches!(&item.body, ItemBody::Event(event) if event.thread_root.is_some()),
+                |item| {
+                    replies == crate::Replies::InTheRoomToo
+                        || !matches!(&item.body, ItemBody::Event(event) if event.thread_root.is_some())
+                },
             )
             .cloned()
             .collect())

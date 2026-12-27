@@ -189,6 +189,15 @@ msgstr "Eingabetaste sendet die Nachricht"
 msgid "When off, Enter adds a line, as it always does in a code block. Ctrl+Enter sends."
 msgstr "Wenn aus, beginnt die Eingabetaste eine neue Zeile, wie immer in einem Codeblock. Strg+Eingabe sendet."
 
+msgid "Show replies in threads among the messages"
+msgstr "Antworten in Threads auch zwischen den Nachrichten anzeigen"
+
+msgid "Each leads to its thread. An open room shows them once you open it again."
+msgstr "Jede führt zu ihrem Thread. Ein offener Raum zeigt sie, sobald du ihn erneut öffnest."
+
+msgid "In a thread"
+msgstr "In einem Thread"
+
 msgid "Show joins and leaves"
 msgstr "Beitritte und Austritte anzeigen"
 

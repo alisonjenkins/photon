@@ -1221,6 +1221,27 @@ fn thread_root_of(event: &Raw<AnySyncTimelineEvent>) -> Option<OwnedEventId> {
         .event_id
 }
 
+/// Where a room's live timeline has the replies in its threads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Replies {
+    /// Only in the thread, which its first message counts.
+    #[default]
+    InTheirThreads,
+    /// Among the room's other messages too.
+    InTheRoomToo,
+}
+
+impl From<bool> for Replies {
+    /// Whether the replies in threads show among the messages.
+    fn from(shown: bool) -> Self {
+        if shown {
+            Self::InTheRoomToo
+        } else {
+            Self::InTheirThreads
+        }
+    }
+}
+
 /// A room's live timeline, or one thread of it. Dropping it stops the background task.
 pub struct TimelineHandle {
     timeline: Arc<Timeline>,
@@ -1252,13 +1273,25 @@ impl TimelineHandle {
     ///
     /// # Errors
     /// Returns [`TimelineError::Open`] when the SDK cannot build the timeline.
-    #[tracing::instrument(name = "timeline.open", skip_all, fields(room_id = %room.room_id(), session_id = %session_id))]
     pub async fn open(room: &Room, session_id: &CorrelationId) -> Result<Self, TimelineError> {
+        Self::open_with(room, session_id, Replies::InTheirThreads).await
+    }
+
+    /// [`Self::open`], with the replies in threads where `replies` says.
+    ///
+    /// # Errors
+    /// As [`Self::open`].
+    #[tracing::instrument(name = "timeline.open", skip_all, fields(room_id = %room.room_id(), session_id = %session_id))]
+    pub async fn open_with(
+        room: &Room,
+        session_id: &CorrelationId,
+        replies: Replies,
+    ) -> Result<Self, TimelineError> {
         let room_id = room.room_id().to_string();
         let timeline = room
             .timeline_builder()
             .with_focus(TimelineFocus::Live {
-                hide_threaded_events: true,
+                hide_threaded_events: replies == Replies::InTheirThreads,
             })
             .track_read_marker_and_receipts(TimelineReadReceiptTracking::MessageLikeEvents)
             .build()
@@ -1448,6 +1481,7 @@ impl TimelineHandle {
         signed_in: &SignedIn,
         room_id: &str,
         session_id: &CorrelationId,
+        replies: Replies,
     ) -> Result<Self, TimelineError> {
         let id = RoomId::parse(room_id).map_err(|source| TimelineError::InvalidRoomId {
             room_id: room_id.to_owned(),
@@ -1459,7 +1493,7 @@ impl TimelineHandle {
             .ok_or_else(|| TimelineError::UnknownRoom {
                 room_id: room_id.to_owned(),
             })?;
-        Self::open(&room, session_id).await
+        Self::open_with(&room, session_id, replies).await
     }
 
     /// [`Self::open_by_id`], but a room the account has not synced yet is waited for, up to
@@ -1475,6 +1509,7 @@ impl TimelineHandle {
         signed_in: &SignedIn,
         room_id: &str,
         session_id: &CorrelationId,
+        replies: Replies,
         wait: std::time::Duration,
     ) -> Result<Self, TimelineError> {
         use tokio::sync::broadcast::error::RecvError;
@@ -1503,7 +1538,7 @@ impl TimelineHandle {
             .ok_or_else(|| TimelineError::UnknownRoom {
                 room_id: room_id.to_owned(),
             })?;
-        Self::open(&room, session_id).await
+        Self::open_with(&room, session_id, replies).await
     }
 
     /// Load up to `events` older events. Returns `true` when the start of the room is reached.

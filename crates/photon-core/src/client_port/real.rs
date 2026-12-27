@@ -5,6 +5,8 @@
 
 use std::collections::HashMap;
 use std::collections::VecDeque;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_util::StreamExt;
@@ -244,6 +246,8 @@ struct Inner {
     room_opens: LatestWins,
     /// The same for `open_thread`; closing the thread, or opening a room, cancels it.
     thread_opens: LatestWins,
+    /// Whether a room is opened with the replies in its threads among its messages.
+    replies_in_rooms: AtomicBool,
     /// Declared last, so it is dropped after the session it guards.
     #[cfg(not(target_arch = "wasm32"))]
     _store_lock: StoreLock,
@@ -292,6 +296,7 @@ impl RealPort {
                 opening: futures_util::lock::Mutex::default(),
                 room_opens: LatestWins::default(),
                 thread_opens: LatestWins::default(),
+                replies_in_rooms: AtomicBool::new(false),
                 #[cfg(not(target_arch = "wasm32"))]
                 _store_lock: store_lock,
             }),

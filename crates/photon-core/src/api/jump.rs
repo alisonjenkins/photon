@@ -18,6 +18,7 @@ use crate::Core;
 use crate::client_port::RoomsPort;
 use crate::rooms::RoomsShared;
 use crate::rooms::failure_of;
+use crate::settings::sections::appearance;
 use crate::thread::ThreadRef;
 use crate::thread::ThreadShared;
 use crate::timeline::Asked;
@@ -86,6 +87,8 @@ impl<P: RoomsPort + TimelinePort + Clone + Send + 'static> Core<P> {
         let Some(asked) = self.timeline.begin_find(event) else {
             return Box::pin(std::future::ready(Err(JumpFailed::Superseded)));
         };
+        self.port
+            .show_replies_in_rooms(appearance::shows_replies(&self.settings));
         self.calls.follow_room(Some(&room));
         let calls = Arc::clone(&self.calls);
         let journey = self.journey();

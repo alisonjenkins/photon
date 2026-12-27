@@ -632,11 +632,11 @@ pub struct ReactionChip {
     pub who: Arc<str>,
 }
 
-/// The way into a thread from its root.
+/// The way into a thread from its root, or from a reply that a room shows among its messages.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadLink {
     pub root: EventId,
-    /// Such as "2 replies".
+    /// Such as "2 replies", or "In a thread" on a reply.
     pub label: Arc<str>,
 }
 
@@ -701,7 +701,7 @@ pub struct TimelineRow {
     /// The day this message opens, such as "Tuesday 14 November 2023" where this machine
     /// is, when it is the first message after a date divider.
     pub day: Option<Arc<str>>,
-    /// The thread this message starts, when it has replies.
+    /// The thread this message starts, when it has replies, or is in.
     pub thread: Option<ThreadLink>,
     /// The message this one answers, such as "Alice: lunch?".
     pub quote: Option<Arc<str>>,
