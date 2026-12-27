@@ -4399,6 +4399,15 @@ msgstr "Ohne Ton: {why}"
 msgid "Add a caption"
 msgstr "Text dazu schreiben"
 
+msgid "File name"
+msgstr "Dateiname"
+
+msgid "Send earlier"
+msgstr "Früher senden"
+
+msgid "Add files"
+msgstr "Dateien hinzufügen"
+
 msgid "Send from my computer to theirs"
 msgstr "Von meinem Computer zu dem der anderen Person senden"
 

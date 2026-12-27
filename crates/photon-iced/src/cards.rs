@@ -42,8 +42,10 @@ pub fn layer<'a>(
     card: Option<Element<'a, Message>>,
     phone: bool,
 ) -> Element<'a, Message> {
+    // The window keeps its place in the widget tree whether a card is open or not, so a card
+    // does not lose where its lists were scrolled to.
     let Some(card) = card else {
-        return base;
+        return stack![base].boxed();
     };
     let dim = mouse_area(
         iced::widget::container(iced::widget::Space::new())
