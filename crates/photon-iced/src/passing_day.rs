@@ -83,7 +83,7 @@ pub fn day_of(days: &Days, first: usize, top_of: impl Fn(usize) -> f32) -> Optio
 
 /// Draw `day` over the top of `view`, `below` further down than usual.
 pub fn draw(day: &str, below: f32, view: Rectangle, renderer: &mut Renderer, theme: &Theme) {
-    let words = <Renderer as text::Renderer>::Paragraph::with_text(text::Text {
+    let words = text::Text {
         content: day,
         bounds: view.size(),
         size: look::size::SMALL.into(),
@@ -95,8 +95,8 @@ pub fn draw(day: &str, below: f32, view: Rectangle, renderer: &mut Renderer, the
         wrapping: text::Wrapping::None,
         ellipsis: text::Ellipsis::default(),
         hint_factor: None,
-    });
-    let size = words.min_bounds();
+    };
+    let size = <Renderer as text::Renderer>::Paragraph::with_text(words).min_bounds();
     let pill = Rectangle {
         x: PADDING
             .width
@@ -117,7 +117,12 @@ pub fn draw(day: &str, below: f32, view: Rectangle, renderer: &mut Renderer, the
             renderer.fill_quad(quad, background);
         }
         let at = iced::Point::new(view.center_x(), pill.y + PADDING.height);
-        renderer.fill_paragraph(&words, at, look::quiet(theme), view);
+        renderer.fill_text(
+            words.with_content(day.to_owned()),
+            at,
+            look::quiet(theme),
+            view,
+        );
     });
 }
 
