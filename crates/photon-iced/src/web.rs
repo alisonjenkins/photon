@@ -74,8 +74,8 @@ fn main() {
     let port = Arc::new(wired.port);
     let presence = ClientPresence::new(port.clone());
     let (core, signed_out) = Core::new(port);
-    core.offer_text_shortcuts();
     let core = core.with_settings(settings);
+    core.offer_text_shortcuts();
     let core = match photon_core::paths::default_recent_emoji_path() {
         Some(file) => core.with_recent_emoji_file(file),
         None => core,
