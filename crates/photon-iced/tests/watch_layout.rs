@@ -29,6 +29,8 @@ fn drawn(panels: &PanelsArea) -> impl Fn(&str) -> bool + use<> {
             settings: label(""),
             chat_button: Some(label("Show chat")),
             keys: &KeymapVm::default(),
+            title: None,
+            openers: None,
             placed,
         };
         simulator(arrange(areas)).find(words).is_ok()

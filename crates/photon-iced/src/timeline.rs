@@ -1129,6 +1129,21 @@ impl TimelineArea {
         .boxed()
     }
 
+    /// The buttons over the open room's messages: [`Self::openers`], and the one that gives the
+    /// room a window of its own. `None` with no room open, or a thread in its place.
+    #[must_use]
+    pub fn room_openers(&self) -> Option<Element<'static, Message>> {
+        if self.timeline.room.is_none() || self.shows_thread() {
+            return None;
+        }
+        // An older part of the room stays here: the window shows the newest messages.
+        let own_window =
+            thread_window::opener(OwnWindow::Room).filter(|_| self.timeline.past.is_none());
+        let openers = row![self.openers()].extend(own_window).spacing(4);
+        // The window's button goes below the others in a narrow chat.
+        Some(openers.wrap().boxed())
+    }
+
     /// The button that opens the room's threads, which says how many have replies not read yet.
     fn threads_opener(&self) -> Element<'static, Message> {
         let label = match self.unread_threads {
@@ -1218,7 +1233,7 @@ impl TimelineArea {
     /// The open room, with `pictures` for its message pictures and `say` for its words.
     #[must_use]
     pub fn view<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Element<'a, Message> {
-        self.view_in(pictures, say, true)
+        self.view_in(pictures, say, true, true)
     }
 
     /// [`Self::view`] in a place where a message's quick actions fit beside its name, or not.
@@ -1228,6 +1243,7 @@ impl TimelineArea {
         pictures: &'a Pictures,
         say: Words,
         actions_fit: bool,
+        openers_here: bool,
     ) -> Element<'a, Message> {
         let vm = &self.timeline;
         if vm.room.is_none() {
@@ -1240,14 +1256,9 @@ impl TimelineArea {
         if self.thread_root().is_some() {
             return self.thread_view(look);
         }
-        // An older part of the room stays here: the window shows the newest messages.
-        let own_window = thread_window::opener(OwnWindow::Room).filter(|_| vm.past.is_none());
-        // Above the rows and not among them, so that a long room keeps them in view.
-        let openers = row![self.openers()]
-            .extend(own_window)
-            .spacing(4)
-            // It goes below them in a narrow window.
-            .wrap();
+        // Above the rows and not among them, so that a long room keeps them in view. Its place
+        // is there without them too, or the rows would lose how far they are scrolled.
+        let openers = container(openers_here.then(|| self.room_openers()).flatten());
         let mut lines = Column::<Element<'_, Message>>::new().spacing(4);
         if let Some(line) = self.older_line() {
             lines = lines.push(line);
@@ -3995,7 +4006,7 @@ pub(crate) mod tests {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             window,
-            area.view_in(&pictures, say, false),
+            area.view_in(&pictures, say, false, true),
         );
         for label in [tr!("Reply"), MORE_REACTIONS, ACTIONS_LABEL] {
             let button = ui.find(label).expect("the button").bounds();

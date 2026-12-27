@@ -650,7 +650,7 @@ fn word<'a>(says: &'static str, color: fn(&Theme) -> Color) -> Element<'a, Messa
 }
 
 /// The picture `key` at avatar size, if the window holds it.
-fn avatar<'a>(pictures: &'a Pictures, key: &MediaKey) -> Option<&'a Shown> {
+pub(crate) fn avatar<'a>(pictures: &'a Pictures, key: &MediaKey) -> Option<&'a Shown> {
     pictures.get(key, PictureSize::Avatar)
 }
 

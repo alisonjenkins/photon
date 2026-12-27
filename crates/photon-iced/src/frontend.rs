@@ -91,6 +91,7 @@ use crate::rail::RailArea;
 use crate::ring_ask::RingAskArea;
 use crate::ringing::RingingArea;
 use crate::room_files::RoomFilesArea;
+use crate::room_heading;
 use crate::room_info::RoomInfoArea;
 use crate::space_rooms::SpaceRoomsArea;
 use crate::room_list::RoomListArea;
@@ -472,6 +473,9 @@ impl IcedFrontend {
         let side = self.side_page();
         let tools_fit = self.panels.tools_fit(&placed, side.is_some());
         let actions_fit = self.panels.actions_fit(&placed, side.is_some());
+        // An invitation has no pages to open, and its card names the room.
+        let room = self.call_room();
+        let openers_fit = room.is_some() && self.panels.openers_fit(&placed);
         let base = layout::arrange(Areas {
             banner: column![
                 self.banner.view(),
@@ -483,7 +487,7 @@ impl IcedFrontend {
             rail: (!self.rail.is_hidden()).then(|| self.rail.view(&self.pictures)),
             rooms: self.room_list.view(&self.pictures),
             // The command, emoji or mention list sits between the timeline and the composer it fills.
-            timeline: column![self.open_room(actions_fit)]
+            timeline: column![self.open_room(actions_fit, !openers_fit)]
                 .extend(
                     self.commands
                         .view(self.composer.draft())
@@ -548,6 +552,10 @@ impl IcedFrontend {
                 .spacing(8);
                 stage.boxed()
             }),
+            title: room
+                .filter(|_| !matches!(placed.rooms, crate::panels::Rooms::Drawer))
+                .map(|room| room_heading::title(room, &self.pictures)),
+            openers: openers_fit.then(|| self.heading_openers()).flatten(),
             placed,
             chat_button: self
                 .watch
@@ -851,11 +859,12 @@ impl IcedFrontend {
     }
 
     /// The open room: its invite card while it is an unanswered invite, else its timeline.
-    fn open_room(&self, actions_fit: bool) -> Element<'_, Message> {
+    fn open_room(&self, actions_fit: bool, openers_here: bool) -> Element<'_, Message> {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
             .unwrap_or_else(|| {
-                let timeline = self.posts().unwrap_or_else(|| {
-                    let timeline = self.timeline.view_in(&self.pictures, self.say, actions_fit);
+                let timeline = self.posts(openers_here).unwrap_or_else(|| {
+                    let timeline = self.timeline
+                        .view_in(&self.pictures, self.say, actions_fit, openers_here);
                     match self.forum.back(self.timeline.room()) {
                         Some(back) if !self.timeline.shows_thread() => {
                             column![back, timeline].spacing(4).boxed()
@@ -870,9 +879,19 @@ impl IcedFrontend {
             })
     }
 
+    /// The buttons of the side panel's pages for the line of the room's name. A room of posts
+    /// has no window of its own.
+    fn heading_openers(&self) -> Option<Element<'_, Message>> {
+        let timeline = &self.timeline;
+        if !timeline.shows_thread() && self.forum.shows_posts(timeline.room()) {
+            return Some(timeline.openers());
+        }
+        timeline.room_openers()
+    }
+
     /// The posts of the open room, unless it is a chat, or a thread or an older part of it is
     /// on show.
-    fn posts(&self) -> Option<Element<'_, Message>> {
+    fn posts(&self, openers_here: bool) -> Option<Element<'_, Message>> {
         let timeline = &self.timeline;
         if timeline.shows_thread() || !self.forum.shows_posts(timeline.room()) {
             return None;
@@ -882,7 +901,7 @@ impl IcedFrontend {
         // answer or a post from long ago.
         let more_pins = timeline.pins.any_but(|event| self.forum.lists(event));
         let banner = more_pins.then(|| timeline.pins.banner()).flatten();
-        let head = column![timeline.openers()].extend(banner).spacing(4).boxed();
+        let head = column![openers_here.then(|| timeline.openers())].extend(banner).spacing(4).boxed();
         Some(self.forum.view(
             head,
             !messages.at_start,
