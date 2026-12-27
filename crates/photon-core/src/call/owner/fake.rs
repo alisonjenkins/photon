@@ -736,6 +736,11 @@ impl FakeCallHarness {
         lock(&self.state).hang_sends = true;
     }
 
+    /// Lets the sends from now on through again. Those that hang do so still.
+    pub fn answer_sends(&self) {
+        lock(&self.state).hang_sends = false;
+    }
+
     /// Drops the transport, as [`Self::drop_transport`], and makes the SFU the call
     /// reconnects to lack `participants` until [`Self::set_off_sfu`] says otherwise: an SFU
     /// that restarted, which Photon reaches before those peers do.

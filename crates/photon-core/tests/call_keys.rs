@@ -17,14 +17,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_channel::mpsc::UnboundedReceiver;
 use photon_matrixrtc::keys::{
-    CallKey, CallKeyRing, EVENT_TYPE, KeySource, OsKeySource, Recipient, key_content,
+    CallKey, CallKeyRing, EVENT_TYPE, KeySend, KeySource, OsKeySource, Recipient, key_content,
 };
 use photon_matrixrtc::to_device::{
     ReceivedToDevice, ToDeviceError, ToDeviceMessage, ToDevicePort,
 };
 use photon_platform::BoxFuture;
 use photon_platform::call_media::ParticipantId;
+use photon_core::call::controls::CallControlRequest;
+use photon_core::call::key_delivery::deliver;
 use photon_core::call::keys::{KeyClock, KeyExchange, KeyState};
 use photon_core::call::owner::fake::FakeCallHarness;
 
@@ -370,23 +373,58 @@ impl ToDevicePort for Recorder {
 
 const SWITCH_DELAY_MS: u64 = 5_000;
 
-/// The key exchange alone, on a clock the test moves, sending through `port`.
-fn exchange<T: ToDevicePort>(port: T, clock: &Arc<ManualClock>) -> KeyState<T> {
+/// The key exchange alone, on a clock the test moves, with what it wants sent.
+struct Exchange<T> {
+    keys: KeyState,
+    port: T,
+    clock: Arc<ManualClock>,
+    queued: UnboundedReceiver<KeySend>,
+}
+
+impl<T: ToDevicePort> Exchange<T> {
+    async fn participants_changed(&mut self, known: &[ParticipantId], now: &[ParticipantId]) {
+        self.keys.participants_changed(known, now);
+        self.deliver().await;
+    }
+
+    async fn retry_unsent(&mut self) {
+        self.keys.retry_unsent();
+        self.deliver().await;
+    }
+
+    async fn deliver(&mut self) {
+        while let Ok(send) = self.queued.try_recv() {
+            let sent = deliver(&self.port, &*self.clock, send).await;
+            self.keys.sent(&sent);
+        }
+    }
+
+    fn timer_wait(&self) -> Option<Duration> {
+        self.keys.timer_wait()
+    }
+}
+
+fn exchange<T: ToDevicePort>(port: T, clock: &Arc<ManualClock>) -> Exchange<T> {
     let own = peer("me", "OWNDEVICE");
     let source: Box<dyn KeySource> = Box::new(OsKeySource);
     let ring = CallKeyRing::new(ROOM, &own.user_id, &own.device_id, source, SWITCH_DELAY_MS);
     let (_feed, incoming) = futures_channel::mpsc::unbounded();
-    let clock: Arc<dyn KeyClock> = clock.clone();
-    KeyExchange {
-        port: Arc::new(port),
+    let (queue, queued) = futures_channel::mpsc::unbounded();
+    let (_, keys) = KeyExchange {
+        port: Arc::new(()),
         incoming,
         ring,
         own,
-        clock,
+        clock: clock.clone(),
         hold: None,
     }
-    .split()
-    .1
+    .split(queue);
+    Exchange {
+        keys,
+        port,
+        clock: Arc::clone(clock),
+        queued,
+    }
 }
 
 fn block_on<F: Future>(future: F) -> F::Output {
@@ -576,4 +614,40 @@ fn a_key_send_that_never_returns_is_given_up_and_kept_for_a_retry() {
         Some(Duration::from_secs(1)),
         "the send that was given up is retried like a failed one"
     );
+}
+
+#[test]
+fn a_mute_is_heard_while_a_key_send_hangs() {
+    let harness = FakeCallHarness::new(vec![peer("peer", "PEERDEVICE")]);
+    harness.hang_sends();
+    let call = Call::connected(&harness);
+    assert!(wait_for(|| !harness.subscribed().is_empty()));
+
+    assert!(call.detail().controls.microphone_live);
+    call.send(CallControlRequest::SetMuted(true));
+
+    assert!(
+        call.run_until(|detail| !detail.controls.microphone_live),
+        "the mute waited for the homeserver"
+    );
+}
+
+#[test]
+fn a_joiner_gets_the_key_while_the_send_to_somebody_else_hangs() {
+    let hangs = peer("peer", "PEERDEVICE");
+    let harness = FakeCallHarness::new(vec![hangs.clone()]);
+    harness.hang_sends();
+    let _call = Call::connected(&harness);
+    assert!(wait_for(|| !harness.subscribed().is_empty()));
+    harness.answer_sends();
+
+    let joiner = peer("late", "LATEDEVICE");
+    harness.set_participants(vec![hangs, joiner.clone()]);
+
+    assert!(wait_for(|| {
+        harness
+            .sent()
+            .iter()
+            .any(|message| message.device_id == joiner.device_id)
+    }));
 }
