@@ -69,6 +69,8 @@ impl<T> KeyExchange<T> {
                 own,
                 clock,
                 in_call: Vec::new(),
+                holders: Vec::new(),
+                rotate_again: false,
                 outside: VecDeque::new(),
                 _hold: hold,
             },
@@ -85,6 +87,11 @@ pub struct KeyState {
     clock: Arc<dyn KeyClock>,
     /// Who is in the call. Only their keys reach the media session.
     in_call: Vec<ParticipantId>,
+    /// Whom our keys were last sent to, or are being sent to.
+    holders: Vec<ParticipantId>,
+    /// Somebody who was sent the key that waits for its switch has left, so one more has to
+    /// follow it.
+    rotate_again: bool,
     /// Who sent us a key but is not in the call, oldest first: a key can outrun the membership
     /// of the device that sent it, and a membership can lapse and come back without its keys
     /// being sent again. At most [`MAX_OUTSIDE`].
@@ -235,9 +242,11 @@ impl KeyState {
     }
 
     /// The call's participants changed from `known` to `now_in_call`. Someone who left means a
-    /// new key for everyone who remains; someone who joined gets the key we use now, and the
-    /// rotated key too when a switch to it is still pending. A send that fails is kept and tried
-    /// again by [`Self::retry_unsent`] for as long as its recipient stays in the call.
+    /// new key for everyone who remains, at most one per switch delay: when many leave close
+    /// together, those after the first share the next one. Someone who joined gets the key we use
+    /// now, and the rotated key too when a switch to it is still pending. A send that fails is
+    /// kept and tried again by [`Self::retry_unsent`] for as long as its recipient stays in the
+    /// call.
     pub fn participants_changed(
         &mut self,
         known: &[ParticipantId],
@@ -267,18 +276,32 @@ impl KeyState {
         for participant in &left {
             self.ring.stop_sending_to(&recipient(participant));
         }
+        self.holders = now_in_call.to_vec();
         let current = self.ring.current_for(&joined);
         self.send(current);
-        let rotated = !left.is_empty() || !let_in.is_empty();
-        let next = if rotated {
-            // The joiners are among those the new key goes to.
-            let remaining: Vec<Recipient> = now_in_call.iter().map(recipient).collect();
-            self.ring.rotate_for(&remaining, self.clock.now_ms())
-        } else {
+        if self.ring.pending_index().is_some() {
             // A joiner inside the switch delay of an earlier leave was not among those the
-            // rotated key went to. Without it they lose our media at the switch.
-            self.ring.pending_for(&joined)
-        };
+            // rotated key went to. Without it they lose our media at the switch. No media used
+            // that key yet, so those who were let in may have it too.
+            let newcomers: Vec<Recipient> = now_in_call
+                .iter()
+                .filter(|participant| !known.contains(participant))
+                .map(recipient)
+                .collect();
+            let pending = self.ring.pending_for(&newcomers);
+            self.send(pending);
+            // Another key now would put the switch off, for as long as people go on leaving.
+            self.rotate_again |= !left.is_empty();
+        } else if !left.is_empty() || !let_in.is_empty() {
+            // The joiners are among those the new key goes to.
+            self.rotate();
+        }
+    }
+
+    /// Makes a new key for everyone in the call.
+    fn rotate(&mut self) {
+        let holders: Vec<Recipient> = self.holders.iter().map(recipient).collect();
+        let next = self.ring.rotate_for(&holders, self.clock.now_ms());
         self.send(next);
     }
 
@@ -339,9 +362,19 @@ impl KeyState {
         G: SfuGrantProvider,
         S: MembershipPort,
     {
-        if let Some(index) = self.ring.poll_switch(self.clock.now_ms()) {
+        if let Some(index) = self.switch() {
             self.install_own_at(session, index);
         }
+    }
+
+    /// Takes the rotated key into use if its delay has passed, and returns its index. Whoever
+    /// left in the meantime has that key as well, so the next one goes out at once.
+    pub fn switch(&mut self) -> Option<u8> {
+        let index = self.ring.poll_switch(self.clock.now_ms())?;
+        if std::mem::take(&mut self.rotate_again) {
+            self.rotate();
+        }
+        Some(index)
     }
 
     /// Takes in a key a peer sent. It goes to the media session if they are in the call, and
