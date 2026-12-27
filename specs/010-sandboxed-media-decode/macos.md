@@ -17,7 +17,7 @@ allows nothing but a list of system calls:
 
 | | What the child gets |
 | --- | --- |
-| Rules by name | none: no file, network address, other program, service or new code |
+| Rules by name | none: no file, network address, other program, service, setting or generated code |
 | System calls | reading, writing, memory, time and ending itself; none that opens anything |
 | Mach calls | memory and time; no messages, so no service of the system can be asked for anything |
 | Limits | address space, no files, no core dump |
@@ -47,6 +47,9 @@ gone while it hangs; macOS has no way to tie one process's life to another's.
 
 **M8. H.264 is decoded in software.** VideoToolbox decodes in a service of the system, outside
 anything Photon can confine.
+
+**What macOS cannot do.** On Apple silicon the system itself refuses every program memory that is
+both writable and executable. On an Intel Mac that is left to how the program is signed (M004).
 
 ## Tasks
 
