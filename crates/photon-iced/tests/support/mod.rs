@@ -18,10 +18,10 @@ use photon_client::{
     Sender, TimelineItem, UnreadCounts,
 };
 use photon_core::{CallSpawn, Core, FakeCore, FakePort};
-use photon_platform::screen_reader::Role;
 use photon_iced::friends::FriendsMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::{Field, FindServerMsg};
+use photon_platform::screen_reader::Role;
 
 use keyboard::Keyboard;
 
@@ -150,7 +150,9 @@ fn has_names(shell: &Shell<FakeCore>) {
     let nameless = parts.iter().position(|part| part.name.is_empty());
     let around = nameless.map(|at| {
         let near = at.saturating_sub(3)..at.saturating_add(4);
-        parts.get(near.start..near.end.min(parts.len())).unwrap_or_default()
+        parts
+            .get(near.start..near.end.min(parts.len()))
+            .unwrap_or_default()
     });
     assert!(
         around.is_none(),
@@ -159,10 +161,7 @@ fn has_names(shell: &Shell<FakeCore>) {
 }
 
 /// The middle of the button called `name` that shows only an icon.
-pub fn named_button(
-    view: iced::Element<'_, Message>,
-    name: &str,
-) -> Option<iced::Point> {
+pub fn named_button(view: iced::Element<'_, Message>, name: &str) -> Option<iced::Point> {
     let screens = Keyboard::new().read(view);
     let mut parts = screens.iter().flat_map(|screen| &screen.parts);
     let place = parts

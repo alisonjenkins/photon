@@ -2685,29 +2685,38 @@ impl<C: PhotonCore> Shell<C> {
             let behind = crate::backdrop::behind(None, look::has_sky(&self.theme));
             return iced::widget::stack![behind, self.cover()].boxed();
         }
-        let mut lines = iced::widget::Column::<Element<'_, Message>>::new()
-            .spacing(GAP)
-            .padding(GAP);
+        let mut lines: Vec<Element<'_, Message>> = Vec::new();
         // Signed in, the islands need no heading: the window's title names the app.
         if !matches!(self.session, Held::SignedIn(_)) {
-            lines = lines.push(crate::logo::view(self.gui.panels().is_low()));
+            lines.push(crate::logo::view(self.gui.panels().is_low()));
         }
         if let Some(notice) = self.notice {
-            lines = lines.push(text(notice).boxed());
+            lines.push(text(notice).boxed());
         }
         for file in self.core.downloads().snapshot().iter() {
-            lines = lines.push(transfers::download(file));
+            lines.push(transfers::download(file));
         }
         if let Some(notice) = &self.file_notice {
             // Another line may have taken its place, which is not about the file.
             let saved = self.saved.as_ref().filter(|(line, _)| line == notice);
-            lines = lines.push(saved_line::view(notice, saved.is_some()));
+            lines.push(saved_line::view(notice, saved.is_some()));
         }
         // Until the gate opens, the prompt is the whole window.
         if self.guarded.is_some() {
-            return self.over_background(lines.push(self.gate.view()).boxed());
+            lines.push(self.gate.view());
+            let lines = iced::widget::Column::with_children(lines);
+            return self.over_background(lines.spacing(GAP).padding(GAP).boxed());
         }
-        lines = lines.push(self.gui.view());
+        // The lines come and go in one place of the widget tree, so none of them loses where the
+        // lists below were scrolled to.
+        let gap = if lines.is_empty() { 0 } else { GAP };
+        let mut lines = iced::widget::Column::<Element<'_, Message>>::new()
+            .push(
+                iced::widget::container(iced::widget::Column::with_children(lines).spacing(GAP))
+                    .padding(iced::Padding::default().bottom(gap)),
+            )
+            .push(self.gui.view())
+            .padding(GAP);
         for area in self.gui.unbuilt() {
             lines = lines.push(text(format!("{area}: {}", tr(NotYetBuilt::WHY))).boxed());
         }

@@ -143,24 +143,33 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         .height(Fill)
         .boxed(),
         (place, _, rooms) => {
-            let mut line = Row::<Element<'_, Message>>::new().height(Fill);
-            if let (Some(rooms), Rooms::Column(width)) = (rooms, placed.rooms) {
-                line = line
-                    .push(container(rooms).width(width).height(Fill).boxed())
-                    .push(handle(Divider::Rooms));
-            }
-            match (place, placed.chat_handle()) {
-                (Some(Stage::Beside { .. }), Some(chat_width)) => line
-                    .push(container(stage()).width(Fill).height(Fill).boxed())
-                    .push(handle(Divider::Chat))
-                    .push(container(chat).width(chat_width).height(Fill).boxed()),
-                (Some(Stage::Beside { chat_width }), None) => line
-                    .push(container(stage()).width(Fill).height(Fill).boxed())
-                    .push(Space::new().width(GAP).boxed())
-                    .push(container(chat).width(chat_width).height(Fill).boxed()),
-                _ => line.push(chat),
-            }
-            .boxed()
+            // Always five places, some of them empty: the chat keeps its own in the widget
+            // tree, so hiding the rooms or joining a call does not lose where its messages
+            // were scrolled to.
+            let nothing = || Space::new().boxed();
+            let (rooms, rooms_edge) = match (rooms, placed.rooms) {
+                (Some(rooms), Rooms::Column(width)) => (
+                    container(rooms).width(width).height(Fill).boxed(),
+                    handle(Divider::Rooms),
+                ),
+                _ => (nothing(), nothing()),
+            };
+            let wide_stage = || container(stage()).width(Fill).height(Fill).boxed();
+            let chat = container(chat).height(Fill);
+            let (stage, stage_edge, chat) = match (place, placed.chat_handle()) {
+                (Some(Stage::Beside { .. }), Some(width)) => {
+                    (wide_stage(), handle(Divider::Chat), chat.width(width))
+                }
+                (Some(Stage::Beside { chat_width }), None) => (
+                    wide_stage(),
+                    Space::new().width(GAP).boxed(),
+                    chat.width(chat_width),
+                ),
+                _ => (nothing(), nothing(), chat.width(Fill)),
+            };
+            row![rooms, rooms_edge, stage, stage_edge, chat]
+                .height(Fill)
+                .boxed()
         }
     };
     column![areas.banner]
