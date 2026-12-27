@@ -106,6 +106,7 @@ fn starts_word(before: &str) -> bool {
 }
 
 /// `before` ends inside a fenced block, or a `code` span that its line opened.
+#[must_use]
 pub fn in_code(before: &str) -> bool {
     let fenced = before.matches("```").count() % 2 == 1;
     let last = before.rsplit("```").next().unwrap_or_default();

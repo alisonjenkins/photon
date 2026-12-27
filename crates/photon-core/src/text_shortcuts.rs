@@ -134,7 +134,10 @@ impl SettingsPage for TextShortcuts {
                  ? after it.",
             )
         } else {
-            Row::note(NEW, "There is no room for more shortcuts. Remove one to add another.")
+            Row::note(
+                NEW,
+                "There is no room for more shortcuts. Remove one to add another.",
+            )
         };
         let kept = ROWS.iter().zip(&self.texts).map(|(id, (short, longer))| {
             // In quotes, or a word Photon has itself would show in the user's language.
@@ -191,7 +194,16 @@ mod tests {
 
     #[test]
     fn other_words_and_code_stay_as_typed() {
-        for text in ["brb", "brbs ", "xbrb ", "BRB ", "`x brb ", "```\nbrb ", " ", ""] {
+        for text in [
+            "brb",
+            "brbs ",
+            "xbrb ",
+            "BRB ",
+            "`x brb ",
+            "```\nbrb ",
+            " ",
+            "",
+        ] {
             assert_eq!(typed(text), text);
         }
     }
@@ -215,9 +227,15 @@ mod tests {
         let all: Vec<String> = (0..40).map(|at| format!("s{at:02} = {at}")).collect();
         let mut shortcuts = with(&all.iter().map(String::as_str).collect::<Vec<_>>());
         assert_eq!(shortcuts.texts.len(), ROWS.len());
-        assert_eq!(shortcuts.apply("0", &Edit::Action(REMOVE)), Applied::Changed);
+        assert_eq!(
+            shortcuts.apply("0", &Edit::Action(REMOVE)),
+            Applied::Changed
+        );
         assert!(!shortcuts.texts.contains_key("s00"));
-        assert_eq!(shortcuts.apply("29", &Edit::Action(REMOVE)), Applied::NotMine);
+        assert_eq!(
+            shortcuts.apply("29", &Edit::Action(REMOVE)),
+            Applied::NotMine
+        );
     }
 
     #[test]
