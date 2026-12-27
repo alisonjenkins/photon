@@ -1141,6 +1141,18 @@ impl AudioClock {
     const fn advance(&mut self) {
         self.frames = self.frames.saturating_add(1);
     }
+
+    /// Count `frames` frames of silence that are not sent.
+    fn leave_out(&mut self, frames: u32) {
+        self.frames = self.frames.saturating_add(u64::from(frames));
+    }
+}
+
+/// The next audio frame of `key` comes after `frames` frames of silence that were not sent.
+pub fn leave_out_audio(pc: &mut PeerConnectionInner, key: MediaTrackKey, frames: u32) {
+    pc.audio_clocks.entry(key).or_default().leave_out(frames);
+    // The pause is meant, so it is no late packet.
+    pc.audio_send_pacing.last_send = None;
 }
 
 /// Write an Opus-encoded audio frame to the peer connection.
@@ -3499,6 +3511,31 @@ mod audio_wallclock_tests {
         };
         assert_eq!(of(mic), [0, 960, 1920]);
         assert_eq!(of(share), [0, 960, 1920]);
+    }
+
+    /// Silence that is not sent still passes: the next frame is stamped after it, with the
+    /// wallclock to match.
+    #[test]
+    fn frames_left_out_move_only_their_own_tracks_clock() {
+        let mut pc = create_peer_connection("left-out-audio".to_owned());
+        let start = Instant::now();
+        let mic = MediaTrackKey::microphone();
+        let share = MediaTrackKey::screen_share_audio();
+        for key in [mic, share] {
+            let clock = pc.audio_clocks.entry(key).or_default();
+            clock.next_frame(start);
+            clock.advance();
+        }
+        super::leave_out_audio(&mut pc, mic, 19);
+        let later = start + Duration::from_secs(1);
+        assert_eq!(
+            pc.audio_clocks.entry(mic).or_default().next_frame(later),
+            (20 * 960, start + Duration::from_millis(400))
+        );
+        assert_eq!(
+            pc.audio_clocks.entry(share).or_default().next_frame(later).0,
+            960
+        );
     }
 
     /// A frame that fails to write leaves no gap: the next one reuses its timestamp.

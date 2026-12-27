@@ -45,6 +45,8 @@ pub enum TransportCommand {
         photon_types::MediaTrackKey,
         photon_types::PlaintextMedia,
     ),
+    /// See [`crate::engine::IoCommand::LeaveOutAudio`].
+    LeaveOutAudio(photon_types::MediaTrackKey, u32),
     /// Write an encoded video frame to the Publisher PC, in the codec named alongside it.
     /// See [`TransportCommand::WriteAudio`] and [`crate::engine::IoCommand::WriteVideo`].
     WriteVideo(
@@ -329,6 +331,8 @@ enum PcCommand {
         photon_types::MediaTrackKey,
         photon_types::PlaintextMedia,
     ),
+    /// See [`crate::engine::IoCommand::LeaveOutAudio`].
+    LeaveOutAudio(photon_types::MediaTrackKey, u32),
     WriteVideo(
         photon_types::MediaTrackKey,
         photon_types::PlaintextMedia,
@@ -498,6 +502,9 @@ fn pc_io_loop(
                             &mut audio_publish,
                             &mut recovery,
                         );
+                    }
+                    Ok(PcCommand::LeaveOutAudio(key, frames)) => {
+                        peer_connection::leave_out_audio(&mut lock_pc(&handle), key, frames);
                     }
                     Ok(PcCommand::WriteVideo(key, data, codec)) => {
                         write_encrypted_or_drop(
@@ -795,6 +802,10 @@ async fn transport_dispatch(
                                 "the publisher task is gone; outbound media is being discarded"
                             );
                         }
+                    }
+                    Some(TransportCommand::LeaveOutAudio(key, frames)) => {
+                        // The frame that follows wakes the publisher, and says if it is gone.
+                        let _ = pub_cmd_tx.send(PcCommand::LeaveOutAudio(key, frames)).await;
                     }
                     Some(TransportCommand::WriteVideo(key, data, codec)) => {
                         let sent = pub_cmd_tx.send(PcCommand::WriteVideo(key, data, codec)).await;

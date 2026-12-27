@@ -555,6 +555,13 @@ pub trait MediaWriter: MaybeSend + MaybeSync {
     /// Transports with nothing to announce keep the default, which does nothing.
     fn announce_video_size(&self, _track: TrackKind, _width: u32, _height: u32) {}
 
+    /// The next frame of `track`, an audio track, comes after `frames` 20 ms frames of silence
+    /// that were not written. Its time in the stream must count them, or the far end hears the
+    /// pause cut out and its clock for the track falls behind. Never blocks.
+    ///
+    /// Transports without a clock of their own keep the default, which does nothing.
+    fn left_out(&self, _track: TrackKind, _frames: u32) {}
+
     /// The codec `track` was published with, which every frame written to it must be in.
     /// The encoder asks before it starts, so it can only produce what the far end expects.
     ///

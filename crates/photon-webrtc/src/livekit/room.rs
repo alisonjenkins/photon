@@ -1253,10 +1253,15 @@ fn spawn_media_forwarder(
                         recovery.is_broken(*key)
                             && crate::video_pipeline::is_keyframe(*codec, data.as_bytes()),
                     )),
-                    IoCommand::WriteAudio(..) | IoCommand::Shutdown => None,
+                    IoCommand::WriteAudio(..)
+                    | IoCommand::LeaveOutAudio(..)
+                    | IoCommand::Shutdown => None,
                 };
                 let transport_cmd = match cmd {
                     IoCommand::WriteAudio(key, data) => TransportCommand::WriteAudio(key, data),
+                    IoCommand::LeaveOutAudio(key, frames) => {
+                        TransportCommand::LeaveOutAudio(key, frames)
+                    }
                     IoCommand::WriteVideo(key, data, codec) => {
                         TransportCommand::WriteVideo(key, data, codec)
                     }
@@ -2152,6 +2157,7 @@ mod media_forwarder_tests {
     fn describe(cmd: Option<&TransportCommand>) -> &'static str {
         match cmd {
             Some(TransportCommand::WriteAudio(..)) => "WriteAudio",
+            Some(TransportCommand::LeaveOutAudio(..)) => "LeaveOutAudio",
             Some(TransportCommand::WriteVideo(..)) => "WriteVideo",
             Some(TransportCommand::Shutdown) => "Shutdown",
             None => "channel closed",
