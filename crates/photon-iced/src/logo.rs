@@ -6,6 +6,7 @@
 
 use std::sync::LazyLock;
 
+use ::image as png;
 use iced::Center;
 use iced::Element;
 use iced::Fill;
@@ -21,12 +22,10 @@ use crate::shell::Message;
 const PRISM: &[u8] = include_bytes!("../assets/prism.png");
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 126;
-/// More than the picture's longer side, so it is never made smaller.
-const MAX_SIDE: u32 = 1024;
 
 /// Decoded the first time it is drawn, which for most starts is never.
 static DECODED: LazyLock<Option<image::Handle>> = LazyLock::new(|| {
-    let pixels = photon_core::picture::decode_within(PRISM, MAX_SIDE)
+    let pixels = png::load_from_memory_with_format(PRISM, png::ImageFormat::Png)
         .inspect_err(|error| tracing::warn!(%error, "the logo does not decode"))
         .ok()?
         .into_rgba8();
