@@ -60,6 +60,7 @@ pub enum Icon {
 
 impl Icon {
     /// The icon's shapes, inside the shared `<svg>` wrapper.
+    #[allow(clippy::too_many_lines, reason = "a table with one entry for each icon")]
     const fn body(self) -> &'static str {
         match self {
             Self::AppWindow => {

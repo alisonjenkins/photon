@@ -52,6 +52,7 @@ pub fn tip<'a>(
 }
 
 /// A [`tool`] with its name in a tip under it.
+#[must_use]
 pub fn named_tool<'a>(icon: Icon, name: &str, press: Message) -> Element<'a, Message> {
     tip(tool(icon, name, press), name.to_owned(), Position::Bottom)
 }

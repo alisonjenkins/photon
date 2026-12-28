@@ -19,4 +19,9 @@ impl<C: PhotonCore> Shell<C> {
         }
         Task::none()
     }
+
+    /// Close the open menu, a picture's too; whether one was open.
+    pub(super) fn dismiss_menu(&mut self) -> bool {
+        self.gui.menu.take().is_some() || self.gui.timeline_area().picture_menu.take().is_some()
+    }
 }
