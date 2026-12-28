@@ -70,6 +70,7 @@ use photon_platform::call_media::SfuGrant;
 use photon_platform::call_media::TrackId;
 use photon_platform::call_media::TrackKind;
 use photon_platform::call_media::TransportStats;
+use photon_platform::call_media::WordsHeard;
 use photon_platform::fake::FakeAudioDevices;
 use photon_platform::fake::FakeCallMedia;
 use photon_platform::fake::FakeCamera;
@@ -80,6 +81,8 @@ use serde_json::json;
 const SIZE: usize = 50;
 /// How many of them have their microphone on unless `PHOTON_TEST_CALL_SENDERS` says otherwise.
 const SENDERS: usize = 10;
+/// How long they talk before somebody leaves.
+const ACQUAINTED: Duration = Duration::from_secs(8);
 /// How many are more than a membership unless `PHOTON_TEST_CALL_LIVE` says otherwise: the apps of
 /// the others stop once they are in the call, and leave this computer to the homeserver and to
 /// those who are measured.
@@ -172,6 +175,17 @@ impl MediaSession for Keyed {
         self.inner.camera_senders()
     }
 
+    fn send_words(&self, words: &[u8]) -> bool {
+        for hears in &*lock(&self.sent.hear_words) {
+            hears(words.to_vec());
+        }
+        true
+    }
+
+    fn hear_words(&self, heard: WordsHeard) {
+        lock(&self.sent.hear_words).push(heard);
+    }
+
     fn microphone_senders(&self) -> Option<Vec<ParticipantId>> {
         Some(lock(&self.sent.talkers).clone())
     }
@@ -187,6 +201,8 @@ struct Sent {
     times: Mutex<Vec<(Instant, Instant)>>,
     /// Whose microphone is on, as a media server would say.
     talkers: Mutex<Vec<ParticipantId>>,
+    /// Everybody on the media server.
+    hear_words: Mutex<Vec<WordsHeard>>,
 }
 
 impl Sent {
@@ -415,7 +431,7 @@ async fn listens(http: impl HttpPort, homeserver: String, asked: Value) {
     let mut pos = String::new();
     loop {
         let url = format!(
-            "{}/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?timeout=30000{pos}",
+            "{}/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?timeout=20000{pos}",
             homeserver.trim_end_matches('/')
         );
         let answer = http
@@ -623,6 +639,9 @@ fn everybody_in_a_big_call_hears_who_talks_and_again_after_somebody_left() {
         );
         println!("{}", sent.when(start));
 
+        // Each tells the others its public key within seconds of the first key it is sent.
+        tokio::time::sleep(ACQUAINTED).await;
+        sent.take();
         let start = Instant::now();
         let away = callers.pop().expect("somebody").leaves().await;
         talkers.truncate(callers.len());

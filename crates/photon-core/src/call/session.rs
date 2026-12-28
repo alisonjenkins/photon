@@ -15,6 +15,7 @@ use photon_matrixrtc::membership_send::{self, JoinParams, SendError};
 use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantProvider};
 use photon_matrixrtc::topic::CallTopic;
 use photon_platform::call_media::LinkQuality;
+use photon_platform::call_media::WordsHeard;
 use photon_platform::call_media::{
     CallMediaBackend, CallState as MediaCallState, CameraView, FrameKey, FrameSlot, MediaSession,
     MediaWriter, MissingSfu, ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant,
@@ -362,6 +363,8 @@ pub struct CallSession<M, G, S> {
     config: CallSessionConfig,
     grant: Option<SfuGrant>,
     media: Option<Box<dyn MediaSession>>,
+    /// Hears what others send over the media server.
+    words_heard: Option<WordsHeard>,
     published: Vec<(TrackKind, TrackId)>,
     /// The codec and size a caller dictated per kind, kept so a reconnect publishes the
     /// track as it was: frames that arrive encoded (OBS) exist in one codec only.
@@ -436,6 +439,7 @@ where
             config,
             grant: None,
             media: None,
+            words_heard: None,
             published: Vec::new(),
             publish_specs: Vec::new(),
             publish_failed: Vec::new(),
@@ -637,6 +641,22 @@ where
     #[must_use]
     pub const fn playback(&self) -> &RemotePlayback {
         &self.playback
+    }
+
+    /// Sends `words` to everybody else on our media server, which can read them. `false` when
+    /// they were not sent.
+    pub fn send_words(&self, words: &[u8]) -> bool {
+        self.media
+            .as_ref()
+            .is_some_and(|media| media.send_words(words))
+    }
+
+    /// Calls `heard` with what others send so, over every media session of this call.
+    pub fn hear_words(&mut self, heard: WordsHeard) {
+        if let Some(media) = self.media.as_ref() {
+            media.hear_words(Arc::clone(&heard));
+        }
+        self.words_heard = Some(heard);
     }
 
     /// The devices sharing a screen now, as the media reports them; empty without a media
@@ -1488,6 +1508,9 @@ where
         let span = tracing::info_span!("call.join.sfu", call_id = %self.call_id);
         match self.backend.connect(grant).instrument(span).await {
             Ok(session) => {
+                if let Some(heard) = &self.words_heard {
+                    session.hear_words(Arc::clone(heard));
+                }
                 self.media = Some(session);
                 self.restore_playback();
                 CallEvent::StepDone(JoinStep::Sfu)

@@ -1908,6 +1908,20 @@ impl platform::MediaSession for LiveKitMediaSession {
         self.shares.sync();
     }
 
+    fn send_words(&self, words: &[u8]) -> bool {
+        self.state
+            .lock()
+            .is_ok_and(|state| state.room.as_ref().is_some_and(|room| room.send_words(words)))
+    }
+
+    fn hear_words(&self, heard: platform::WordsHeard) {
+        if let Ok(state) = self.state.lock()
+            && let Some(room) = state.room.as_ref()
+        {
+            room.hear_words(heard);
+        }
+    }
+
     fn set_volume(&self, user_id: &str, gain: f32) {
         self.video.set_volume(user_id, gain);
     }

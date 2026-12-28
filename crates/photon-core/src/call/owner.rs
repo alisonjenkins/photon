@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use photon_matrixrtc::quick_keys;
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_matrixrtc::peer_word::PeerWord;
 use photon_matrixrtc::screen_control::ControlWord;
@@ -39,7 +40,7 @@ use photon_platform::call_media::{
 };
 use photon_platform::devices::{AudioDevices, CameraBackend};
 use photon_platform::{BoxFuture, MaybeSend};
-use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures_channel::mpsc::{Receiver, UnboundedReceiver, UnboundedSender, channel, unbounded};
 use futures_util::StreamExt as _;
 use futures_util::future::{Either, join5, select};
 
@@ -89,6 +90,9 @@ const TRANSPORT_POLL: Duration = Duration::from_secs(1);
 /// How often who speaks is looked at while something turns down for them: late, it would cover
 /// their first word. One lock and a short list.
 const LISTEN: Duration = Duration::from_millis(200);
+
+/// How many messages from the media server may wait for the call's loop.
+const WORDS_WAITING: usize = 64;
 /// How long after connecting another device of the user's counts as in the call first. One seen
 /// later joined after this one, and goes silent itself.
 const LOOK_FOR_OWN_DEVICES: Duration = Duration::from_secs(3);
@@ -198,6 +202,15 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let (incoming, mut keys) = keys.split(queue);
     let mut incoming = Some(incoming);
     keys.tag(session.call_id().clone());
+    let (heard_words, mut words) = channel(WORDS_WAITING);
+    let heard_words = Mutex::new(heard_words);
+    session.hear_words(Arc::new(move |heard| {
+        // Lost when there is no room for it: a key in it comes from the homeserver as well.
+        let _ = heard_words
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .try_send(heard);
+    }));
     // The camera senders the last report drew tiles for, so a tick spots a change since then.
     let shown_cameras = Mutex::new(None);
     // The others' tracks that cannot be shown, gathered from the media on each tick.
@@ -214,7 +227,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let second_device = AtomicBool::new(false);
     let mut look_for_own_until = None;
     // The keys of those who send are asked for once, when it is first known who is there.
-    let mut ask = Some(ask);
+    let mut asked_for_keys = false;
     let mute_asks = Mutex::new(MuteAsks::default());
     let told_to_leave = Mutex::new(None);
     let together = Mutex::new(WatchTogether::new(room_id.clone(), own.clone()));
@@ -326,6 +339,15 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         };
         let connected = matches!(session.state(), CallState::Connected);
         keys.follow_sending(&session, controls.sends());
+        for packet in keys.take_words() {
+            if !session.send_words(&packet) {
+                tracing::info!("a call key goes through the homeserver only");
+            }
+        }
+        if let Some(message) = keys.tell_public_key() {
+            // The receiver lives as long as this call.
+            let _ = ask.unbounded_send(message);
+        }
         retry_resubscribes(&mut session, &known, &mut waiting, keys.now());
         if session.hold_cameras(quality.low_bandwidth()) {
             report(&session, &controls);
@@ -384,6 +406,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     &joined,
                     &mut incoming,
                     &mut sent,
+                    &mut words,
                     &keys,
                 );
                 let mut next = Box::pin(next);
@@ -445,10 +468,11 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     session.set_participant_identities(participants.identities().await);
                     session.set_participant_sfus(sfus_of(&inside(&joined)));
                     keys.follow_participants(&session, &now_in_call);
-                    if let Some(ask) = ask.take()
-                        && let Some(asks) =
+                    if !std::mem::replace(&mut asked_for_keys, true)
+                        && let Some(mut asks) =
                             key_asks::ask(&room_id, &now_in_call, &senders_of(&session))
                     {
+                        keys.introduce(&mut asks);
                         // The receiver lives as long as this call.
                         let _ = ask.unbounded_send(asks);
                     }
@@ -476,6 +500,10 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         if changed {
                             report(&session, &controls);
                         }
+                        continue;
+                    }
+                    if event.event_type == quick_keys::event_type() {
+                        keys.learn_public_key(&event);
                         continue;
                     }
                     if event.event_type == ShareMark::event_type() {
@@ -509,6 +537,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                                 && PeerWord::AsksForKey.holds(&event.content) == Some(true)
                                 && participants.is_in_room(&event.user_id).await
                             {
+                                keys.learn_public_key(&event);
                                 keys.asked_by(&ParticipantId {
                                     user_id: event.user_id,
                                     device_id: event.device_id,
@@ -546,6 +575,10 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     if changed {
                         report(&session, &controls);
                     }
+                    continue;
+                }
+                Heard::Words(words) => {
+                    keys.heard_words(&session, &words);
                     continue;
                 }
                 Heard::KeySent(sent) => {
@@ -1042,6 +1075,8 @@ enum Heard {
     Key(Option<ReceivedToDevice>),
     /// One of this device's key sends is over.
     KeySent(KeySent),
+    /// Somebody said something over the media server.
+    Words(Vec<u8>),
     Tick,
 }
 
@@ -1081,6 +1116,7 @@ async fn hear<P: ParticipantsPort>(
     known: &[Joined],
     incoming: &mut Option<UnboundedReceiver<ReceivedToDevice>>,
     sent: &mut UnboundedReceiver<KeySent>,
+    words: &mut Receiver<Vec<u8>>,
     keys: &KeyState,
 ) -> Heard {
     let next = Box::pin(requests.next());
@@ -1090,12 +1126,20 @@ async fn hear<P: ParticipantsPort>(
         .timer_wait()
         .map_or(TRANSPORT_POLL, |wait| wait.min(TRANSPORT_POLL));
     let tick = keys.wait(wait);
+    let words = Box::pin(async {
+        match words.next().await {
+            Some(words) => words,
+            None => std::future::pending().await,
+        }
+    });
+    let tick = select(words, tick);
     match select(select(next, changed), select(key, tick)).await {
         Either::Left((Either::Left((request, _)), _)) => Heard::Request(request),
         Either::Left((Either::Right((now_in_call, _)), _)) => Heard::Participants(now_in_call),
         Either::Right((Either::Left((Either::Left((event, _)), _)), _)) => Heard::Key(event),
         Either::Right((Either::Left((Either::Right((sent, _)), _)), _)) => Heard::KeySent(sent),
-        Either::Right((Either::Right(((), _)), _)) => Heard::Tick,
+        Either::Right((Either::Right((Either::Left((words, _)), _)), _)) => Heard::Words(words),
+        Either::Right((Either::Right((Either::Right(((), _)), _)), _)) => Heard::Tick,
     }
 }
 

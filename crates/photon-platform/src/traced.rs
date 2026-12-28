@@ -415,6 +415,14 @@ impl<B: MediaSession> MediaSession for Traced<B> {
         self.inner.microphone_senders()
     }
 
+    fn send_words(&self, words: &[u8]) -> bool {
+        self.inner.send_words(words)
+    }
+
+    fn hear_words(&self, heard: crate::call_media::WordsHeard) {
+        self.inner.hear_words(heard);
+    }
+
     fn set_volume(&self, user_id: &str, gain: f32) {
         tracing::debug!(user_id, gain, "call.set_volume");
         self.inner.set_volume(user_id, gain);
