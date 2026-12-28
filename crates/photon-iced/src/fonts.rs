@@ -9,6 +9,7 @@ use iced::advanced::graphics::text::cosmic_text::Fallback;
 use iced::advanced::graphics::text::cosmic_text::FontSystem;
 use iced::advanced::graphics::text::cosmic_text::PlatformFallback;
 use iced::advanced::graphics::text::cosmic_text::fontdb::Database;
+use iced::advanced::graphics::text::cosmic_text::fontdb::FaceInfo;
 use iced::advanced::graphics::text::cosmic_text::fontdb::Source;
 use iced::advanced::graphics::text::font_system;
 use unicode_script::Script;
@@ -29,24 +30,26 @@ const INTER: &[&[u8]] = &[
 
 /// Draw words in Inter and emoji in colour from now on. Call it before anything is drawn.
 pub fn set_up() {
-    let mut system = font_system().write().unwrap_or_else(PoisonError::into_inner);
-    let system = system.raw();
+    let mut shared = font_system().write().unwrap_or_else(PoisonError::into_inner);
     let empty = FontSystem::new_with_locale_and_db(String::new(), Database::new());
-    let (locale, mut fonts) = mem::replace(system, empty).into_locale_and_db();
+    let (locale, mut fonts) = mem::replace(shared.raw(), empty).into_locale_and_db();
     // An Inter of the system's own would win, and draw some emoji as outlines.
-    let own = fonts.faces().filter(|face| face.families.iter().any(|(name, _)| name == "Inter"));
-    for id in own.map(|face| face.id).collect::<Vec<_>>() {
+    let own = |face: &FaceInfo| face.families.iter().any(|(name, _)| name == "Inter");
+    loop {
+        let found = fonts.faces().find(|face| own(face)).map(|face| face.id);
+        let Some(id) = found else { break };
         fonts.remove_face(id);
     }
     for face in INTER {
         fonts.load_font_source(Source::Binary(Arc::new(*face)));
     }
     fonts.set_sans_serif_family("Inter");
-    *system = FontSystem::new_with_locale_and_db_and_fallback(locale, fonts, EmojiFirst);
+    *shared.raw() = FontSystem::new_with_locale_and_db_and_fallback(locale, fonts, EmojiFirst);
+    drop(shared);
 }
 
-/// The platform's fonts for what Inter lacks, those of emoji first: others, such as DejaVu
-/// Sans, draw some emoji as black outlines.
+/// The platform's fonts for what Inter lacks, those of emoji first: others, such as
+/// `DejaVu Sans`, draw some emoji as black outlines.
 struct EmojiFirst;
 
 static IN_ORDER: LazyLock<Vec<&str>> =

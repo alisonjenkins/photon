@@ -263,7 +263,6 @@ pub fn initial(name: &str) -> String {
 }
 
 /// The colour of the disc of `id`, which its name has too.
-#[must_use]
 pub fn avatar_color(id: &str) -> Color {
     crate::look::color(photon_api::style::avatar_color(id))
 }
