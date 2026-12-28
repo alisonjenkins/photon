@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use common::{FakeToDevice, SendNow as _, entry};
 use photon_matrixrtc::keys::{
     CallKey, CallKeyRing, DEFAULT_KEY_SWITCH_DELAY_MS, EVENT_TYPE, KeyError, KeySource,
-    RETRY_BASE_DELAY_MS, RETRY_MAX_DELAY_MS, Recipient, retry_delay_ms,
+    RETRY_BASE_DELAY_MS, RETRY_MAX_DELAY_MS, Recipient, SWITCH_HOLD_MS, retry_delay_ms,
 };
 use photon_matrixrtc::to_device::{ToDeviceError, ToDeviceMessage, ToDevicePort};
 use serde_json::{Value, json};
@@ -855,4 +855,40 @@ fn a_batch_never_prints_its_key() {
 
     assert!(printed.contains("<redacted>"));
     assert!(!printed.contains(&b64(&key_bytes(0))));
+}
+
+/// A slow homeserver must not make a gap in what the others hear.
+#[test]
+fn the_switch_waits_for_a_key_that_is_still_on_its_way() {
+    let mut ring = ring_for_a();
+    let send = ring.rotate_for(&[b(), carol()], 0).remove(0);
+    assert_eq!(ring.poll_switch(DELAY + 1_000), None);
+
+    ring.sent(&send, &Ok(vec![carol()]), DELAY + 1_000);
+
+    // The devices get it from the homeserver a moment later. Carol's does not hold it up.
+    assert_eq!(ring.pending_switch_at_ms(), Some(DELAY + 2_000));
+    assert_eq!(ring.poll_switch(DELAY + 1_999), None);
+    assert_eq!(ring.poll_switch(DELAY + 2_000), Some(1));
+}
+
+#[test]
+fn a_key_sent_in_good_time_does_not_put_the_switch_off() {
+    let mut ring = ring_for_a();
+    let send = ring.rotate_for(&[b()], 0).remove(0);
+    ring.sent(&send, &Ok(vec![]), 700);
+    assert_eq!(ring.poll_switch(DELAY - 1), None);
+    assert_eq!(ring.poll_switch(DELAY), Some(1));
+}
+
+/// Whoever left can open everything until the switch, so it comes in the end.
+#[test]
+fn a_key_that_never_arrives_puts_the_switch_off_only_so_long() {
+    let mut ring = ring_for_a();
+    let send = ring.rotate_for(&[b()], 0).remove(0);
+    let latest = DELAY + SWITCH_HOLD_MS;
+    assert_eq!(ring.pending_switch_at_ms(), Some(latest));
+    assert_eq!(ring.poll_switch(latest - 1), None);
+    ring.sent(&send, &Ok(vec![]), latest - 1);
+    assert_eq!(ring.poll_switch(latest), Some(1));
 }
