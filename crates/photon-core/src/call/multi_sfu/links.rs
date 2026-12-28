@@ -8,6 +8,7 @@ use std::time::Duration;
 use futures_util::future::{AbortHandle, Either, abortable, select};
 use photon_matrixrtc::sfu_plan::{HomeSfu, Refusal, Route, SfuKey, SfuPlan};
 use photon_platform::MaybeSend;
+use photon_platform::call_media::WordsHeard;
 use photon_platform::call_media::{
     CallMediaBackend, CallState, CameraView, ConnectError, FrameKey, MediaSession, MissingSfu,
     MissingSfuReason, ParticipantId, SfuAddress, TrackId,
@@ -133,6 +134,7 @@ struct State {
     deafened: bool,
     shares_heard: HashMap<String, bool>,
     camera_views: Vec<(ParticipantId, CameraView)>,
+    words_heard: Option<WordsHeard>,
 }
 
 impl State {
@@ -178,6 +180,9 @@ impl State {
     fn brief(&self, up: &Up) {
         self.give_identities(up);
         self.give_keys(up, |_| false);
+        if let Some(heard) = &self.words_heard {
+            up.session.hear_words(Arc::clone(heard));
+        }
         for (user_id, gain) in &self.volumes {
             up.session.set_volume(user_id, *gain);
         }
@@ -230,6 +235,7 @@ impl Links {
                 deafened: false,
                 shares_heard: HashMap::new(),
                 camera_views: Vec::new(),
+                words_heard: None,
             }),
         })
     }
@@ -531,6 +537,14 @@ impl Links {
         for up in state.sessions() {
             state.give_identities(up);
         }
+    }
+
+    pub(super) fn hear_words(&self, heard: WordsHeard) {
+        let mut state = self.lock();
+        for up in state.sessions() {
+            up.session.hear_words(Arc::clone(&heard));
+        }
+        state.words_heard = Some(heard);
     }
 
     pub(super) fn set_volume(&self, user_id: &str, gain: f32) {

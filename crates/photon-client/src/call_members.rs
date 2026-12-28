@@ -171,6 +171,18 @@ impl CallMemberWatch {
         Ok(events)
     }
 
+    /// Whether `user_id` is joined to the room, as the store has it. `false` when that cannot be
+    /// read.
+    pub async fn is_in_room(&self, user_id: &str) -> bool {
+        let room = self.room_id.as_ref().ok();
+        let Some(room) = room.and_then(|room_id| self.client.get_room(room_id)) else {
+            return false;
+        };
+        joined_among(&room, &[user_id])
+            .await
+            .is_ok_and(|joined| joined.contains(user_id))
+    }
+
     /// Waits for the next sync that carries a call membership event for the room, or somebody
     /// joining or leaving the room itself. Several that
     /// arrived since the last call count as one. `false` once no more can come.

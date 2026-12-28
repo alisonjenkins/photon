@@ -20,15 +20,18 @@ pub enum PeerWord {
     AsksToMute,
     /// Its person, a moderator of the room, takes the one it tells out of the call.
     TakesOut,
+    /// It has just joined, and asks the one it tells for the key of what they send.
+    AsksForKey,
 }
 
 impl PeerWord {
     /// Every word.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Watching,
         Self::Deafened,
         Self::AsksToMute,
         Self::TakesOut,
+        Self::AsksForKey,
     ];
 
     /// The word that goes as `event_type`, if one does.
@@ -45,6 +48,7 @@ impl PeerWord {
             Self::Deafened => "deafened",
             Self::AsksToMute => "asks_to_mute",
             Self::TakesOut => "takes_out",
+            Self::AsksForKey => "asks_for_key",
         }
     }
 
@@ -56,6 +60,7 @@ impl PeerWord {
             Self::Deafened => "call.deafened",
             Self::AsksToMute => "call.ask_to_mute",
             Self::TakesOut => "call.take_out",
+            Self::AsksForKey => "call.ask_for_key",
         })
     }
 
@@ -85,7 +90,8 @@ mod tests {
                 "com.alisonjenkins.photon.call.watching",
                 "com.alisonjenkins.photon.call.deafened",
                 "com.alisonjenkins.photon.call.ask_to_mute",
-                "com.alisonjenkins.photon.call.take_out"
+                "com.alisonjenkins.photon.call.take_out",
+                "com.alisonjenkins.photon.call.ask_for_key"
             ]
         );
         for word in PeerWord::ALL {

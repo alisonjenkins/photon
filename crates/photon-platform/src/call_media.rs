@@ -711,6 +711,9 @@ impl PublishSpec {
     }
 }
 
+/// Takes in what [`MediaSession::hear_words`] hears.
+pub type WordsHeard = Arc<dyn Fn(Vec<u8>) + Send + Sync>;
+
 /// A joined call's media transport.
 pub trait MediaSession: MaybeSend + MaybeSync {
     /// Start sending `track`.
@@ -852,6 +855,17 @@ pub trait MediaSession: MaybeSend + MaybeSync {
     /// 0 is silent, 1 as sent. Until set, a user plays at 1.
     fn set_volume(&self, _user_id: &str, _gain: f32) {}
 
+    /// Sends `words` to everybody else whose media comes from this server. The server can read
+    /// them. `false` when they were not sent: the transport cannot, or not yet, as while nothing
+    /// was published.
+    fn send_words(&self, _words: &[u8]) -> bool {
+        false
+    }
+
+    /// Calls `heard` with what others send with [`Self::send_words`], from now on. Nothing says
+    /// who sent it. It must not block.
+    fn hear_words(&self, _heard: WordsHeard) {}
+
     /// Whether `user_id`'s screen share is watched, and so its audio heard. Off until turned
     /// on, so a share is heard only once the user chooses to watch it. A transport may also
     /// stop receiving an unwatched share at all.
@@ -987,6 +1001,14 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn microphone_senders(&self) -> Option<Vec<ParticipantId>> {
         (**self).microphone_senders()
+    }
+
+    fn send_words(&self, words: &[u8]) -> bool {
+        (**self).send_words(words)
+    }
+
+    fn hear_words(&self, heard: WordsHeard) {
+        (**self).hear_words(heard);
     }
 
     fn set_volume(&self, user_id: &str, gain: f32) {

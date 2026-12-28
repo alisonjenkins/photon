@@ -765,3 +765,69 @@ async fn a_hidden_camera_stops_arriving_and_comes_back_when_seen() {
     eprintln!("first picture {} ms after it was seen again", back.as_millis());
     assert!(back < Duration::from_secs(1), "the picture took {back:?}");
 }
+
+/// What somebody who sends sound says to everybody arrives, soon, and sound still does after it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the local SFU; run with --ignored"]
+#[allow(clippy::expect_used, clippy::unwrap_used, clippy::arithmetic_side_effects)]
+async fn words_reach_everybody_in_the_room() {
+    silence_speakers();
+    let room_name = format!(
+        "photon-words-{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_millis()
+    );
+    let connect = |identity: &'static str| {
+        let token = mint_token(identity, &room_name);
+        async move {
+            LiveKitRoom::connect(
+                SFU_URL,
+                &token,
+                CorrelationId::new(),
+                photon_webrtc::EncryptionPolicy::ExplicitlyUnencrypted,
+                std::sync::Arc::new(photon_codec::InProcessDecoders),
+            )
+            .await
+            .expect("connects")
+        }
+    };
+    let (mut alice, _ae) = connect("alice").await;
+    let (bob, _be) = connect("bob").await;
+    let (carol, _ce) = connect("carol").await;
+    let (heard, mut words) = tokio::sync::mpsc::unbounded_channel();
+    for (name, room) in [("bob", &bob), ("carol", &carol)] {
+        let heard = heard.clone();
+        room.hear_words(std::sync::Arc::new(move |said| {
+            let _ = heard.send((name, said, std::time::Instant::now()));
+        }));
+    }
+    alice
+        .publish_track(MediaTrackKey::microphone())
+        .expect("publish the microphone");
+
+    // As large as the keys for 200 people.
+    let said = vec![7_u8; 8_042];
+    let give_up = std::time::Instant::now() + Duration::from_secs(20);
+    while !alice.send_words(&said) {
+        assert!(std::time::Instant::now() < give_up, "never ready to send");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    for round in 1..=5_u8 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(alice.send_words(&vec![round; 8_042]));
+        let sent_at = std::time::Instant::now();
+        let mut who = std::collections::BTreeSet::new();
+        while who.len() < 2 {
+            let (name, said, at) = tokio::time::timeout(Duration::from_secs(5), words.recv())
+                .await
+                .expect("the words arrive")
+                .unwrap();
+            if said == vec![round; 8_042] {
+                eprintln!("{name} heard round {round} after {:?}", at - sent_at);
+                who.insert(name);
+            }
+        }
+    }
+}

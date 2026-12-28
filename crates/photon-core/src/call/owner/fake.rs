@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_matrixrtc::keys::{CallKeyRing, KeySource, OsKeySource};
 use photon_matrixrtc::to_device::{ToDeviceError, ToDeviceMessage, ToDevicePort};
+use photon_platform::call_media::WordsHeard;
 use photon_platform::call_media::InboundTrackStats;
 use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::PausedMedia;
@@ -111,6 +112,12 @@ struct HarnessState {
     /// How far a test moved the call's clock past real time, in milliseconds.
     clock_skip_ms: u64,
     peers: Vec<ParticipantId>,
+    /// What the media sessions were asked to send to everybody.
+    words: Vec<Vec<u8>>,
+    /// Hears what others send so.
+    words_heard: Option<WordsHeard>,
+    /// The users who are not in the call's room.
+    off_room: Vec<String>,
     /// How long it takes to read who is in the call, in milliseconds.
     peers_read_ms: u64,
     /// The lock on the call.
@@ -197,6 +204,11 @@ impl ParticipantsPort for HarnessPeers {
         let door = DoorState::of(state.lock.as_ref(), OWN_USER, &joined_now(&state));
         drop(state);
         Box::pin(async move { door })
+    }
+
+    fn is_in_room<'a>(&'a self, user_id: &'a str) -> BoxFuture<'a, bool> {
+        let is_in_room = !lock(&self.0).off_room.iter().any(|user| user == user_id);
+        Box::pin(async move { is_in_room })
     }
 
     fn change_door(&self, change: DoorChange) -> BoxFuture<'_, Result<(), String>> {
@@ -449,6 +461,15 @@ impl MediaSession for RecordingSession {
         )
     }
 
+    fn send_words(&self, words: &[u8]) -> bool {
+        lock(&self.state).words.push(words.to_vec());
+        true
+    }
+
+    fn hear_words(&self, heard: WordsHeard) {
+        lock(&self.state).words_heard = Some(heard);
+    }
+
     fn set_volume(&self, user_id: &str, gain: f32) {
         lock(&self.state).playback.push(PlaybackChange::Volume {
             user_id: user_id.to_owned(),
@@ -564,6 +585,25 @@ impl FakeCallHarness {
     /// Makes every reading of who is in the call take this long, as in a large call.
     pub fn set_participants_read_ms(&self, reading_ms: u64) {
         lock(&self.state).peers_read_ms = reading_ms;
+    }
+
+    /// What the call sent to everybody over the media server.
+    #[must_use]
+    pub fn words(&self) -> Vec<Vec<u8>> {
+        lock(&self.state).words.clone()
+    }
+
+    /// Somebody else sends `words` to everybody over the media server.
+    pub fn say_words(&self, words: &[u8]) {
+        let heard = lock(&self.state).words_heard.clone();
+        if let Some(heard) = heard {
+            heard(words.to_vec());
+        }
+    }
+
+    /// Says which users are not in the call's room.
+    pub fn set_off_room(&self, users: Vec<String>) {
+        lock(&self.state).off_room = users;
     }
 
     /// Replaces who else is in the call.

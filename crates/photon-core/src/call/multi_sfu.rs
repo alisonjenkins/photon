@@ -24,6 +24,7 @@ use photon_matrixrtc::sfu_grant::remote::RemoteGrants;
 use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantError};
 use photon_matrixrtc::sfu_plan::HomeSfu;
 use photon_platform::call_media::LinkQuality;
+use photon_platform::call_media::WordsHeard;
 use photon_platform::call_media::{
     CallMediaBackend, CallMediaCaps, CameraView, ConnectError, FrameKey, FrameSlot, MediaSession,
     MediaWriter, MissingSfu, ParticipantId, PausedMedia, PublishSpec, SessionError, SfuAddress, SfuGrant,
@@ -317,6 +318,16 @@ impl MediaSession for MultiSession {
 
     fn microphone_senders(&self) -> Option<Vec<ParticipantId>> {
         self.gather(|session| session.microphone_senders())
+    }
+
+    /// Everybody who receives our media does so from our own server.
+    fn send_words(&self, words: &[u8]) -> bool {
+        self.home.send_words(words)
+    }
+
+    fn hear_words(&self, heard: WordsHeard) {
+        self.home.hear_words(Arc::clone(&heard));
+        self.links.hear_words(heard);
     }
 
     fn set_volume(&self, user_id: &str, gain: f32) {

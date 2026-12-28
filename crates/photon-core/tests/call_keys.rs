@@ -18,9 +18,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_channel::mpsc::UnboundedReceiver;
+use photon_matrixrtc::call_lock::CallLock;
 use photon_matrixrtc::keys::{
     CallKey, CallKeyRing, EVENT_TYPE, KeySend, KeySource, OsKeySource, Recipient, key_content,
 };
+use photon_matrixrtc::peer_word::PeerWord;
+use photon_matrixrtc::quick_keys;
+use photon_matrixrtc::quick_keys::QuickKeys;
 use photon_matrixrtc::to_device::{
     ReceivedToDevice, ToDeviceError, ToDeviceMessage, ToDevicePort,
 };
@@ -876,6 +880,278 @@ fn a_device_that_joined_anew_or_was_let_in_meanwhile_gets_a_key_it_can_use() {
         keys.deliver().await;
     });
     assert_eq!(port.indices_to("DEVICE25"), [1], "never the key from before");
+}
+
+#[test]
+fn a_joiner_who_asks_gets_the_keys_at_once_and_only_once() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let people = crowd(30);
+    let asker = &people[29];
+
+    block_on(async {
+        keys.participants_changed(&[], &people[..29]).await;
+        keys.participants_changed(&people[..29], &people[1..29]).await;
+        assert!(keys.keys.asked_by(asker));
+        assert!(!keys.keys.asked_by(asker), "it was answered");
+        keys.deliver().await;
+        assert_eq!(port.indices_to("DEVICE29"), [0, 1], "the key in use and the next");
+
+        keys.participants_changed(&people[1..29], &people[1..]).await;
+        assert_eq!(port.indices_to("DEVICE29"), [0, 1], "it has them");
+        clock.0.store(60_000, Ordering::SeqCst);
+        keys.keys.look_for_askers();
+        keys.deliver().await;
+        assert_eq!(port.indices_to("DEVICE1"), [0, 1], "it came, so nothing changes");
+
+        // It comes back without what it was sent, before anybody asks.
+        keys.participants_changed(&people[1..29], &people[1..]).await;
+    });
+    assert_eq!(port.indices_to("DEVICE29"), [0, 1, 0, 1]);
+}
+
+#[test]
+fn a_key_made_since_the_ask_is_sent_once_the_joiner_is_seen() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let people = crowd(30);
+
+    block_on(async {
+        keys.participants_changed(&[], &people[..29]).await;
+        assert!(keys.keys.asked_by(&people[29]));
+        keys.participants_changed(&people[..29], &people[1..29]).await;
+        keys.participants_changed(&people[1..29], &people[1..]).await;
+    });
+    assert_eq!(port.indices_to("DEVICE29"), [0, 1]);
+}
+
+#[test]
+fn whoever_asks_and_never_comes_loses_the_key_and_is_not_answered_again() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port.clone(), &clock);
+    let people = crowd(30);
+
+    block_on(async {
+        keys.participants_changed(&[], &people[..29]).await;
+        assert!(keys.keys.asked_by(&people[29]));
+        clock.0.store(29_999, Ordering::SeqCst);
+        keys.keys.look_for_askers();
+        assert_eq!(keys.timer_wait(), None, "it may still come");
+
+        clock.0.store(30_000, Ordering::SeqCst);
+        keys.keys.look_for_askers();
+        keys.deliver().await;
+        assert_eq!(port.indices_to("DEVICE1"), [0, 1]);
+        assert_eq!(port.indices_to("DEVICE29"), [0]);
+        let elsewhere = ParticipantId {
+            device_id: "ANOTHER".to_owned(),
+            ..people[29].clone()
+        };
+        assert!(!keys.keys.asked_by(&elsewhere), "nor any other device of theirs");
+
+        // Seen in the call, they are treated as everybody.
+        keys.participants_changed(&people[..29], &people).await;
+    });
+    assert_eq!(port.indices_to("DEVICE29"), [0, 0, 1]);
+}
+
+#[test]
+fn a_device_that_sends_nothing_or_is_in_a_small_call_answers_nobody() {
+    let clock = Arc::new(ManualClock::default());
+    let port = Recorder::default();
+    let mut keys = exchange(port, &clock);
+    let people = crowd(30);
+
+    block_on(async {
+        keys.participants_changed(&[], &people[..20]).await;
+        assert!(!keys.keys.asked_by(&people[29]), "a small call");
+        keys.participants_changed(&people[..20], &people[..29]).await;
+        keys.keys.sending(false);
+        clock.0.store(200_000, Ordering::SeqCst);
+        assert!(!keys.keys.asked_by(&people[29]), "it is silent");
+    });
+}
+
+/// Asks for the key as a device of `sender` does.
+fn ask_for_key(harness: &FakeCallHarness, sender: &ParticipantId) {
+    assert!(harness.deliver(ReceivedToDevice {
+        event_type: PeerWord::AsksForKey.event_type(),
+        user_id: sender.user_id.clone(),
+        device_id: sender.device_id.clone(),
+        content: PeerWord::AsksForKey.content(ROOM, true),
+    }));
+}
+
+/// The whole call: those who send are asked, and this device answers somebody of the room who
+/// is not seen in the call yet, but nobody else.
+#[test]
+fn a_large_call_asks_for_keys_and_answers_who_may_have_them() {
+    let people = crowd(25);
+    let outsider = peer("outsider", "OUTSIDE");
+    let early = peer("early", "EARLY");
+    let harness = FakeCallHarness::new(people.clone());
+    harness.set_off_room(vec![outsider.user_id.clone()]);
+    let _call = Call::connected(&harness);
+    let keys_sent = |who: &ParticipantId| {
+        let sent = harness.sent();
+        sent.iter()
+            .filter(|message| message.event_type == EVENT_TYPE && message.device_id == who.device_id)
+            .count()
+    };
+    assert!(wait_for(|| keys_sent(&people[24]) == 1));
+    let asked = harness.sent();
+    assert!(asked.iter().any(|message| {
+        message.event_type == PeerWord::AsksForKey.event_type()
+            && message.device_id == people[0].device_id
+    }));
+
+    ask_for_key(&harness, &outsider);
+    ask_for_key(&harness, &early);
+    assert!(wait_for(|| keys_sent(&early) == 1));
+    assert_eq!(keys_sent(&outsider), 0);
+}
+
+/// What `who` sent through the homeserver, for the exchange.
+fn from(who: &ParticipantId, event_type: String, content: serde_json::Value) -> ReceivedToDevice {
+    ReceivedToDevice {
+        event_type,
+        user_id: who.user_id.clone(),
+        device_id: who.device_id.clone(),
+        content,
+    }
+}
+
+fn recipient(who: &ParticipantId) -> Recipient {
+    Recipient::new(&who.user_id, &who.device_id)
+}
+
+/// Somebody leaves a large call: the new key goes to the rest at once over the media server,
+/// where only they can open it.
+#[test]
+fn a_new_key_goes_over_the_media_server_to_those_who_stay() {
+    let clock = Arc::new(ManualClock::default());
+    let mut keys = exchange(Recorder::default(), &clock);
+    let people = crowd(30);
+    let own = Recipient::new("@me:example.test", "OWNDEVICE");
+    let mut quick: Vec<QuickKeys> = people[..2]
+        .iter()
+        .map(|who| QuickKeys::new(ROOM, recipient(who)))
+        .collect();
+
+    block_on(async {
+        keys.participants_changed(&[], &people).await;
+        assert!(keys.keys.take_words().is_empty(), "nobody's public key is known yet");
+        let sent = keys.port.0.lock().unwrap().clone();
+        for (who, theirs) in people.iter().zip(&mut quick) {
+            let first = sent.iter().find(|sent| sent.device_id == who.device_id).unwrap();
+            assert!(theirs.learn(&own, &first.content), "ours goes with every key");
+            let word = from(who, quick_keys::event_type(), theirs.content());
+            keys.keys.learn_public_key(&word);
+        }
+
+        keys.keys.participants_changed(&people, &people[1..]);
+        let words = keys.keys.take_words();
+        assert_eq!(words.len(), 1, "before the homeserver was asked anything");
+        let (sender, index, key) = quick[1].open(&words[0]).unwrap();
+        assert_eq!((sender, index), (own, 1));
+        assert!(quick[0].open(&words[0]).is_none());
+
+        keys.deliver().await;
+        let sent = keys.port.0.lock().unwrap().clone();
+        let last = sent.iter().rfind(|sent| sent.device_id == "DEVICE1").unwrap();
+        assert_eq!(key_in(&last.content), key.expose_bytes(), "the same goes the usual way");
+    });
+}
+
+#[test]
+fn nothing_goes_over_the_media_server_in_a_small_call() {
+    let clock = Arc::new(ManualClock::default());
+    let mut keys = exchange(Recorder::default(), &clock);
+    let people = crowd(20);
+    let theirs = QuickKeys::new(ROOM, recipient(&people[1]));
+
+    block_on(async {
+        keys.participants_changed(&[], &people).await;
+        let word = from(&people[1], quick_keys::event_type(), theirs.content());
+        keys.keys.learn_public_key(&word);
+        keys.participants_changed(&people, &people[1..]).await;
+    });
+    assert!(keys.keys.take_words().is_empty());
+}
+
+/// The whole call: whoever sends a key is told our public key, and from then on theirs reach
+/// the media over the media server, and ours reach them.
+#[test]
+fn keys_travel_over_the_media_server_both_ways() {
+    let people = crowd(25);
+    let harness = FakeCallHarness::new(people.clone());
+    let _call = Call::connected(&harness);
+    let sent_to = |who: &ParticipantId, event_type: &str| -> Vec<serde_json::Value> {
+        let sent = harness.sent().into_iter();
+        sent.filter(|message| {
+            message.event_type == event_type && message.device_id == who.device_id
+        })
+        .map(|message| message.content)
+        .collect()
+    };
+    let other = &people[3];
+    let own = harness.own();
+    let own = Recipient::new(&own.user_id, &own.device_id);
+    let mut quick = QuickKeys::new(ROOM, recipient(other));
+    let with_key = |index: u8, quick: &QuickKeys| {
+        let key = CallKey::from_bytes(vec![index; 16]);
+        let mut content = key_content(ROOM, &recipient(other), index, &key);
+        content[quick_keys::field()] = quick.public();
+        from(other, EVENT_TYPE.to_owned(), content)
+    };
+
+    // Whoever sends learns it with the word that asks for keys, and is not told again for a while.
+    let ask = PeerWord::AsksForKey.event_type();
+    assert!(wait_for(|| !sent_to(other, &ask).is_empty()));
+    assert!(quick.learn(&own, &sent_to(other, &ask)[0]));
+    harness.advance_clock(Duration::from_secs(31));
+
+    assert!(harness.deliver(with_key(4, &quick)));
+    assert!(wait_for(|| keys_of(&harness, other).contains(&(4, 4))));
+    harness.advance_clock(Duration::from_secs(4));
+    assert!(harness.deliver(with_key(5, &quick)));
+    assert!(wait_for(|| !sent_to(other, &quick_keys::event_type()).is_empty()));
+    let told = sent_to(other, &quick_keys::event_type());
+    assert_eq!(told.len(), 1);
+    assert!(quick.learn(&own, &told[0]));
+
+    let key = CallKey::from_bytes(vec![7; 16]);
+    harness.say_words(&quick.seal(6, &key, std::slice::from_ref(&own)).remove(0));
+    assert!(wait_for(|| keys_of(&harness, other).contains(&(6, 7))));
+
+    harness.set_participants(people[1..].to_vec());
+    assert!(wait_for(|| !harness.words().is_empty()));
+    let (sender, index, _) = quick.open(&harness.words()[0]).unwrap();
+    assert_eq!((sender, index), (own, 1));
+}
+
+#[test]
+fn nobody_is_answered_while_the_call_is_locked() {
+    let people = crowd(25);
+    let harness = FakeCallHarness::new(people.clone());
+    let mut users: Vec<_> = people.iter().map(|who| who.user_id.clone()).collect();
+    users.push(harness.own().user_id);
+    harness.set_call_lock(CallLock::of(&serde_json::json!({
+        "admitted": users,
+        "joins": [0],
+    })));
+    let _call = Call::connected(&harness);
+    assert!(wait_for(|| !harness.sent().is_empty()));
+    let early = peer("early", "EARLY");
+
+    ask_for_key(&harness, &early);
+    // Deliveries are taken in order, so the ask was heard once this key is there.
+    send_key(&harness, &people[0], 3, 9);
+    assert!(wait_for(|| keys_of(&harness, &people[0]).contains(&(3, 9))));
+    assert!(harness.sent().iter().all(|message| message.device_id != early.device_id));
 }
 
 /// The whole call: muted with the camera off, then unmuted.

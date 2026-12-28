@@ -173,6 +173,10 @@ pub struct PeerConnectionInner {
     /// A transceiver with no track is always new: `recvonly` placeholders have no track by
     /// construction, and there is nothing to distinguish two of them by.
     pub offered_tracks: Vec<(MediaKind, String)>,
+    /// The labels of the data channels in an offer so far.
+    offered_channels: Vec<String>,
+    /// Takes what arrives on any data channel. It must not block.
+    pub data_heard: Option<DataHeard>,
     /// Sections of tracks we stopped sending, to be offered `inactive` next time.
     ///
     /// Stopping is a negotiation, not a local fact: the SFU removes a published track when
@@ -349,6 +353,8 @@ pub fn create_peer_connection(id: String) -> PeerConnectionInner {
         send_mids: HashMap::new(),
         last_offer_sdp: None,
         offered_tracks: Vec::new(),
+        offered_channels: Vec::new(),
+        data_heard: None,
         stopped_mids: Vec::new(),
         pending_offer: None,
         remote_mids: HashMap::new(),
@@ -488,6 +494,9 @@ pub fn get_local_ip() -> Option<std::net::IpAddr> {
     socket.connect("8.8.8.8:80").ok()?;
     socket.local_addr().ok().map(|a| a.ip())
 }
+
+/// Takes a message from a data channel.
+pub type DataHeard = Box<dyn Fn(&[u8]) + Send + Sync>;
 
 /// Info about a data channel to include in the SDP offer.
 #[derive(Debug, Clone)]
@@ -732,6 +741,11 @@ pub fn create_offer(
 
     // Add data channels (m=application)
     for dc in data_channels {
+        // Offered again, it would be a second channel.
+        if pc.offered_channels.contains(&dc.label) {
+            continue;
+        }
+        pc.offered_channels.push(dc.label.clone());
         let reliability = dc.max_retransmits.map_or_else(
             || {
                 dc.max_packet_life_time.map_or(Reliability::Reliable, |lt| {
@@ -2381,16 +2395,12 @@ fn handle_str0m_event(pc: &mut PeerConnectionInner, event: Event) -> Option<Wire
             pc.data_channel_labels.insert(id, label);
             None
         }
-        // Nothing reads messages from a call's data channels, so they are not kept: a queue
-        // of them would grow for as long as anybody in the call sends any. A feature that
-        // wants them has to take them from here, with a limit on how many may wait.
+        // Not kept here: a queue of them would grow for as long as anybody in the call sends
+        // any. Whoever takes them has a limit on how many may wait.
         Event::ChannelData(data) => {
-            tracing::trace!(
-                pc_id = %pc.id,
-                label = pc.data_channel_labels.get(&data.id),
-                len = data.data.len(),
-                "Data channel message dropped; nothing reads them"
-            );
+            if let Some(heard) = &pc.data_heard {
+                heard(&data.data);
+            }
             None
         }
         Event::ChannelClose(id) => {

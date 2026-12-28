@@ -45,6 +45,9 @@ use photon_core::call::session::CallSessionConfig;
 use photon_core::call::session::HttpMembership;
 use photon_core::call::session::SentJoin;
 use photon_core::client_port::CallsPort as _;
+use photon_matrixrtc::http::HttpPort;
+use photon_matrixrtc::http::HttpRequest;
+use photon_matrixrtc::http::Method;
 use photon_matrixrtc::keys::CallKeyRing;
 use photon_matrixrtc::keys::DEFAULT_KEY_SWITCH_DELAY_MS;
 use photon_matrixrtc::keys::KeySource;
@@ -67,14 +70,23 @@ use photon_platform::call_media::SfuGrant;
 use photon_platform::call_media::TrackId;
 use photon_platform::call_media::TrackKind;
 use photon_platform::call_media::TransportStats;
+use photon_platform::call_media::WordsHeard;
 use photon_platform::fake::FakeAudioDevices;
 use photon_platform::fake::FakeCallMedia;
 use photon_platform::fake::FakeCamera;
+use serde_json::Value;
+use serde_json::json;
 
 /// How many are in the call unless `PHOTON_TEST_CALL_SIZE` says otherwise.
 const SIZE: usize = 50;
 /// How many of them have their microphone on unless `PHOTON_TEST_CALL_SENDERS` says otherwise.
 const SENDERS: usize = 10;
+/// How long they talk before somebody leaves.
+const ACQUAINTED: Duration = Duration::from_secs(8);
+/// How many are more than a membership unless `PHOTON_TEST_CALL_LIVE` says otherwise: the apps of
+/// the others stop once they are in the call, and leave this computer to the homeserver and to
+/// those who are measured.
+const LIVE: usize = usize::MAX;
 /// How many sign in, or accept their invite, at a time.
 const AT_ONCE: usize = 8;
 /// How long the keys may take to reach everybody.
@@ -93,6 +105,7 @@ type Keys = Arc<Mutex<BTreeMap<String, u8>>>;
 struct Media {
     inner: FakeCallMedia,
     keys: Keys,
+    sent: Arc<Sent>,
 }
 
 impl CallMediaBackend for Media {
@@ -103,9 +116,10 @@ impl CallMediaBackend for Media {
     fn connect(&self, sfu: SfuGrant) -> BoxFuture<'_, Result<Box<dyn MediaSession>, ConnectError>> {
         let connecting = self.inner.connect(sfu);
         let keys = Arc::clone(&self.keys);
+        let sent = Arc::clone(&self.sent);
         Box::pin(async move {
             let inner = connecting.await?;
-            let session: Box<dyn MediaSession> = Box::new(Keyed { inner, keys });
+            let session: Box<dyn MediaSession> = Box::new(Keyed { inner, keys, sent });
             Ok(session)
         })
     }
@@ -114,6 +128,7 @@ impl CallMediaBackend for Media {
 struct Keyed {
     inner: Box<dyn MediaSession>,
     keys: Keys,
+    sent: Arc<Sent>,
 }
 
 impl MediaSession for Keyed {
@@ -139,7 +154,11 @@ impl MediaSession for Keyed {
         index: u8,
         key: FrameKey,
     ) -> Result<(), SessionError> {
-        lock(&self.keys).insert(participant.user_id.clone(), index);
+        // Two keys sent side by side come in any order.
+        lock(&self.keys)
+            .entry(participant.user_id.clone())
+            .and_modify(|newest| *newest = index.max(*newest))
+            .or_insert(index);
         self.inner.set_frame_key(participant, index, key)
     }
 
@@ -155,6 +174,21 @@ impl MediaSession for Keyed {
     fn camera_senders(&self) -> Option<Vec<ParticipantId>> {
         self.inner.camera_senders()
     }
+
+    fn send_words(&self, words: &[u8]) -> bool {
+        for hears in &*lock(&self.sent.hear_words) {
+            hears(words.to_vec());
+        }
+        true
+    }
+
+    fn hear_words(&self, heard: WordsHeard) {
+        lock(&self.sent.hear_words).push(heard);
+    }
+
+    fn microphone_senders(&self) -> Option<Vec<ParticipantId>> {
+        Some(lock(&self.sent.talkers).clone())
+    }
 }
 
 /// What everybody sent so far.
@@ -165,6 +199,10 @@ struct Sent {
     missed: AtomicUsize,
     /// When each request began and ended.
     times: Mutex<Vec<(Instant, Instant)>>,
+    /// Whose microphone is on, as a media server would say.
+    talkers: Mutex<Vec<ParticipantId>>,
+    /// Everybody on the media server.
+    hear_words: Mutex<Vec<WordsHeard>>,
 }
 
 impl Sent {
@@ -234,6 +272,9 @@ impl Caller {
             user_id: account.user_id.clone(),
             device_id: account.device_id.clone(),
         };
+        if talks {
+            lock(&sent.talkers).push(own.clone());
+        }
         let status = Arc::new(CallShared::new());
         let source: Box<dyn KeySource> = Box::new(OsKeySource);
         let keys = Keys::default();
@@ -242,6 +283,7 @@ impl Caller {
                 Media {
                     inner: FakeCallMedia::default(),
                     keys: Arc::clone(&keys),
+                    sent: Arc::clone(sent),
                 },
                 FakeGrants,
                 HttpMembership {
@@ -351,6 +393,82 @@ fn names(callers: &[Caller]) -> Vec<String> {
         .collect()
 }
 
+/// What an app asks the homeserver to tell it of its rooms, as the SDK's room list does.
+fn rooms_asked() -> Value {
+    json!({
+        "conn_id": "big-call-rooms",
+        "lists": {"all_rooms": {
+            "ranges": [[0, 19]],
+            "timeline_limit": 1,
+            "required_state": [
+                ["m.room.name", ""], ["m.room.encryption", ""], ["m.room.member", "$LAZY"],
+                ["m.room.member", "$ME"], ["m.room.topic", ""], ["m.room.power_levels", ""],
+                ["org.matrix.msc3401.call.member", "*"], ["m.room.create", ""],
+            ],
+        }},
+        "extensions": {"receipts": {"enabled": true}, "typing": {"enabled": true},
+            "account_data": {"enabled": true}},
+    })
+}
+
+/// And of its keys.
+fn keys_asked() -> Value {
+    json!({
+        "conn_id": "big-call-keys",
+        "extensions": {"to_device": {"enabled": true}, "e2ee": {"enabled": true}},
+    })
+}
+
+/// Keeps asking the homeserver what is new for whom `http` is signed in, and does nothing with the answers.
+async fn listens(http: impl HttpPort, homeserver: String, asked: Value) {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        pos: String,
+        #[serde(default)]
+        extensions: Value,
+    }
+    let mut asked = asked;
+    let mut pos = String::new();
+    loop {
+        let url = format!(
+            "{}/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?timeout=20000{pos}",
+            homeserver.trim_end_matches('/')
+        );
+        let answer = http
+            .send(HttpRequest {
+                method: Method::Post,
+                url,
+                authenticated: true,
+                body: Some(asked.clone()),
+            })
+            .await;
+        let answer = answer.ok().filter(|answer| answer.status == 200);
+        let Some(answer) =
+            answer.and_then(|answer| serde_json::from_slice::<Answer>(&answer.body).ok())
+        else {
+            println!("  somebody could not listen");
+            pos.clear();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            continue;
+        };
+        pos = format!("&pos={}", answer.pos.replace('/', "%2F"));
+        if let Some(since) = answer.extensions.pointer("/to_device/next_batch")
+            && let Some(asks) = asked.pointer_mut("/extensions/to_device")
+        {
+            asks["since"] = since.clone();
+        }
+    }
+}
+
+/// New people, as many as `numbers` has, signed in.
+async fn some_people(numbers: std::ops::Range<usize>) -> Vec<Person> {
+    stream::iter(numbers)
+        .map(|n| async move { Person::new(&format!("big{n}x")).await })
+        .buffer_unordered(AT_ONCE)
+        .collect()
+        .await
+}
+
 /// A number from the environment, or `usual`.
 fn asked(variable: &str, usual: usize) -> usize {
     std::env::var(variable)
@@ -398,11 +516,7 @@ async fn all_hear(callers: &[Caller], names: &[String], index: u8) -> (Duration,
     }
 }
 
-#[test]
-#[ignore = "needs the homeserver of test-env: just test-big-call"]
-fn everybody_in_a_big_call_hears_who_talks_and_again_after_somebody_left() {
-    let size = asked("PHOTON_TEST_CALL_SIZE", SIZE).max(4);
-    let talk = asked("PHOTON_TEST_CALL_SENDERS", SENDERS).clamp(1, size);
+fn log_if_asked() {
     if let Ok(filter) = std::env::var("RUST_LOG") {
         tracing_subscriber::fmt()
             .with_env_filter(filter)
@@ -410,24 +524,85 @@ fn everybody_in_a_big_call_hears_who_talks_and_again_after_somebody_left() {
             .with_writer(std::io::stderr)
             .init();
     }
+}
+
+/// The last of `people` makes a room, and everybody joins it.
+async fn meet(people: &mut Vec<Person>, stopped: &[Person]) -> RoomId {
+    let host = people.pop().expect("somebody");
+    let guests: Vec<&Person> = people.iter().chain(stopped).collect();
+    let room = host.make("A big call", RoomPrivacy::Private, &guests).await;
+    stream::iter(people.iter().chain(stopped))
+        .for_each_concurrent(AT_ONCE, |person| person.accept(&room))
+        .await;
+    // A room in which nothing was ever said is read to its start again and again.
+    host.opens(&room).await;
+    host.says("Shall we talk?").await;
+    people.push(host);
+    room
+}
+
+/// `stopped` join the call in `room` and their apps stop, all that runs on `stopping`. What they
+/// leave behind is their memberships, and that the homeserver has to tell them of everything.
+async fn join_and_stop(
+    people: &[Person],
+    stopped: Vec<Person>,
+    room: &RoomId,
+    sent: &Arc<Sent>,
+    stopping: tokio::runtime::Runtime,
+) {
+    let away = stopped.len();
+    let account = people
+        .first()
+        .and_then(|person| person.core.port().call_account().ok())
+        .expect("signed in");
+    let accounts: Vec<_> = stopped
+        .iter()
+        .filter_map(|person| person.core.port().call_account().ok())
+        .collect();
+    {
+        let _on = stopping.enter();
+        for person in stopped {
+            // Nothing of it may run on once its runtime is gone.
+            std::mem::forget(Caller::joins(person, room, sent, false));
+        }
+    }
+    let watch = SyncParticipants {
+        source: account.member_watch(room.as_str()),
+        own: ParticipantId {
+            user_id: account.user_id.clone(),
+            device_id: account.device_id.clone(),
+        },
+    };
+    while watch.read().await.map_or(0, |now| now.others.len()) < away {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    stopping.shutdown_background();
+    println!("{away} are in the call with their apps stopped");
+    for account in accounts {
+        let http = account.http.clone();
+        tokio::spawn(listens(http, account.homeserver.clone(), rooms_asked()));
+        tokio::spawn(listens(account.http, account.homeserver, keys_asked()));
+    }
+}
+
+#[test]
+#[ignore = "needs the homeserver of test-env: just test-big-call"]
+fn everybody_in_a_big_call_hears_who_talks_and_again_after_somebody_left() {
+    let size = asked("PHOTON_TEST_CALL_SIZE", SIZE).max(4);
+    let talk = asked("PHOTON_TEST_CALL_SENDERS", SENDERS).clamp(1, size);
+    log_if_asked();
+    let live = asked("PHOTON_TEST_CALL_LIVE", LIVE).clamp(talk.saturating_add(2).min(size), size);
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    // Everything of those whose apps stop runs here, and ends with it.
+    let stopping = tokio::runtime::Runtime::new().expect("a runtime");
     runtime.block_on(async {
         let began = Instant::now();
-        let mut people: Vec<Person> = stream::iter(0..size)
-            .map(|n| async move { Person::new(&format!("big{n}x")).await })
-            .buffer_unordered(AT_ONCE)
-            .collect()
-            .await;
-        let host = people.pop().expect("somebody");
-        let guests: Vec<&Person> = people.iter().collect();
-        let room = host.make("A big call", RoomPrivacy::Private, &guests).await;
-        stream::iter(&people)
-            .for_each_concurrent(AT_ONCE, |person| person.accept(&room))
-            .await;
-        // A room in which nothing was ever said is read to its start again and again.
-        host.opens(&room).await;
-        host.says("Shall we talk?").await;
-        people.push(host);
+        let stopped = stopping
+            .spawn(some_people(live..size))
+            .await
+            .expect("people");
+        let mut people = some_people(0..live).await;
+        let room = meet(&mut people, &stopped).await;
         println!(
             "{size} people are in the room after {:.0?}",
             began.elapsed()
@@ -440,6 +615,14 @@ fn everybody_in_a_big_call_hears_who_talks_and_again_after_somebody_left() {
         tokio::time::sleep(SETTLE).await;
 
         let sent = Arc::new(Sent::default());
+        if stopped.is_empty() {
+            stopping.shutdown_background();
+        } else {
+            join_and_stop(&people, stopped, &room, &sent, stopping).await;
+            tokio::time::sleep(SETTLE).await;
+            sent.take();
+            sent.when(began);
+        }
         let start = Instant::now();
         let mut callers: Vec<Caller> = people
             .into_iter()
@@ -456,6 +639,9 @@ fn everybody_in_a_big_call_hears_who_talks_and_again_after_somebody_left() {
         );
         println!("{}", sent.when(start));
 
+        // Each tells the others its public key within seconds of the first key it is sent.
+        tokio::time::sleep(ACQUAINTED).await;
+        sent.take();
         let start = Instant::now();
         let away = callers.pop().expect("somebody").leaves().await;
         talkers.truncate(callers.len());

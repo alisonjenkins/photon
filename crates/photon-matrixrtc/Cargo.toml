@@ -6,7 +6,10 @@ license.workspace = true
 description = "Native MatrixRTC signalling: membership, transport discovery, SFU grant, call keys"
 
 [dependencies]
+# Without `getrandom`, which has no browser backend here; the nonces are counters.
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "zeroize"] }
 base64 = "0.23"
+hkdf = "0.13"
 sha2 = "0.11"
 # `MaybeSend`: the ports' futures are `Send` natively and not in the browser.
 photon-platform = { workspace = true }
@@ -15,6 +18,7 @@ serde_json = { workspace = true }
 photon-types = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+x25519-dalek = { version = "3", default-features = false, features = ["precomputed-tables", "static_secrets", "zeroize"] }
 zeroize = "1"
 
 # A standalone wasm32 build needs a browser randomness source for `rand`'s `OsRng`.

@@ -11,11 +11,17 @@
 //! already wakes for every event the exchange cares about. Only the sending itself runs beside
 //! the loop ([`super::key_delivery`]).
 
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
-use photon_matrixrtc::keys::{CallKey, CallKeyRing, KeySend, KeySource, Recipient};
+use photon_matrixrtc::keys::{
+    CallKey, CallKeyRing, EVENT_TYPE, KeySend, KeySource, Recipient, key_content,
+};
+use photon_matrixrtc::quick_keys;
+use photon_matrixrtc::quick_keys::QuickKeys;
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_matrixrtc::to_device::{
     ReceivedToDevice, ToDeviceBatch, ToDeviceError, ToDeviceMessage, ToDevicePort,
@@ -61,6 +67,9 @@ impl<T> KeyExchange<T> {
             clock,
             hold,
         } = self;
+        let mut ring = ring;
+        let quick = QuickKeys::new(ring.room_id(), recipient(&own));
+        ring.send_beside(quick_keys::field(), quick.public());
         (
             incoming,
             KeyState {
@@ -76,6 +85,13 @@ impl<T> KeyExchange<T> {
                 held_back: None,
                 rotate_again: false,
                 outside: VecDeque::new(),
+                quick,
+                words: Vec::new(),
+                told: BTreeMap::new(),
+                to_tell: Vec::new(),
+                tell_at_ms: None,
+                answered: Vec::new(),
+                never_came: BTreeSet::new(),
                 _hold: hold,
             },
         )
@@ -89,6 +105,17 @@ enum HeldBack {
     Key,
     /// A new key to everybody, as somebody has the one in use who may not have what is sent next.
     NewKey,
+}
+
+/// A device that asked for our keys and was sent them.
+#[derive(Debug)]
+struct Answered {
+    who: ParticipantId,
+    at_ms: u64,
+    /// The keys it was sent, until it is seen to have joined.
+    indices: Vec<u8>,
+    /// Whether it was in the call at any time since.
+    came: bool,
 }
 
 /// The exchange without its feed.
@@ -118,6 +145,20 @@ pub struct KeyState {
     /// of the device that sent it, and a membership can lapse and come back without its keys
     /// being sent again. At most [`MAX_OUTSIDE`].
     outside: VecDeque<ParticipantId>,
+    /// Seals our keys so that they can go over the media server, and opens theirs.
+    quick: QuickKeys,
+    /// What is to go to everybody over the media server.
+    words: Vec<Vec<u8>>,
+    /// When each device was last told our public key.
+    told: BTreeMap<Recipient, u64>,
+    /// Who is to be told it.
+    to_tell: Vec<Recipient>,
+    /// And when.
+    tell_at_ms: Option<u64>,
+    /// Who was sent our keys because they asked, of late.
+    answered: Vec<Answered>,
+    /// The users who asked and never came: they have to be seen in the call first from now on.
+    never_came: BTreeSet<String>,
     _hold: Option<photon_platform::BoxAny>,
 }
 
@@ -128,7 +169,17 @@ const MAX_OUTSIDE: usize = 256;
 /// With more others than this in the call, a device that sends nothing keeps its key to itself.
 /// Were everybody to hand one out, each person who comes or goes would cost a message for every
 /// pair of people in the call.
-const HOLD_BACK_ABOVE: usize = 20;
+pub(super) const HOLD_BACK_ABOVE: usize = 20;
+
+/// How long a device that asked for a key may take to be seen in the call. After that everybody
+/// else gets a new key. Nor is a device answered more than once in this time.
+const COMES_WITHIN_MS: u64 = 30_000;
+
+/// The time over which everybody who was sent a key spreads what they answer.
+const TELL_WITHIN_MS: u64 = 3_000;
+
+/// How long nobody is told our public key a second time.
+const TELL_AGAIN_MS: u64 = 30_000;
 
 /// How long after it last sent something a device still hands its key out as if it did. Whoever
 /// speaks now and then is so heard from the first word, which a new key would come too late for.
@@ -309,13 +360,17 @@ impl KeyState {
             .iter()
             .filter(|participant| !now_in_call.contains(participant))
             .collect();
-        let joined: Vec<Recipient> = now_in_call
-            .iter()
-            .filter(|participant| !known.contains(participant) && !let_in.contains(participant))
-            .map(recipient)
-            .collect();
         for participant in &left {
             self.ring.stop_sending_to(&recipient(participant));
+            // What did not reach them yet never will, so nothing counts as sent.
+            self.sent_when_asked(participant);
+            let left = recipient(participant);
+            self.quick.forget(&left);
+            self.told.remove(&left);
+            self.to_tell.retain(|who| *who != left);
+        }
+        for answered in &mut self.answered {
+            answered.came |= now_in_call.contains(&answered.who);
         }
         self.everyone = now_in_call.to_vec();
         let hold_back = self.holds_back();
@@ -333,23 +388,96 @@ impl KeyState {
             return;
         }
         self.holders = now_in_call.to_vec();
+        let newcomers: Vec<(ParticipantId, Vec<u8>)> = now_in_call
+            .iter()
+            .filter(|participant| !known.contains(participant))
+            .map(|participant| (participant.clone(), self.sent_when_asked(participant)))
+            .collect();
+        let without = |index: u8| -> Vec<Recipient> {
+            newcomers
+                .iter()
+                .filter(|(_, sent)| !sent.contains(&index))
+                .map(|(participant, _)| recipient(participant))
+                .collect()
+        };
+        let mut joined = without(self.ring.current_index());
+        joined.retain(|joiner| !let_in.iter().any(|who| recipient(who) == *joiner));
         let current = self.ring.current_for(&joined);
         self.send(current);
-        if self.ring.pending_index().is_some() {
+        if let Some(index) = self.ring.pending_index() {
             // A joiner inside the switch delay of an earlier leave was not among those the
             // rotated key went to. Without it they lose our media at the switch. No media used
             // that key yet, so those who were let in may have it too.
-            let newcomers: Vec<Recipient> = now_in_call
-                .iter()
-                .filter(|participant| !known.contains(participant))
-                .map(recipient)
-                .collect();
-            let pending = self.ring.pending_for(&newcomers);
+            let pending = self.ring.pending_for(&without(index));
             self.send(pending);
             // Another key now would put the switch off, for as long as people go on leaving.
             self.rotate_again |= !left.is_empty();
         } else if !left.is_empty() || !let_in.is_empty() {
             // The joiners are among those the new key goes to.
+            self.rotate();
+        }
+    }
+
+    /// `who` says it has just joined and wants our keys. They are sent at once if this device
+    /// hands its key out in a large call. The caller has seen that `who` may be in the call. In a
+    /// small one the news that they joined is as fast. Whether they were sent.
+    pub fn asked_by(&mut self, who: &ParticipantId) -> bool {
+        let answers = self.everyone.len() > HOLD_BACK_ABOVE
+            && self.held_back.is_none()
+            && !self.holds_back()
+            && !self.never_came.contains(&who.user_id)
+            && !self.answered.iter().any(|answered| answered.who == *who);
+        if !answers {
+            return false;
+        }
+        let to = [recipient(who)];
+        let current = self.ring.current_for(&to);
+        self.send(current);
+        let pending = self.ring.pending_for(&to);
+        self.send(pending);
+        self.answered.push(Answered {
+            who: who.clone(),
+            at_ms: self.clock.now_ms(),
+            indices: [Some(self.ring.current_index()), self.ring.pending_index()]
+                .into_iter()
+                .flatten()
+                .collect(),
+            came: self.everyone.contains(who),
+        });
+        true
+    }
+
+    /// The keys `who` was sent when they asked, which count for one join only.
+    fn sent_when_asked(&mut self, who: &ParticipantId) -> Vec<u8> {
+        self.answered
+            .iter_mut()
+            .find(|answered| answered.who == *who)
+            .map(|answered| std::mem::take(&mut answered.indices))
+            .unwrap_or_default()
+    }
+
+    /// Makes a new key once somebody who was sent ours on asking has not come for a while.
+    pub fn look_for_askers(&mut self) {
+        let now_ms = self.clock.now_ms();
+        let (recent, old): (Vec<_>, Vec<_>) = std::mem::take(&mut self.answered)
+            .into_iter()
+            .partition(|answered| now_ms.saturating_sub(answered.at_ms) < COMES_WITHIN_MS);
+        self.answered = recent;
+        let mut gone = false;
+        for answered in old.into_iter().filter(|answered| !answered.came) {
+            gone = true;
+            self.ring.stop_sending_to(&recipient(&answered.who));
+            self.never_came.insert(answered.who.user_id);
+        }
+        if !gone {
+            return;
+        }
+        tracing::info!("somebody asked for the call key and did not join");
+        if self.ring.pending_index().is_some() {
+            self.rotate_again = true;
+        } else if self.held_back.is_some() || self.holds_back() {
+            self.held_back = Some(HeldBack::NewKey);
+        } else {
             self.rotate();
         }
     }
@@ -422,11 +550,24 @@ impl KeyState {
         self.send(next);
     }
 
-    fn send(&self, sends: Vec<KeySend>) {
+    fn send(&mut self, sends: Vec<KeySend>) {
         for send in sends {
+            self.send_quickly(&send);
             if self.queue.unbounded_send(send).is_err() {
                 tracing::warn!("nothing sends the call's keys any more");
             }
+        }
+    }
+
+    /// Puts the key of `send` on its way over the media server as well, for those of its
+    /// recipients who can open it.
+    fn send_quickly(&mut self, send: &KeySend) {
+        if self.everyone.len() <= HOLD_BACK_ABOVE {
+            return;
+        }
+        if let Some(key) = self.ring.own_key(send.index) {
+            let to = &send.batch.recipients;
+            self.words.extend(self.quick.seal(send.index, key, to));
         }
     }
 
@@ -436,15 +577,97 @@ impl KeyState {
             .sent(&sent.send, &sent.outcome, self.clock.now_ms());
     }
 
-    /// Time left until the exchange next has timed work: the switch to a rotated key or the
-    /// retry of a key send that failed. `None` with neither scheduled, so an idle call sets no
-    /// timer for its keys.
+    /// What is to go to everybody over the media server, which cannot open it.
+    pub fn take_words(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.words)
+    }
+
+    /// Takes in what came over the media server: a key for this device, if it is one.
+    pub fn heard_words<M, G, S>(&mut self, session: &CallSession<M, G, S>, words: &[u8])
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
+        let Some((sender, index, key)) = self.quick.open(words) else {
+            return;
+        };
+        tracing::info!(index, "a call key came over the media server");
+        self.install_received(
+            session,
+            &ReceivedToDevice {
+                event_type: EVENT_TYPE.to_owned(),
+                content: key_content(self.ring.room_id(), &sender, index, &key),
+                user_id: sender.user_id,
+                device_id: sender.device_id,
+            },
+        );
+    }
+
+    /// Takes in the public key that `event` brings, with which its sender's keys can come, and
+    /// ours go, over the media server ([`photon_matrixrtc::quick_keys`]).
+    pub fn learn_public_key(&mut self, event: &ReceivedToDevice) {
+        let sender = Recipient::new(&event.user_id, &event.device_id);
+        if !self.quick.learn(&sender, &event.content) {
+            tracing::debug!("a message brought no public key");
+        }
+    }
+
+    /// Puts our public key in `message`, which goes to its recipients encrypted.
+    pub fn introduce(&mut self, message: &mut ToDeviceBatch) {
+        if let Some(fields) = message.content.as_object_mut() {
+            fields.insert(quick_keys::field(), self.quick.public());
+        }
+        let now_ms = self.clock.now_ms();
+        for who in &message.recipients {
+            self.told.insert(who.clone(), now_ms);
+        }
+    }
+
+    /// In a large call `sender`, whose key came through the homeserver, is told our public key,
+    /// so that the next one need not. Everybody was sent that key at once, so each waits a while
+    /// of their own, and tells all who sent one meanwhile.
+    fn answer_with_public_key(&mut self, sender: Recipient) {
+        let now_ms = self.clock.now_ms();
+        let told_lately = self
+            .told
+            .get(&sender)
+            .is_some_and(|told_ms| now_ms.saturating_sub(*told_ms) < TELL_AGAIN_MS);
+        if self.everyone.len() <= HOLD_BACK_ABOVE || told_lately {
+            return;
+        }
+        self.told.insert(sender.clone(), now_ms);
+        self.to_tell.push(sender);
+        if self.tell_at_ms.is_none() {
+            // Without entropy all answer at once, which is slower and no worse.
+            let wait_ms = getrandom::u64().unwrap_or_default() % TELL_WITHIN_MS;
+            self.tell_at_ms = Some(now_ms.saturating_add(wait_ms));
+        }
+    }
+
+    /// The message that brings our public key to those who are to have it, once it is due.
+    pub fn tell_public_key(&mut self) -> Option<ToDeviceBatch> {
+        self.tell_at_ms.take_if(|at_ms| *at_ms <= self.clock.now_ms())?;
+        Some(ToDeviceBatch {
+            event_type: quick_keys::event_type(),
+            recipients: std::mem::take(&mut self.to_tell),
+            content: self.quick.content(),
+        })
+    }
+
+    /// Time left until the exchange next has timed work: the switch to a rotated key, the retry
+    /// of a key send that failed, or telling others our public key. `None` with none scheduled,
+    /// so an idle call sets no timer for its keys.
     #[must_use]
     pub fn timer_wait(&self) -> Option<Duration> {
-        let at_ms = [self.ring.pending_switch_at_ms(), self.ring.retry_at_ms()]
-            .into_iter()
-            .flatten()
-            .min()?;
+        let at_ms = [
+            self.ring.pending_switch_at_ms(),
+            self.ring.retry_at_ms(),
+            self.tell_at_ms,
+        ]
+        .into_iter()
+        .flatten()
+        .min()?;
         Some(Duration::from_millis(
             at_ms.saturating_sub(self.clock.now_ms()),
         ))
@@ -498,9 +721,27 @@ impl KeyState {
         Some(index)
     }
 
+    /// Takes in a key a peer sent through the homeserver, and their public key with it.
+    pub fn received<M, G, S>(&mut self, session: &CallSession<M, G, S>, event: &ReceivedToDevice)
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
+        let sender = Recipient::new(&event.user_id, &event.device_id);
+        let had = |ring: &CallKeyRing<_>| ring.remote_keys_of(&sender).count();
+        let before = had(&self.ring);
+        self.install_received(session, event);
+        let known = self.quick.learn(&sender, &event.content);
+        // One that is new did not come over the media server, so they may not know ours.
+        if known && had(&self.ring) > before {
+            self.answer_with_public_key(sender);
+        }
+    }
+
     /// Takes in a key a peer sent. It goes to the media session if they are in the call, and
     /// otherwise waits until they are.
-    pub fn received<M, G, S>(&mut self, session: &CallSession<M, G, S>, event: &ReceivedToDevice)
+    fn install_received<M, G, S>(&mut self, session: &CallSession<M, G, S>, event: &ReceivedToDevice)
     where
         M: CallMediaBackend,
         G: SfuGrantProvider,
