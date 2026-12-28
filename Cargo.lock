@@ -9725,8 +9725,10 @@ dependencies = [
 name = "photon-matrixrtc"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "base64 0.23.1",
  "getrandom 0.4.4",
+ "hkdf",
  "photon-observability-test",
  "photon-platform",
  "photon-types",
@@ -9737,6 +9739,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "x25519-dalek",
  "zeroize",
 ]
 

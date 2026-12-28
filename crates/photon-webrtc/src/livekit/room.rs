@@ -598,7 +598,7 @@ fn send_publisher_offer(
         let mut pc = publisher
             .lock()
             .map_err(|_| crate::error::WebRtcError::LockPoisoned)?;
-        crate::peer_connection::create_offer(&mut pc, &[], &transceivers)?
+        crate::peer_connection::create_offer(&mut pc, &[super::words::channel()], &transceivers)?
     };
     tracing::info!(
         lock_wait_ms = u64::try_from(asked.elapsed().as_millis()).unwrap_or(u64::MAX),

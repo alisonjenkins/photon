@@ -27,6 +27,7 @@ mod trust;
 pub mod video_router;
 mod voice_seats;
 mod wanted_sizes;
+mod words;
 mod write_wake;
 
 pub use room::{LinkRating, LiveKitRoom, RoomEvent, SpeakerChange};

@@ -308,6 +308,8 @@ pub struct KeySend {
 pub struct CallKeyRing<S: KeySource = OsKeySource> {
     room_id: String,
     own: Recipient,
+    /// What goes with every key we send, beside the key.
+    beside: Option<(String, Value)>,
     source: S,
     switch_delay_ms: u64,
     own_keys: BTreeMap<u8, CallKey>,
@@ -346,6 +348,7 @@ impl<S: KeySource> CallKeyRing<S> {
         Self {
             room_id: room_id.into(),
             own: Recipient::new(own_user_id, own_device_id),
+            beside: None,
             source,
             switch_delay_ms,
             own_keys: BTreeMap::from([(0, first)]),
@@ -369,6 +372,12 @@ impl<S: KeySource> CallKeyRing<S> {
     /// Tags this ring's key exchange with the call it belongs to, after the fact.
     pub fn set_call_id(&mut self, call_id: CorrelationId) {
         self.call_id = Some(call_id);
+    }
+
+    /// The room of the call.
+    #[must_use]
+    pub fn room_id(&self) -> &str {
+        &self.room_id
     }
 
     /// One of our own keys, for the media session. Callers must not log the bytes.
@@ -520,7 +529,17 @@ impl<S: KeySource> CallKeyRing<S> {
     #[must_use]
     pub fn content_for(&self, index: u8) -> Option<Value> {
         let key = self.own_keys.get(&index)?;
-        Some(key_content(&self.room_id, &self.own, index, key))
+        let mut content = key_content(&self.room_id, &self.own, index, key);
+        if let (Some((name, value)), Some(fields)) = (&self.beside, content.as_object_mut()) {
+            fields.insert(name.clone(), value.clone());
+        }
+        Some(content)
+    }
+
+    /// Puts `value` as `name` in the content of every key sent from now on. Other clients leave
+    /// a field they do not know alone.
+    pub fn send_beside(&mut self, name: String, value: Value) {
+        self.beside = Some((name, value));
     }
 
     /// The current key for `joiners`, who just joined, and for nobody else.

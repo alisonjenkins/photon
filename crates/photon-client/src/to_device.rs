@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use photon_matrixrtc::keys::{EVENT_TYPE, Recipient};
 use photon_matrixrtc::peer_word::PeerWord;
+use photon_matrixrtc::quick_keys;
 use photon_matrixrtc::screen_control::ControlWord;
 use photon_matrixrtc::share_mark::ShareMark;
 use photon_matrixrtc::to_device::{
@@ -355,6 +356,7 @@ fn call_key(raw: &Raw<AnyToDeviceEvent>, info: Option<EncryptionInfo>) -> Option
     let known = event_type == WatchWord::event_type()
         || event_type == EVENT_TYPE
         || PeerWord::of(&event_type).is_some()
+        || event_type == quick_keys::event_type()
         || event_type == ControlWord::event_type()
         || event_type == ShareMark::event_type();
     if !known {
