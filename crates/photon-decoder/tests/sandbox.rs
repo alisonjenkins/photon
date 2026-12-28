@@ -135,9 +135,9 @@ fn a_confined_child_cannot_touch_anything() {
             "make-memory-executable",
         ]
     } else if cfg!(target_os = "openbsd") {
-        &["executable-memory", "make-memory-executable"]
+        &["start-a-process", "executable-memory", "make-memory-executable"]
     } else {
-        &[]
+        &["start-a-process"]
     };
     let mut wrong = Vec::new();
     for what in everywhere.iter().chain(here) {

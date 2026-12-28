@@ -250,6 +250,8 @@ mod system {
                 .spawn(|| {})?
                 .join()
                 .map_err(|_| io::Error::other("the thread panicked")),
+            #[cfg(not(target_os = "macos"))]
+            "start-a-process" => calls::start_a_process(),
             "signal-photon" => calls::signal_parent(),
             "look-at-photon" => calls::look_at_parent(),
             #[cfg(target_os = "macos")]
@@ -298,6 +300,29 @@ mod system {
         pub fn signal_parent() -> io::Result<()> {
             // SAFETY: takes numbers; signal 0 only asks whether another would be allowed.
             failed_if(unsafe { libc::kill(parent(), 0) } != 0)
+        }
+
+        /// A copy of this one, which ends at once.
+        #[cfg(not(target_os = "macos"))]
+        pub fn start_a_process() -> io::Result<()> {
+            // The limit on processes does not hold for root, whom these tests may run as.
+            #[cfg(target_os = "freebsd")]
+            // SAFETY: takes a number, that of `nobody`. It fails for everybody but root.
+            unsafe {
+                libc::setuid(65534);
+            }
+            // SAFETY: the copy makes no call but the one that ends it.
+            let copy = unsafe {
+                let copy = libc::fork();
+                if copy == 0 {
+                    libc::_exit(0);
+                }
+                copy
+            };
+            failed_if(copy < 0)?;
+            let mut status = 0;
+            // SAFETY: the status outlives the call.
+            failed_if(unsafe { libc::waitpid(copy, &raw mut status, 0) } != copy)
         }
 
         /// The path of its program.
