@@ -38,6 +38,15 @@ const MAX_REMOTE_KEY_LEN: usize = 64;
 /// `matrix-js-sdk` `JoinSessionConfig`, recalled from memory and not re-checked against source.
 pub const DEFAULT_KEY_SWITCH_DELAY_MS: u64 = 5_000;
 
+/// Longest the switch to a new key is put off while the key is still on its way to somebody.
+///
+/// Switching sooner leaves them with sound and pictures they cannot open; waiting longer lets
+/// whoever left open them for longer.
+pub const SWITCH_HOLD_MS: u64 = 10_000;
+
+/// How long a key takes from the homeserver to the devices it was sent to.
+const ARRIVAL_MS: u64 = 1_000;
+
 /// Wait before the first retry of a key send that failed. Each further failure doubles it, up
 /// to [`RETRY_MAX_DELAY_MS`].
 pub const RETRY_BASE_DELAY_MS: u64 = 1_000;
@@ -263,6 +272,8 @@ pub const fn switch_due(switch_at_ms: u64, now_ms: u64) -> bool {
 struct PendingSwitch {
     index: u8,
     at_ms: u64,
+    /// When it happens even if the key is still on its way.
+    latest_ms: u64,
 }
 
 /// A key send that failed and is tried again: how often it has failed and when the next try is
@@ -385,10 +396,24 @@ impl<S: KeySource> CallKeyRing<S> {
     }
 
     /// When the pending switch is due, in the caller's `now_ms` clock; `None` with no switch
-    /// scheduled.
+    /// scheduled. A key still on its way to somebody puts it off, by [`SWITCH_HOLD_MS`] at most.
     #[must_use]
     pub fn pending_switch_at_ms(&self) -> Option<u64> {
-        self.pending.map(|p| p.at_ms)
+        self.pending.map(|p| {
+            if self.is_on_its_way(p.index) {
+                p.latest_ms
+            } else {
+                p.at_ms
+            }
+        })
+    }
+
+    /// Whether key `index` is being sent to somebody for the first time. One that failed to
+    /// reach them holds nothing up: it may never do.
+    fn is_on_its_way(&self, index: u8) -> bool {
+        self.out
+            .iter()
+            .any(|((_, sent), out)| *sent == index && out.failures == 0)
     }
 
     /// A key we hold for `sender`, for decrypting their frames.
@@ -471,14 +496,19 @@ impl<S: KeySource> CallKeyRing<S> {
         self.pending = Some(PendingSwitch {
             index,
             at_ms: now_ms.saturating_add(self.switch_delay_ms),
+            latest_ms: now_ms
+                .saturating_add(self.switch_delay_ms)
+                .saturating_add(SWITCH_HOLD_MS),
         });
         tracing::info!(index, "call key rotated, switch scheduled");
         index
     }
 
-    /// Switches media to the pending key once its delay has passed. Returns the new index.
+    /// Switches media to the pending key once its delay has passed and it is on its way to
+    /// nobody, see [`Self::pending_switch_at_ms`]. Returns the new index.
     pub fn poll_switch(&mut self, now_ms: u64) -> Option<u8> {
-        let p = self.pending.filter(|p| switch_due(p.at_ms, now_ms))?;
+        let due_ms = self.pending_switch_at_ms()?;
+        let p = self.pending.filter(|_| switch_due(due_ms, now_ms))?;
         self.pending = None;
         self.current_index = p.index;
         // Older keys stay: peers may still be sending frames under them for a moment.
@@ -522,6 +552,7 @@ impl<S: KeySource> CallKeyRing<S> {
         self.pending = Some(PendingSwitch {
             index,
             at_ms: now_ms,
+            latest_ms: now_ms,
         });
         self.prepare(index, to)
     }
@@ -609,6 +640,7 @@ impl<S: KeySource> CallKeyRing<S> {
                 self.unsent.insert(key, Unsent { failures, at_ms });
             }
         }
+        self.leave_time_to_arrive(index, now_ms);
         let _said_of_the_send = send.span.enter();
         if report.failed > 0 {
             let error = outcome.as_ref().err().map(tracing::field::display);
@@ -624,6 +656,14 @@ impl<S: KeySource> CallKeyRing<S> {
             tracing::info!(index, recipients = report.sent, "call key sent");
         }
         report
+    }
+
+    /// Key `index` was taken by the homeserver just now, which has yet to hand it on.
+    fn leave_time_to_arrive(&mut self, index: u8, now_ms: u64) {
+        if let Some(pending) = self.pending.as_mut().filter(|p| p.index == index) {
+            let arrived_ms = now_ms.saturating_add(ARRIVAL_MS).min(pending.latest_ms);
+            pending.at_ms = pending.at_ms.max(arrived_ms);
+        }
     }
 
     /// Accepts one already-decrypted key event. `sender` comes from the Olm layer, so it is the
