@@ -429,6 +429,15 @@ pub fn ghost(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+/// A button that is all picture, such as a tile of a call: no fill and no edge.
+#[must_use]
+pub fn bare(theme: &Theme, _: button::Status) -> button::Style {
+    button::Style {
+        text_color: main(theme),
+        ..button::Style::default()
+    }
+}
+
 /// A text field: a faint frost on the card, its edge the accent while focused.
 #[must_use]
 pub fn field(theme: &Theme, status: text_input::Status) -> text_input::Style {

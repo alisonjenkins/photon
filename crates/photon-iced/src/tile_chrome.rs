@@ -31,9 +31,12 @@ pub type Faces = HashMap<UserId, Shown>;
 pub const TILE_HEIGHT: f32 = 180.0;
 const PILL_BACKDROP: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 const CARD_BACKDROP: Color = Color::from_rgb(0.075, 0.09, 0.14);
-const EDGE: f32 = 2.0;
+/// The edge around a tile, which is lit while the person speaks.
+pub const EDGE: f32 = 2.0;
 /// A tile's corner radius, as a card's.
 const TILE_RADIUS: f32 = crate::look::radius::CARD;
+/// The corner radius of what is inside the edge.
+pub const INNER_RADIUS: f32 = TILE_RADIUS - EDGE;
 const GLOW_RADIUS: f32 = 12.0;
 const AVATAR_DISC: f32 = 72.0;
 
@@ -129,6 +132,7 @@ impl TileChrome {
         let lit = self.speaking && look.lights_edge();
         let glow = self.speaking && look.glows();
         container(layers)
+            .padding(EDGE)
             .width(Length::Fill)
             .style(move |theme| edge_style(theme, lit, glow))
             .boxed()

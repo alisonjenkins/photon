@@ -52,6 +52,7 @@ use photon_text::tr;
 
 use crate::tile::VideoTile;
 use crate::tile_chrome::Faces;
+use crate::tile_chrome::INNER_RADIUS;
 use crate::tile_chrome::{TileChrome, fallback_name};
 use crate::tile_order::{Step, TileOrder};
 use crate::video::VideoFrames;
@@ -1051,7 +1052,7 @@ impl Stage {
                     let share = shader(zoomed).width(Length::Fill).height(height).boxed();
                     self.with_marks(share, target, (picture.width, picture.height))
                 } else {
-                    shader(video)
+                    shader(video.filling(INNER_RADIUS))
                         .width(Length::Fill)
                         .height(height)
                         .boxed()
@@ -1095,7 +1096,10 @@ impl Stage {
             cell = cell.push(share_zoom::bar(target, &self.zoom_of(target)));
         }
         let face: Element<'a, StageMsg> =
-            focusable_button(face, StageMsg::Focus(slot.clone())).boxed();
+            focusable_button(face, StageMsg::Focus(slot.clone()))
+                .padding(0)
+                .style(look::bare)
+                .boxed();
         let user = slot.user();
         // Only other people have a volume; the local preview is not in the call's list.
         if let Some(person) = people.iter().find(|person| &person.user == user && !person.me) {

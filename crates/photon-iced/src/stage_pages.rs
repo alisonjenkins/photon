@@ -13,6 +13,7 @@ use photon_text::tr;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::stage::StageMsg;
+use crate::tile_chrome::EDGE;
 use crate::tile_chrome::TILE_HEIGHT;
 
 /// The most tiles in one grid, as in the largest gallery of other call apps.
@@ -22,8 +23,8 @@ const ACROSS: u8 = 7;
 /// The smallest a tile gets before the rest go on another page: about the smallest size a camera
 /// is sent in, on a screen with two pixels to a point.
 const LEAST: Size = Size::new(160.0, 90.0);
-/// What the button that a tile is has around the picture, both sides together.
-const FRAME: Size = Size::new(20.0, 10.0);
+/// The edge around a tile's picture, both sides together.
+const FRAME: Size = Size::new(EDGE * 2.0, EDGE * 2.0);
 /// Between two tiles.
 pub const GAP: f32 = 8.0;
 /// Room for the buttons with a shared screen, and the gaps around them.

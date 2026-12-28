@@ -7,6 +7,7 @@
 use iced::widget::{column, container, responsive, shader, text};
 use iced::{Element, Event, Fill, Size, Task, Widget as _, event, window};
 use photon_api::calls::CallVm;
+use photon_api::frames::VideoTrack;
 use photon_text::tr;
 
 use crate::call::status_line;
@@ -16,6 +17,8 @@ use crate::look;
 use crate::shell::Message;
 use crate::stage::{Slot, Stage, StageMsg, tile_vm};
 use crate::tile::VideoTile;
+use crate::tile_chrome::EDGE;
+use crate::tile_chrome::INNER_RADIUS;
 use crate::tile_chrome::{Faces, TileChrome};
 use crate::video::VideoFrames;
 
@@ -120,11 +123,16 @@ fn cell<'a>(
                     .mirrored(stage.mirrored(target))
                     .seen_by(frames.sights())
                     .aside();
+                let video = if target.track == VideoTrack::Camera {
+                    video.filling(INNER_RADIUS)
+                } else {
+                    video
+                };
                 shader(video).width(Fill).height(Fill).boxed()
             }),
             Slot::Person(_) => None,
         };
-        TileChrome::of(&tile).into_view(stage.look(), picture, face.as_ref(), size.height)
+        TileChrome::of(&tile).into_view(stage.look(), picture, face.as_ref(), EDGE.mul_add(-2.0, size.height))
     })
     .boxed()
 }

@@ -31,7 +31,7 @@ pub const SHADER: &str = include_str!("tile.wgsl");
 /// Four vertices: the picture's quad as a triangle strip.
 const QUAD_VERTICES: u32 = 4;
 /// `Tile` in tile.wgsl: `scale: vec2<f32>`, `mode: u32`, `srgb_target: u32`, `view: vec4<f32>`.
-const UNIFORM_BYTES: u64 = 32;
+const UNIFORM_BYTES: u64 = 48;
 /// How long a track's textures outlive its last draw. Every window shares them and each one
 /// trims after it draws, so without this a tile in one window would lose its textures, and
 /// upload its picture afresh, whenever another window drew.
@@ -61,6 +61,38 @@ pub fn fit(width: u32, height: u32, bounds: Size) -> [f32; 2] {
     }
 }
 
+/// The least of a camera's picture that must stay for it to be cut to its tile's shape. A
+/// portrait picture in a wide tile keeps its bars rather than lose most of itself.
+const LEAST_KEPT: f32 = 0.7;
+
+/// The middle part of a picture that fills a tile of `bounds`, or `None` where too little of
+/// the picture would be left.
+#[must_use]
+pub fn crop(width: u32, height: u32, bounds: Size) -> Option<View> {
+    let [across, down] = fit(width, height, bounds);
+    // The side that `fit` leaves bars along is the one that is whole.
+    let (wide, high) = (down, across);
+    if wide.min(high) < LEAST_KEPT {
+        return None;
+    }
+    let ends = |kept: f32| (0.5 - kept / 2.0, 0.5 + kept / 2.0);
+    let ((left, right), (top, bottom)) = (ends(wide), ends(high));
+    Some(View {
+        min: Point::new(left, top),
+        max: Point::new(right, bottom),
+    })
+}
+
+/// `part` of what `view` shows, which may be mirrored.
+fn within(view: View, part: View) -> View {
+    let size = view.size();
+    let at = |x: f32, y: f32| Point::new(size.x.mul_add(x, view.min.x), size.y.mul_add(y, view.min.y));
+    View {
+        min: at(part.min.x, part.min.y),
+        max: at(part.max.x, part.max.y),
+    }
+}
+
 /// The physical pixels a picture fills: `scale` (from [`fit`]) of a tile of `bounds` logical
 /// pixels, on a display of `scale_factor`.
 #[must_use]
@@ -83,6 +115,7 @@ pub struct VideoTile {
     picture: TrackPicture,
     gpu: GpuSlot,
     mirrored: bool,
+    corners: Option<f32>,
     sights: Option<TileSights>,
     aside: bool,
 }
@@ -96,6 +129,7 @@ impl VideoTile {
             picture,
             gpu,
             mirrored: false,
+            corners: None,
             sights: None,
             aside: false,
         }
@@ -113,6 +147,15 @@ impl VideoTile {
     #[must_use]
     pub const fn aside(mut self) -> Self {
         self.aside = true;
+        self
+    }
+
+    /// Fills the tile, cutting off a little of the picture where it has another shape
+    /// ([`crop`]), with round `corners` of this radius. For a camera; a shared screen is shown
+    /// whole.
+    #[must_use]
+    pub const fn filling(mut self, corners: f32) -> Self {
+        self.corners = Some(corners);
         self
     }
 
@@ -158,6 +201,7 @@ impl<Message> shader::Program<Message> for VideoTile {
         let mut primitive = TilePrimitive::new(self.target.clone(), picture, self.gpu.clone());
         primitive.sights.clone_from(&self.sights);
         primitive.aside = self.aside;
+        primitive.corners = self.corners;
         if self.mirrored {
             primitive.with_view(MIRRORED)
         } else {
@@ -232,6 +276,7 @@ pub struct TilePrimitive {
     picture: Arc<Picture>,
     gpu: GpuSlot,
     view: View,
+    corners: Option<f32>,
     sights: Option<TileSights>,
     aside: bool,
 }
@@ -246,6 +291,7 @@ impl TilePrimitive {
             picture,
             gpu,
             view: View::WHOLE,
+            corners: None,
             sights: None,
             aside: false,
         }
@@ -272,10 +318,23 @@ impl Primitive for TilePrimitive {
     ) {
         let picture = &*self.picture;
         let scale = fit(picture.width, picture.height, bounds.size());
+        let part = self.corners.and_then(|corners| {
+            Some((crop(picture.width, picture.height, bounds.size())?, corners))
+        });
+        let (scale, view, corners) = part.map_or((scale, self.view, 0.0), |(part, corners)| {
+            ([1.0, 1.0], within(self.view, part), corners)
+        });
         if scale == [0.0, 0.0] {
             pipeline.tiles.remove(&self.target);
             return;
         }
+        let pixels = viewport.scale_factor();
+        let shape = [
+            scale[0] * bounds.width * pixels,
+            scale[1] * bounds.height * pixels,
+            corners * pixels,
+            0.0,
+        ];
         if let Some(sights) = &self.sights {
             let (width, height) = drawn_size(scale, bounds.size(), viewport.scale_factor());
             if self.aside {
@@ -321,7 +380,7 @@ impl Primitive for TilePrimitive {
         queue.write_buffer(
             &tile.uniform,
             0,
-            &uniform(scale, self.view, picture.format, pipeline.srgb_target),
+            &uniform(scale, view, picture.format, pipeline.srgb_target, shape),
         );
     }
 
@@ -336,15 +395,21 @@ impl Primitive for TilePrimitive {
     }
 }
 
-fn uniform(scale: [f32; 2], view: View, format: PictureFormat, srgb_target: bool) -> [u8; 32] {
+fn uniform(
+    scale: [f32; 2],
+    view: View,
+    format: PictureFormat,
+    srgb_target: bool,
+    shape: [f32; 4],
+) -> [u8; 48] {
     let mode = match format {
         PictureFormat::Rgba => MODE_RGBA,
         PictureFormat::I420 => MODE_I420,
         PictureFormat::Gpu => MODE_GPU,
     };
     let size = view.size();
-    let mut bytes = [0; 32];
-    for (slot, word) in bytes.chunks_exact_mut(4).zip([
+    let mut bytes = [0; 48];
+    let words = [
         scale[0].to_le_bytes(),
         scale[1].to_le_bytes(),
         mode.to_le_bytes(),
@@ -353,7 +418,9 @@ fn uniform(scale: [f32; 2], view: View, format: PictureFormat, srgb_target: bool
         view.min.y.to_le_bytes(),
         size.x.to_le_bytes(),
         size.y.to_le_bytes(),
-    ]) {
+    ];
+    let shape = shape.map(f32::to_le_bytes);
+    for (slot, word) in bytes.chunks_exact_mut(4).zip(words.into_iter().chain(shape)) {
         slot.copy_from_slice(&word);
     }
     bytes
@@ -435,7 +502,8 @@ impl Pipeline for TilePipeline {
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: None,
+                    // The corners of a camera's tile let what is behind through.
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
@@ -653,21 +721,39 @@ mod tests {
     }
 
     /// The view's left, top, width and height as the shader reads them.
-    fn view_words(bytes: &[u8; 32]) -> Vec<f32> {
+    fn view_words(bytes: &[u8; 48]) -> Vec<f32> {
         bytes
             .chunks_exact(4)
             .skip(4)
+            .take(4)
             .filter_map(|word| word.try_into().ok())
             .map(f32::from_le_bytes)
             .collect()
     }
 
     #[test]
+    fn a_camera_fills_its_tile_unless_most_of_it_would_be_cut_off() {
+        let wide = Size::new(320.0, 180.0);
+        let close = |view: Option<View>, sides: [f32; 4]| {
+            let is = view.map(|view| [view.min.x, view.min.y, view.max.x, view.max.y]);
+            is.is_some_and(|is| is.iter().zip(sides).all(|(a, b)| (a - b).abs() < 0.001))
+        };
+        assert!(close(crop(1280, 720, wide), [0.0, 0.0, 1.0, 1.0]));
+        // A quarter of a 4:3 picture's height goes, half above and half below.
+        assert!(close(crop(640, 480, wide), [0.0, 0.125, 1.0, 0.875]));
+        assert!(close(crop(1280, 720, Size::new(240.0, 180.0)), [0.125, 0.0, 0.875, 1.0]));
+        assert_eq!(crop(720, 1280, wide), None, "a phone held upright");
+        assert_eq!(crop(0, 720, wide), None);
+        let mirrored = crop(1280, 720, Size::new(240.0, 180.0)).map(|part| within(MIRRORED, part));
+        assert!(close(mirrored, [0.875, 0.0, 0.125, 1.0]));
+    }
+
+    #[test]
     fn a_mirrored_tile_samples_from_the_right_edge_leftwards() {
-        let mirrored = uniform([1.0, 1.0], MIRRORED, PictureFormat::Rgba, false);
+        let mirrored = uniform([1.0, 1.0], MIRRORED, PictureFormat::Rgba, false, [0.0; 4]);
         // The view's left is the picture's right edge, and its width runs backwards.
         assert_eq!(view_words(&mirrored), [1.0, 0.0, -1.0, 1.0]);
-        let whole = uniform([1.0, 1.0], View::WHOLE, PictureFormat::Rgba, false);
+        let whole = uniform([1.0, 1.0], View::WHOLE, PictureFormat::Rgba, false, [0.0; 4]);
         assert_eq!(view_words(&whole), [0.0, 0.0, 1.0, 1.0]);
     }
 }
