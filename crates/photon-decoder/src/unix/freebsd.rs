@@ -36,8 +36,11 @@ pub fn limit_memory(allowance: u64) -> io::Result<()> {
     limit(libc::RLIMIT_AS, allowance)
 }
 
-/// The socket is the only descriptor there is that leads anywhere.
+/// The socket is the only descriptor there is that leads anywhere, and this is the only process:
+/// capability mode would let it start more, which would not end with it.
 pub fn enter_sandbox() -> io::Result<()> {
+    // How many the user may have, this one included. For 0 there would be no limit.
+    limit(libc::RLIMIT_NPROC, 1)?;
     #[allow(unsafe_code, reason = "capabilities have no safe wrapper")]
     // SAFETY: the rights are filled in by the call that is for that, and outlive the others.
     unsafe {
