@@ -44,3 +44,18 @@ fn a_long_call_renews_its_membership_before_each_lapse() {
     );
     assert_eq!(call.detail().call.state, CallState::Connected);
 }
+
+#[test]
+fn a_call_that_hears_something_all_the_time_still_renews_its_membership() {
+    let harness = FakeCallHarness::new(Vec::new());
+    let call = Call::connected(&harness);
+
+    harness.advance_clock(LIFETIME);
+    assert!(
+        call.run_until(|_| {
+            harness.say_words(b"nothing that Photon knows");
+            harness.renewals() == 1
+        }),
+        "what others said put the renewal off"
+    );
+}

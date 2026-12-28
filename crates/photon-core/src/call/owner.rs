@@ -329,6 +329,8 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let mut sharing = OthersSharing::default();
     let mut missing = Vec::new();
     let mut paused = Vec::new();
+    // When the loop last did what it does every second.
+    let mut ticked = keys.now();
     loop {
         let waiting_until = match session.state() {
             CallState::Reconnecting {
@@ -338,6 +340,9 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             _ => None,
         };
         let connected = matches!(session.state(), CallState::Connected);
+        if !connected {
+            ticked = keys.now();
+        }
         keys.follow_sending(&session, controls.sends());
         for packet in keys.take_words() {
             if !session.send_words(&packet) {
@@ -407,7 +412,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     &mut incoming,
                     &mut sent,
                     &mut words,
-                    &keys,
+                    until_tick(&keys, ticked),
                 );
                 let mut next = Box::pin(next);
                 loop {
@@ -591,6 +596,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     continue;
                 }
                 Heard::Tick => {
+                    ticked = keys.now();
                     tick_media(&session, &controls, &mut keys, &mut diagnostics);
                     connection.follow(keys.now(), || reading_of(&session));
                     keys.retry_unsent();
@@ -1109,7 +1115,21 @@ impl<'a, P: ParticipantsPort> ParticipantsWatch<'a, P> {
     }
 }
 
-/// Waits for whatever the connected call hears first.
+/// Waits until the loop's regular work is due, which it last did at `ticked`. Measured from then
+/// and not from now, so that nothing the call hears meanwhile puts it off.
+async fn until_tick(keys: &KeyState, ticked: Duration) {
+    let due = ticked
+        .saturating_add(TRANSPORT_POLL)
+        .saturating_sub(keys.now());
+    let wait = keys.timer_wait().map_or(due, |wait| wait.min(due));
+    // Even a timer for no time at all can take a moment.
+    if !wait.is_zero() {
+        keys.wait(wait).await;
+    }
+}
+
+/// Waits for whatever the connected call hears first. Of several at once the user's own request
+/// comes first and then the tick, as others decide how much there is of the rest.
 async fn hear<P: ParticipantsPort>(
     requests: &mut UnboundedReceiver<CallControlRequest>,
     participants: &mut ParticipantsWatch<'_, P>,
@@ -1117,29 +1137,27 @@ async fn hear<P: ParticipantsPort>(
     incoming: &mut Option<UnboundedReceiver<ReceivedToDevice>>,
     sent: &mut UnboundedReceiver<KeySent>,
     words: &mut Receiver<Vec<u8>>,
-    keys: &KeyState,
+    tick: impl Future<Output = ()>,
 ) -> Heard {
+    let tick = Box::pin(tick);
     let next = Box::pin(requests.next());
     let changed = Box::pin(participants.changed(known));
     let key = Box::pin(select(Box::pin(next_key(incoming)), Box::pin(next_sent(sent))));
-    let wait = keys
-        .timer_wait()
-        .map_or(TRANSPORT_POLL, |wait| wait.min(TRANSPORT_POLL));
-    let tick = keys.wait(wait);
     let words = Box::pin(async {
         match words.next().await {
             Some(words) => words,
             None => std::future::pending().await,
         }
     });
-    let tick = select(words, tick);
-    match select(select(next, changed), select(key, tick)).await {
+    match select(select(next, tick), select(changed, select(key, words))).await {
         Either::Left((Either::Left((request, _)), _)) => Heard::Request(request),
-        Either::Left((Either::Right((now_in_call, _)), _)) => Heard::Participants(now_in_call),
-        Either::Right((Either::Left((Either::Left((event, _)), _)), _)) => Heard::Key(event),
-        Either::Right((Either::Left((Either::Right((sent, _)), _)), _)) => Heard::KeySent(sent),
-        Either::Right((Either::Right((Either::Left((words, _)), _)), _)) => Heard::Words(words),
-        Either::Right((Either::Right((Either::Right(((), _)), _)), _)) => Heard::Tick,
+        Either::Left((Either::Right(((), _)), _)) => Heard::Tick,
+        Either::Right((Either::Left((now_in_call, _)), _)) => Heard::Participants(now_in_call),
+        Either::Right((Either::Right((Either::Left((key, _)), _)), _)) => match key {
+            Either::Left((event, _)) => Heard::Key(event),
+            Either::Right((sent, _)) => Heard::KeySent(sent),
+        },
+        Either::Right((Either::Right((Either::Right((words, _)), _)), _)) => Heard::Words(words),
     }
 }
 
