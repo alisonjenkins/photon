@@ -145,24 +145,3 @@ nothing that takes more than one key press could be typed, such as Japanese. The
 Drop it when iced has a clipboard on wasm, tells keys there as on a desktop, starts in Firefox,
 draws while redraws are asked for and takes text from every keyboard: delete `vendor/iced_winit`
 and its patch entry, and move `photon-iced` to that commit.
-
-## zbus 5.19.0
-
-Photon itself is on zbus 6. This is the zbus 5 that `accesskit_unix`, `atspi-common`,
-`atspi-proxies` and `mundy` still ask for. The `[patch.crates-io]` entry only replaces 5.x.
-
-Change: a message whose header has a field code this version does not know is read with the
-field skipped (`src/message/fields.rs`, `FieldCode::from_code` in `src/message/field_code.rs`).
-Flags it does not know are dropped (`known_flags` in `src/message/header.rs`). All are marked
-`Photon change`.
-
-Why: RUSTSEC-2026-0724. zbus 5 took either one as an error and stopped reading the
-connection, so one message from any peer on the bus cut Photon off from it: accessibility and
-the desktop's settings went quiet until a restart. The D-Bus specification has receivers ignore
-both. The fix upstream is only in zbus 6.9.
-
-`crates/photon-native/tests/zbus5_unknown_header.rs` sends zbus 5 such messages over a socket
-pair. It fails if the patch entry stops applying.
-
-Drop it when `accesskit_unix`, atspi and mundy move to zbus 6, or a zbus 5 release has the fix:
-delete `vendor/zbus` and the patch entry, then run `cargo update -p zbus@5.19.0`.

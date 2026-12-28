@@ -276,7 +276,6 @@ opt-level = 3
 str0m = { path = "vendor/str0m" }
 bevy_winit = { path = "vendor/bevy_winit" }
 ruma-html = { path = "vendor/ruma-html" }
-zbus = { path = "vendor/zbus" }
 
 # iced is a git dependency (crates/photon-iced/Cargo.toml), so its patch names the git source.
 [patch."https://github.com/iced-rs/iced"]
