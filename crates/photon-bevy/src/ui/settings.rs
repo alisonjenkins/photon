@@ -685,6 +685,7 @@ mod tests {
             info: PageInfo {
                 id,
                 title: id,
+                group: photon_api::settings::PageGroup::App,
                 order,
             },
             rows,

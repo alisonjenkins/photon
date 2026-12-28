@@ -497,6 +497,7 @@ mod tests {
             info: PageInfo {
                 id,
                 title: "Shown",
+                group: photon_api::settings::PageGroup::App,
                 order,
             },
             rows: vec![Row::value("v", "Value", value)],

@@ -1,6 +1,9 @@
 //! The streamer mode page: when it is on, and what it does (backlog B118).
 
-use photon_api::settings::{Edit, PageInfo, Row};
+use photon_api::settings::Edit;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
 use serde::{Deserialize, Serialize};
 
 use crate::settings::sections::notifications::OwnCall;
@@ -10,6 +13,7 @@ use crate::settings::{Applied, Setting, SettingsPage};
 pub const PAGE: PageInfo = PageInfo {
     id: "streamer",
     title: "Streamer mode",
+    group: PageGroup::Calls,
     order: 42,
 };
 

@@ -9,6 +9,34 @@ use std::sync::Arc;
 
 use crate::Observable;
 
+/// The headings of the list of pages, in the order they are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PageGroup {
+    /// The account and what others see of it.
+    Account,
+    /// How the app looks, writes and tells about messages.
+    App,
+    /// What others hear and see.
+    Calls,
+    /// What Photon does on this computer.
+    Computer,
+}
+
+impl PageGroup {
+    pub const ALL: [Self; 4] = [Self::Account, Self::App, Self::Calls, Self::Computer];
+
+    /// The heading's words.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Account => "Account and privacy",
+            Self::App => "App",
+            Self::Calls => "Calls",
+            Self::Computer => "This computer",
+        }
+    }
+}
+
 /// A page's place in the screen's list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageInfo {
@@ -16,6 +44,8 @@ pub struct PageInfo {
     pub id: &'static str,
     /// The page's name in the list.
     pub title: &'static str,
+    /// The heading it is listed under, for a GUI that has headings.
+    pub group: PageGroup,
     /// Lower comes first; pages with the same order are sorted by id.
     pub order: u16,
 }

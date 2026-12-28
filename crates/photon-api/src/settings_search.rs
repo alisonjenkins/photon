@@ -54,6 +54,7 @@ mod tests {
             info: PageInfo {
                 id,
                 title,
+                group: crate::settings::PageGroup::App,
                 order: 1,
             },
             rows,

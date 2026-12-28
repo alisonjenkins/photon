@@ -8,7 +8,11 @@ use emojis::SkinTone;
 use photon_api::accent::Accent;
 use photon_api::emoji::QUICK_REACTIONS;
 use photon_api::looks::LookChoice;
-use photon_api::settings::{Appearance, Edit, PageInfo, Row};
+use photon_api::settings::Appearance;
+use photon_api::settings::Edit;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
 use serde::{Deserialize, Serialize};
 
 use crate::own_reactions::OwnReactions;
@@ -19,6 +23,7 @@ use crate::settings::{Applied, Setting, SettingsPage, SettingsService};
 pub const PAGE: PageInfo = PageInfo {
     id: "appearance",
     title: "Appearance",
+    group: PageGroup::App,
     order: 20,
 };
 

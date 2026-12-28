@@ -36,6 +36,7 @@ impl SettingsPage for Greeting {
     const PAGE: PageInfo = PageInfo {
         id: "greeting",
         title: "Greeting",
+        group: photon_api::settings::PageGroup::App,
         order: 10,
     };
 

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use photon_api::app_lock::PinChange;
 use photon_api::events::Surface;
 use photon_api::settings::Edit;
+use photon_api::settings::PageGroup;
 use photon_api::settings::PageInfo;
 use photon_api::settings::Row;
 use photon_api::show_media::ShowMedia;
@@ -32,6 +33,7 @@ use crate::show_media::ShowMediaShared;
 pub const PAGE: PageInfo = PageInfo {
     id: "privacy",
     title: "Privacy",
+    group: PageGroup::Account,
     order: 15,
 };
 

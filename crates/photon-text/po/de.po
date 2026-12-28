@@ -8431,3 +8431,12 @@ msgstr "Vergrößern"
 
 msgid "Zoom out"
 msgstr "Verkleinern"
+
+msgid "Account and privacy"
+msgstr "Konto und Privatsphäre"
+
+msgid "This computer"
+msgstr "Dieser Computer"
+
+msgid "App"
+msgstr "App"

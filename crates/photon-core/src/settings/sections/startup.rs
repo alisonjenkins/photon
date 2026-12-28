@@ -6,7 +6,12 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_api::settings::Edit;
+use photon_api::settings::Page;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
+use photon_api::settings::SettingsEditError;
 use photon_platform::matrix_links::MatrixLinks;
 use photon_platform::start_at_login::StartAtLogin;
 use serde::{Deserialize, Serialize};
@@ -18,6 +23,7 @@ use crate::tray::TrayShared;
 pub const PAGE: PageInfo = PageInfo {
     id: "startup",
     title: "Desktop",
+    group: PageGroup::Computer,
     order: 55,
 };
 

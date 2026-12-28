@@ -3,7 +3,10 @@
 //! The keys are written as the core's keymap has them, the one every frontend matches key
 //! presses with, so the page shows what really fires.
 
-use photon_api::settings::{Page, PageInfo, Row};
+use photon_api::settings::Page;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
 
 use crate::keymap::{Keymap, sections};
 
@@ -11,6 +14,7 @@ use crate::keymap::{Keymap, sections};
 pub const PAGE: PageInfo = PageInfo {
     id: "shortcuts",
     title: "Keyboard shortcuts",
+    group: PageGroup::App,
     order: 90,
 };
 

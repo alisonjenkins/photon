@@ -10,6 +10,7 @@ use std::sync::PoisonError;
 
 use photon_api::settings::Edit;
 use photon_api::settings::Page;
+use photon_api::settings::PageGroup;
 use photon_api::settings::PageInfo;
 use photon_api::settings::Row;
 use photon_api::settings::SettingsEditError;
@@ -37,6 +38,7 @@ use crate::settings::sections::own_certificate::Key;
 pub const PAGE: PageInfo = PageInfo {
     id: "network",
     title: "Network",
+    group: PageGroup::Computer,
     order: 58,
 };
 

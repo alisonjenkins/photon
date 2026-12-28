@@ -15,11 +15,13 @@ use support::keyboard::{Key, Keyboard};
 const GENERAL: PageInfo = PageInfo {
     id: "general",
     title: "General",
+    group: photon_api::settings::PageGroup::App,
     order: 0,
 };
 const NETWORK: PageInfo = PageInfo {
     id: "network",
     title: "Network",
+    group: photon_api::settings::PageGroup::App,
     order: 1,
 };
 

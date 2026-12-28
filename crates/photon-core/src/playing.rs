@@ -11,7 +11,12 @@ use std::time::Duration;
 
 use futures_util::future::{Either, select};
 use photon_api::UserId;
-use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_api::settings::Edit;
+use photon_api::settings::Page;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
+use photon_api::settings::SettingsEditError;
 use photon_platform::BoxFuture;
 use photon_platform::games::{Game, GameWatch, Watching};
 use photon_platform::music::{MusicWatch, Track};
@@ -27,6 +32,7 @@ use crate::settings::{Setting, SettingsService};
 pub const PAGE: PageInfo = PageInfo {
     id: "activity",
     title: "Activity",
+    group: PageGroup::Account,
     order: 12,
 };
 

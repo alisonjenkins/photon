@@ -9,6 +9,7 @@ use std::sync::PoisonError;
 use photon_api::media::format_size;
 use photon_api::settings::Edit;
 use photon_api::settings::Page;
+use photon_api::settings::PageGroup;
 use photon_api::settings::PageInfo;
 use photon_api::settings::Row;
 use photon_api::settings::SettingsEditError;
@@ -22,6 +23,7 @@ use crate::settings::SettingsService;
 pub const PAGE: PageInfo = PageInfo {
     id: "models",
     title: "Downloaded models",
+    group: PageGroup::Computer,
     order: 72,
 };
 

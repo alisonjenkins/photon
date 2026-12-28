@@ -11,7 +11,12 @@ use photon_api::camera_effects::{
     BackgroundChoice, BackgroundId, BlurStrength, CameraEffect, CameraEffectEdit,
     CameraEffectPrefs, CameraEffectVm, CameraEffectsEditError, CameraFilter, EffectPath, Rgb,
 };
-use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_api::settings::Edit;
+use photon_api::settings::Page;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
+use photon_api::settings::SettingsEditError;
 use photon_platform::camera_effect::{Backdrop, InFront};
 use photon_types::I420Frame;
 use serde::{Deserialize, Serialize};
@@ -25,6 +30,7 @@ use crate::settings::{Setting, SettingsService};
 pub const PAGE: PageInfo = PageInfo {
     id: "camera",
     title: "Camera",
+    group: PageGroup::Calls,
     order: 34,
 };
 

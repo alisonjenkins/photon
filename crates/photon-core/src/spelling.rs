@@ -9,7 +9,12 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use photon_api::session::BoxFuture;
-use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_api::settings::Edit;
+use photon_api::settings::Page;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
+use photon_api::settings::SettingsEditError;
 use photon_api::spelling::SpellingFixes;
 use photon_platform::dictionaries::Dictionaries;
 use photon_text::tr;
@@ -26,6 +31,7 @@ mod words;
 pub const PAGE: PageInfo = PageInfo {
     id: "spelling",
     title: "Spelling",
+    group: PageGroup::App,
     order: 22,
 };
 

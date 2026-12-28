@@ -698,6 +698,7 @@ mod tests {
                 info: PageInfo {
                     id: "calls",
                     title: "Calls",
+                    group: photon_api::settings::PageGroup::App,
                     order: 30,
                 },
                 rows: vec![Row::toggle("notify", "Notify", true)],
