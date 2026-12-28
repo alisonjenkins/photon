@@ -30,7 +30,9 @@ use photon_matrixrtc::peer_word::PeerWord;
 use photon_matrixrtc::screen_control::ControlWord;
 use photon_matrixrtc::share_mark::ShareMark;
 use photon_matrixrtc::watch_word::WatchWord;
-use photon_matrixrtc::to_device::{ReceivedToDevice, ToDeviceMessage, ToDevicePort};
+use photon_matrixrtc::to_device::{
+    ReceivedToDevice, ToDeviceBatch, ToDeviceMessage, ToDevicePort,
+};
 use photon_platform::call_media::PausedMedia;
 use photon_platform::call_media::{
     CallMediaBackend, MissingSfu, ParticipantId, SessionError, SfuAddress, TrackKind, TransportStats,
@@ -39,7 +41,7 @@ use photon_platform::devices::{AudioDevices, CameraBackend};
 use photon_platform::{BoxFuture, MaybeSend};
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
-use futures_util::future::{Either, join4, select};
+use futures_util::future::{Either, join5, select};
 
 use super::connection::ConnectionReader;
 use super::connection::Reading;
@@ -47,6 +49,7 @@ use super::controls::{
     CallControlRequest, CallControls, ControlsStatus, ShareControl, error_chain,
 };
 use super::diagnostics::DiagnosticsReporter;
+use super::key_asks;
 use super::key_delivery::{self, KeyLines, KeySent};
 use super::keys::{KeyExchange, KeyState};
 use super::members::{CallMembers, Speaking};
@@ -149,9 +152,11 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
     let control = ScreenControl::new(room_id.clone(), tell.clone(), act);
     let (lines, sending_keys) =
         key_delivery::start(Arc::clone(&parts.keys.port), Arc::clone(&parts.keys.clock));
-    let beside = Box::pin(join4(keep_alive, telling, acting, sending_keys));
+    let (ask, asks) = unbounded();
+    let asking = key_asks::send_all(Arc::clone(&parts.keys.port), Arc::clone(&parts.keys.clock), asks);
+    let beside = Box::pin(join5(keep_alive, telling, acting, sending_keys, asking));
     let call = Box::pin(drive_call(
-        parts, room_id, requests, status, tell, control, lines,
+        parts, room_id, requests, status, tell, ask, control, lines,
     ));
     if let Either::Right((_, call)) = select(call, beside).await {
         call.await;
@@ -159,13 +164,14 @@ pub async fn run_call<M, G, S, A, C, X, P, T>(
 }
 
 // One loop over what the connected call can hear; splitting it would only move the arms.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 async fn drive_call<M, G, S, A, C, X, P, T>(
     parts: CallParts<M, G, S, A, C, X, P, T>,
     room_id: String,
     mut requests: UnboundedReceiver<CallControlRequest>,
     status: Arc<CallShared>,
     tell: UnboundedSender<ToDeviceMessage>,
+    ask: UnboundedSender<ToDeviceBatch>,
     control: ScreenControl,
     lines: KeyLines,
 ) where
@@ -207,6 +213,8 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     // This device was silenced because its user is in the call on another one as well.
     let second_device = AtomicBool::new(false);
     let mut look_for_own_until = None;
+    // The keys of those who send are asked for once, when it is first known who is there.
+    let mut ask = Some(ask);
     let mute_asks = Mutex::new(MuteAsks::default());
     let told_to_leave = Mutex::new(None);
     let together = Mutex::new(WatchTogether::new(room_id.clone(), own.clone()));
@@ -437,6 +445,13 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     session.set_participant_identities(participants.identities().await);
                     session.set_participant_sfus(sfus_of(&inside(&joined)));
                     keys.follow_participants(&session, &now_in_call);
+                    if let Some(ask) = ask.take()
+                        && let Some(asks) =
+                            key_asks::ask(&room_id, &now_in_call, &senders_of(&session))
+                    {
+                        // The receiver lives as long as this call.
+                        let _ = ask.unbounded_send(asks);
+                    }
                     let before = known.clone();
                     subscribe_new(
                         &mut session,
@@ -486,6 +501,21 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                             }
                             continue;
                         }
+                        Some(PeerWord::AsksForKey) => {
+                            let locked = door.lock().unwrap_or_else(PoisonError::into_inner).locked;
+                            // Who waits at the door of a locked call is told apart only by the
+                            // memberships, so their news is waited for.
+                            if !locked
+                                && PeerWord::AsksForKey.holds(&event.content) == Some(true)
+                                && participants.is_in_room(&event.user_id).await
+                            {
+                                keys.asked_by(&ParticipantId {
+                                    user_id: event.user_id,
+                                    device_id: event.device_id,
+                                });
+                            }
+                            continue;
+                        }
                         Some(PeerWord::TakesOut) => {
                             if taken_out::is_said(&event, &room_id, &known) {
                                 *told_to_leave.lock().unwrap_or_else(PoisonError::into_inner) =
@@ -531,6 +561,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     tick_media(&session, &controls, &mut keys, &mut diagnostics);
                     connection.follow(keys.now(), || reading_of(&session));
                     keys.retry_unsent();
+                    keys.look_for_askers();
                     status.topic().tick(unix_now_ms());
                     session.renew_membership(keys.now()).await;
                     session.hear_first(&status.heard_first(), &speakers, &known, keys.now());
@@ -743,6 +774,20 @@ fn tick_media<M, G, S, A, C, X>(
     keys.switch_if_due(session);
     controls.sync_media(session);
     diagnostics.tick(keys.now(), || call_stats(session, controls));
+}
+
+/// The devices that send sound or a picture now, as the media server says.
+fn senders_of<M, G, S>(session: &CallSession<M, G, S>) -> Vec<ParticipantId>
+where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+{
+    let mut senders = session.microphone_senders().unwrap_or_default();
+    senders.extend(session.camera_senders().unwrap_or_default());
+    senders.extend(session.screen_sharers());
+    senders.extend(session.sound_sharers());
+    senders
 }
 
 /// How the tracks of the call travel now, for the person whose connection is shown.

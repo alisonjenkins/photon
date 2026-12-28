@@ -11,6 +11,7 @@
 //! already wakes for every event the exchange cares about. Only the sending itself runs beside
 //! the loop ([`super::key_delivery`]).
 
+use std::collections::BTreeSet;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
@@ -76,6 +77,8 @@ impl<T> KeyExchange<T> {
                 held_back: None,
                 rotate_again: false,
                 outside: VecDeque::new(),
+                answered: Vec::new(),
+                never_came: BTreeSet::new(),
                 _hold: hold,
             },
         )
@@ -89,6 +92,17 @@ enum HeldBack {
     Key,
     /// A new key to everybody, as somebody has the one in use who may not have what is sent next.
     NewKey,
+}
+
+/// A device that asked for our keys and was sent them.
+#[derive(Debug)]
+struct Answered {
+    who: ParticipantId,
+    at_ms: u64,
+    /// The keys it was sent, until it is seen to have joined.
+    indices: Vec<u8>,
+    /// Whether it was in the call at any time since.
+    came: bool,
 }
 
 /// The exchange without its feed.
@@ -118,6 +132,10 @@ pub struct KeyState {
     /// of the device that sent it, and a membership can lapse and come back without its keys
     /// being sent again. At most [`MAX_OUTSIDE`].
     outside: VecDeque<ParticipantId>,
+    /// Who was sent our keys because they asked, of late.
+    answered: Vec<Answered>,
+    /// The users who asked and never came: they have to be seen in the call first from now on.
+    never_came: BTreeSet<String>,
     _hold: Option<photon_platform::BoxAny>,
 }
 
@@ -128,7 +146,11 @@ const MAX_OUTSIDE: usize = 256;
 /// With more others than this in the call, a device that sends nothing keeps its key to itself.
 /// Were everybody to hand one out, each person who comes or goes would cost a message for every
 /// pair of people in the call.
-const HOLD_BACK_ABOVE: usize = 20;
+pub(super) const HOLD_BACK_ABOVE: usize = 20;
+
+/// How long a device that asked for a key may take to be seen in the call. After that everybody
+/// else gets a new key. Nor is a device answered more than once in this time.
+const COMES_WITHIN_MS: u64 = 30_000;
 
 /// How long after it last sent something a device still hands its key out as if it did. Whoever
 /// speaks now and then is so heard from the first word, which a new key would come too late for.
@@ -309,13 +331,13 @@ impl KeyState {
             .iter()
             .filter(|participant| !now_in_call.contains(participant))
             .collect();
-        let joined: Vec<Recipient> = now_in_call
-            .iter()
-            .filter(|participant| !known.contains(participant) && !let_in.contains(participant))
-            .map(recipient)
-            .collect();
         for participant in &left {
             self.ring.stop_sending_to(&recipient(participant));
+            // What did not reach them yet never will, so nothing counts as sent.
+            self.sent_when_asked(participant);
+        }
+        for answered in &mut self.answered {
+            answered.came |= now_in_call.contains(&answered.who);
         }
         self.everyone = now_in_call.to_vec();
         let hold_back = self.holds_back();
@@ -333,23 +355,96 @@ impl KeyState {
             return;
         }
         self.holders = now_in_call.to_vec();
+        let newcomers: Vec<(ParticipantId, Vec<u8>)> = now_in_call
+            .iter()
+            .filter(|participant| !known.contains(participant))
+            .map(|participant| (participant.clone(), self.sent_when_asked(participant)))
+            .collect();
+        let without = |index: u8| -> Vec<Recipient> {
+            newcomers
+                .iter()
+                .filter(|(_, sent)| !sent.contains(&index))
+                .map(|(participant, _)| recipient(participant))
+                .collect()
+        };
+        let mut joined = without(self.ring.current_index());
+        joined.retain(|joiner| !let_in.iter().any(|who| recipient(who) == *joiner));
         let current = self.ring.current_for(&joined);
         self.send(current);
-        if self.ring.pending_index().is_some() {
+        if let Some(index) = self.ring.pending_index() {
             // A joiner inside the switch delay of an earlier leave was not among those the
             // rotated key went to. Without it they lose our media at the switch. No media used
             // that key yet, so those who were let in may have it too.
-            let newcomers: Vec<Recipient> = now_in_call
-                .iter()
-                .filter(|participant| !known.contains(participant))
-                .map(recipient)
-                .collect();
-            let pending = self.ring.pending_for(&newcomers);
+            let pending = self.ring.pending_for(&without(index));
             self.send(pending);
             // Another key now would put the switch off, for as long as people go on leaving.
             self.rotate_again |= !left.is_empty();
         } else if !left.is_empty() || !let_in.is_empty() {
             // The joiners are among those the new key goes to.
+            self.rotate();
+        }
+    }
+
+    /// `who` says it has just joined and wants our keys. They are sent at once if this device
+    /// hands its key out in a large call. The caller has seen that `who` may be in the call. In a
+    /// small one the news that they joined is as fast. Whether they were sent.
+    pub fn asked_by(&mut self, who: &ParticipantId) -> bool {
+        let answers = self.everyone.len() > HOLD_BACK_ABOVE
+            && self.held_back.is_none()
+            && !self.holds_back()
+            && !self.never_came.contains(&who.user_id)
+            && !self.answered.iter().any(|answered| answered.who == *who);
+        if !answers {
+            return false;
+        }
+        let to = [recipient(who)];
+        let current = self.ring.current_for(&to);
+        self.send(current);
+        let pending = self.ring.pending_for(&to);
+        self.send(pending);
+        self.answered.push(Answered {
+            who: who.clone(),
+            at_ms: self.clock.now_ms(),
+            indices: [Some(self.ring.current_index()), self.ring.pending_index()]
+                .into_iter()
+                .flatten()
+                .collect(),
+            came: self.everyone.contains(who),
+        });
+        true
+    }
+
+    /// The keys `who` was sent when they asked, which count for one join only.
+    fn sent_when_asked(&mut self, who: &ParticipantId) -> Vec<u8> {
+        self.answered
+            .iter_mut()
+            .find(|answered| answered.who == *who)
+            .map(|answered| std::mem::take(&mut answered.indices))
+            .unwrap_or_default()
+    }
+
+    /// Makes a new key once somebody who was sent ours on asking has not come for a while.
+    pub fn look_for_askers(&mut self) {
+        let now_ms = self.clock.now_ms();
+        let (recent, old): (Vec<_>, Vec<_>) = std::mem::take(&mut self.answered)
+            .into_iter()
+            .partition(|answered| now_ms.saturating_sub(answered.at_ms) < COMES_WITHIN_MS);
+        self.answered = recent;
+        let mut gone = false;
+        for answered in old.into_iter().filter(|answered| !answered.came) {
+            gone = true;
+            self.ring.stop_sending_to(&recipient(&answered.who));
+            self.never_came.insert(answered.who.user_id);
+        }
+        if !gone {
+            return;
+        }
+        tracing::info!("somebody asked for the call key and did not join");
+        if self.ring.pending_index().is_some() {
+            self.rotate_again = true;
+        } else if self.held_back.is_some() || self.holds_back() {
+            self.held_back = Some(HeldBack::NewKey);
+        } else {
             self.rotate();
         }
     }

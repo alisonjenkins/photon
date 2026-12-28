@@ -111,6 +111,8 @@ struct HarnessState {
     /// How far a test moved the call's clock past real time, in milliseconds.
     clock_skip_ms: u64,
     peers: Vec<ParticipantId>,
+    /// The users who are not in the call's room.
+    off_room: Vec<String>,
     /// How long it takes to read who is in the call, in milliseconds.
     peers_read_ms: u64,
     /// The lock on the call.
@@ -197,6 +199,11 @@ impl ParticipantsPort for HarnessPeers {
         let door = DoorState::of(state.lock.as_ref(), OWN_USER, &joined_now(&state));
         drop(state);
         Box::pin(async move { door })
+    }
+
+    fn is_in_room<'a>(&'a self, user_id: &'a str) -> BoxFuture<'a, bool> {
+        let is_in_room = !lock(&self.0).off_room.iter().any(|user| user == user_id);
+        Box::pin(async move { is_in_room })
     }
 
     fn change_door(&self, change: DoorChange) -> BoxFuture<'_, Result<(), String>> {
@@ -564,6 +571,11 @@ impl FakeCallHarness {
     /// Makes every reading of who is in the call take this long, as in a large call.
     pub fn set_participants_read_ms(&self, reading_ms: u64) {
         lock(&self.state).peers_read_ms = reading_ms;
+    }
+
+    /// Says which users are not in the call's room.
+    pub fn set_off_room(&self, users: Vec<String>) {
+        lock(&self.state).off_room = users;
     }
 
     /// Replaces who else is in the call.

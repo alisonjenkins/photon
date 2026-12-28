@@ -66,6 +66,12 @@ pub trait ParticipantsPort: MaybeSend + MaybeSync {
         Box::pin(async { DoorState::default() })
     }
 
+    /// Whether `user_id` is in the call's room, whether or not they are in the call. `false` when
+    /// the source cannot tell.
+    fn is_in_room<'a>(&'a self, _user_id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
+
     /// Changes the call's lock for everybody. Resolves once the homeserver took it.
     fn change_door(&self, _change: DoorChange) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Err("this call cannot be locked".to_owned()) })
@@ -92,6 +98,11 @@ pub trait CallMemberSource: MaybeSend + MaybeSync {
     /// Resolves when the events may have changed. `false` once they never will.
     fn changed(&self) -> BoxFuture<'_, bool>;
 
+    /// Whether `user_id` is joined to the room, as far as this client knows.
+    fn is_in_room<'a>(&'a self, _user_id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
+
     /// Writes the content of the call's lock ([`photon_matrixrtc::call_lock`]).
     fn write_lock(&self, _content: Value) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async { Err("the call's lock cannot be written here".to_owned()) })
@@ -105,6 +116,10 @@ impl<S: CallMemberSource + ?Sized> CallMemberSource for Box<S> {
 
     fn changed(&self) -> BoxFuture<'_, bool> {
         (**self).changed()
+    }
+
+    fn is_in_room<'a>(&'a self, user_id: &'a str) -> BoxFuture<'a, bool> {
+        (**self).is_in_room(user_id)
     }
 
     fn write_lock(&self, content: Value) -> BoxFuture<'_, Result<(), String>> {
@@ -121,6 +136,10 @@ impl<S: CallMemberSource + ?Sized> CallMemberSource for &S {
         (**self).changed()
     }
 
+    fn is_in_room<'a>(&'a self, user_id: &'a str) -> BoxFuture<'a, bool> {
+        (**self).is_in_room(user_id)
+    }
+
     fn write_lock(&self, content: Value) -> BoxFuture<'_, Result<(), String>> {
         (**self).write_lock(content)
     }
@@ -133,6 +152,10 @@ impl CallMemberSource for CallMemberWatch {
 
     fn changed(&self) -> BoxFuture<'_, bool> {
         Box::pin(Self::changed(self))
+    }
+
+    fn is_in_room<'a>(&'a self, user_id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(Self::is_in_room(self, user_id))
     }
 
     fn write_lock(&self, content: Value) -> BoxFuture<'_, Result<(), String>> {
@@ -412,6 +435,10 @@ impl<S: CallMemberSource> ParticipantsPort for SyncParticipants<S> {
                 }
             }
         })
+    }
+
+    fn is_in_room<'a>(&'a self, user_id: &'a str) -> BoxFuture<'a, bool> {
+        self.source.is_in_room(user_id)
     }
 
     fn change_door(&self, change: DoorChange) -> BoxFuture<'_, Result<(), String>> {
