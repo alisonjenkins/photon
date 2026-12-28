@@ -33,6 +33,11 @@ pub fn set_up() {
     let system = system.raw();
     let empty = FontSystem::new_with_locale_and_db(String::new(), Database::new());
     let (locale, mut fonts) = mem::replace(system, empty).into_locale_and_db();
+    // An Inter of the system's own would win, and draw some emoji as outlines.
+    let own = fonts.faces().filter(|face| face.families.iter().any(|(name, _)| name == "Inter"));
+    for id in own.map(|face| face.id).collect::<Vec<_>>() {
+        fonts.remove_face(id);
+    }
     for face in INTER {
         fonts.load_font_source(Source::Binary(Arc::new(*face)));
     }
