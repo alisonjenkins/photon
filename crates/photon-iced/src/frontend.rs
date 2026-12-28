@@ -10,6 +10,7 @@ use iced::Element;
 use iced::Widget as _;
 use iced::widget::Space;
 use iced::widget::column;
+use iced::widget::tooltip::Position;
 use photon_api::EventId;
 use photon_api::Frontend;
 use photon_api::RoomId;
@@ -82,6 +83,7 @@ use crate::media::Pictures;
 use crate::media::Wanted;
 use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
+use crate::menu::Menu;
 use crate::pack_editor::PackEditorArea;
 use crate::panels::PanelsArea;
 use crate::picture_edit::PictureEditArea;
@@ -92,6 +94,7 @@ use crate::rail::RailArea;
 use crate::ring_ask::RingAskArea;
 use crate::ringing::RingingArea;
 use crate::room_files::RoomFilesArea;
+use crate::room_bar;
 use crate::room_heading;
 use crate::room_info::RoomInfoArea;
 use crate::space_rooms::SpaceRoomsArea;
@@ -106,7 +109,6 @@ use crate::share::ShareArea;
 use crate::share_part::SharePartArea;
 use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
-use crate::shortcuts::with_keys;
 use crate::side::Side;
 use crate::sign_in::SignInArea;
 use crate::sign_out::SignOutArea;
@@ -121,6 +123,7 @@ use crate::thread_list::ThreadListArea;
 use crate::thread_window::OwnWindow;
 use crate::thread_window::ThreadWindowArea;
 use crate::timeline::TimelineArea;
+use crate::tool;
 use crate::voice::CameraEffectsArea;
 use crate::voice::VoiceArea;
 use crate::video_recording::FilmingArea;
@@ -167,6 +170,8 @@ pub struct IcedFrontend {
     pub(crate) members: MembersArea,
     /// The composer's @mention list; part of the composer, so no area of its own.
     pub(crate) mentions: MentionPicker,
+    /// The small menu next to its button that is open.
+    pub(crate) menu: Option<Menu>,
     /// The custom emoji of the messages that came into view, in any window.
     pub(crate) near_emoji: emoticon::Near,
     /// The sign-ins to the account that the user has not said are theirs.
@@ -275,6 +280,7 @@ impl IcedFrontend {
             link_warning: LinkWarning::default(),
             members: MembersArea::default(),
             mentions: MentionPicker::default(),
+            menu: None,
             near_emoji: emoticon::Near::default(),
             new_sessions: std::sync::Arc::default(),
             notifications: NoticesArea,
@@ -478,7 +484,11 @@ impl IcedFrontend {
         let actions_fit = self.panels.actions_fit(&placed, side.is_some());
         // An invitation has no pages to open, and its card names the room.
         let room = self.call_room();
-        let openers_fit = has_chat && room.is_some() && self.panels.openers_fit(&placed);
+        let drawer = matches!(placed.rooms, crate::panels::Rooms::Drawer);
+        let named = room.filter(|_| has_chat && !drawer);
+        // Then only what the call area always draws is there, with no gaps around it.
+        let bar_is_empty =
+            call_bar::says_nothing(self.call.vm(), room, self.call.recording());
         let base = layout::arrange(Areas {
             banner: column![
                 self.banner.view(),
@@ -494,7 +504,7 @@ impl IcedFrontend {
                 Space::new().boxed()
             },
             timeline: if has_chat {
-                self.chat(actions_fit, !openers_fit)
+                self.chat(actions_fit)
             } else {
                 Space::new().boxed()
             },
@@ -514,7 +524,7 @@ impl IcedFrontend {
                 page,
                 covers: !self.panels.side_fits(&placed),
             }),
-            stage: self.watch.over_stage(if self.watch.calm() {
+            stage: self.watch.over_stage(if self.watch.calm() || bar_is_empty {
                 self.call_or_video()
             } else {
                 let stage = column![
@@ -545,25 +555,25 @@ impl IcedFrontend {
                 .spacing(8);
                 stage.boxed()
             }),
-            title: room
-                .filter(|_| has_chat && !matches!(placed.rooms, crate::panels::Rooms::Drawer))
-                .map(|room| room_heading::title(room, &self.pictures)),
-            openers: openers_fit.then(|| self.heading_openers()).flatten(),
+            title: named.map(|room| room_heading::title(room, &self.pictures)),
+            openers: named
+                .map(|room| self.room_bar(room, self.panels.room_bar_fits(&placed))),
             placed,
-            chat_button: self
-                .watch
-                .chat_button()
-                .map(|button| with_keys(button, keys, KeyAction::ToggleWatchChat)),
+            chat_button: self.watch.chat_button(keys),
             keys,
             // The open screen is a card; under any card the opener keeps its place, inert.
-            settings: with_keys(self.settings.opener(), keys, KeyAction::OpenSettings),
+            settings: tool::tip(
+                self.settings.opener(),
+                keys.with_keys(tr!("Settings"), KeyAction::OpenSettings),
+                Position::Bottom,
+            ),
         });
         self.ringing.over(cards::layer(base, card, self.panels.is_phone()), &self.pictures)
     }
 
     /// The open room's messages, over the command, emoji or mention list that fills the composer.
-    fn chat(&self, actions_fit: bool, openers_in_menu: bool) -> Element<'_, Message> {
-        column![self.open_room(actions_fit, openers_in_menu)]
+    fn chat(&self, actions_fit: bool) -> Element<'_, Message> {
+        column![self.open_room(actions_fit)]
             .extend(
                 self.commands
                     .view(self.composer.draft())
@@ -878,12 +888,12 @@ impl IcedFrontend {
     }
 
     /// The open room: its invite card while it is an unanswered invite, else its timeline.
-    fn open_room(&self, actions_fit: bool, openers_here: bool) -> Element<'_, Message> {
+    fn open_room(&self, actions_fit: bool) -> Element<'_, Message> {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
             .unwrap_or_else(|| {
-                let timeline = self.posts(openers_here).unwrap_or_else(|| {
+                let timeline = self.posts().unwrap_or_else(|| {
                     let timeline = self.timeline
-                        .view_in(&self.pictures, self.say, actions_fit, openers_here);
+                        .view_in(&self.pictures, self.say, actions_fit);
                     match self.forum.back(self.timeline.room()) {
                         Some(back) if !self.timeline.shows_thread() => {
                             column![back, timeline].spacing(4).boxed()
@@ -898,19 +908,21 @@ impl IcedFrontend {
             })
     }
 
-    /// The buttons of the side panel's pages for the line of the room's name. A room of posts
+    /// The buttons for the line of the name of `room`, which is `wide` or not. A room of posts
     /// has no window of its own.
-    fn heading_openers(&self) -> Option<Element<'_, Message>> {
+    fn room_bar(&self, room: &photon_api::rooms::RoomRow, wide: bool) -> Element<'_, Message> {
         let timeline = &self.timeline;
-        if !timeline.shows_thread() && self.forum.shows_posts(timeline.room()) {
-            return Some(timeline.openers());
-        }
-        timeline.room_openers()
+        let posts = !timeline.shows_thread() && self.forum.shows_posts(timeline.room());
+        let openers = if posts { timeline.openers() } else { timeline.room_openers() };
+        // A call that is going on is joined from its line under the chat.
+        let calls = call_bar::can_start(self.call.vm(), room).then(room_bar::calls);
+        let tools = calls.into_iter().flatten().chain(openers).collect();
+        room_bar::line(tools, wide, self.menu, self.keymap.keymap())
     }
 
     /// The posts of the open room, unless it is a chat, or a thread or an older part of it is
     /// on show.
-    fn posts(&self, openers_here: bool) -> Option<Element<'_, Message>> {
+    fn posts(&self) -> Option<Element<'_, Message>> {
         let timeline = &self.timeline;
         if timeline.shows_thread() || !self.forum.shows_posts(timeline.room()) {
             return None;
@@ -920,7 +932,7 @@ impl IcedFrontend {
         // answer or a post from long ago.
         let more_pins = timeline.pins.any_but(|event| self.forum.lists(event));
         let banner = more_pins.then(|| timeline.pins.banner()).flatten();
-        let head = column![openers_here.then(|| timeline.openers())].extend(banner).spacing(4).boxed();
+        let head = column![].extend(banner).boxed();
         Some(self.forum.view(
             head,
             !messages.at_start,

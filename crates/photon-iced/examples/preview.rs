@@ -114,6 +114,7 @@ fn room(id: &str, name: &str, unread: u64) -> RoomSummary {
             ..photon_client::RoomPowers::default()
         },
         marks: photon_client::RoomMarks::default(),
+        topic: (name == "General").then(|| "Everything about the lighthouse, and plans for the weekend".to_owned()),
         versions: photon_client::RoomVersions::default(),
         public: false,
         call: Vec::new(),

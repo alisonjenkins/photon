@@ -270,6 +270,7 @@ pub fn room(id: &str, name: &str) -> RoomSummary {
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        topic: None,
         versions: photon_client::RoomVersions::default(),
         public: false,
         call: Vec::new(),

@@ -8431,3 +8431,6 @@ msgstr "Vergrößern"
 
 msgid "Zoom out"
 msgstr "Verkleinern"
+
+msgid "More"
+msgstr "Mehr"

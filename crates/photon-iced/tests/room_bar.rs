@@ -3,7 +3,6 @@
 
 mod support;
 
-use iced_test::simulator;
 use photon_iced::shell::Message;
 use support::click;
 use support::client;
@@ -23,8 +22,6 @@ fn a_long_room_keeps_its_buttons_in_view() {
     click(&mut shell, "General");
     send(&mut shell, Message::CoreChanged);
 
-    let mut ui = simulator(shell.view());
-    let button = ui.find("Members").expect("no button for the members");
-    let seen = button.visible_bounds();
-    assert!(seen.is_some_and(|seen| seen.height > 10.0), "scrolled away: {seen:?}");
+    let button = support::named_button(shell.view(), "Members").expect("no button for the members");
+    assert!(button.y > 0.0 && button.y < 100.0, "scrolled away: {button:?}");
 }

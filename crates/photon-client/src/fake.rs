@@ -893,9 +893,12 @@ impl FakeClient {
 
     /// Set `room_id`'s topic, as someone in the room would.
     pub fn set_topic(&self, room_id: &str, topic: &str) {
-        self.state()
-            .topics
-            .insert(room_id.to_owned(), topic.to_owned());
+        let mut state = self.state();
+        let State { rooms, topics, .. } = &mut *state;
+        topics.insert(room_id.to_owned(), topic.to_owned());
+        for room in rooms.iter_mut().filter(|room| room.room_id == room_id) {
+            room.topic = Some(topic.to_owned());
+        }
     }
 
     /// Let these join and read `room_id`, which starts as [`NEW_ROOM`].
@@ -1862,8 +1865,10 @@ impl FakeClient {
             RoomEdit::Name(name) => room.display_name = name,
             RoomEdit::Topic(topic) if topic.is_empty() => {
                 topics.remove(room_id);
+                room.topic = None;
             }
             RoomEdit::Topic(topic) => {
+                room.topic = Some(topic.clone());
                 topics.insert(room_id.to_owned(), topic);
             }
             RoomEdit::Picture(bytes) => {
@@ -3250,6 +3255,7 @@ impl FakeClient {
         let summary = RoomSummary {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
+            topic: Some(room.topic.trim().to_owned()).filter(|topic| !topic.is_empty()),
             versions: crate::RoomVersions::default(),
             public: false,
             call: Vec::new(),
@@ -3490,6 +3496,7 @@ impl FakeClient {
         let summary = RoomSummary {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
+            topic: None,
             versions: crate::RoomVersions::default(),
             public: false,
             call: Vec::new(),
@@ -3657,6 +3664,7 @@ impl FakeClient {
         state.rooms.push(RoomSummary {
             powers: crate::RoomPowers::default(),
             marks: crate::RoomMarks::default(),
+            topic: None,
             versions: crate::RoomVersions::default(),
             public: false,
             call: Vec::new(),

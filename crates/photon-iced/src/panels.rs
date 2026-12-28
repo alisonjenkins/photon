@@ -45,9 +45,9 @@ const TOOLS_BESIDE: f32 = 500.0;
 /// The narrowest chat with all of a message's quick actions beside the name, also where the
 /// name has a warning after it.
 const ACTIONS_BESIDE: f32 = 560.0;
-/// The narrowest chat with the buttons of the side panel's pages on the line of the room's name,
-/// which then still has room for some 25 letters.
-const OPENERS_BESIDE: f32 = 800.0;
+/// The narrowest chat with every button on the line of the room's name, which then still has
+/// room for some 25 letters. A narrower one has the rest of them in a menu.
+const TOOLS_ON_LINE: f32 = 600.0;
 /// Narrower than this, the room list goes above the chat, or the stage above the chat in a
 /// call.
 pub const STACK_BELOW: f32 = 760.0;
@@ -527,12 +527,11 @@ impl PanelsArea {
         self.chat_beside(placed, side_open) >= TOOLS_BESIDE
     }
 
-    /// Whether the buttons of the side panel's pages fit beside the room's name as `placed`,
-    /// rather than on a line of their own. The room drawer covers that line.
+    /// Whether every button about the room fits beside its name as `placed`, rather than some
+    /// being in a menu.
     #[must_use]
-    pub fn openers_fit(&self, placed: &Placed) -> bool {
-        !matches!(placed.rooms, Rooms::Drawer)
-            && placed.chat_column(self.size.width) >= OPENERS_BESIDE
+    pub fn room_bar_fits(&self, placed: &Placed) -> bool {
+        placed.chat_column(self.size.width) >= TOOLS_ON_LINE
     }
 
     /// Whether a message's name and all its quick actions fit on one line as `placed`, with the
@@ -711,11 +710,11 @@ mod tests {
     }
 
     #[test]
-    fn the_openers_join_the_rooms_name_in_a_wide_chat_only() {
+    fn every_button_is_beside_the_rooms_name_in_a_wide_chat_only() {
         let mut panels = PanelsArea::default();
-        for (width, beside) in [(1920.0, true), (1024.0, false), (420.0, false)] {
+        for (width, beside) in [(1920.0, true), (1024.0, true), (860.0, false), (420.0, false)] {
             panels.update(PanelMsg::Resized(Size::new(width, 768.0)), false);
-            assert_eq!(panels.openers_fit(&panels.place(false)), beside, "{width}");
+            assert_eq!(panels.room_bar_fits(&panels.place(false)), beside, "{width}");
         }
     }
 

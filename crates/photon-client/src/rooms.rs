@@ -175,6 +175,8 @@ pub struct RoomSummary {
     pub unread: UnreadCounts,
     pub membership: Membership,
     pub kind: RoomKind,
+    /// What the room is about (`m.room.topic`), if it says so.
+    pub topic: Option<String>,
     /// The room's picture (`m.room.avatar`), if it has one.
     pub avatar: Option<Media>,
     /// The people in the room's call, once each however many devices they joined with, this
@@ -216,6 +218,7 @@ impl RoomSummary {
             unread,
             membership: map_membership(state),
             kind: RoomKind::Room,
+            topic: None,
             avatar: None,
             call: Vec::new(),
             call_intent: CallIntent::Unspecified,
@@ -263,6 +266,7 @@ impl RoomSummary {
         .map(|url| Media::new(MediaSource::Plain(url), None));
         Self {
             kind,
+            topic: room.topic(),
             avatar,
             call: call_members(room).await,
             call_intent: call_intent(&room.active_room_call_consensus_intent()),

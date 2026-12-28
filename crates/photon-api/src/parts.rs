@@ -217,6 +217,8 @@ impl RoomRow {
             place: _,
             // The rail is in that order.
             space_order: _,
+            // The line over the open room's chat says it.
+            topic: _,
             avatar,
             call,
             // Joining goes by it; the row looks the same.

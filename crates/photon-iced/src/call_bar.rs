@@ -30,8 +30,6 @@ use crate::focusable_button::focusable_button;
 use crate::icons;
 use crate::icons::Icon;
 use crate::look;
-use crate::planned_calls::PLAN;
-use crate::planned_calls::PlannedCallMsg;
 use crate::shell::Message;
 use crate::tile_chrome::fallback_name;
 
@@ -384,33 +382,33 @@ fn backgrounds<'a>(effects: &CameraEffectVm) -> Element<'a, Message> {
     menu_card(tr!("Background"), items)
 }
 
-/// The buttons that put this user in the call of `room`: joining the one going on, or starting
-/// one of either kind.
-fn ways_in<'a>(room: &RoomRow) -> Element<'a, Message> {
-    let way = |label: &'static str, message| {
+/// Whether a call can be started in `room`: none is going on there, and this user is in none.
+#[must_use]
+pub fn can_start(call: &CallVm, room: &RoomRow) -> bool {
+    can_join(&call.status) && !room.in_call()
+}
+
+/// Whether the bar has nothing to show for the `open` room: no call to join or to be in, and
+/// no `recording` to tell of.
+#[must_use]
+pub fn says_nothing(call: &CallVm, open: Option<&RoomRow>, recording: &RecordingVm) -> bool {
+    matches!(call.status, CallStatus::Idle)
+        && !open.is_some_and(RoomRow::in_call)
+        && crate::recording::outcome(recording).is_none()
+}
+
+/// The button that puts this user in the call going on in `room`, if there is one.
+fn way_in<'a>(room: &RoomRow) -> Option<Element<'a, Message>> {
+    let join = || {
         focusable_button(
-            text(label).size(look::size::BODY),
-            Message::CallBar(message),
+            text(tr!("Join call")).size(look::size::BODY),
+            Message::CallBar(CallBarMsg::Join),
         )
         .padding([8, 16])
+        .style(look::primary)
+        .boxed()
     };
-    if room.in_call() {
-        return way(tr!("Join call"), CallBarMsg::Join)
-            .style(look::primary)
-            .boxed();
-    }
-    row![
-        way(tr!("Video call"), CallBarMsg::Start(CallKind::Video)).style(look::primary),
-        way(tr!("Voice call"), CallBarMsg::Start(CallKind::Voice)),
-        focusable_button(
-            text(tr(PLAN)).size(look::size::BODY),
-            Message::PlannedCall(PlannedCallMsg::Open),
-        )
-        .padding([8, 16])
-        .style(look::ghost),
-    ]
-    .spacing(8)
-    .boxed()
+    room.in_call().then(join)
 }
 
 /// The bar for `call`, pinned to the foot of the stage.
@@ -439,7 +437,7 @@ pub fn view<'a>(
     if !is_up(&call.status) {
         // Who is in the call stands beside the button that joins it.
         let lines = open.into_iter().flat_map(|room| before_joining(call, room));
-        let way = open.filter(|_| can_join(&call.status)).map(ways_in);
+        let way = open.filter(|_| can_join(&call.status)).and_then(way_in);
         return bar
             .push(
                 Row::with_children(way)

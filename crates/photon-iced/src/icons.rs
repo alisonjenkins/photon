@@ -11,23 +11,31 @@ use iced::{Color, Length, Theme};
 /// An icon in the set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
+    AppWindow,
+    ArrowLeft,
     AtSign,
+    Calendar,
     Camera,
     ChartBar,
     ChevronDown,
     ChevronRight,
     ChevronUp,
     Clock,
+    Ellipsis,
     Eye,
+    Folder,
     Hand,
     Headphones,
     HeadphonesOff,
+    Info,
     MessageSquare,
+    MessagesSquare,
     Mic,
     MicOff,
     MonitorUp,
     Music,
     MonitorX,
+    PanelLeft,
     Paperclip,
     Pause,
     Phone,
@@ -38,10 +46,12 @@ pub enum Icon {
     Captions,
     Record,
     Scissors,
+    Search,
     Settings,
     Sliders,
     Smile,
     Star,
+    Users,
     Video,
     VideoOff,
     Volume,
@@ -52,8 +62,15 @@ impl Icon {
     /// The icon's shapes, inside the shared `<svg>` wrapper.
     const fn body(self) -> &'static str {
         match self {
+            Self::AppWindow => {
+                r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M14 4v4"/><path d="M18 4v4"/><path d="M2 8h20"/>"#
+            }
+            Self::ArrowLeft => r#"<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>"#,
             Self::AtSign => {
                 r#"<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>"#
+            }
+            Self::Calendar => {
+                r#"<path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/>"#
             }
             Self::Camera => {
                 r#"<path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/>"#
@@ -62,6 +79,19 @@ impl Icon {
                 r#"<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M7 16h8"/><path d="M7 11h12"/><path d="M7 6h3"/>"#
             }
             Self::Clock => r#"<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>"#,
+            Self::Ellipsis => {
+                r#"<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>"#
+            }
+            Self::Folder => {
+                r#"<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>"#
+            }
+            Self::Info => {
+                r#"<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>"#
+            }
+            Self::MessagesSquare => {
+                r#"<path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/><path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1"/>"#
+            }
+            Self::PanelLeft => r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>"#,
             Self::Paperclip => {
                 r#"<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>"#
             }
@@ -74,6 +104,7 @@ impl Icon {
             Self::Hand => {
                 r#"<path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>"#
             }
+            Self::Search => r#"<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>"#,
             Self::Smile => {
                 r#"<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/>"#
             }
@@ -125,6 +156,9 @@ impl Icon {
             Self::Star => {
                 r#"<path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z"/>"#
             }
+            Self::Users => {
+                r#"<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>"#
+            }
             Self::Video => {
                 r#"<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>"#
             }
@@ -159,23 +193,31 @@ impl Icon {
 
     /// Every icon, for the handles and the tests.
     pub const ALL: &[Self] = &[
+        Self::AppWindow,
+        Self::ArrowLeft,
         Self::AtSign,
+        Self::Calendar,
         Self::Camera,
         Self::ChartBar,
         Self::ChevronDown,
         Self::ChevronRight,
         Self::ChevronUp,
         Self::Clock,
+        Self::Ellipsis,
         Self::Eye,
+        Self::Folder,
         Self::Hand,
+        Self::Info,
         Self::MessageSquare,
         Self::Headphones,
         Self::HeadphonesOff,
+        Self::MessagesSquare,
         Self::Mic,
         Self::MicOff,
         Self::MonitorUp,
         Self::Music,
         Self::MonitorX,
+        Self::PanelLeft,
         Self::Paperclip,
         Self::Pause,
         Self::Phone,
@@ -186,10 +228,12 @@ impl Icon {
         Self::Captions,
         Self::Record,
         Self::Scissors,
+        Self::Search,
         Self::Settings,
         Self::Sliders,
         Self::Smile,
         Self::Star,
+        Self::Users,
         Self::Video,
         Self::VideoOff,
         Self::Volume,
