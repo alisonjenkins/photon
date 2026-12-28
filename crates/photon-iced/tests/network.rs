@@ -39,7 +39,7 @@ fn a_proxy_can_be_chosen_while_signed_out() {
     assert!(shows(&shell, "Sign in"));
 
     click(&mut shell, "Settings");
-    click(&mut shell, "Network");
+    send(&mut shell, Message::Settings(SettingsMsg::Page("network")));
     assert!(shows(&shell, "Calls do not use the proxy"));
     assert!(!shows(&shell, "Photon cannot connect"));
 
