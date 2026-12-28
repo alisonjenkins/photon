@@ -101,7 +101,7 @@ fn matches_saved(sim: &mut iced_test::Simulator<'_, Msg>, path: &std::path::Path
 }
 
 #[test]
-fn a_button_that_holds_focus_is_ringed() {
+fn a_button_is_ringed_once_the_keyboard_uses_it() {
     let path = std::env::temp_dir().join(format!("photon-ring-{}.png", std::process::id()));
     let _ = std::fs::remove_file(&path);
 
@@ -118,10 +118,13 @@ fn a_button_that_holds_focus_is_ringed() {
 
     let mut focused = simulator(go());
     let _ = focused.click("Go").expect("the button can be clicked");
-    let same = matches_saved(&mut focused, &path);
+    let pressed = matches_saved(&mut focused, &path);
+    let _ = focused.tap_key(iced::keyboard::key::Named::Enter);
+    let used = matches_saved(&mut focused, &path);
     let _ = std::fs::remove_file(&path);
 
-    assert!(!same, "the focused button looks like an unfocused one");
+    assert!(pressed, "a press of the mouse needs no ring");
+    assert!(!used, "the button that Enter pressed looks like any other");
 }
 
 #[test]
