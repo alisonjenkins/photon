@@ -519,7 +519,7 @@ fn rule<'a>() -> Element<'a, Message> {
 }
 
 /// One page's name in the list, lit while it is `on_show`.
-fn page_name<'a>(page: &'a Page, on_show: bool) -> Element<'a, Message> {
+fn page_name(page: &Page, on_show: bool) -> Element<'_, Message> {
     focusable_button(
         text(page.info.title).size(look::size::BODY),
         settings(SettingsMsg::Page(page.info.id)),
