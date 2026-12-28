@@ -1,8 +1,7 @@
-//! zbus 5 is vendored (vendor/zbus) so that a message with a header field or a
-//! flag it doesn't know is read, not taken as a broken connection
-//! (RUSTSEC-2026-0724). `accesskit_unix`, atspi and mundy still reach the session
-//! bus through zbus 5. This test fails if the `[patch.crates-io]` entry stops
-//! applying.
+//! zbus 5 must read a message with a header field or a flag it doesn't know,
+//! not take it as a broken connection (RUSTSEC-2026-0724, fixed in 5.19.1).
+//! `accesskit_unix`, atspi and mundy still reach the session bus through zbus 5.
+//! This test fails if the lockfile ever goes back to a zbus 5 without the fix.
 #![cfg(target_os = "linux")]
 #![allow(clippy::expect_used)]
 

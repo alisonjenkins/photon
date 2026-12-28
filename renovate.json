@@ -63,7 +63,7 @@
       "groupName": "ashpd and xcap"
     },
     {
-      "description": "photon-native's zbus5 dev-dependency is zbus 5 on purpose: it tests vendor/zbus, the patched zbus 5 that accesskit_unix, atspi and mundy still use (RUSTSEC-2026-0724). Photon's own zbus is 6. Drop this rule with vendor/zbus.",
+      "description": "photon-native's zbus5 dev-dependency is zbus 5 on purpose: it tests the zbus 5 that accesskit_unix, atspi and mundy still use against RUSTSEC-2026-0724. Photon's own zbus is 6. Drop this rule, and the dependency, when they move to zbus 6.",
       "matchDepNames": [
         "zbus5"
       ],

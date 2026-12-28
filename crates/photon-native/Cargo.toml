@@ -120,9 +120,9 @@ futures-channel = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-# zbus 5, which accesskit_unix, atspi and mundy still use, is vendor/zbus with a fix for
-# RUSTSEC-2026-0724; tests/zbus5_unknown_header.rs reads a message through it.
-zbus5 = { package = "zbus", version = "5.19", default-features = false, features = ["async-io", "blocking-api", "p2p"] }
+# zbus 5, which accesskit_unix, atspi and mundy still use, needs 5.19.1 for RUSTSEC-2026-0724;
+# tests/zbus5_unknown_header.rs reads such a message through it.
+zbus5 = { package = "zbus", version = "5.19.1", default-features = false, features = ["async-io", "blocking-api", "p2p"] }
 # Paused time for the network settle tests (network.rs).
 tokio = { workspace = true, features = ["test-util"] }
 # In-memory span, log and metric exporters, to read what the OTLP layer would send (otlp/).
