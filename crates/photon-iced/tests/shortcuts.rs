@@ -278,14 +278,19 @@ fn typing_on_the_card_finds_shortcuts_and_opening_it_again_starts_over() {
     assert!(shows(&shell, "Find a room"), "the old search is still there");
 }
 
-/// Whether resting the pointer on the button labelled `label` shows `tip`.
-fn hover_shows(shell: &Shell<FakeCore>, label: &str, tip: &str) -> bool {
+/// Whether resting the pointer on the button labelled `label` shows `keys`: alone, or after the
+/// name of a button that has only an icon.
+fn hover_shows(shell: &Shell<FakeCore>, label: &str, keys: &str) -> bool {
     use iced::mouse;
     let mut ui = iced_test::simulator(shell.view());
-    let position = ui.find(label).expect("the button").bounds().center();
+    let words = ui.find(label).map(|words| words.bounds().center());
+    let position = words
+        .ok()
+        .or_else(|| support::named_button(shell.view(), label))
+        .expect("the button");
     ui.point_at(position);
     let _ = ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position })]);
-    ui.find(tip).is_ok()
+    ui.find(keys).is_ok() || ui.find(format!("{label} ({keys})").as_str()).is_ok()
 }
 
 #[test]

@@ -160,6 +160,7 @@ fn picking_another_room_moves_the_list_to_it() {
 fn in_a_narrow_window_the_list_covers_the_chat_until_it_is_closed() {
     let mut shell = in_two_rooms();
     resize(&mut shell, 600.0);
+    click(&mut shell, "More");
     click(&mut shell, "Members");
     assert!(shows(&shell, "Members — 1"));
     assert!(

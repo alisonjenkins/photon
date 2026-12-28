@@ -26,9 +26,7 @@ fn a_chosen_look_colours_the_window_at_once_and_keeps_what_it_shows() {
         send(&mut shell, Message::CoreChanged);
         let theme = Shell::theme(&shell);
         assert_eq!(look::main(&theme), look::color(chosen.on(false).colours().text), "{chosen:?}");
-        let mut ui = iced_test::simulator(shell.view());
-        let found = ui.find("Settings").expect("the window shows its content");
-        assert!(found.visible_bounds().is_some_and(|it| it.width > 0.0), "{chosen:?}");
+        assert!(support::has_button(&shell, "Settings"), "{chosen:?}: the window shows its content");
     }
 }
 

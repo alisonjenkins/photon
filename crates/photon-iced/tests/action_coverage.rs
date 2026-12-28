@@ -164,10 +164,14 @@ impl Iced {
 
     /// Click the control labelled `label` on the screen the shell draws now.
     fn click(&mut self, label: &str) -> Result<(), String> {
+        let icon = support::named_button(self.shell()?.view(), label);
         let messages: Vec<Message> = {
             let mut ui = iced_test::simulator(self.shell()?.view());
-            ui.click(label)
-                .map_err(|error| format!("no control `{label}` to click: {error:?}"))?;
+            if let Err(error) = ui.click(label) {
+                let middle = icon.ok_or_else(|| format!("no control `{label}` to click: {error:?}"))?;
+                ui.point_at(middle);
+                ui.simulate(iced_test::simulator::click());
+            }
             ui.into_messages().collect()
         };
         if messages.is_empty() {
