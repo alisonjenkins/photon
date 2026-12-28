@@ -262,24 +262,8 @@ pub fn initial(name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The discs' colours, picked by user id so a person keeps theirs.
-const AVATAR_COLORS: [Color; 6] = [
-    Color::from_rgb(0.82, 0.29, 0.34),
-    Color::from_rgb(0.20, 0.55, 0.80),
-    Color::from_rgb(0.25, 0.62, 0.40),
-    Color::from_rgb(0.62, 0.42, 0.80),
-    Color::from_rgb(0.85, 0.53, 0.20),
-    Color::from_rgb(0.20, 0.60, 0.60),
-];
-
-/// A colour for `id`, the same on every run and platform (FNV-1a).
+/// The colour of the disc of `id`, which its name has too.
+#[must_use]
 pub fn avatar_color(id: &str) -> Color {
-    let hash = id.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
-        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
-    });
-    let index = usize::try_from(hash)
-        .unwrap_or_default()
-        .checked_rem(AVATAR_COLORS.len())
-        .unwrap_or_default();
-    AVATAR_COLORS.get(index).copied().unwrap_or(Color::BLACK)
+    crate::look::color(photon_api::style::avatar_color(id))
 }

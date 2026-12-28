@@ -3,7 +3,7 @@
 //! iced buttons (0.14, and master at 1778a675) never tell iced's focus operations they exist,
 //! so Tab skips them and Enter and Space cannot press them (spec 016, research R19).
 //! [`focusable_button`] wraps one, makes it a Tab stop, presses it on Enter or Space while
-//! focused, and rings it while it holds focus.
+//! focused, and rings it while it holds focus that the keyboard gave it.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Quad};
@@ -18,6 +18,7 @@ use iced::{
     Vector, mouse, touch,
 };
 
+use crate::look;
 use crate::spoken::Mark;
 
 /// The width of the ring drawn round the button that holds focus.
@@ -120,6 +121,9 @@ pub(crate) fn ring<'a, Message: Clone + 'a>(
 #[derive(Debug, Default)]
 struct FocusState {
     focused: bool,
+    /// The keyboard brought or used the focus, so the ring shows where it is. After a press of
+    /// the mouse the person knows.
+    ringed: bool,
     /// A screen reader pressed the button, which sends its message with the next event.
     pressed: bool,
 }
@@ -131,6 +135,7 @@ impl Focusable for FocusState {
 
     fn focus(&mut self) {
         self.focused = true;
+        self.ringed = true;
     }
 
     fn unfocus(&mut self) {
@@ -234,18 +239,22 @@ where
         if std::mem::take(&mut tree.state.downcast_mut::<FocusState>().pressed) {
             shell.publish(self.message.clone());
         }
-        let focused = &mut tree.state.downcast_mut::<FocusState>().focused;
+        let state = tree.state.downcast_mut::<FocusState>();
+        let FocusState { focused, ringed, .. } = state;
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 *focused = cursor.is_over(bounds);
+                *ringed = false;
             }
             Event::Touch(touch::Event::FingerPressed { position, .. }) => {
                 *focused = bounds.contains(*position);
+                *ringed = false;
             }
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Named(Named::Enter | Named::Space),
                 ..
             }) if *focused && !shell.is_event_captured() => {
+                *ringed = true;
                 shell.publish(self.message.clone());
                 shell.capture_event();
             }
@@ -276,14 +285,15 @@ where
             self.content
                 .draw(inner, renderer, theme, style, layout, cursor, viewport);
         }
-        if tree.state.downcast_ref::<FocusState>().focused {
+        let state = tree.state.downcast_ref::<FocusState>();
+        if state.focused && state.ringed {
             renderer.fill_quad(
                 Quad {
                     bounds: layout.bounds(),
                     border: Border {
                         color: theme.seed().primary,
                         width: RING_WIDTH,
-                        radius: 2.0.into(),
+                        radius: look::radius::ROW.into(),
                     },
                     ..Quad::default()
                 },

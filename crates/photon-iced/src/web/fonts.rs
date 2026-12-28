@@ -1,6 +1,6 @@
 //! The fonts the browser build brings along, as a page cannot use the ones installed.
 //!
-//! Fira Sans is inside the module and draws Latin, Greek and Cyrillic from the first frame. The
+//! Inter (`photon_iced::fonts`) is inside the module and draws Latin, Greek and Cyrillic from the first frame. The
 //! files here lie beside the page (`just web-build-iced`) and are read one after another once it
 //! is up, small ones first, so the page never waits for them. A character no font has yet shows
 //! as a box until its file arrives. The browser keeps the files for the next visit.

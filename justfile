@@ -271,7 +271,7 @@ web-build features="":
 
 # The iced browser build into target/web-iced/ (spec 017, T075), which the hosted copy deploys.
 # The same host page as `web-build`'s, loading photon-iced-web.js instead; iced ships
-# Fira Sans inside the module, and the fonts beside the page draw the rest (emoji, CJK, Arabic,
+# Inter inside the module, and the fonts beside the page draw the rest (emoji, CJK, Arabic,
 # symbols). Serve it as `web-build`'s output.
 web-build-iced:
     #!/usr/bin/env bash
@@ -289,7 +289,7 @@ web-build-iced:
     grep -q 'photon-iced-web.js' target/web-iced/index.html
     grep -q 'webGl2WillDo = true' target/web-iced/index.html
     cp web/sso-callback.html target/web-iced/
-    # Every font but Noto Sans, which Fira Sans stands in for here.
+    # Every font but Noto Sans, which Inter stands in for here.
     cp "$PHOTON_WEB_FONTS"/* target/web-iced/assets/fonts/
     rm -f target/web-iced/assets/fonts/NotoSans-Regular.subset.ttf
     chmod -R u+w target/web-iced

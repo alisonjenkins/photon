@@ -1049,6 +1049,7 @@ fn run() -> iced::Result {
     let core = Arc::new(core);
     let signed_out = photon_iced::shell::Handoff::new(signed_out);
     let room = std::env::var("PREVIEW_ROOM").unwrap_or_else(|_| "!general:example.org".to_owned());
+    photon_iced::fonts::set_up();
     iced::daemon(
         move || {
             let session = signed_out.take();
