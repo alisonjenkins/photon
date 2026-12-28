@@ -19,6 +19,7 @@ use photon_client::{
 };
 use photon_core::{CallSpawn, Core, FakeCore, FakePort};
 use photon_iced::friends::FriendsMsg;
+use photon_iced::menu::MenuMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::sign_in::{Field, FindServerMsg};
 use photon_platform::screen_reader::Role;
@@ -194,6 +195,33 @@ pub fn click(shell: &mut Shell<FakeCore>, label: &str) {
     for message in messages {
         send(shell, message);
     }
+}
+
+/// Pick `line` in the menu of the room list's "+".
+pub fn add_room(shell: &mut Shell<FakeCore>, line: &str) {
+    click(shell, "Add or find a room");
+    click(shell, line);
+}
+
+/// Open the menu of the call one is in, or close it.
+pub fn call_options(shell: &mut Shell<FakeCore>) {
+    settle_shows(shell, "Call options");
+    click(shell, "Call options");
+}
+
+/// Pick `line` in the menu of the call one is in, once it is there.
+pub fn pick_in_call(shell: &mut Shell<FakeCore>, line: &str) {
+    call_options(shell);
+    settle_shows(shell, line);
+    click(shell, line);
+}
+
+/// Whether the menu of the call one is in has `line`.
+pub fn call_offers(shell: &mut Shell<FakeCore>, line: &str) -> bool {
+    call_options(shell);
+    let has = shows(shell, line);
+    send(shell, Message::Menu(MenuMsg::Close));
+    has
 }
 
 /// Draw a frame, and run what each message it sent by itself starts.

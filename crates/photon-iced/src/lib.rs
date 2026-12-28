@@ -109,6 +109,7 @@ pub mod platform;
 pub mod planned_calls;
 pub mod polls;
 pub mod playing;
+pub mod presence_dot;
 pub mod profile;
 pub mod push_to_talk;
 pub mod readers;

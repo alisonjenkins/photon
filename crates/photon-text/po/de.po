@@ -40,6 +40,36 @@ msgstr "Aktivität"
 msgid "Appearance"
 msgstr "Darstellung"
 
+msgid "Add or find a room"
+msgstr "Raum hinzufügen oder finden"
+
+msgid "Switch account"
+msgstr "Konto wechseln"
+
+msgid "You: {name}"
+msgstr "Du: {name}"
+
+msgid "Your profile"
+msgstr "Dein Profil"
+
+msgid "This is the start of your chat with {name}."
+msgstr "Hier beginnt dein Chat mit {name}."
+
+msgid "This is the start of {name}."
+msgstr "Hier beginnt {name}."
+
+msgid "Send message"
+msgstr "Nachricht senden"
+
+msgid "Call options"
+msgstr "Optionen des Anrufs"
+
+msgid "Change the topic"
+msgstr "Thema ändern"
+
+msgid "Add to the message"
+msgstr "Zur Nachricht hinzufügen"
+
 msgid "Calls"
 msgstr "Anrufe"
 
