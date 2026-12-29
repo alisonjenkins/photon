@@ -1,5 +1,5 @@
 //! Where each area's view goes in the window: the room list (with the spaces rail) beside or
-//! above the chat, and in a call the stage between them, as [`crate::panels`] decides.
+//! over the chat, and in a call the stage between them, as [`crate::panels`] decides.
 //!
 //! This module only places finished views. Each area draws itself in its own module, so
 //! a lane that changes one area does not touch the placing.
@@ -21,8 +21,6 @@ use crate::side;
 use crate::side::Side;
 use crate::tool;
 
-/// The room list's share of a narrow window's height above the chat, as Bevy's.
-const ROOMS_ABOVE_SHARE: u16 = 38;
 /// The stage's share of a narrow window's height above the chat in a call, as Bevy's.
 const STAGE_ABOVE_SHARE: u16 = 55;
 /// The room drawer's width over a watch party's stage: the rail and a room list column.
@@ -85,7 +83,7 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         .spacing(4)
         .boxed();
     let toggle = heading(toggle, areas.title, areas.openers, areas.settings);
-    // The spaces rail goes with the room list, as in Bevy: hidden, above or in the drawer
+    // The spaces rail goes with the room list, as in Bevy: hidden or in the drawer
     // together.
     // The rail floats on the sky; the room list sits on its own island.
     let rooms: Element<'_, Message> = row![]
@@ -121,26 +119,19 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         Rooms::Hidden | Rooms::Away | Rooms::Rail | Rooms::Alone => {
             (chat_column(Some(toggle), chat, foot), None)
         }
-        Rooms::Column(_) | Rooms::Above => {
+        Rooms::Column(_) => {
             (chat_column(Some(toggle), chat, foot), Some(rooms))
         }
     };
-    let body: Element<'_, Message> = match (placed.stage, placed.rooms, rooms) {
-        (None, Rooms::Above, Some(rooms)) => column![
-            container(rooms).height(FillPortion(ROOMS_ABOVE_SHARE)),
-            container(chat).height(FillPortion(100 - ROOMS_ABOVE_SHARE)),
-        ]
-        .spacing(GAP)
-        .height(Fill)
-        .boxed(),
-        (Some(Stage::Above), _, _) => column![
+    let body: Element<'_, Message> = match placed.stage {
+        Some(Stage::Above) => column![
             container(stage()).height(FillPortion(STAGE_ABOVE_SHARE)),
             container(chat).height(FillPortion(100 - STAGE_ABOVE_SHARE)),
         ]
         .spacing(GAP)
         .height(Fill)
         .boxed(),
-        (_, _, rooms) => in_a_row(placed, rooms, stage, chat),
+        _ => in_a_row(placed, rooms, stage, chat),
     };
     column![areas.banner]
         .push(body)
@@ -184,7 +175,7 @@ fn in_a_row<'a>(
         .boxed()
 }
 
-/// A phone with no room open: the spaces rail and the room list under the Settings button.
+/// A narrow window with no room open: the spaces rail and the room list under the Settings button.
 fn rooms_alone(areas: Areas<'_>) -> Element<'_, Message> {
     let rooms = row![].extend(areas.rail).push(island(areas.rooms)).spacing(GAP).height(Fill);
     column![
