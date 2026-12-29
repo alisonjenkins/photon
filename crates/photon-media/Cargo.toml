@@ -33,6 +33,10 @@ zune-core = "0.5.4"
 # Who runs Photon, to tell their own debug marker file from another user's.
 rustix = { version = "1", features = ["process"] }
 
+[features]
+# `audio_playback::test_sink`, for other crates' tests of what they play.
+test-support = []
+
 [dev-dependencies]
 tracing-subscriber = { workspace = true }
 photon-observability-test = { workspace = true }
