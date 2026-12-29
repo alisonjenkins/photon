@@ -3,10 +3,9 @@
 //! The rules follow Bevy's (`ui/layout`, `ui/panel_sizes`) so the two GUIs behave the same:
 //!
 //! - Out of a call, a wide window puts the room list in a column left of the chat, at the
-//!   width the user dragged it to. Narrower than [`STACK_BELOW`] the list goes above the chat.
-//!   The button or Ctrl+Shift+B hides it, and with no room open it always shows.
-//!   Narrower than [`PHONE_BELOW`] there is room for one of the two: the list until a room is
-//!   picked, then the chat, over which the button opens the list again.
+//!   width the user dragged it to. The button or Ctrl+Shift+B hides it, and with no room open
+//!   it always shows. Narrower than [`STACK_BELOW`] there is room for one of the two: the list
+//!   until a room is picked, then the chat, over which the button opens the list again.
 //! - In a call the stage goes between the room list and the chat, and the chat's width can be
 //!   dragged too. The chat and then the room list give way to keep the stage at
 //!   [`STAGE_MIN`]; when that is not enough the room list leaves its column and the button
@@ -48,10 +47,10 @@ const ACTIONS_BESIDE: f32 = 560.0;
 /// The narrowest chat with every button on the line of the room's name, which then still has
 /// room for some 25 letters. A narrower one has the rest of them in a menu.
 const TOOLS_ON_LINE: f32 = 600.0;
-/// Narrower than this, the room list goes above the chat, or the stage above the chat in a
-/// call.
+/// Narrower than this, the room list and the chat take turns, and in a call the stage goes
+/// above the chat.
 pub const STACK_BELOW: f32 = 760.0;
-/// Narrower than this, as on a phone held upright, the room list and the chat take turns.
+/// Narrower than this, as on a phone held upright, a card takes the whole window.
 pub const PHONE_BELOW: f32 = 500.0;
 /// Lower than this, a window has no room for a logo over the sign-in form.
 const LOW_BELOW: f32 = 600.0;
@@ -149,8 +148,6 @@ pub struct Situation {
 pub enum Rooms {
     /// A column left of the chat (or of the stage in a call), this wide.
     Column(f32),
-    /// Above the chat, in a narrow window out of a call.
-    Above,
     /// Hidden by the user; the chat takes its place.
     Hidden,
     /// No column fits: the list covers the chat until a room is picked.
@@ -197,7 +194,7 @@ impl Placed {
     /// Whether the room list has a place.
     #[must_use]
     pub const fn has_rooms(&self) -> bool {
-        matches!(self.rooms, Rooms::Column(_) | Rooms::Above | Rooms::Drawer | Rooms::Alone)
+        matches!(self.rooms, Rooms::Column(_) | Rooms::Drawer | Rooms::Alone)
     }
 
     /// Whether the handle right of the room list can be dragged.
@@ -253,7 +250,7 @@ pub fn place(size: Size, situation: &Situation) -> Placed {
     if situation.in_call {
         return place_call(size, &situation.prefs, hidden, drawer);
     }
-    if size.width < PHONE_BELOW {
+    if size.width < STACK_BELOW {
         return Placed {
             rooms: match (situation.room_open, situation.drawer) {
                 (false, _) => Rooms::Alone,
@@ -266,8 +263,6 @@ pub fn place(size: Size, situation: &Situation) -> Placed {
     }
     let rooms = if hidden {
         Rooms::Hidden
-    } else if size.width < STACK_BELOW {
-        Rooms::Above
     } else {
         let inner = size.width - MARGINS;
         let widest = (inner - GAP - CHAT_MIN).clamp(ROOMS_MIN, ROOMS_MAX);
@@ -374,7 +369,7 @@ pub fn dragged(
 #[must_use]
 pub fn toggle_label(rooms: Rooms) -> &'static str {
     match rooms {
-        Rooms::Column(_) | Rooms::Above => tr!("Hide rooms"),
+        Rooms::Column(_) => tr!("Hide rooms"),
         Rooms::Hidden => tr!("Show rooms"),
         Rooms::Away | Rooms::Rail => tr!("Open rooms"),
         Rooms::Drawer | Rooms::Alone => tr!("Close rooms"),
@@ -521,7 +516,7 @@ impl PanelsArea {
     }
 
     /// Whether the composer's buttons fit beside its field as `placed`, with the side panel open
-    /// or not, rather than going under it.
+    /// or not, rather than going in a menu.
     #[must_use]
     pub fn tools_fit(&self, placed: &Placed, side_open: bool) -> bool {
         self.chat_beside(placed, side_open) >= TOOLS_BESIDE
@@ -689,7 +684,6 @@ mod tests {
         for (at, want) in [
             (placed(Rooms::Column(300.0), None), 658.0),
             (placed(Rooms::Hidden, None), 968.0),
-            (placed(Rooms::Above, None), 968.0),
             (placed(Rooms::Column(300.0), beside), 400.0),
             (placed(Rooms::Away, Some(Stage::Above)), 968.0),
             (placed(Rooms::Rail, Some(Stage::Alone)), 0.0),
@@ -719,7 +713,7 @@ mod tests {
     }
 
     #[test]
-    fn a_side_panel_in_a_small_window_moves_the_composers_buttons_under_the_field() {
+    fn a_side_panel_in_a_small_window_leaves_no_room_for_the_composers_buttons() {
         let mut panels = PanelsArea::default();
         for (width, without_side, with_side) in
             [(1920.0, true, true), (1024.0, true, false), (420.0, false, false)]
@@ -772,27 +766,18 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_window_puts_the_list_above_the_chat_out_of_a_call() {
-        let placed = place(NARROW, &situation(PanelPrefs::default(), false));
-        assert_eq!(placed.rooms, Rooms::Above);
-        assert!(placed.rooms_fit, "the button hides it there");
-        assert!(!placed.rooms_handle());
-        assert_eq!(
-            place(
-                Size::new(760.0, 600.0),
-                &situation(PanelPrefs::default(), false)
-            )
-            .rooms,
-            Rooms::Column(ROOM_COLUMN)
-        );
-        assert_eq!(
-            place(
-                Size::new(759.0, 600.0),
-                &situation(PanelPrefs::default(), false)
-            )
-            .rooms,
-            Rooms::Above
-        );
+    fn a_narrow_window_shows_the_list_or_the_chat() {
+        let at = |width| {
+            let now = situation(PanelPrefs::default(), false);
+            place(Size::new(width, 600.0), &now).rooms
+        };
+        assert_eq!(at(STACK_BELOW), Rooms::Column(ROOM_COLUMN));
+        assert_eq!(at(STACK_BELOW - 1.0), Rooms::Away, "the button opens it over the chat");
+        let none_open = Situation {
+            room_open: false,
+            ..situation(PanelPrefs::default(), false)
+        };
+        assert_eq!(place(NARROW, &none_open).rooms, Rooms::Alone);
     }
 
     #[test]
@@ -945,7 +930,6 @@ mod tests {
     #[test]
     fn the_label_says_what_the_button_does() {
         assert_eq!(toggle_label(Rooms::Column(300.0)), "Hide rooms");
-        assert_eq!(toggle_label(Rooms::Above), "Hide rooms");
         assert_eq!(toggle_label(Rooms::Hidden), "Show rooms");
         assert_eq!(toggle_label(Rooms::Away), "Open rooms");
         assert_eq!(toggle_label(Rooms::Drawer), "Close rooms");

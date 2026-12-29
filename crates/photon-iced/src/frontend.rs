@@ -598,15 +598,14 @@ impl IcedFrontend {
     }
 
     /// Whether the open room's chat is drawn: neither folded away beside a call, nor behind the
-    /// room list on a phone.
+    /// room list in a narrow window.
     #[must_use]
     pub fn chat_on_screen(&self) -> bool {
         let placed = self
             .panels
             .place_folded(self.call.held(), self.watch.chat_folded());
         let folded = matches!(placed.stage, Some(crate::panels::Stage::Alone));
-        let covered =
-            self.panels.is_phone() && matches!(placed.rooms, crate::panels::Rooms::Drawer);
+        let covered = matches!(placed.rooms, crate::panels::Rooms::Drawer);
         !folded && !covered
     }
 

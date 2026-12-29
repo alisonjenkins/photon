@@ -80,14 +80,16 @@ fn the_button_hides_and_shows_the_room_list_once_a_room_is_open() {
 }
 
 #[test]
-fn a_narrow_window_keeps_the_list_above_the_chat_where_the_button_hides_it() {
+fn a_narrow_window_keeps_the_list_in_a_drawer_that_a_pick_closes() {
     let mut shell = signed_in_with_room();
     resize(&mut shell, 600.0, 900.0);
+    assert!(shows(&shell, LIST), "no room is open, so the list is all there is");
     open_general(&mut shell);
-    assert!(shows(&shell, LIST), "the list is above the chat");
-    click(&mut shell, "Hide rooms");
-    assert!(!shows(&shell, LIST));
-    assert!(shows(&shell, "Show rooms"));
+    assert!(!shows(&shell, LIST), "the chat has the whole window");
+    click(&mut shell, "Open rooms");
+    assert!(shows(&shell, LIST) && shows(&shell, "Close rooms"));
+    click(&mut shell, "General");
+    assert!(!shows(&shell, LIST), "the drawer closed on the pick");
 }
 
 #[test]
