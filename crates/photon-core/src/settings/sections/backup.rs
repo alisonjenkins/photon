@@ -6,7 +6,12 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_api::settings::Edit;
+use photon_api::settings::Page;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
+use photon_api::settings::SettingsEditError;
 use photon_text::tr;
 
 use crate::settings::SettingsService;
@@ -15,6 +20,7 @@ use crate::settings::SettingsService;
 pub const PAGE: PageInfo = PageInfo {
     id: "backup",
     title: "Settings file",
+    group: PageGroup::Computer,
     order: 75,
 };
 

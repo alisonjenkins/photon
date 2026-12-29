@@ -1,7 +1,10 @@
 //! The date and time page: the zone message times are told in, and a 12 or 24 hour clock.
 
 use jiff::tz::TimeZone;
-use photon_api::settings::{Edit, PageInfo, Row};
+use photon_api::settings::Edit;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
 use photon_text::tr;
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +15,7 @@ use crate::settings::{Applied, Setting, SettingsPage};
 pub const PAGE: PageInfo = PageInfo {
     id: "time",
     title: "Date and time",
+    group: PageGroup::App,
     order: 50,
 };
 

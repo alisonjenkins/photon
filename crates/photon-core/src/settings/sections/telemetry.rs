@@ -5,13 +5,17 @@
 //! The frontend reads where it goes and tells the core, which shows it or says how to turn it
 //! on.
 
-use photon_api::settings::{Page, PageInfo, Row};
+use photon_api::settings::Page;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
 use photon_text::tr;
 
 /// The page's place in the list.
 pub const PAGE: PageInfo = PageInfo {
     id: "telemetry",
     title: "Telemetry",
+    group: PageGroup::Computer,
     order: 80,
 };
 

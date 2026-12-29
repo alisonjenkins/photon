@@ -1,7 +1,10 @@
 //! The notifications page: whether new messages show desktop notifications, and when they
 //! are held back.
 
-use photon_api::settings::{Edit, PageInfo, Row};
+use photon_api::settings::Edit;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
 use serde::{Deserialize, Serialize};
 
 use crate::quiet_hours::QuietHours;
@@ -11,6 +14,7 @@ use crate::settings::{Applied, Setting, SettingsPage};
 pub const PAGE: PageInfo = PageInfo {
     id: "notifications",
     title: "Notifications",
+    group: PageGroup::App,
     order: 40,
 };
 

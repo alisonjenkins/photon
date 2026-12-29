@@ -12,7 +12,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use photon_api::Observable;
 use photon_api::calls::{CallDevice, CallPrefs, CallStatus, CallVm, DeviceKind, SpeakingLook};
 use photon_api::events::Surface;
-use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_api::settings::Edit;
+use photon_api::settings::Page;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
+use photon_api::settings::SettingsEditError;
 use photon_platform::awake::StayAwake;
 use photon_platform::overlay::Overlay;
 use photon_platform::loudness::EvenLoudness;
@@ -47,6 +52,7 @@ use crate::voice::OverhearChoice;
 pub const PAGE: PageInfo = PageInfo {
     id: "calls",
     title: "Calls",
+    group: PageGroup::Calls,
     order: 30,
 };
 

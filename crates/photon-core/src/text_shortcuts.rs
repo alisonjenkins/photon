@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use photon_api::settings::Edit;
+use photon_api::settings::PageGroup;
 use photon_api::settings::PageInfo;
 use photon_api::settings::Row;
 use photon_api::text_shortcuts::LongerText;
@@ -23,6 +24,7 @@ use crate::shortcodes::in_code;
 pub const PAGE: PageInfo = PageInfo {
     id: "text-shortcuts",
     title: "Text shortcuts",
+    group: PageGroup::App,
     order: 23,
 };
 

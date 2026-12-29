@@ -13,7 +13,7 @@ use iced::widget::{
 use iced::widget::text::Wrapping;
 use iced::{Center, Element, Fill, Fit};
 use photon_api::frontend::SettingsView;
-use photon_api::settings::{Control, Edit, Page, Row, SettingsVm};
+use photon_api::settings::{Control, Edit, Page, PageGroup, Row, SettingsVm};
 use photon_api::settings_search::find_settings;
 use photon_text::tr;
 
@@ -255,26 +255,20 @@ impl SettingsArea {
 
     /// The names of the pages, with the one on show lit.
     fn page_list(&self, shown: Option<&str>) -> Element<'_, Message> {
-        let list = self
-            .pages
-            .iter()
-            .fold(Column::new().spacing(2).width(Fill), |list, page| {
-                let id = page.info.id;
-                list.push(
-                    focusable_button(
-                        text(page.info.title).size(look::size::BODY),
-                        settings(SettingsMsg::Page(id)),
-                    )
-                    .width(Fill)
-                    .padding([6, 10])
-                    .style(if shown == Some(id) {
-                        look::selected_row
-                    } else {
-                        look::plain_row
-                    })
-                    .boxed(),
-                )
-            });
+        let mut list = Column::new().spacing(2).width(Fill);
+        for group in PageGroup::ALL {
+            let mut pages = self.pages.iter().filter(|page| page.info.group == group).peekable();
+            if pages.peek().is_none() {
+                continue;
+            }
+            let heading = text(tr(group.label()))
+                .size(look::size::SMALL)
+                .style(look::quiet_text);
+            let above = if group == PageGroup::Account { 0 } else { 12 };
+            let heading = container(heading).padding(iced::padding::all(4).left(10).top(above));
+            list = list.push(heading.boxed());
+            list = list.extend(pages.map(|page| page_name(page, shown == Some(page.info.id))));
+        }
         scrollable(list)
             .spacing(look::space::BESIDE_BAR)
             .height(Fill)
@@ -513,9 +507,23 @@ fn rule<'a>() -> Element<'a, Message> {
         .boxed()
 }
 
-/// The open screen's card and its page list.
-const CARD_WIDTH: f32 = 820.0;
-const CARD_HEIGHT: f32 = 540.0;
+/// One page's name in the list, lit while it is `on_show`.
+fn page_name(page: &Page, on_show: bool) -> Element<'_, Message> {
+    focusable_button(
+        text(page.info.title).size(look::size::BODY),
+        settings(SettingsMsg::Page(page.info.id)),
+    )
+    .width(Fill)
+    .padding([6, 10])
+    .style(if on_show { look::selected_row } else { look::plain_row })
+    .boxed()
+}
+
+/// The open screen's card: as large as the window lets it be, up to a line of words that is
+/// still easy to read.
+const CARD_WIDTH: f32 = 1000.0;
+const CARD_HEIGHT: f32 = 760.0;
+/// Its list of pages.
 const NAV_WIDTH: f32 = 190.0;
 
 const fn settings(message: SettingsMsg) -> Message {

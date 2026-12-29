@@ -10,7 +10,10 @@ use photon_api::encryption::{EncryptionStatus, RecoveryStatus};
 use photon_api::events::Surface;
 use photon_api::server_page::ServerPage;
 use photon_api::session::UserSummary;
-use photon_api::settings::{Page, PageInfo, Row};
+use photon_api::settings::Page;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
 use photon_api::streamer::HIDDEN;
 use photon_text::tr;
 
@@ -20,6 +23,7 @@ use crate::settings::SettingsService;
 pub const PAGE: PageInfo = PageInfo {
     id: "account",
     title: "Account",
+    group: PageGroup::Account,
     order: 10,
 };
 

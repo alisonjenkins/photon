@@ -1,6 +1,9 @@
 //! The sounds page: which sound effects play, and how loud.
 
-use photon_api::settings::{Edit, PageInfo, Row};
+use photon_api::settings::Edit;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
 use photon_api::sounds::SoundId;
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +13,7 @@ use crate::settings::{Applied, Setting, SettingsPage};
 pub const PAGE: PageInfo = PageInfo {
     id: "sounds",
     title: "Sounds",
+    group: PageGroup::App,
     order: 45,
 };
 

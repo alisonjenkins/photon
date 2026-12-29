@@ -61,6 +61,15 @@ msgstr "Tastenkürzel"
 msgid "Message search"
 msgstr "Nachrichtensuche"
 
+msgid "Account and privacy"
+msgstr "Konto und Privatsphäre"
+
+msgid "This computer"
+msgstr "Dieser Computer"
+
+msgid "App"
+msgstr "App"
+
 msgid "Network"
 msgstr "Netzwerk"
 

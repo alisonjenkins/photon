@@ -1,6 +1,7 @@
 //! The message search page: how much of this device's disk the index takes, how far back it
 //! reaches, and clearing it.
 
+use photon_api::settings::PageGroup;
 use photon_api::settings::PageInfo;
 use photon_api::settings::Row;
 use photon_client::KeepBack;
@@ -16,6 +17,7 @@ use crate::settings::Setting;
 pub const PAGE: PageInfo = PageInfo {
     id: "search",
     title: "Message search",
+    group: PageGroup::Computer,
     order: 70,
 };
 

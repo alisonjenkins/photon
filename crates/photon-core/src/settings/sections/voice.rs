@@ -9,7 +9,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use photon_api::Observable;
 use photon_api::ids::{Millis, Volume};
-use photon_api::settings::{Edit, Page, PageInfo, Row, SettingsEditError};
+use photon_api::settings::Edit;
+use photon_api::settings::Page;
+use photon_api::settings::PageGroup;
+use photon_api::settings::PageInfo;
+use photon_api::settings::Row;
+use photon_api::settings::SettingsEditError;
 use photon_api::voice::{
     Decibels, Encoding, InputProfile, NoiseSuppression, PushToTalk, RELEASE_DELAY_MAX, Sensitivity,
     THRESHOLD_MAX, THRESHOLD_MIN, TalkKey, VoiceEdit, VoiceEditError, VoicePrefs, VoiceStages,
@@ -29,6 +34,7 @@ use crate::voice::{MicVoice, UpstreamFinding, VoiceControl, in_effect, upstream_
 pub const PAGE: PageInfo = PageInfo {
     id: "voice",
     title: "Voice",
+    group: PageGroup::Calls,
     order: 32,
 };
 
