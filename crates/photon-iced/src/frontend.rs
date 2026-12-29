@@ -977,7 +977,7 @@ impl IcedFrontend {
             tr(START_A_POST).clone_into(&mut hint);
         }
         let offers = self.voice_recording.offers(draft) && !self.video_recording.is_for(draft);
-        let composer = self.composer.view(self.suggesting(), offers, hint, wide);
+        let composer = self.composer.view(self.suggesting(), offers, hint, wide, self.menu);
         // The column is there without a line too, or the field would lose the caret when one
         // comes or goes.
         let films = &self.video_recording.sources;
