@@ -635,7 +635,7 @@ impl IcedFrontend {
     fn side_page(&self) -> Option<Element<'_, Message>> {
         self.search
             .view()
-            .or_else(|| self.members.view())
+            .or_else(|| self.members.view(&self.pictures))
             .or_else(|| self.room_files.view(&self.pictures))
             .or_else(|| {
                 let room = self.room_info.room();

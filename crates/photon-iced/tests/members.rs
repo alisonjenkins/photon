@@ -93,14 +93,14 @@ fn the_list_shows_presence_beside_names_and_a_refresh_keeps_it_fresh() {
     click(&mut shell, "Members");
     send(&mut shell, Message::CoreChanged);
     assert!(
-        shows(&shell, "● Do not disturb"),
+        shows(&shell, "Bob ● Do not disturb"),
         "the list has no presence"
     );
 
     server.set_seen_presence("@bob:example.org", photon_client::SeenPresence::Online);
     send(&mut shell, Message::MembersPresenceRefreshed);
     assert!(
-        shows(&shell, "● Online"),
+        shows(&shell, "Bob ● Online"),
         "a refresh did not fetch it again"
     );
 

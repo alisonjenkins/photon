@@ -85,7 +85,7 @@ impl MemberRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberGroupVm {
     pub group: MemberGroup,
-    /// Sorted by name, ignoring case.
+    /// Who is here now first, then by name, ignoring case.
     pub members: Arc<[MemberRow]>,
 }
 

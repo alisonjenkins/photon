@@ -357,7 +357,7 @@ fn main() {
             ..MembersVm::opening(RoomId::new("!room:example.org"))
         }));
         let view = || {
-            area.view()
+            area.view(&pictures)
                 .unwrap_or_else(|| iced::widget::Space::new().boxed())
         };
         report("members", count, frame(Size::new(400.0, 900.0), view));

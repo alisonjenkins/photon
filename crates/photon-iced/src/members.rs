@@ -1,24 +1,43 @@
 //! A room's member list (spec 018 US2).
 //!
 //! It opens in the side panel ([`crate::side`]) from the timeline's Members button, groups the members by
-//! role, and opens a member's profile card when their name is clicked.
+//! role, and opens a member's profile card when they are clicked. Each has their picture, with
+//! a dot for whether they are there; those who are not are quieter.
 
+use std::sync::Arc;
+
+use iced::Center;
 use iced::Element;
+use iced::Fill;
 use iced::Widget as _;
+use iced::widget::text::Ellipsis;
+use iced::widget::text::Wrapping;
 use iced::widget::{Column, Space, row, text};
 use photon_api::frontend::MembersView;
+use photon_api::media::MediaKey;
+use photon_api::media::PictureSize;
 use photon_api::members::MemberRow;
 use photon_api::members::MembersVm;
+use photon_api::profiles::Presence;
 use photon_text::tr;
 
+use crate::emoticon;
 use crate::focusable_button::focusable_button;
 use crate::look;
+use crate::media::Pictures;
+use crate::media::Wanted;
 use crate::near_rows::NearRows;
 use crate::near_rows::Row;
 use crate::near_rows::Versions;
 use crate::near_rows::key;
+use crate::presence_dot;
+use crate::room_list::avatar;
+use crate::room_list::disc;
 use crate::shell::Message;
 use crate::side;
+
+/// A member's picture.
+const PICTURE: f32 = 26.0;
 
 /// The open list as the iced GUI draws it.
 #[derive(Debug, Default)]
@@ -67,12 +86,16 @@ impl MembersArea {
             .into_iter();
         self.lines.clear();
         for (at, group) in list.iter().flat_map(|list| list.groups.iter()).enumerate() {
+            // The page's title says it already.
+            let named = list.is_some_and(|list| list.groups.len() > 1) || !group.group.is_joined();
             let heading = Row {
                 key: key(("group", at)),
                 version: key((group.group.label(), group.members.len())),
                 gap: 6,
             };
-            self.lines.push((Line::Heading(at), heading));
+            if named {
+                self.lines.push((Line::Heading(at), heading));
+            }
             for ((index, member), version) in group.members.iter().enumerate().zip(&mut versions) {
                 let row = Row {
                     key: key(&member.user),
@@ -92,7 +115,7 @@ impl MembersArea {
 
     /// The open list, or nothing when none is open.
     #[must_use]
-    pub fn view(&self) -> Option<Element<'_, Message>> {
+    pub fn view<'a>(&'a self, pictures: &'a Pictures) -> Option<Element<'a, Message>> {
         let list = self.list.as_ref()?;
         let mut lines = Column::<Element<'_, Message>>::new().spacing(6);
         if list.loading {
@@ -103,7 +126,8 @@ impl MembersArea {
         }
         if !self.lines.is_empty() {
             let rows = self.lines.iter().map(|&(_, row)| row).collect();
-            let build = |at: usize| line_view(list, self.lines.get(at).map(|&(line, _)| line));
+            let build =
+                |at: usize| line_view(list, pictures, self.lines.get(at).map(|&(line, _)| line));
             lines = lines.push(NearRows::new(rows, build).boxed());
         }
         Some(side::page(
@@ -116,54 +140,71 @@ impl MembersArea {
 }
 
 /// The widget of one line of `list`.
-fn line_view(list: &MembersVm, line: Option<Line>) -> Element<'_, Message> {
+fn line_view<'a>(
+    list: &'a MembersVm,
+    pictures: &'a Pictures,
+    line: Option<Line>,
+) -> Element<'a, Message> {
     let nothing = || Space::new().boxed();
     match line {
         Some(Line::Heading(group)) => list.groups.get(group).map_or_else(nothing, |group| {
             text(format!("{} — {}", group.group.label(), group.members.len()))
                 .size(look::size::SMALL)
+                .style(look::quiet_text)
                 .boxed()
         }),
         Some(Line::Member(group, member)) => list
             .groups
             .get(group)
             .and_then(|group| group.members.get(member))
-            .map_or_else(nothing, member_view),
+            .map_or_else(nothing, |member| member_view(member, pictures)),
         None => nothing(),
     }
 }
 
-/// A member's name, which opens their profile, and their presence when it is known.
-fn member_view(member: &MemberRow) -> Element<'_, Message> {
-    let button = focusable_button(
-        text(member.label()).size(look::size::BODY),
-        Message::OpenProfile(member.user.clone()),
-    )
-    .style(look::plain_row)
-    .width(iced::Fill);
-    match member.presence {
-        Some(presence) => row![button, text(presence.line()).size(11)]
-            .spacing(6)
-            .align_y(iced::Center)
-            .boxed(),
-        None => button.boxed(),
-    }
+/// How a screen reader names `member`: with their presence, which others see on the picture.
+#[must_use]
+pub fn spoken(member: &MemberRow) -> String {
+    let presence = member.presence.map(Presence::line);
+    let words = [Some(member.label()), presence.map(ToOwned::to_owned)];
+    words.into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
+
+/// A member's picture and name, which open their profile.
+fn member_view<'a>(member: &'a MemberRow, pictures: &Pictures) -> Element<'a, Message> {
+    let key = member.avatar.as_ref().map(|key| MediaKey::new(Arc::clone(key)));
+    let picture = key.as_ref().and_then(|key| avatar(pictures, key));
+    let disc = disc(member.user.as_str(), &member.name, picture, PICTURE);
+    let away = member.presence == Some(Presence::Offline);
+    let name = text(member.label())
+        .size(look::size::BODY)
+        .style(if away { look::quiet_text } else { look::main_text })
+        .wrapping(Wrapping::None)
+        .ellipsis(Ellipsis::End)
+        .width(Fill);
+    let face = row![presence_dot::on(disc, PICTURE, member.presence), name]
+        .spacing(8)
+        .align_y(Center);
+    let button = focusable_button(face, Message::OpenProfile(member.user.clone()))
+        .named(spoken(member))
+        .style(look::plain_row)
+        .padding([3, 6])
+        .width(Fill);
+    let wanted: Arc<[Wanted]> = key.map(|key| (key, PictureSize::Avatar)).into_iter().collect();
+    emoticon::asking(button.boxed(), wanted)
 }
 
 #[cfg(test)]
 #[allow(clippy::panic, reason = "a test that panics is a failing test")]
 mod tests {
-    use std::sync::Arc;
-
     use iced_test::simulator;
     use photon_api::members::{MemberGroup, MemberGroupVm};
-    use photon_api::profiles::Presence;
     use photon_api::{RoomId, UserId};
 
     use super::*;
 
     fn shows(area: &MembersArea, words: &str) -> bool {
-        area.view()
+        area.view(&Pictures::default())
             .is_some_and(|view| simulator(view).find(words).is_ok())
     }
 
@@ -181,7 +222,7 @@ mod tests {
     fn no_list_is_drawn_until_one_is_shown() {
         let area = MembersArea::default();
         assert!(!area.is_open());
-        assert!(area.view().is_none());
+        assert!(area.view(&Pictures::default()).is_none());
     }
 
     #[test]
@@ -238,11 +279,11 @@ mod tests {
             area.lines.iter().map(|&(_, row)| row).collect()
         };
         let first = placed(None);
-        assert_eq!(first.len(), 3, "a heading and two members");
+        assert_eq!(first.len(), 2, "two members, and the title says what they are");
         assert_eq!(placed(None), first, "nobody changed");
         let online = placed(Some(Presence::Online));
-        assert_eq!(online.get(..2), first.get(..2));
-        assert_ne!(online.get(2), first.get(2), "Bob changed");
+        assert_eq!(online.first(), first.first());
+        assert_ne!(online.get(1), first.get(1), "Bob changed");
     }
 
     #[test]
@@ -257,7 +298,8 @@ mod tests {
             loading: false,
             ..MembersVm::opening(RoomId::new("!r:example.org"))
         }));
-        let view = area.view().unwrap_or_else(|| panic!("a list"));
+        let pictures = Pictures::default();
+        let view = area.view(&pictures).unwrap_or_else(|| panic!("a list"));
         let mut ui = simulator(view);
         assert!(ui.click("Bob").is_ok());
         let sent: Vec<Message> = ui.into_messages().collect();
