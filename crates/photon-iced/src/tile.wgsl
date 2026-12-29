@@ -15,6 +15,8 @@ struct Tile {
     srgb_target: u32,
     // The part of the picture shown over the whole tile: left, top, width, height, from 0 to 1.
     view: vec4<f32>,
+    // The drawn picture's width and height and the radius of its corners, in pixels.
+    shape: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> tile: Tile;
@@ -26,6 +28,8 @@ struct Tile {
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
+    // The place in the drawn picture, from 0 to 1.
+    @location(1) place: vec2<f32>,
 }
 
 // A quad as a four-vertex triangle strip, scaled about the tile's centre.
@@ -35,6 +39,7 @@ fn vertex(@builtin(vertex_index) index: u32) -> VertexOutput {
     var out: VertexOutput;
     out.position = vec4<f32>((corner * 2.0 - 1.0) * vec2<f32>(1.0, -1.0) * tile.scale, 0.0, 1.0);
     out.uv = tile.view.xy + corner * tile.view.zw;
+    out.place = corner;
     return out;
 }
 
@@ -61,15 +66,26 @@ fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
     return select(high, low, c <= vec3<f32>(0.0031308));
 }
 
+// How much of the pixel at `place` is inside the round corners.
+fn inside(place: vec2<f32>) -> f32 {
+    let radius = tile.shape.z;
+    if radius <= 0.0 {
+        return 1.0;
+    }
+    let past = abs(place - 0.5) * tile.shape.xy - tile.shape.xy * 0.5 + radius;
+    return clamp(radius + 0.5 - length(max(past, vec2<f32>(0.0))), 0.0, 1.0);
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    let cover = inside(in.place);
     var rgb: vec3<f32>;
     if tile.mode == 2u {
         rgb = textureSample(plane0, pixels, in.uv).rgb;
         if tile.srgb_target == 0u {
             rgb = linear_to_srgb(rgb);
         }
-        return vec4<f32>(rgb, 1.0);
+        return vec4<f32>(rgb, cover);
     }
     if tile.mode == 0u {
         rgb = textureSample(plane0, pixels, in.uv).rgb;
@@ -82,5 +98,5 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if tile.srgb_target != 0u {
         rgb = srgb_to_linear(rgb);
     }
-    return vec4<f32>(rgb, 1.0);
+    return vec4<f32>(rgb, cover);
 }
