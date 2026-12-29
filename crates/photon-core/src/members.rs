@@ -203,32 +203,25 @@ impl MembersShared {
             return;
         };
         let mut changed = false;
-        let groups: Vec<MemberGroupVm> = list
+        let rows = list
             .groups
             .iter()
-            .map(|group| MemberGroupVm {
-                group: group.group,
-                members: group
-                    .members
-                    .iter()
-                    .map(|row| {
-                        let mut row = row.clone();
-                        let answer = found.iter().find(|(user, _)| *user == row.user);
-                        if let Some((_, presence)) = answer
-                            && row.presence != *presence
-                        {
-                            row.presence = *presence;
-                            changed = true;
-                        }
-                        row
-                    })
-                    .collect(),
+            .flat_map(|group| group.members.iter().map(|row| (group.group, row.clone())))
+            .map(|(group, mut row)| {
+                let answer = found.iter().find(|(user, _)| *user == row.user);
+                if let Some((_, presence)) = answer
+                    && row.presence != *presence
+                {
+                    row.presence = *presence;
+                    changed = true;
+                }
+                (group, row)
             })
             .collect();
         if !changed {
             return;
         }
-        list.groups = groups.into();
+        list.groups = group(rows).into();
         let list = list.clone();
         drop(state);
         self.vm.publish(Some(list));
@@ -349,14 +342,21 @@ fn place(list: &mut MembersVm, rows: Vec<(MemberGroup, MemberRow)>) {
     list.groups = groups.into();
 }
 
-/// `rows` in [`MemberGroup`] order, each group sorted by name ignoring case, then by
-/// user id; empty groups left out.
+/// Whether `row` is known to be there now, as the user is themselves.
+const fn is_here(row: &MemberRow) -> bool {
+    row.is_me || matches!(row.presence, Some(Presence::Online | Presence::Away | Presence::DoNotDisturb))
+}
+
+/// `rows` in [`MemberGroup`] order, in each group who is here first, then by name ignoring
+/// case, then by user id; empty groups left out.
 fn group(rows: Vec<(MemberGroup, MemberRow)>) -> Vec<MemberGroupVm> {
     let mut rows: Vec<(MemberGroup, String, MemberRow)> = rows
         .into_iter()
         .map(|(group, row)| (group, row.name.to_lowercase(), row))
         .collect();
-    rows.sort_by(|a, b| (a.0, &a.1, a.2.user.as_str()).cmp(&(b.0, &b.1, b.2.user.as_str())));
+    rows.sort_by_cached_key(|(group, name, row)| {
+        (*group, !is_here(row), name.clone(), row.user.clone())
+    });
     let mut groups: Vec<MemberGroupVm> = Vec::new();
     let mut current: Option<(MemberGroup, Vec<MemberRow>)> = None;
     for (kind, _, row) in rows {
@@ -478,9 +478,10 @@ mod tests {
         assert_eq!(names(&shown.groups[1]), ["Ann"]);
         assert_eq!(
             names(&shown.groups[2]),
-            ["@al:example.org", "@me:example.org", "zed"]
+            ["@me:example.org", "@al:example.org", "zed"],
+            "who is here comes first"
         );
-        assert!(shown.groups[2].members[1].is_me);
+        assert!(shown.groups[2].members[0].is_me);
     }
 
     #[test]
