@@ -25,10 +25,8 @@ use crate::icons::Icon;
 use crate::join::JoinMsg;
 use crate::media::Pictures;
 use crate::media::Wanted;
-use crate::saved::SAVED_MESSAGES;
-use crate::saved::SavedMsg;
+use crate::menu;
 use crate::shell::Message;
-use crate::shortcuts::with_keys;
 
 /// The first field of each dialog, which takes focus when it opens.
 pub const NAME_FIELD: &str = "create-room-name";
@@ -258,28 +256,24 @@ impl DialogsArea {
     /// The room list's buttons that open the dialogs and the cards that find rooms, with one
     /// for the rooms of `space` while its rooms are listed.
     #[must_use]
-    pub fn openers(space: Option<&RoomId>, keys: &KeymapVm) -> Element<'static, Message> {
-        let explore = |space: &RoomId| {
+    pub fn openers(space: Option<&RoomId>, keys: &KeymapVm) -> Vec<Element<'static, Message>> {
+        let explore = space.map(|space| {
             let message = Message::Explore(ExploreMsg::Space(space.clone()));
-            opener(tr!("More rooms in this space"), message)
+            menu::line(Icon::Folder, tr!("More rooms in this space"), message)
+        });
+        let keyed = |icon, label: &'static str, action, message| {
+            menu::line_with_keys(icon, label, keys.label(action), dialog(message))
         };
-        let new_room = opener(tr!("New room"), dialog(DialogMsg::OpenCreateRoom));
-        let start_chat = opener(tr!("Start chat"), dialog(DialogMsg::OpenStartDm));
-        column![]
-            .extend(space.map(explore))
-            .push(with_keys(new_room, keys, Action::CreateRoom))
-            .push(opener(tr!("Public rooms"), Message::Explore(ExploreMsg::Open)))
-            .push(opener(tr!("Join room"), Message::Join(JoinMsg::Open)))
-            .push(with_keys(start_chat, keys, Action::StartChat))
-            .push(line(Icon::Star, tr(SAVED_MESSAGES), Message::Saved(SavedMsg::Open)))
-            .spacing(2)
-            .boxed()
+        [
+            keyed(Icon::Plus, tr!("New room"), Action::CreateRoom, DialogMsg::OpenCreateRoom),
+            keyed(Icon::MessageSquare, tr!("Start chat"), Action::StartChat, DialogMsg::OpenStartDm),
+            menu::line(Icon::Search, tr!("Public rooms"), Message::Explore(ExploreMsg::Open)),
+            menu::line(Icon::AtSign, tr!("Join room"), Message::Join(JoinMsg::Open)),
+        ]
+        .into_iter()
+        .chain(explore)
+        .collect()
     }
-}
-
-/// A quiet row under the room list that opens a card: a plus sign and its `label`.
-fn opener(label: &'static str, message: Message) -> Element<'static, Message> {
-    line(Icon::Plus, label, message)
 }
 
 /// A quiet row of the room list that is not a room: an icon and its `label`.

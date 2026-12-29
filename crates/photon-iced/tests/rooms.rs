@@ -64,9 +64,9 @@ fn tab_reaches_each_room_and_enter_opens_it() {
     send(&mut shell, Message::CoreChanged);
 
     let mut keys = Keyboard::new();
-    // The rail's People, Home, Mentions and new space, the list's filter, Calls and Friends come
-    // first.
-    for _ in 0..7 {
+    // The rail's People, Home, Mentions, new space and own picture, the list's filter and "+",
+    // Calls, Friends and Saved messages come first.
+    for _ in 0..10 {
         let _ = keys.press(shell.view(), Key::Tab);
     }
     let mut opened = Vec::new();

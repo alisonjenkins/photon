@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use photon_client::SeenPresence;
 use photon_api::profiles::GameAccount;
+use photon_api::profiles::MeVm;
 use photon_api::profiles::{MutualRoom, Presence, ProfileCardVm, StatusVm};
 use photon_api::rooms::{RoomKind, RoomRow};
 use photon_api::{Observable, RoomId, UserId};
@@ -29,6 +30,7 @@ pub const PRESENCE_REFRESH: std::time::Duration = std::time::Duration::from_mins
 #[derive(Debug)]
 pub struct ProfilesShared {
     vm: Observable<Option<ProfileCardVm>>,
+    me: Observable<MeVm>,
     state: Mutex<State>,
 }
 
@@ -92,12 +94,55 @@ impl ProfilesShared {
     pub fn new() -> Self {
         Self {
             vm: Observable::new(None, request_ui_wake),
+            me: Observable::new(MeVm::default(), request_ui_wake),
             state: Mutex::new(State::default()),
         }
     }
 
     pub const fn vm(&self) -> &Observable<Option<ProfileCardVm>> {
         &self.vm
+    }
+
+    pub const fn me(&self) -> &Observable<MeVm> {
+        &self.me
+    }
+
+    /// `user` signed in: until their profile is read, they go by the first part of their id.
+    pub fn signed_in(&self, user: &UserId) {
+        self.me.publish(MeVm {
+            user: Some(user.clone()),
+            name: local_part(user),
+            avatar: None,
+        });
+    }
+
+    /// Nobody is signed in any more.
+    pub fn signed_out(&self) {
+        self.me.publish(MeVm::default());
+    }
+
+    /// `user`'s profile was read outside a card.
+    pub fn read(&self, user: &UserId, answer: Result<Map<String, Value>, ClientPortError>, now: Instant) {
+        // No card has this generation, so an open one stays as it is.
+        self.profile_arrived(0, user, answer, now);
+    }
+
+    /// Show `profile` as the signed-in user's own, if `user` is them.
+    fn show_me(&self, user: &UserId, profile: &Profile) {
+        if self.me.snapshot().user.as_ref() != Some(user) {
+            return;
+        }
+        let name = profile.display_name.as_deref().map(str::trim);
+        let me = MeVm {
+            user: Some(user.clone()),
+            name: name
+                .filter(|name| !name.is_empty())
+                .map_or_else(|| local_part(user), Arc::from),
+            avatar: profile.avatar.as_deref().map(Arc::from),
+        };
+        if *self.me.snapshot() != me {
+            self.me.publish(me);
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -152,6 +197,9 @@ impl ProfilesShared {
                 None
             }
         };
+        if let Some(profile) = &profile {
+            self.show_me(user, profile);
+        }
         let mut state = self.state();
         state.book.settle(user.as_str(), profile, now);
         let Some(open) = state
@@ -436,6 +484,13 @@ fn waited_for(open: &Open, waits: &Waits) -> Option<bool> {
 }
 
 /// The card for what is open, from what the book holds.
+/// The first part of `user`: `ada` of `@ada:example.org`.
+fn local_part(user: &UserId) -> Arc<str> {
+    let id = user.as_str();
+    let part = id.trim_start_matches('@').split(':').next();
+    Arc::from(part.unwrap_or(id))
+}
+
 fn card_of(state: &State) -> Option<ProfileCardVm> {
     let open = state.open.as_ref()?;
     let mut card = ProfileCardVm::opening(open.user.clone(), open.room.clone(), open.is_me);

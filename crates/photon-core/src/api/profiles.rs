@@ -11,6 +11,7 @@ use crate::runtime;
 use photon_api::Observable;
 use photon_api::RoomId;
 use photon_api::UserId;
+use photon_api::profiles::MeVm;
 use photon_api::profiles::MyPresenceVm;
 use photon_api::profiles::PresenceChoice;
 use photon_api::profiles::ProfileCardVm;
@@ -206,6 +207,25 @@ impl<P: ProfilesPort + Clone + Send + 'static> ProfilesApi for Core<P> {
         ))
     }
 
+    fn me(&self) -> &Observable<MeVm> {
+        self.profiles.me()
+    }
+
+    #[tracing::instrument(name = "profile.read_me", skip_all)]
+    fn read_me(&self, session: &Session<SignedIn>) -> BoxFuture<()> {
+        let own = session.user().user_id.clone();
+        self.profiles.signed_in(&own);
+        let answer = self.port.fetch_profile(own.as_str().to_owned());
+        let shared = Arc::clone(&self.profiles);
+        Box::pin(
+            async move {
+                let answer = answer.await;
+                shared.read(&own, answer, web_time::Instant::now());
+            }
+            .instrument(tracing::info_span!("profile.read_me.fetch")),
+        )
+    }
+
     fn my_presence(&self) -> &Observable<MyPresenceVm> {
         self.presence.vm()
     }
@@ -269,6 +289,7 @@ impl<P> Core<P> {
     pub(crate) fn forget_presence(&self) {
         self.presence.reset();
         self.profiles.stop_all_waits();
+        self.profiles.signed_out();
         self.status_end.stop();
         self.events.set_quiet(false);
         self.playing.invisible(false);

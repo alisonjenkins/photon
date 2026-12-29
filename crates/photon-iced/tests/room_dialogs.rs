@@ -10,6 +10,8 @@ use photon_client::fake::Operation;
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
 use photon_iced::dialogs::DialogMsg;
+use photon_iced::menu::Menu;
+use photon_iced::menu::MenuMsg;
 use photon_iced::shell::{Message, Shell};
 use support::keyboard::{Key, Keyboard};
 use support::{click, client, room, send, shell, shows};
@@ -34,7 +36,7 @@ fn refused_chat() -> Shell<FakeCore> {
     let mut shell = shell(client);
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
-    click(&mut shell, "Start chat");
+    support::add_room(&mut shell, "Start chat");
     dialog(&mut shell, DialogMsg::User(FRIEND.to_owned()));
     click(&mut shell, "Start");
     shell
@@ -46,7 +48,8 @@ fn dialog(shell: &mut Shell<FakeCore>, message: DialogMsg) {
 
 #[test]
 fn the_room_list_offers_both_dialogs() {
-    let shell = signed_in();
+    let mut shell = signed_in();
+    click(&mut shell, "Add or find a room");
 
     assert!(
         shows(&shell, "New room"),
@@ -61,7 +64,7 @@ fn the_room_list_offers_both_dialogs() {
 #[test]
 fn creating_a_room_opens_it_and_closes_the_card() {
     let mut shell = signed_in();
-    click(&mut shell, "New room");
+    support::add_room(&mut shell, "New room");
     assert!(
         shows(&shell, "Create a room"),
         "the create-room card is not shown"
@@ -86,7 +89,7 @@ fn creating_a_room_opens_it_and_closes_the_card() {
 #[test]
 fn the_privacy_choice_reaches_the_request() {
     let mut shell = signed_in();
-    click(&mut shell, "New room");
+    support::add_room(&mut shell, "New room");
 
     // Name, topic, Private, then Public.
     let mut keys = Keyboard::new();
@@ -118,7 +121,7 @@ fn a_refused_create_keeps_the_card_and_what_was_typed() {
     let mut shell = shell(client);
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
-    click(&mut shell, "New room");
+    support::add_room(&mut shell, "New room");
     dialog(&mut shell, DialogMsg::Name("Planning".to_owned()));
 
     click(&mut shell, "Create room");
@@ -141,7 +144,7 @@ fn a_refused_create_keeps_the_card_and_what_was_typed() {
 #[test]
 fn starting_a_chat_opens_it_and_closes_the_card() {
     let mut shell = signed_in();
-    click(&mut shell, "Start chat");
+    support::add_room(&mut shell, "Start chat");
     assert!(
         shows(&shell, "Start a chat"),
         "the start-chat card is not shown"
@@ -176,14 +179,14 @@ fn a_refused_chat_says_why() {
 #[test]
 fn cancel_and_escape_close_the_card() {
     let mut shell = signed_in();
-    click(&mut shell, "New room");
+    support::add_room(&mut shell, "New room");
     click(&mut shell, "Cancel");
     assert!(
         !shows(&shell, "Create a room"),
         "Cancel leaves the card open"
     );
 
-    click(&mut shell, "Start chat");
+    support::add_room(&mut shell, "Start chat");
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(
         !shows(&shell, "Start a chat"),
@@ -196,7 +199,7 @@ fn reopening_starts_with_empty_fields_and_no_old_failure() {
     let mut shell = refused_chat();
     click(&mut shell, "Cancel");
 
-    click(&mut shell, "Start chat");
+    support::add_room(&mut shell, "Start chat");
 
     assert_eq!(shell.gui().dialogs().user_id(), Some(""));
     assert!(
@@ -208,7 +211,7 @@ fn reopening_starts_with_empty_fields_and_no_old_failure() {
 #[test]
 fn tab_walks_the_create_card_and_enter_or_space_presses() {
     let mut shell = signed_in();
-    click(&mut shell, "New room");
+    support::add_room(&mut shell, "New room");
 
     let mut keys = Keyboard::new();
     let mut pressed = Vec::new();
@@ -239,7 +242,7 @@ fn tab_walks_the_create_card_and_enter_or_space_presses() {
 #[test]
 fn shift_tab_walks_the_chat_card_backwards() {
     let mut shell = signed_in();
-    click(&mut shell, "Start chat");
+    support::add_room(&mut shell, "Start chat");
 
     let mut keys = Keyboard::new();
     let _ = keys.press(shell.view(), Key::ShiftTab);
@@ -257,19 +260,20 @@ fn tab_reaches_the_create_buttons_of_the_rail_and_the_room_list() {
 
     let mut keys = Keyboard::new();
     let mut pressed = Vec::new();
-    // The rail and the room list's one room come first; other buttons may sit between the two.
+    // Other buttons may sit between the two.
     for _ in 0..12 {
         let _ = keys.press(shell.view(), Key::Tab);
         pressed.extend(keys.press(shell.view(), Key::Enter));
     }
-    pressed.retain(|message| matches!(message, Message::Dialog(_)));
+    pressed.retain(|message| {
+        matches!(message, Message::Dialog(_) | Message::Menu(MenuMsg::Open(Menu::AddRoom)))
+    });
 
     assert_eq!(
         pressed,
         vec![
             Message::Dialog(DialogMsg::OpenCreateSpace),
-            Message::Dialog(DialogMsg::OpenCreateRoom),
-            Message::Dialog(DialogMsg::OpenStartDm),
+            Message::Menu(MenuMsg::Open(Menu::AddRoom)),
         ]
     );
 }
@@ -284,12 +288,12 @@ fn reopening_the_create_card_forgets_the_last_refusal() {
     let mut shell = shell(client);
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
-    click(&mut shell, "New room");
+    support::add_room(&mut shell, "New room");
     dialog(&mut shell, DialogMsg::Name("Planning".to_owned()));
     click(&mut shell, "Create room");
     click(&mut shell, "Cancel");
 
-    click(&mut shell, "New room");
+    support::add_room(&mut shell, "New room");
 
     assert!(
         !shows(&shell, "Creating the room failed. The log has details."),
@@ -311,7 +315,7 @@ fn a_friend_is_found_by_name_and_a_click_starts_the_chat() {
     ]));
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
-    click(&mut shell, "Start chat");
+    support::add_room(&mut shell, "Start chat");
     dialog(&mut shell, DialogMsg::User("rob".to_owned()));
     assert!(shows(&shell, "Robin") && shows(&shell, "Rob"));
     assert!(!shows(&shell, "Zed"), "someone who does not match is listed");
@@ -327,7 +331,7 @@ fn a_friend_is_found_by_name_and_a_click_starts_the_chat() {
     send(&mut shell, Message::ShowRailEntry(RailEntry::People));
     assert!(shows(&shell, FRIEND), "no chat with the person picked");
 
-    click(&mut shell, "Start chat");
+    support::add_room(&mut shell, "Start chat");
     assert!(!shows(&shell, "Robin"), "the last search is still shown");
 }
 
@@ -377,7 +381,7 @@ fn a_refused_space_says_why_and_keeps_what_was_typed() {
 #[test]
 fn several_people_added_are_chatted_with_together() {
     let mut shell = signed_in();
-    click(&mut shell, "Start chat");
+    support::add_room(&mut shell, "Start chat");
     for person in [FRIEND, "@pal:example.org"] {
         dialog(&mut shell, DialogMsg::User(person.to_owned()));
         click(&mut shell, photon_iced::people::ADD);

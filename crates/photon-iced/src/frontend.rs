@@ -84,6 +84,7 @@ use crate::media::Wanted;
 use crate::members::MembersArea;
 use crate::mentions::MentionPicker;
 use crate::menu::Menu;
+use crate::own_menu::OwnArea;
 use crate::pack_editor::PackEditorArea;
 use crate::panels::PanelsArea;
 use crate::picture_edit::PictureEditArea;
@@ -179,6 +180,8 @@ pub struct IcedFrontend {
     pub(crate) notifications: NoticesArea,
     /// The room on screen, whose call presence and Join button the call area shows.
     pub(crate) open_room: Option<RoomId>,
+    /// The user's own picture and status.
+    pub(crate) own: OwnArea,
     pub(crate) pack_editor: PackEditorArea,
     pub(crate) panels: PanelsArea,
     /// The card of past calls.
@@ -285,6 +288,7 @@ impl IcedFrontend {
             new_sessions: std::sync::Arc::default(),
             notifications: NoticesArea,
             open_room: None,
+            own: OwnArea::default(),
             pack_editor: PackEditorArea::default(),
             panels: PanelsArea::default(),
             picture_edit: PictureEditArea::default(),
@@ -497,9 +501,11 @@ impl IcedFrontend {
             ]
             .boxed(),
             sign_in: self.sign_in.view(self.accounts.instead()),
-            rail: (!self.rail.is_hidden()).then(|| self.rail.view(&self.pictures)),
+            rail: (!self.rail.is_hidden()).then(|| {
+                self.rail.view(&self.pictures, self.own.view(&self.pictures, self.menu))
+            }),
             rooms: if placed.has_rooms() {
-                self.room_list.view(&self.pictures)
+                self.room_list.view(&self.pictures, self.menu)
             } else {
                 Space::new().boxed()
             },
@@ -798,6 +804,7 @@ impl IcedFrontend {
         wanted.extend(self.switcher.wanted_pictures());
         wanted.extend(self.viewer.wanted());
         wanted.extend(self.rail.wanted_pictures());
+        wanted.extend(self.own.wanted_picture());
         wanted.extend(self.ringing.wanted_pictures());
         wanted.extend(self.room_list.wanted_pictures());
         wanted.extend(self.dialogs.wanted_pictures());

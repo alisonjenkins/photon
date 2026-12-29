@@ -91,6 +91,7 @@ pub mod moderation;
 pub mod mute_ask;
 pub mod near_rows;
 pub mod new_sessions;
+pub mod own_menu;
 pub mod own_picture;
 pub mod own_windows;
 pub mod pack_editor;

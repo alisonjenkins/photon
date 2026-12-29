@@ -86,6 +86,7 @@ pub(super) struct Shown {
     link_device: Seen,
     link_previews: Seen,
     mark_all_read: Seen,
+    me: Seen,
     members: Seen,
     mentions: Seen,
     moderation: Seen,
@@ -669,6 +670,11 @@ impl<C: PhotonCore> Shell<C> {
         let mine = self.core.my_presence();
         if self.shown.my_presence.moved(mine.version()) {
             self.gui.profile.show_my_presence(&mine.snapshot());
+            self.gui.own.show_presence(mine.snapshot());
+        }
+        let me = self.core.me();
+        if self.shown.me.moved(me.version()) {
+            self.gui.own.show_me(me.snapshot());
         }
         let end = self.core.status_end();
         if self.shown.status_end.moved(end.version()) {

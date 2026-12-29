@@ -2370,6 +2370,7 @@ impl<C: PhotonCore> Shell<C> {
             self.encryption_call(Some(EncryptionRequest::Refresh)),
             self.index_messages(),
             self.read_kept_drafts(),
+            self.read_me(),
             self.read_scheduled(),
             self.read_ignored(),
             self.read_reminders(),

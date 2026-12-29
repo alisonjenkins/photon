@@ -8,6 +8,7 @@ use photon_client::{FoundRoom, ListedRoom, RoomEntry};
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
 use photon_iced::explore::ExploreMsg;
+use photon_iced::menu::MenuMsg;
 use photon_iced::shell::{Message, Shell};
 use support::{click, client, room, send, shell, shows};
 
@@ -43,7 +44,7 @@ fn browsing() -> Shell<FakeCore> {
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
     // The row under the room list, then the card's heading.
-    click(&mut shell, "Public rooms");
+    support::add_room(&mut shell, "Public rooms");
     shell
 }
 
@@ -100,12 +101,14 @@ fn a_spaces_other_rooms_open_from_its_room_list() {
     let mut shell = shell(client);
     support::sign_in(&mut shell);
     send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Add or find a room");
     assert!(!shows(&shell, "More rooms in this space"), "Home is no space");
+    send(&mut shell, Message::Menu(MenuMsg::Close));
 
     let club = photon_api::RoomId::new("!club:example.org");
     let club = photon_api::navigation::RailEntry::Space(club);
     send(&mut shell, Message::ShowRailEntry(club));
-    click(&mut shell, "More rooms in this space");
+    support::add_room(&mut shell, "More rooms in this space");
     assert!(shows(&shell, "Rooms in Club") && shows(&shell, "gardens"));
     assert!(!shows(&shell, "Search"), "a space's rooms have no search");
 
