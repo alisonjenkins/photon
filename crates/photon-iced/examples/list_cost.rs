@@ -331,7 +331,7 @@ fn main() {
         report(
             "rooms",
             count,
-            frame(Size::new(280.0, 900.0), || area.view(&pictures)),
+            frame(Size::new(280.0, 900.0), || area.view(&pictures, None)),
         );
         report_moves(&mut area, rows);
     }
