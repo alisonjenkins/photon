@@ -33,9 +33,12 @@ use crate::call_bar::BarMenu;
 use crate::breakout::Breakout;
 use crate::call_stage;
 use crate::call_lock;
+use crate::call_topic;
 use crate::call_topic::{CallTopicMsg, TopicField};
 use crate::call_window;
-use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
+use crate::menu;
+use crate::menu::Menu;
 use crate::own_windows;
 use crate::share_window;
 use crate::share_zoom::ZoomMsg;
@@ -514,19 +517,30 @@ impl CallArea {
         &self.call
     }
 
-    /// The button that opens the small call window, or closes it, while the call is up.
-    fn window_button(&self) -> Option<Element<'_, Message>> {
-        (own_windows::POSSIBLE && call_bar::is_up(&self.call.status))
-            .then(|| call_window::opener(self.windows.call().is_some()).map(Message::Stage).boxed())
+    /// That the call is locked, while it is up.
+    fn locked(&self) -> Option<Element<'_, Message>> {
+        call_bar::is_up(&self.call.status)
+            .then(|| call_lock::state(&self.call.lock))
+            .flatten()
     }
 
-    /// The button that copies a link to the call, while the call is up.
-    fn link_button(&self) -> Option<Element<'_, Message>> {
+    /// What is rarely done to the call, for its menu.
+    fn menu_lines(&self) -> Vec<Element<'_, Message>> {
+        let mut lines = vec![call_topic::menu_line(&self.call)];
+        lines.extend(call_stage::menu_line(&self.call, self.stage.speakers()));
+        lines.extend(self.breakout.menu_line(&self.call));
+        if own_windows::POSSIBLE {
+            lines.push(call_window::menu_line(self.windows.call().is_some()));
+        }
+        lines.push(menu::line(Icon::Link, tr(COPY_LINK), Message::CopyCallLink));
+        lines.extend(call_lock::menu_line(&self.call.lock, self.may_lock));
+        lines
+    }
+
+    /// The button of that menu, which is `open` or not, while the call is up.
+    fn menu_button(&self, open: Option<Menu>) -> Option<Element<'_, Message>> {
         call_bar::is_up(&self.call.status).then(|| {
-            focusable_button(text(tr(COPY_LINK)).size(crate::look::size::SMALL), Message::CopyCallLink)
-                .padding([2, 8])
-                .style(crate::look::ghost)
-                .boxed()
+            menu::under(Menu::Call, open, Icon::Ellipsis, tr(OPTIONS), || self.menu_lines())
         })
     }
 
@@ -539,23 +553,21 @@ impl CallArea {
         }
     }
 
-    /// The button that locks the call or opens it, while the call is up.
-    fn lock_control(&self) -> Option<Element<'_, Message>> {
-        call_bar::is_up(&self.call.status)
-            .then(|| call_lock::control(&self.call.lock, self.may_lock))
-            .flatten()
-    }
-
     /// The call, each avatar card showing its person's picture from `faces`.
     #[must_use]
     pub fn view(&self, faces: &Faces) -> Element<'_, Message> {
-        self.view_waiting(faces, None)
+        self.view_waiting(faces, None, None)
     }
 
     /// [`view`](Self::view), its line saying how the `outgoing` call stands while the user
-    /// waits alone in a call they started.
+    /// waits alone in a call they started, and the menu that is `open`, if any.
     #[must_use]
-    pub fn view_waiting(&self, faces: &Faces, outgoing: Option<&OutgoingCallVm>) -> Element<'_, Message> {
+    pub fn view_waiting(
+        &self,
+        faces: &Faces,
+        outgoing: Option<&OutgoingCallVm>,
+        open: Option<Menu>,
+    ) -> Element<'_, Message> {
         // One pixel, drawn first: it hands iced's device to the GPU slot before any call video
         // arrives, so the first GPU frame is not refused for lack of a device.
         let connector = shader(GpuConnector::new(self.frames.gpu().clone()))
@@ -584,9 +596,8 @@ impl CallArea {
                 .extend(self.topic.view(&self.call))
                 .extend(rooms)
                 .extend(call_stage::beside_status(&self.call, self.stage.speakers()))
-                .extend(self.window_button())
-                .extend(self.link_button())
-                .extend(self.lock_control())
+                .extend(self.locked())
+                .extend(self.menu_button(open))
         };
         // On a phone the topic and the buttons take a line more, and no button folds its words.
         let status = status.spacing(4).align_y(iced::Center).wrap();
@@ -609,6 +620,8 @@ impl CallArea {
     }
 }
 
+/// Opens the menu of what is rarely done to the call.
+pub const OPTIONS: &str = "Call options";
 /// Copies a link to the call, for others to join by.
 pub const COPY_LINK: &str = "Copy link";
 

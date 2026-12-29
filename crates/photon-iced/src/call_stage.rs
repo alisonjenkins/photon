@@ -11,7 +11,9 @@ use photon_text::tr;
 
 use crate::call_bar;
 use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::look;
+use crate::menu;
 use crate::shell::Message;
 use crate::stage::StageMsg;
 
@@ -28,22 +30,18 @@ pub const LET_SPEAK: &str = "Let them speak";
 /// Has the person with the open menu listen again.
 pub const HAVE_LISTEN: &str = "Have them listen";
 
-/// What the line of `call` says of its `stage`, or what a host can do about it.
+/// The line of the call's menu that gives `call` a `stage` or takes it away, for a host.
+pub(crate) fn menu_line<'a>(call: &CallVm, stage: &StageVm) -> Option<Element<'a, Message>> {
+    let offered = stage.hosting && (stage.on || would_silence(call, stage));
+    let words = if stage.on { tr(END) } else { tr(SET_UP) };
+    offered.then(|| menu::line(Icon::Presentation, words, Message::SetStage(!stage.on)))
+}
+
+/// What the line of `call` says of its `stage` to a listener or a speaker. A host has it in the
+/// menu.
 pub(crate) fn beside_status<'a>(call: &CallVm, stage: &StageVm) -> Option<Element<'a, Message>> {
-    if !call_bar::is_up(&call.status) {
+    if !call_bar::is_up(&call.status) || stage.hosting {
         return None;
-    }
-    if stage.hosting {
-        let label = if stage.on { tr(END) } else { tr(SET_UP) };
-        return (stage.on || would_silence(call, stage)).then(|| {
-            focusable_button(
-                text(label).size(look::size::SMALL),
-                Message::SetStage(!stage.on),
-            )
-            .padding([2, 8])
-            .style(look::ghost)
-            .boxed()
-        });
     }
     let says = if stage.listening { tr(LISTENING) } else { tr(SPEAKING) };
     stage.on.then(|| {

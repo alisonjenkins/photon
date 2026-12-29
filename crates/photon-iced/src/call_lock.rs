@@ -11,7 +11,9 @@ use photon_text::tr;
 use photon_text::trn;
 
 use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::look;
+use crate::menu;
 use crate::shell::Message;
 use crate::tile_chrome::fallback_name;
 
@@ -34,15 +36,22 @@ pub const REFUSED: &str = "The lock could not be changed. The log has details.";
 /// How many of those who wait are listed; the rest are counted.
 const LISTED: usize = 4;
 
-/// The button that locks the call or opens it, for a user who `may`; anybody else sees that it
-/// is locked.
-pub fn control(lock: &CallLockVm, may: bool) -> Option<Element<'static, Message>> {
-    if !may || lock.held_out {
-        let locked = text(tr(LOCKED)).size(look::size::SMALL).style(look::quiet_text);
-        return (lock.locked && !lock.held_out).then(|| locked.boxed());
-    }
-    let label = if lock.locked { tr(UNLOCK) } else { tr(LOCK) };
-    Some(press(label, CallLockMsg::Lock(!lock.locked)).style(look::ghost).boxed())
+/// That the call is locked, for whoever is in it.
+pub fn state(lock: &CallLockVm) -> Option<Element<'static, Message>> {
+    let locked = text(tr(LOCKED)).size(look::size::SMALL).style(look::quiet_text);
+    (lock.locked && !lock.held_out).then(|| locked.boxed())
+}
+
+/// The line of the call's menu that locks it or opens it, for a user who `may`.
+#[must_use]
+pub fn menu_line(lock: &CallLockVm, may: bool) -> Option<Element<'static, Message>> {
+    let (icon, words) = if lock.locked {
+        (Icon::LockOpen, tr(UNLOCK))
+    } else {
+        (Icon::Lock, tr(LOCK))
+    };
+    let pick = Message::CallLock(CallLockMsg::Lock(!lock.locked));
+    (may && !lock.held_out).then(|| menu::line(icon, words, pick))
 }
 
 /// What the lock does now, a line for each: that this user waits, or who else does.

@@ -14,7 +14,7 @@ use photon_iced::shell::{Message, Shell};
 use photon_iced::stage::StageMsg;
 use photon_platform::call_media::ParticipantId;
 use support::{
-    USER, click, client, room, send, settle_shows, settle_until, shell_with_port, shows,
+    USER, call_offers, click, client, pick_in_call, room, send, settle_shows, settle_until, shell_with_port, shows,
 };
 
 const ROOM: &str = "!general:example.org";
@@ -61,8 +61,7 @@ fn in_call(host: &str) -> (Shell<FakeCore>, FakePort) {
 #[test]
 fn a_host_splits_the_call_moves_somebody_and_brings_everybody_back() {
     let (mut shell, port) = in_call(USER);
-    settle_shows(&mut shell, OPEN);
-    click(&mut shell, OPEN);
+    pick_in_call(&mut shell, OPEN);
     click(&mut shell, "No time limit");
     assert!(shows(&shell, "For 5 min"));
     click(&mut shell, SPLIT);
@@ -89,13 +88,13 @@ fn a_host_splits_the_call_moves_somebody_and_brings_everybody_back() {
     settle_until(&mut shell, "everybody back", |_| {
         port.groups() == CallGroups::default()
     });
-    settle_shows(&mut shell, OPEN);
+    assert!(call_offers(&mut shell, OPEN));
 }
 
 #[test]
 fn somebody_in_a_room_sees_its_people_alone() {
     let (mut shell, port) = in_call(AMY);
-    assert!(!shows(&shell, OPEN));
+    assert!(!call_offers(&mut shell, OPEN));
     assert!(shows(&shell, "bob"));
     port.set_groups(CallGroups {
         groups: vec![vec![USER.to_owned(), AMY.to_owned()], vec![BOB.to_owned()]],

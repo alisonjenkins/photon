@@ -6,7 +6,7 @@ use photon_core::call::door::{DoorChange, DoorState};
 use photon_core::{FakeCallCommand, FakeCore, FakePort};
 use photon_iced::call_lock;
 use photon_iced::shell::Shell;
-use support::{click, client, room, settle_hides, settle_shows, shell_with_port, shows};
+use support::{call_offers, click, client, pick_in_call, room, settle_hides, settle_shows, shell_with_port, shows};
 
 const AMY: &str = "@amy:example.org";
 const WAITS: &str = "amy is waiting to be let in.";
@@ -52,20 +52,18 @@ fn changes(port: &FakePort) -> Vec<DoorChange> {
 #[test]
 fn a_moderator_locks_the_call_lets_somebody_in_and_opens_it() {
     let (mut shell, port) = in_call(true);
-    settle_shows(&mut shell, call_lock::LOCK);
-    click(&mut shell, call_lock::LOCK);
-    settle_shows(&mut shell, call_lock::UNLOCK);
-    click(&mut shell, call_lock::UNLOCK);
-    settle_shows(&mut shell, call_lock::LOCK);
+    pick_in_call(&mut shell, call_lock::LOCK);
+    settle_shows(&mut shell, call_lock::LOCKED);
+    pick_in_call(&mut shell, call_lock::UNLOCK);
+    settle_hides(&mut shell, call_lock::LOCKED);
     assert_eq!(changes(&port), [DoorChange::Lock, DoorChange::Unlock]);
 }
 
 #[test]
 fn a_moderator_lets_somebody_in_who_waits() {
     let (mut shell, port) = in_call(true);
-    settle_shows(&mut shell, call_lock::LOCK);
-    click(&mut shell, call_lock::LOCK);
-    settle_shows(&mut shell, call_lock::UNLOCK);
+    pick_in_call(&mut shell, call_lock::LOCK);
+    settle_shows(&mut shell, call_lock::LOCKED);
     door(&shell, amy_waits());
     settle_shows(&mut shell, WAITS);
     click(&mut shell, call_lock::LET_IN);
@@ -86,7 +84,7 @@ fn nobody_is_said_to_wait_once_the_call_is_left() {
 #[test]
 fn others_see_who_waits_and_cannot_let_them_in() {
     let (mut shell, _port) = in_call(false);
-    assert!(!shows(&shell, call_lock::LOCK));
+    assert!(!call_offers(&mut shell, call_lock::LOCK));
     door(&shell, amy_waits());
     settle_shows(&mut shell, WAITS);
     assert!(shows(&shell, call_lock::LOCKED));
@@ -100,7 +98,7 @@ fn whoever_waits_is_told_why_nobody_is_there() {
     waits.held_out = true;
     door(&shell, waits);
     settle_shows(&mut shell, call_lock::HELD_OUT);
-    assert!(!shows(&shell, call_lock::UNLOCK), "they could let themselves in");
+    assert!(!call_offers(&mut shell, call_lock::UNLOCK), "they could let themselves in");
     door(&shell, DoorState::default());
     settle_hides(&mut shell, call_lock::HELD_OUT);
 }
