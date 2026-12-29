@@ -644,6 +644,9 @@ const fn is_unknown_room_state(event: &EventItem) -> bool {
 /// sends the current and the legacy notification together, and a rejoin sends another.
 const SAME_CALL_MS: u64 = 2 * 60 * 1_000;
 
+/// Messages one person sends no further apart than this go on from one another.
+const GOES_ON_MS: u64 = 5 * 60 * 1_000;
+
 /// The rows of `items`, in order, with times in UTC.
 ///
 /// A date divider names the day on the row after it. The read marker, the start-of-room
@@ -909,6 +912,8 @@ fn placed_rows(
     let mut worded = Vec::new();
     // The sender and time of the last call notice shown, until a message comes between.
     let mut last_call: Option<(Arc<str>, u64)> = None;
+    // Who wrote the message just above, and when.
+    let mut above: Option<(&str, u64)> = None;
     for item in items {
         match &item.body {
             ItemBody::Event(event)
@@ -942,6 +947,16 @@ fn placed_rows(
                 if row.day.as_deref() != opens.as_deref() {
                     row.day = opens.map(Into::into);
                 }
+                let writer = (row.kind == RowKind::Message)
+                    .then_some((event.sender.user_id.as_str(), timestamp_ms));
+                // An answer and a doubted message say who wrote them, so as not to be misread.
+                row.continues = row.day.is_none()
+                    && row.quote.is_none()
+                    && row.trust.is_none()
+                    && above.zip(writer).is_some_and(|((before, sent), (now, at))| {
+                        before == now && at.abs_diff(sent) <= GOES_ON_MS
+                    });
+                above = writer;
                 if words.any() {
                     worded.push((rows.len(), *words));
                 }
@@ -1029,6 +1044,8 @@ fn build_row(id: &str, event: &EventItem, redact_others: bool, clock: &Clock) ->
         formatted: formatted_body(event, &sender),
         trust: trust_issue(event).filter(|_| kind == RowKind::Message),
         readers: crate::readers::readers_row(&event.readers),
+        // The rows know, which are placed one after another.
+        continues: false,
         sender: sender.into(),
     }
 }

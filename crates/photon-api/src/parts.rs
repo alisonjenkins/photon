@@ -118,6 +118,8 @@ impl TimelineRow {
             formatted,
             trust,
             readers,
+            // How the row lies among the others, which a GUI that groups them asks for itself.
+            continues: _,
         } = self;
         parts.row(id, *kind);
         if let Some(day) = day {
@@ -520,6 +522,7 @@ mod tests {
             formatted: None,
             trust: None,
             readers: None,
+            continues: false,
         }
     }
 

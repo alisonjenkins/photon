@@ -43,7 +43,7 @@ fn place(ui: &mut Simulator<'_, Message>, text: &str) -> Option<Rectangle> {
 
 /// Where a message scrolled into view is in the window, before and after `then`.
 fn places(then: &[Message]) -> (Option<Rectangle>, Option<Rectangle>) {
-    const SEEN: &str = "message 45.";
+    const SEEN: &str = "message 25.";
     let (before, after) = (after(&[]), after(then));
     let size = Size::new(1200.0, 800.0);
     let mut ui = Simulator::with_size(iced::Settings::default(), size, before.view());

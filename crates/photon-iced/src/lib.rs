@@ -134,6 +134,7 @@ pub mod room_info;
 pub mod room_rules;
 pub mod room_list;
 pub mod room_menu;
+mod room_start;
 pub mod saved;
 pub mod saved_line;
 pub mod screen_control;
