@@ -25,6 +25,7 @@ use std::sync::Arc;
 
 use iced::advanced::text::Position;
 use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::widget::container;
 use iced::widget::text_editor::{self, Action, Binding, Content, Edit, KeyPress};
 use iced::widget::{Column, Row, image, row, text};
 use iced::{Element, Length, Padding, Vector};
@@ -43,6 +44,8 @@ use crate::focusable_button::opens_menu;
 use crate::icons;
 use crate::icons::Icon;
 use crate::look;
+use crate::menu;
+use crate::menu::Menu;
 use crate::media::handle_of;
 use crate::polls::POLL;
 use crate::picture_edit::PictureEditMsg;
@@ -164,6 +167,8 @@ pub const EDITED_DELETED: &str =
     "The message you were editing was deleted. Sending posts this as a new message.";
 /// The button that opens the file chooser.
 pub const ATTACH: &str = "Attach";
+/// The button that sends what is written, for a test to find.
+pub const SEND: &str = "composer.send";
 /// The button that opens the card of emoji and stickers.
 pub const EMOJI: &str = "Emoji";
 /// The button that takes a picture of the screen.
@@ -327,6 +332,12 @@ impl ComposerArea {
         self.editing().is_none()
             && self.attachment().is_none()
             && !self.editor.text().trim().is_empty()
+    }
+
+    /// Whether there is anything to send: words or a file.
+    #[must_use]
+    pub fn can_send(&self) -> bool {
+        self.attachment().is_some() || !self.editor.text().trim().is_empty()
     }
 
     /// The message the next send replaces, if the shown draft is editing one.
@@ -584,13 +595,28 @@ impl ComposerArea {
         Some(line.spacing(8).boxed())
     }
 
+    /// Sends what is written, as Enter does.
+    fn send_button(&self) -> Element<'_, Message> {
+        if !self.can_send() {
+            return resting(Icon::Send);
+        }
+        let face = icons::accented(Icon::Send, TOOL_ICON);
+        let label = tr!("Send message");
+        let button = focusable_button(face, Message::Composer(ComposerMsg::Send))
+            .named(label)
+            .id(SEND)
+            .padding(TOOL_PADDING)
+            .style(look::ghost);
+        tip(button.boxed(), label)
+    }
+
     /// The field, known as `id`, and the Attach button, for a window that writes no other way.
     /// `suggesting` says a suggestion list is open above it and takes its keys.
     #[must_use]
     pub fn bare_view(&self, id: &'static str, suggesting: bool, hint: String) -> Element<'_, Message> {
         let attach = tool(Icon::Paperclip, tr(ATTACH), Message::Composer(ComposerMsg::Attach));
         let emoji = tool(Icon::Smile, tr(EMOJI), Message::Composer(ComposerMsg::Emoji));
-        let field = row![self.field(id, suggesting, hint), emoji, attach];
+        let field = row![self.field(id, suggesting, hint), emoji, attach, self.send_button()];
         Column::new()
             .extend(self.editing_line())
             .extend(self.reply_line())
@@ -602,7 +628,8 @@ impl ComposerArea {
     }
 
     /// The composer. `suggesting` says a suggestion list is open above it and takes its keys,
-    /// `records` that a voice message can be started.
+    /// `records` that a voice message can be started. With no room for every button beside the
+    /// field, as it is not `wide`, all but the emoji are in a `menu`.
     #[must_use]
     pub fn view(
         &self,
@@ -610,6 +637,7 @@ impl ComposerArea {
         records: bool,
         hint: String,
         wide: bool,
+        menu: Option<Menu>,
     ) -> Element<'_, Message> {
         if self.draft.is_none() {
             return Column::<Element<'_, Message>>::new().boxed();
@@ -620,35 +648,46 @@ impl ComposerArea {
         if let Some(attachment) = self.attachment() {
             lines = lines.push(attachment_line(attachment, true));
         }
-        // Next to the field, which grows into its place: a second press then hits no other
-        // button.
-        let record =
-            records.then(|| {
-                let record = Message::VoiceRecording(VoiceRecordingMsg::Record);
-                tool(Icon::Mic, tr(RECORD), record)
-            });
-        // The last, so that no other button moves when it comes.
-        let later = self
-            .can_wait()
-            .then(|| tool(Icon::Clock, tr(SEND_LATER), Message::SendLater(SendLaterMsg::Open)));
-        let buttons = record.into_iter().chain(tools()).chain(later);
         // The field is first in its row either way, so it keeps its caret when a side panel
         // opens.
         let field = Row::new().push(self.field(FIELD_ID, suggesting, hint));
-        let (field, under) = if wide {
-            (field.extend(buttons), None)
+        let field = if wide {
+            // The recording is next to the field, which grows into its place: a second press then
+            // hits no other button.
+            let record = records.then(record).into_iter();
+            let buttons = record.chain([emoji()]).chain(extras());
+            let buttons = buttons.map(|(icon, label, message)| tool(icon, label, message));
+            let later = if self.can_wait() {
+                let (icon, label, message) = later();
+                tool(icon, label, message)
+            } else {
+                resting(Icon::Clock)
+            };
+            field.extend(buttons).push(later)
         } else {
-            let under = Row::new().extend(buttons).spacing(8).wrap();
-            (field, Some(under.boxed()))
+            let (icon, label, message) = emoji();
+            field.push(tool(icon, label, message)).push(self.write_menu(records, menu))
         };
+        let field = field.push(self.send_button()).spacing(8).align_y(iced::Center);
         let mut lines = lines
-            .push(field.spacing(8).align_y(iced::Center).boxed())
-            .extend(under)
+            .push(field.boxed())
             .extend(self.how_it_went());
         if let Some(waiting) = &self.waiting {
             lines = lines.push(waiting_line(waiting));
         }
         lines.boxed()
+    }
+
+    /// The button that opens what else a message can hold, and that menu.
+    fn write_menu(&self, records: bool, open: Option<Menu>) -> Element<'_, Message> {
+        let entries = extras()
+            .chain(records.then(record))
+            .chain(self.can_wait().then(later));
+        menu::over(Menu::Write, open, Icon::Plus, tr!("Add to the message"), || {
+            entries
+                .map(|(icon, label, message)| menu::line(icon, label, message))
+                .collect()
+        })
     }
 }
 
@@ -664,18 +703,36 @@ fn waiting_line(waiting: &str) -> Element<'_, Message> {
     .boxed()
 }
 
-/// The buttons beside the field.
-fn tools<'a>() -> impl Iterator<Item = Element<'a, Message>> {
+/// A button beside the field or a line of its menu: an icon, what it does, and that.
+type Tool = (Icon, &'static str, Message);
+
+fn emoji() -> Tool {
+    (Icon::Smile, tr(EMOJI), Message::Composer(ComposerMsg::Emoji))
+}
+
+fn record() -> Tool {
+    (Icon::Mic, tr(RECORD), Message::VoiceRecording(VoiceRecordingMsg::Record))
+}
+
+fn later() -> Tool {
+    (Icon::Clock, tr(SEND_LATER), Message::SendLater(SendLaterMsg::Open))
+}
+
+/// What else a message can hold.
+fn extras() -> impl Iterator<Item = Tool> {
     let screenshot = photon_native::screenshot::AVAILABLE
         .then_some((Icon::Camera, tr(SCREENSHOT), Message::Composer(ComposerMsg::Screenshot)));
     let attach = (Icon::Paperclip, tr(ATTACH), Message::Composer(ComposerMsg::Attach));
     let poll = (Icon::ChartBar, tr(POLL), Message::Polls(PollsMsg::Open));
-    let emoji = (Icon::Smile, tr(EMOJI), Message::Composer(ComposerMsg::Emoji));
-    [emoji, attach]
-        .into_iter()
-        .chain(screenshot)
-        .chain(iter::once(poll))
-        .map(|(icon, label, message)| tool(icon, label, message))
+    iter::once(attach).chain(screenshot).chain(iter::once(poll))
+}
+
+/// The place of a button that has nothing to do yet: its icon, faint, so that nothing moves when
+/// something is written.
+fn resting<'a>(icon: Icon) -> Element<'a, Message> {
+    container(icons::tinted(icon, TOOL_ICON, look::resting))
+        .padding(TOOL_PADDING)
+        .boxed()
 }
 
 /// A button beside the field: an icon, with what it does in a tip over it.
@@ -1188,7 +1245,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let shows = |area: &ComposerArea, text: &str| {
-            iced_test::simulator(area.view(false, false, String::new(), true)).find(text).is_ok()
+            iced_test::simulator(area.view(false, false, String::new(), true, None)).find(text).is_ok()
         };
         assert!(!shows(&area, "Sending…"));
         area.sending();
@@ -1245,7 +1302,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         area.show_reply(Some(reply("$a")));
-        let mut ui = iced_test::simulator(area.view(false, false, String::new(), true));
+        let mut ui = iced_test::simulator(area.view(false, false, String::new(), true, None));
         assert!(
             ui.find("Replying to Bob: hello").is_ok(),
             "the reply is not named"
@@ -1403,16 +1460,37 @@ mod tests {
     }
 
     #[test]
-    fn the_buttons_go_under_the_field_where_the_chat_is_narrow() {
+    fn a_narrow_chat_has_one_row_with_the_rest_in_a_menu() {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
-        let top = |wide: bool| {
-            let mut ui = iced_test::simulator(area.view(false, true, String::new(), wide));
-            let button = ui.find(iced_test::selector::id(ATTACH)).ok()?;
-            button.visible_bounds().map(|bounds| bounds.y)
+        let shows = |wide, menu, what: &'static str| {
+            let mut ui = iced_test::simulator(area.view(false, true, String::new(), wide, menu));
+            ui.find(iced_test::selector::id(what)).is_ok() || ui.find(what).is_ok()
         };
-        let (beside, under) = (top(true), top(false));
-        assert!(beside.is_some() && beside < under, "{beside:?}, {under:?}");
+        assert!(shows(true, None, ATTACH) && shows(true, None, EMOJI));
+        assert!(!shows(false, None, ATTACH) && shows(false, None, EMOJI));
+        for what in [ATTACH, POLL, RECORD] {
+            assert!(shows(false, Some(Menu::Write), what), "{what}");
+        }
+    }
+
+    #[test]
+    #[allow(clippy::expect_used, reason = "a button not drawn is a failing test")]
+    fn writing_brings_send_and_moves_no_button() {
+        let mut area = ComposerArea::default();
+        area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
+        let place = |area: &ComposerArea, id: &'static str| {
+            let mut ui = iced_test::simulator(area.view(false, true, String::new(), true, None));
+            ui.find(iced_test::selector::id(id)).ok()?.visible_bounds()
+        };
+        let before = place(&area, ATTACH).expect("the paper clip");
+        assert_eq!(place(&area, SEND), None, "there is nothing to send");
+        let _ = area.insert_at_caret("hello");
+        assert_eq!(place(&area, ATTACH), Some(before));
+        let mut ui = iced_test::simulator(area.view(false, true, String::new(), true, None));
+        let _ = ui.click(iced_test::selector::id(SEND)).expect("the button");
+        let sent = ui.into_messages().any(|sent| matches!(sent, Message::Composer(ComposerMsg::Send)));
+        assert!(sent);
     }
 
     #[test]
@@ -1420,7 +1498,7 @@ mod tests {
         let mut area = ComposerArea::default();
         area.point_at(&DraftId::SignInHomeserver, &DraftVm::default());
         let _ = area.start_edit(editing("$a"), "lunch at 12?");
-        let mut ui = iced_test::simulator(area.view(false, false, String::new(), true));
+        let mut ui = iced_test::simulator(area.view(false, false, String::new(), true, None));
         assert!(
             ui.find("Editing: lunch at 12?").is_ok(),
             "the edit is not named"
