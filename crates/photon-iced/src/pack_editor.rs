@@ -36,7 +36,9 @@ use crate::emoticon::Source;
 use crate::field::text_input;
 use crate::focusable_button::FocusableButton;
 use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::look;
+use crate::panel_row::panel_row;
 use crate::shell::Message;
 
 /// The button in the room's panel that opens the card.
@@ -133,7 +135,7 @@ impl PackEditorArea {
     /// The button that opens the card for `room`.
     #[must_use]
     pub fn opener(room: RoomId) -> Element<'static, Message> {
-        press(tr(OPEN), PackEditorMsg::Open(room)).boxed()
+        panel_row(Icon::Smile, tr(OPEN), Message::PackEditor(PackEditorMsg::Open(room)))
     }
 
     /// The card. `None` while it is closed.

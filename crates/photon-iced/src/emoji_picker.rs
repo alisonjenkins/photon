@@ -374,12 +374,7 @@ impl EmojiPickerArea {
                 .style(crate::look::secondary)
                 .boxed(),
         );
-        Some(
-            container(card)
-                .padding(16)
-                .style(container::rounded_box)
-                .boxed(),
-        )
+        Some(card.boxed())
     }
 }
 

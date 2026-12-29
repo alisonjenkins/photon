@@ -18,7 +18,9 @@ use photon_api::room_info::RoomInfoVm;
 use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::look;
+use crate::panel_row::opening_row;
 use crate::room_info::RoomInfoMsg;
 use crate::shell::Message;
 
@@ -139,12 +141,8 @@ impl AccessArea {
         let keeping = panel.access?.keeps?;
         let closed = self.open != Some(AccessList::Keeps);
         (closed && panel.may.keeps && keeping.real.is_none()).then(|| {
-            focusable_button(
-                text(tr!("Delete old messages…")).size(look::size::SMALL),
-                send(AccessMsg::Toggle(AccessList::Keeps)),
-            )
-            .style(look::secondary)
-            .boxed()
+            let ask = send(AccessMsg::Toggle(AccessList::Keeps));
+            opening_row(Icon::Hourglass, tr!("Delete old messages…"), false, ask)
         })
     }
 
@@ -159,14 +157,14 @@ impl AccessArea {
         if !may {
             return vec![small(line)];
         }
-        let opener = focusable_button(
-            text(line).size(look::size::SMALL),
-            send(AccessMsg::Toggle(list)),
-        )
-        .style(look::secondary)
-        .boxed();
-        let mut lines = vec![opener];
-        if self.open != Some(list) {
+        let icon = match list {
+            AccessList::Joins => Icon::Lock,
+            AccessList::Reads => Icon::Eye,
+            AccessList::Keeps => Icon::Hourglass,
+        };
+        let open = self.open == Some(list);
+        let mut lines = vec![opening_row(icon, line, open, send(AccessMsg::Toggle(list)))];
+        if !open {
             return lines;
         }
         let (choices, note) = choices();

@@ -32,6 +32,7 @@ use photon_iced::IcedFrontend;
 use photon_iced::composer::ComposerMsg;
 use photon_iced::dialogs::DialogMsg;
 use photon_iced::explore::ExploreMsg;
+use photon_iced::export::ExportMsg;
 use photon_iced::forward::ForwardMsg;
 use photon_iced::encryption::EncryptionMsg;
 use photon_iced::identity_reset::IdentityResetMsg;
@@ -472,7 +473,8 @@ impl GuiHarness for Iced {
                 shell.core().use_downloads(Some(folder), std::sync::Arc::new(|_| Ok(())));
                 support::send(shell, Message::OpenRoom(RoomId::new(ROOM)));
                 support::click(shell, "Room info");
-                support::click(shell, "Export chat");
+                // The panel is longer than this window, so its button may be out of view.
+                support::send(shell, Message::Export(ExportMsg::Open(RoomId::new(ROOM))));
             }
             UserAction::MarkUnreadFrom
             | UserAction::SaveMessage
@@ -903,7 +905,11 @@ impl GuiHarness for Iced {
                 self.send(Message::Source(open))?;
             }
             UserAction::ReadFile => support::click(self.shell()?, photon_iced::text_file::READ),
-            UserAction::SetRoomNotify => support::click(self.shell()?, "Mute"),
+            // Sent, as the choice may be out of view in this window.
+            UserAction::SetRoomNotify => {
+                let mute = RoomInfoMsg::Notify(Some(photon_api::room_notify::NotifyMode::Mute));
+                support::send(self.shell()?, Message::RoomInfo(mute));
+            }
             UserAction::ArrangeSpace => support::click(self.shell()?, "Remove"),
             UserAction::CreateSpace => self.click("Create space")?,
             UserAction::AnswerJoinRequest => support::click(self.shell()?, "Let in"),

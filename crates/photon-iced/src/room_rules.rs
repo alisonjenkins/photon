@@ -17,7 +17,9 @@ use photon_api::room_rules::at_least;
 use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::look;
+use crate::panel_row::opening_row;
 use crate::room_info::RoomInfoMsg;
 use crate::shell::Message;
 
@@ -61,13 +63,9 @@ impl RulesArea {
 
     /// The button that opens the list.
     #[must_use]
-    pub fn opener() -> Element<'static, Message> {
-        focusable_button(
-            text(tr!("What each role may do")).size(look::size::SMALL),
-            send(RulesMsg::Toggle),
-        )
-        .style(look::secondary)
-        .boxed()
+    pub fn opener(&self) -> Element<'static, Message> {
+        let words = tr!("What each role may do");
+        opening_row(Icon::ListChecks, words, self.shown, send(RulesMsg::Toggle))
     }
 
     /// The list, while it is open. A `space`'s leaves out what only a room with messages has.

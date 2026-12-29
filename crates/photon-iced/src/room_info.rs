@@ -34,11 +34,14 @@ use crate::export::ExportArea;
 use crate::field::marked;
 use crate::field::text_input;
 use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::leave::LeaveArea;
 use crate::look;
 use crate::media::Pictures;
 use crate::media::avatar_key;
 use crate::media::Wanted;
+use crate::panel_row::opening_row;
+use crate::panel_row::panel_row;
 use crate::people::PeoplePicker;
 use crate::people::Sends;
 use crate::room_access::AccessArea;
@@ -70,7 +73,7 @@ pub const POP_UPS: &str = "Show";
 pub const NO_POP_UPS: &str = "Don't show";
 
 /// How big a space's panel is as a card.
-const CARD: iced::Size = iced::Size::new(440.0, 560.0);
+const CARD: iced::Size = iced::Size::new(440.0, 720.0);
 
 /// The room's picture across.
 const PICTURE: f32 = 72.0;
@@ -360,9 +363,7 @@ impl RoomInfoArea {
         } else {
             tr!("Invite")
         };
-        let button = focusable_button(text(label).size(look::size::BODY), send(RoomInfoMsg::Invite))
-            .style(look::secondary)
-            .boxed();
+        let button = opening_row(Icon::Plus, label, self.is_inviting(), send(RoomInfoMsg::Invite));
         let mut lines = vec![button];
         if let Some(picker) = &self.invite {
             let with_message = !self.invite_message.trim().is_empty();
@@ -466,23 +467,20 @@ impl RoomInfoArea {
         } else if !self.space {
             lines = lines.push(quiet(panel.encryption_line().to_owned()));
         }
-        lines = lines.extend(self.access.view(panel, self.space));
+        // Close together, as they are one list.
+        let mut rows = Column::with_children(self.access.view(panel, self.space)).spacing(2);
         if panel.access.is_some() {
-            let openers = row![RulesArea::opener(), AddressesArea::opener()].spacing(8);
-            lines = lines.push(openers.wrap().boxed());
+            rows = rows.extend(self.access.delete_opener(panel));
+            rows = rows.push(self.rules.opener());
+            rows = rows.extend(self.rules.view(panel, self.space));
+            rows = rows.push(self.addresses.opener());
         }
-        lines = lines.extend(self.rules.view(panel, self.space));
-        lines = lines.extend(self.addresses.view(panel));
+        rows = rows.extend(self.addresses.view(panel));
+        lines = lines.push(rows.boxed());
         if let Some(people) = panel.people_line().filter(|_| self.space) {
             lines = lines.push(quiet(people));
         } else if let Some(people) = panel.people_line() {
-            let people =
-                focusable_button(text(people).size(look::size::BODY), Message::OpenMembers)
-                    .style(look::secondary)
-                    .boxed();
-            // Beside it, so that leaving stays in view in a low window.
-            let people = row![people].extend(self.access.delete_opener(panel));
-            lines = lines.push(people.spacing(8).align_y(Center).boxed());
+            lines = lines.push(panel_row(Icon::Users, people, Message::OpenMembers));
         }
         lines = lines.extend(crate::join_requests::lines(panel, pictures));
         lines = lines.extend(space_lines(&self.spaces.0, &self.spaces.1));
@@ -498,16 +496,17 @@ impl RoomInfoArea {
         } else {
             (tr!("Room info"), tr!("Close room info"), tr!("Leave room"))
         };
-        // Beside each other, so that leaving stays in view in a low window.
         let export = (!self.space).then(|| ExportArea::opener(panel.room.clone()));
-        let leave = LeaveArea::opener(leave, panel.room.clone());
-        lines = lines.push(row![].extend(export).push(leave).spacing(8).boxed());
-        Some(side::page(
+        lines = lines.extend(export);
+        let page = side::page(
             title.to_owned(),
             close,
             Message::RoomInfo(RoomInfoMsg::Close),
             lines.boxed(),
-        ))
+        );
+        // Under what scrolls, so that leaving stays in view in a low window.
+        let leave = LeaveArea::opener(leave, panel.room.clone());
+        Some(Column::with_children([page, leave]).spacing(8).height(Fill).boxed())
     }
 }
 
@@ -642,11 +641,10 @@ fn about_lines(panel: &RoomInfoVm) -> Vec<Element<'_, Message>> {
                 .boxed(),
         );
     }
-    let edit =
-        (panel.may.name || panel.may.topic).then(|| small(tr!("Edit"), RoomInfoMsg::Edit).boxed());
-    // Beside each other, so that leaving stays in view in a low window.
+    let edit = (panel.may.name || panel.may.topic)
+        .then(|| panel_row(Icon::Pencil, tr!("Edit"), send(RoomInfoMsg::Edit)));
     let packs = PackEditorArea::opener(panel.room.clone());
-    lines.push(row![].extend(edit).push(packs).spacing(8).boxed());
+    lines.push(Column::new().extend(edit).push(packs).spacing(2).boxed());
     lines
 }
 

@@ -18,7 +18,9 @@ use photon_api::export::NOT_ENCRYPTED;
 use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::look;
+use crate::panel_row::panel_row;
 use crate::shell::Message;
 
 /// The button on the room panel that opens the card.
@@ -62,12 +64,7 @@ impl ExportArea {
     /// The button that opens the card for `room`.
     #[must_use]
     pub fn opener(room: RoomId) -> Element<'static, Message> {
-        focusable_button(
-            text(tr(EXPORT_CHAT)).size(look::size::BODY),
-            Message::Export(ExportMsg::Open(room)),
-        )
-        .style(look::secondary)
-        .boxed()
+        panel_row(Icon::Download, tr(EXPORT_CHAT), Message::Export(ExportMsg::Open(room)))
     }
 
     /// The card, or `None` while it is closed.
