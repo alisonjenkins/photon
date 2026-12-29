@@ -4,11 +4,15 @@
 
 mod support;
 
+use photon_api::edit_room::RoomEdit;
+use photon_api::moderation::RoomRole;
+use photon_api::room_rules::RoomAction;
 use photon_client::RoomPowers;
 use photon_client::fake::{FakeClient, Operation};
 use photon_core::FakeCore;
 use photon_iced::attach::{Attachments, ChosenFile};
 use photon_iced::room_info::RoomInfoMsg;
+use photon_iced::room_rules::RulesMsg;
 use photon_iced::shell::{Message, Shell};
 use support::{click, client, room, send, shell, shows};
 
@@ -197,7 +201,10 @@ fn what_a_role_may_do_is_chosen_from_the_panel() {
     assert!(!shows(&shell, "Invite people: Everyone"));
     click(&mut shell, "What each role may do");
     click(&mut shell, "Invite people: Everyone");
-    click(&mut shell, "Moderators and admins");
+    assert!(shows(&shell, "Moderators and admins"));
+    // Sent, as the roles may be out of view in this window.
+    let pick = RulesMsg::Pick(RoomEdit::Needs(RoomAction::Invite, RoomRole::Moderator));
+    send(&mut shell, Message::RoomInfo(RoomInfoMsg::Rules(pick)));
     follow(&mut shell);
     assert!(shows(&shell, "Invite people: Moderators and admins"));
     assert!(!shows(&shell, "Admins"), "the choices stayed open");
