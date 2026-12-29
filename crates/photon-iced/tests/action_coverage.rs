@@ -433,7 +433,7 @@ impl GuiHarness for Iced {
                 drop(self.port.client().clone().with_room_elsewhere(ASKING, room));
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
-                support::add_room(shell, "Join room");
+                support::click(shell, "Join room");
                 let address = JoinMsg::Address(ASKING.to_owned());
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
@@ -441,7 +441,7 @@ impl GuiHarness for Iced {
             UserAction::JoinRoom => {
                 self.signed_in_shell()?;
                 let shell = self.shell()?;
-                support::add_room(shell, "Join room");
+                support::click(shell, "Join room");
                 let address = JoinMsg::Address(ELSEWHERE.to_owned());
                 support::send(shell, Message::Join(address));
                 support::click(shell, "Look up");
@@ -801,15 +801,11 @@ impl GuiHarness for Iced {
             }
             // The search waits for a pause in the typing, so what the typing starts is run.
             UserAction::FindPeople => {
-                self.click("Add or find a room")?;
                 self.click("Start chat")?;
                 let typed = Message::Dialog(DialogMsg::User("bob".to_owned()));
                 support::send(self.shell()?, typed);
             }
-            UserAction::BrowseRooms => {
-                self.click("Add or find a room")?;
-                self.click("Public rooms")?;
-            }
+            UserAction::BrowseRooms => self.click("Public rooms")?,
             UserAction::ArrangeSpaces => {
                 self.send(Message::SpaceFolders(SpaceFoldersMsg::Open))?;
                 self.click(photon_iced::space_folders::NEW)?;
