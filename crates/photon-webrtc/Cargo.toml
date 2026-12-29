@@ -60,7 +60,7 @@ str0m = { workspace = true, features = ["unversioned"] }
 # PipeWire node, DMA-BUF import -- rather than a synthetic frame source, which is the whole
 # point of it. A dev-dependency, so nothing in the shipping crate gains a screen dependency.
 photon-screen = { workspace = true }
-photon-media = { workspace = true }
+photon-media = { workspace = true, features = ["test-support"] }
 photon-observability-test = { workspace = true }
 jsonwebtoken = { workspace = true }
 

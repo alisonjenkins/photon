@@ -12,6 +12,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::time::{Duration, Instant};
 
@@ -74,8 +75,11 @@ impl Heard {
     }
 }
 
-/// Everyone's audio.
+/// The audio of everyone on one connection.
 pub struct InboundAudio {
+    /// Unlike any other connection's. Every connection plays into the one output, and each
+    /// server numbers its mids itself.
+    connection: u64,
     decoders: Arc<dyn RemoteDecoders>,
     subscriptions: ShareSubscriptions,
     tracks: HashMap<String, AudioTrack>,
@@ -108,7 +112,9 @@ impl AudioTrack {
 
 impl InboundAudio {
     pub fn new(decoders: Arc<dyn RemoteDecoders>, subscriptions: ShareSubscriptions) -> Self {
+        static CONNECTIONS: AtomicU64 = AtomicU64::new(0);
         Self {
+            connection: CONNECTIONS.fetch_add(1, Ordering::Relaxed),
             decoders,
             subscriptions,
             tracks: HashMap::new(),
@@ -230,9 +236,9 @@ impl InboundAudio {
         photon_media::voice_tap::offer(speaker, &frame);
         if let Some(player) = player {
             track.shape(&mut frame, heard);
-            // Keyed by `mid`, so the mixer plays this track's frames one after another
-            // while summing it with the others' -- see `AudioSink::play`.
-            player.play(mid, frame);
+            // One id per track of any connection, so the mixer plays this track's frames one
+            // after another while summing it with the others' -- see `AudioSink::play`.
+            player.play(&format!("{}-{mid}", self.connection), frame);
         }
         true
     }
@@ -941,6 +947,24 @@ mod tests {
         );
         let numbers: Vec<_> = seen.try_iter().map(|(number, _)| number).collect();
         assert_eq!(numbers, [1, 2, 3, 2]);
+    }
+
+    /// Each server numbers its tracks itself, so two people heard through two of them can have
+    /// the same mid, and all of it goes to the one output.
+    #[test]
+    fn the_same_mid_on_two_servers_is_two_tracks_to_the_output() {
+        let (sink, played) = photon_media::audio_playback::test_sink(48_000, 2);
+        let mut servers = [(); 2].map(|()| InboundAudio::new(watched(None).0, subscriptions()));
+        for _ in 0..2 {
+            for audio in &mut servers {
+                assert!(audio.play("1", || None, &packet(&[0]), Some(&sink), AS_SENT, || None));
+            }
+        }
+        let tracks: Vec<_> = played.try_iter().map(|(track, ..)| track).collect();
+        let [first, second, first_again, second_again]: [String; 4] = tracks.try_into().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(first, first_again);
+        assert_eq!(second, second_again);
     }
 
     /// Whoever sends more than the decoder can take loses pictures, not the call.

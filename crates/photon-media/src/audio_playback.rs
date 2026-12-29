@@ -228,11 +228,9 @@ impl StreamSink {
 }
 
 /// A sink over a plain channel, for tests of code that plays into one.
-#[cfg(test)]
-pub(crate) fn test_sink(
-    sample_rate: u32,
-    channels: u16,
-) -> (AudioSink, mpsc::Receiver<PlayoutMessage>) {
+#[cfg(any(test, feature = "test-support"))]
+#[must_use]
+pub fn test_sink(sample_rate: u32, channels: u16) -> (AudioSink, mpsc::Receiver<PlayoutMessage>) {
     let (sender, receiver) = mpsc::sync_channel(1024);
     let sink = AudioSink {
         route: Route::Stream(StreamSink {
