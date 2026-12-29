@@ -32,7 +32,7 @@ jiff = "1"
 # Reads the Markdown of a message being sent (markdown.rs). Pure Rust.
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 # Names the error type `matrix-sdk`'s `Client::http_client()` returns; the SDK already builds this version.
-reqwest = { version = "=0.13.5", default-features = false }
+reqwest = { version = "=0.13.6", default-features = false }
 # Read a certificate authority's file (authorities.rs). Pure Rust, and in the lock already.
 rustls-pki-types = { version = "1", features = ["std"] }
 sha2 = "0.11"
@@ -53,7 +53,7 @@ matrix-sdk-base = { version = "=0.21.0", default-features = false, features = ["
 # `experimental-search` above keeps the message search index (search.rs). Native only: its index
 # library, tantivy, needs files and threads.
 # `socks` speaks to a SOCKS5 proxy such as Tor (proxy.rs). A browser does its own proxying.
-reqwest = { version = "=0.13.5", default-features = false, features = ["socks"] }
+reqwest = { version = "=0.13.6", default-features = false, features = ["socks"] }
 # The TLS library and certificate checks `reqwest` uses, to say what is wrong with a server's
 # certificate (connection.rs).
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
