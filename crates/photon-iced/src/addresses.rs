@@ -15,7 +15,9 @@ use photon_text::tr;
 
 use crate::field::text_input;
 use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::look;
+use crate::panel_row::opening_row;
 use crate::room_info::RoomInfoMsg;
 use crate::shell::Message;
 
@@ -70,13 +72,9 @@ impl AddressesArea {
 
     /// The button that opens the addresses.
     #[must_use]
-    pub fn opener() -> Element<'static, Message> {
-        focusable_button(
-            text(tr!("Addresses")).size(look::size::SMALL),
-            send(AddressesMsg::Toggle),
-        )
-        .style(look::secondary)
-        .boxed()
+    pub fn opener(&self) -> Element<'static, Message> {
+        let open = self.typed.is_some();
+        opening_row(Icon::Link, tr!("Addresses"), open, send(AddressesMsg::Toggle))
     }
 
     /// The addresses, while they are open.

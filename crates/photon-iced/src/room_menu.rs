@@ -27,10 +27,13 @@ use photon_api::room_menu::Snooze;
 use photon_text::tr;
 
 use crate::field::text_input;
+use crate::focusable_button::FocusableButton;
 use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::leave::LeaveMsg;
 use crate::link_device::code_picture;
 use crate::look;
+use crate::menu as card_menu;
 use crate::shell::Message;
 
 /// What the room menu reacts to.
@@ -184,37 +187,48 @@ fn card<'a>(menu: &RoomMenuVm, open: bool) -> Element<'a, Message> {
     };
     let archive = if menu.archived { tr(UNARCHIVE) } else { tr(ARCHIVE) };
     let mute = if menu.muted { tr(UNMUTE) } else { tr(MUTE) };
-    let mut lines = Column::new()
-        .spacing(2)
-        .push(line(mark, Message::RoomMenu(marked)).id(FIRST_LINE).boxed())
-        .push(line(favourite, Message::RoomMenu(RoomMenuMsg::Tag(to_favourite))).boxed())
-        .push(line(low, Message::RoomMenu(RoomMenuMsg::Tag(to_low))).boxed())
-        .push(line(tr(OWN_SECTION), Message::RoomMenu(RoomMenuMsg::PickSection)).boxed())
-        .push(line(archive, Message::RoomMenu(RoomMenuMsg::Archive(!menu.archived))).boxed());
+    let does = |icon, label: &'static str, message| line(icon, label, Message::RoomMenu(message)).boxed();
+    let (mark_icon, mute_icon) = (
+        if menu.unread { Icon::MailOpen } else { Icon::Mail },
+        if menu.muted { Icon::Bell } else { Icon::BellOff },
+    );
+    let marks = vec![line(mark_icon, mark, Message::RoomMenu(marked)).id(FIRST_LINE).boxed()];
+    let mut places = vec![
+        does(Icon::Star, favourite, RoomMenuMsg::Tag(to_favourite)),
+        does(Icon::ChevronDown, low, RoomMenuMsg::Tag(to_low)),
+        does(Icon::Heading, tr(OWN_SECTION), RoomMenuMsg::PickSection),
+        does(Icon::Archive, archive, RoomMenuMsg::Archive(!menu.archived)),
+    ];
     if menu.may_move_up {
-        lines = lines.push(line(tr(MOVE_UP), Message::RoomMenu(RoomMenuMsg::Move(RoomMove::Up))).boxed());
+        places.push(does(Icon::ArrowUp, tr(MOVE_UP), RoomMenuMsg::Move(RoomMove::Up)));
     }
     if menu.may_move_down {
-        let down = RoomMenuMsg::Move(RoomMove::Down);
-        lines = lines.push(line(tr(MOVE_DOWN), Message::RoomMenu(down)).boxed());
+        places.push(does(Icon::ArrowDown, tr(MOVE_DOWN), RoomMenuMsg::Move(RoomMove::Down)));
     }
+    let mut notices = Vec::new();
     // A room that is muted has nothing to hold back.
     if !menu.muted {
-        let snooze = |snooze| Message::RoomMenu(RoomMenuMsg::Snooze(snooze));
-        lines = match &menu.snoozed {
-            Some(until) => lines.push(line(unsnooze(until), snooze(None)).boxed()),
-            None => lines
-                .push(line(tr(SNOOZE_HOUR), snooze(Some(Snooze::Hour))).boxed())
-                .push(line(tr(SNOOZE_EIGHT_HOURS), snooze(Some(Snooze::EightHours))).boxed()),
-        };
+        if let Some(until) = &menu.snoozed {
+            let end = Message::RoomMenu(RoomMenuMsg::Snooze(None));
+            notices.push(line(Icon::Bell, unsnooze(until), end).boxed());
+        } else {
+            let snooze = |time| RoomMenuMsg::Snooze(Some(time));
+            notices.push(does(Icon::Clock, tr(SNOOZE_HOUR), snooze(Snooze::Hour)));
+            notices.push(does(Icon::Clock, tr(SNOOZE_EIGHT_HOURS), snooze(Snooze::EightHours)));
+        }
     }
-    lines = lines
-        .push(line(mute, Message::RoomMenu(RoomMenuMsg::Mute(!menu.muted))).boxed())
-        .push(line(tr(COPY_LINK), Message::RoomMenu(RoomMenuMsg::CopyLink(menu.room.clone()))).boxed())
-        .push(line(tr(SHOW_CODE), Message::RoomMenu(RoomMenuMsg::ShowCode(menu.room.clone()))).boxed())
-        .extend(open.then(|| line(tr(CLOSE_ROOM), Message::RoomMenu(RoomMenuMsg::CloseRoom)).boxed()))
-        .push(line(tr(LEAVE), Message::Leave(LeaveMsg::Ask(menu.room.clone()))).boxed());
-    raised(lines.boxed(), menu)
+    notices.push(does(mute_icon, mute, RoomMenuMsg::Mute(!menu.muted)));
+    let links = vec![
+        does(Icon::Link, tr(COPY_LINK), RoomMenuMsg::CopyLink(menu.room.clone())),
+        does(Icon::QrCode, tr(SHOW_CODE), RoomMenuMsg::ShowCode(menu.room.clone())),
+    ];
+    let mut ends = Vec::new();
+    if open {
+        ends.push(does(Icon::X, tr(CLOSE_ROOM), RoomMenuMsg::CloseRoom));
+    }
+    let leave = Message::Leave(LeaveMsg::Ask(menu.room.clone()));
+    ends.push(pressed(card_menu::face(Icon::LogOut, tr(LEAVE), true), leave).boxed());
+    raised(card_menu::grouped([marks, places, notices, links, ends]).boxed(), menu)
 }
 
 /// The page with a link to the room as a code.
@@ -226,7 +240,7 @@ fn code_page<'a>(menu: &RoomMenuVm, code: &RoomCode) -> Element<'a, Message> {
     };
     let lines = Column::new()
         .spacing(2)
-        .push(line(tr(BACK), Message::RoomMenu(RoomMenuMsg::Back)).boxed());
+        .push(line(Icon::ArrowLeft, tr(BACK), Message::RoomMenu(RoomMenuMsg::Back)).boxed());
     let lines = match code {
         RoomCode::Making => lines.push(say(tr!("Making the code…"))),
         RoomCode::Ready(picture) => lines
@@ -262,7 +276,7 @@ fn sections<'a>(menu: &RoomMenuVm, typed: &'a str) -> Element<'a, Message> {
         );
     }
     if menu.own_section.is_some() {
-        names.push(line(tr(NO_SECTION), pick(None)).boxed());
+        names.push(line(Icon::X, tr(NO_SECTION), pick(None)).boxed());
     }
     let add = pick(Some(typed.to_owned()));
     let field = text_input(tr!("New heading"), typed)
@@ -278,7 +292,7 @@ fn sections<'a>(menu: &RoomMenuVm, typed: &'a str) -> Element<'a, Message> {
     .spacing(4);
     let lines = Column::new()
         .spacing(2)
-        .push(line(tr(BACK), Message::RoomMenu(RoomMenuMsg::Back)).boxed())
+        .push(line(Icon::ArrowLeft, tr(BACK), Message::RoomMenu(RoomMenuMsg::Back)).boxed())
         // The menu is no taller than the list, however many headings there are.
         .push(
             scrollable(Column::with_children(names).spacing(2))
@@ -314,13 +328,18 @@ fn raised<'a>(lines: Element<'a, Message>, menu: &RoomMenuVm) -> Element<'a, Mes
 }
 
 /// How wide the menu is: its longest line, on one line.
-const WIDTH: f32 = 210.0;
+const WIDTH: f32 = 240.0;
 
 fn line<'a>(
+    icon: Icon,
     label: impl text::IntoFragment<'a>,
     press: Message,
-) -> crate::focusable_button::FocusableButton<'a, Message> {
-    focusable_button(text(label).size(look::size::SMALL), press)
+) -> FocusableButton<'a, Message> {
+    pressed(card_menu::face(icon, label, false), press)
+}
+
+fn pressed(face: Element<'_, Message>, press: Message) -> FocusableButton<'_, Message> {
+    focusable_button(face, press)
         .width(iced::Fill)
         .padding([5, 10])
         .style(look::plain_row)

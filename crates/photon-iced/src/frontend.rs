@@ -473,6 +473,9 @@ impl IcedFrontend {
     #[must_use]
     pub fn view(&self) -> Element<'_, Message> {
         let card = self.top_card();
+        // The emoji open beside the button that asks for them, with the messages in sight.
+        let beside = card.is_none();
+        let card = card.or_else(|| self.emoji.card(self.emoji_source()));
         let keys = self.keymap.keymap();
         let placed = self
             .panels
@@ -568,7 +571,7 @@ impl IcedFrontend {
                 Position::Bottom,
             ),
         });
-        self.ringing.over(cards::layer(base, card, self.panels.is_phone()), &self.pictures)
+        self.ringing.over(cards::layer(base, card, self.panels.is_phone(), beside), &self.pictures)
     }
 
     /// The open room's messages, over the command, emoji or mention list that fills the composer.
@@ -757,7 +760,6 @@ impl IcedFrontend {
             })
             .or_else(|| self.timeline.delete_card())
             .or_else(|| self.timeline.selection.card())
-            .or_else(|| self.emoji.card(self.emoji_source()))
     }
 
     /// The picture viewer, for the shell to drive.
@@ -862,7 +864,7 @@ impl IcedFrontend {
     /// Whether a card is open in front of the window.
     #[must_use]
     pub fn has_card(&self) -> bool {
-        self.top_card().is_some()
+        self.top_card().is_some() || self.emoji.is_open()
     }
 
     /// The member list, for the shell to close.

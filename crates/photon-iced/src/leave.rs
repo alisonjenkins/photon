@@ -18,7 +18,9 @@ use photon_api::rooms::RoomsFailure;
 use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::look;
+use crate::panel_row::danger_row;
 use crate::shell::Message;
 
 /// What leaving a room reacts to.
@@ -86,7 +88,7 @@ impl LeaveArea {
     /// The button that opens the card for `room`, called `label`.
     #[must_use]
     pub fn opener(label: &'static str, room: RoomId) -> Element<'static, Message> {
-        focusable_button(text(label), Message::Leave(LeaveMsg::Ask(room))).boxed()
+        danger_row(Icon::LogOut, label, Message::Leave(LeaveMsg::Ask(room)))
     }
 
     /// The card, or `None` while it is closed. "Leave" shows only while the core would take it.

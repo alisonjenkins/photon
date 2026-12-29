@@ -176,7 +176,9 @@ fn a_room_is_found_added_moved_and_removed() {
     send(&mut shell, query("zzz"));
     assert!(shows(&shell, "No other room you are in matches."));
     send(&mut shell, query("gar"));
-    click(&mut shell, "Add");
+    // The card is longer than this window, so the button may be out of view.
+    let add = SpaceChange::Add(RoomId::new(GARDEN));
+    send(&mut shell, Message::SpaceRooms(SpaceRoomsMsg::Change(add)));
     assert_eq!(rooms(&shell), ["General", "Elsewhere", "Garden"]);
     assert!(shows(&shell, "No other room you are in matches."));
 
