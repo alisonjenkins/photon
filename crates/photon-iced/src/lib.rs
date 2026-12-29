@@ -46,6 +46,7 @@ pub mod export;
 pub mod field;
 pub mod focusable_button;
 pub mod focusable_controls;
+pub mod fonts;
 pub mod formatted;
 pub mod forum;
 pub mod forward;

@@ -98,6 +98,7 @@ fn main() {
         tracing::warn!(?error, "the page will close during a call without asking");
     }
     let signed_out = Handoff::new(signed_out);
+    photon_iced::fonts::set_up();
     let result = iced::application(
         move || {
             let (shell, started) = signed_out.take().map_or_else(

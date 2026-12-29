@@ -26,6 +26,8 @@ iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2
 # Lends the core's picture pixels to an iced image without copying them (media.rs).
 bytes = "1.12"
 thiserror = { workspace = true }
+# Names the scripts that the list of fallback fonts in src/fonts.rs goes by.
+unicode-script = "0.5"
 # The saved panel sizes (src/panels.rs).
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -57,8 +59,6 @@ web = [
     "dep:photon-browser",
     "dep:wasm-bindgen-futures",
     "dep:web-sys",
-    # The browser has no system fonts to fall back to.
-    "iced/fira-sans",
     # Draws where the browser gives no WebGPU, such as Firefox on Linux.
     "iced/webgl",
 ]

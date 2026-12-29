@@ -40,7 +40,7 @@ pub const TEXT: Rgba = Rgba::rgb(0.906, 0.922, 0.953);
 /// Secondary text: room names that have nothing new, labels.
 pub const TEXT_2: Rgba = Rgba::rgb(0.604, 0.639, 0.710);
 /// Quietest text: section headings, times, hints.
-pub const TEXT_3: Rgba = Rgba::rgb(0.420, 0.451, 0.522);
+pub const TEXT_3: Rgba = Rgba::rgb(0.490, 0.522, 0.594);
 /// A hairline between areas of one card.
 pub const LINE: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.07);
 /// A card's or a field's edge.
@@ -58,7 +58,7 @@ pub const HOVER: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.05);
 /// A field's fill: a faint frost on the card.
 pub const FIELD_BACKGROUND: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.045);
 /// The frosted card; the backdrop shows through it.
-pub const CARD_BACKGROUND: Rgba = Rgba::new(0.063, 0.078, 0.125, 0.78);
+pub const CARD_BACKGROUND: Rgba = Rgba::new(0.063, 0.078, 0.125, 0.93);
 /// Behind the cards where there is no backdrop to draw: the night sky's colour.
 pub const BACKDROP: Rgba = Rgba::rgb(0.024, 0.031, 0.059);
 /// A primary button: deep enough for white text on it.
@@ -121,14 +121,21 @@ pub mod motion {
     pub const ROOM_FADE_MS: u64 = 140;
 }
 
-/// Avatar fills, picked by a stable hash so a room or person keeps its colour.
-pub const AVATAR_COLORS: [Rgba; 6] = [
+/// Avatar fills, picked by a stable hash so a room or person keeps its colour. A white letter
+/// reads on each.
+pub const AVATAR_COLORS: [Rgba; 12] = [
     Rgba::rgb(0.25, 0.47, 0.95),
-    Rgba::rgb(0.13, 0.66, 0.72),
+    Rgba::rgb(0.08, 0.56, 0.62),
     Rgba::rgb(0.55, 0.36, 0.92),
-    Rgba::rgb(0.86, 0.42, 0.33),
-    Rgba::rgb(0.27, 0.65, 0.42),
-    Rgba::rgb(0.82, 0.58, 0.18),
+    Rgba::rgb(0.84, 0.38, 0.29),
+    Rgba::rgb(0.20, 0.56, 0.35),
+    Rgba::rgb(0.70, 0.48, 0.10),
+    Rgba::rgb(0.86, 0.30, 0.52),
+    Rgba::rgb(0.13, 0.52, 0.80),
+    Rgba::rgb(0.74, 0.32, 0.80),
+    Rgba::rgb(0.42, 0.54, 0.12),
+    Rgba::rgb(0.38, 0.47, 0.58),
+    Rgba::rgb(0.62, 0.44, 0.34),
 ];
 
 /// The avatar fill for a room or user id. The same id always gets the same colour, on every
@@ -180,7 +187,15 @@ mod tests {
         assert_eq!(index("a"), Some(4));
         assert_eq!(index("b"), Some(1));
         assert_eq!(index("c"), Some(2));
-        assert_eq!(index("@ada:example.org"), Some(3));
+        assert_eq!(index("@ada:example.org"), Some(9));
+    }
+
+    #[test]
+    fn a_white_letter_reads_on_every_avatar_colour() {
+        for fill in AVATAR_COLORS {
+            let seen = contrast(Rgba::rgb(1.0, 1.0, 1.0), fill);
+            assert!(seen >= 3.5, "{fill:?}: {seen}");
+        }
     }
 
     #[test]
@@ -202,12 +217,12 @@ mod tests {
 
     #[test]
     fn text_reads_on_the_card() {
-        // WCAG contrast of each text colour on the card over the backdrop: main and
-        // secondary text pass AA for body text (4.5), the quietest passes large text (3).
+        // WCAG contrast of each text colour on the card over the backdrop: all pass
+        // AA for body text (4.5).
         let card = over(CARD_BACKGROUND, BACKDROP);
         assert!(contrast(TEXT, card) >= 4.5, "{}", contrast(TEXT, card));
         assert!(contrast(TEXT_2, card) >= 4.5, "{}", contrast(TEXT_2, card));
-        assert!(contrast(TEXT_3, card) >= 3.0, "{}", contrast(TEXT_3, card));
+        assert!(contrast(TEXT_3, card) >= 4.5, "{}", contrast(TEXT_3, card));
     }
 
     fn over(top: Rgba, under: Rgba) -> Rgba {

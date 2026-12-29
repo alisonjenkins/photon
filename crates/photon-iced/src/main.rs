@@ -226,6 +226,7 @@ where
     if let Some(link) = &launch.link {
         asks.ask(Ask::Open(link.clone()));
     }
+    photon_iced::fonts::set_up();
     let result = iced::daemon(
         move || {
             let (shell, task) = signed_out.take().map_or_else(
