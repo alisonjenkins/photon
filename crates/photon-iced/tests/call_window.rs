@@ -16,6 +16,7 @@ use photon_core::call::frames::show;
 use photon_iced::call::CallArea;
 use photon_iced::call_bar::CallBarMsg;
 use photon_iced::call_window::{CLOSE, OPEN, TITLE};
+use photon_iced::menu::{Menu, MenuMsg};
 use photon_iced::shell::Message;
 use photon_iced::stage::{Slot, StageMsg};
 use photon_iced::tile_chrome::Faces;
@@ -75,8 +76,14 @@ fn small_shows(area: &CallArea, text: &str) -> bool {
     simulator(window).find(text).is_ok()
 }
 
+/// What a press on the line of the call's menu sends.
+fn picked() -> Message {
+    Message::Menu(MenuMsg::Pick(Box::new(Message::Stage(StageMsg::CallWindow))))
+}
+
 fn main_presses(area: &CallArea, text: &str) -> Vec<Message> {
-    let mut ui = simulator(area.view(&Faces::default()));
+    let menu = Some(Menu::Call);
+    let mut ui = simulator(area.view_waiting(&Faces::default(), None, menu));
     assert!(ui.click(text).is_ok(), "no {text}");
     ui.into_messages().collect()
 }
@@ -84,11 +91,11 @@ fn main_presses(area: &CallArea, text: &str) -> Vec<Message> {
 #[test]
 fn it_opens_from_beside_the_status_once_and_closes_from_there() {
     let mut area = area(&[person("alice", false)], &[]);
-    assert_eq!(main_presses(&area, OPEN), [Message::Stage(StageMsg::CallWindow)]);
+    assert_eq!(main_presses(&area, OPEN), [picked()]);
 
     assert!(area.toggle_call_window().units() > 0);
     assert!(area.windows().call().is_some());
-    assert_eq!(main_presses(&area, CLOSE), [Message::Stage(StageMsg::CallWindow)]);
+    assert_eq!(main_presses(&area, CLOSE), [picked()]);
 
     assert!(area.toggle_call_window().units() > 0);
     assert_eq!(area.windows().call(), None);
@@ -105,7 +112,7 @@ fn there_is_none_out_of_a_call_and_it_goes_with_the_call() {
 
     assert_eq!(area.toggle_call_window().units(), 0);
     assert_eq!(area.windows().call(), None);
-    assert!(simulator(area.view(&Faces::default())).find(OPEN).is_err());
+    assert!(simulator(area.view_waiting(&Faces::default(), None, Some(Menu::Call))).find(OPEN).is_err());
 }
 
 #[test]

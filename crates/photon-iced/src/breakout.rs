@@ -19,7 +19,9 @@ use photon_text::trn;
 
 use crate::call_bar;
 use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::look;
+use crate::menu;
 use crate::shell::Message;
 use crate::stage::StageMsg;
 
@@ -103,19 +105,24 @@ impl Breakout {
         self.choosing.is_some() || self.groups.hosting && self.groups.split()
     }
 
-    /// What the line of `call` says of the rooms, or what a host can do about them.
+    /// The line of the call's menu that opens the choice of how to split `call`, for a host.
+    pub(crate) fn menu_line(&self, call: &CallVm) -> Option<Element<'_, Message>> {
+        let offered = self.groups.hosting
+            && !self.groups.split()
+            && self.choosing.is_none()
+            && call.participants.len() > FEWEST_GROUPS;
+        offered.then(|| menu::line(Icon::Users, tr(OPEN), Message::Breakout(BreakoutMsg::Open)))
+    }
+
+    /// What the line of `call` says of the rooms, or the choice of how to make them.
     pub(crate) fn view(&self, call: &CallVm) -> Option<Element<'_, Message>> {
         if !call_bar::is_up(&call.status) {
             return None;
         }
         let content = if self.groups.split() {
             return Some(self.rooms());
-        } else if let Some(split) = self.choosing {
-            choice(split)
-        } else if self.groups.hosting && call.participants.len() > FEWEST_GROUPS {
-            press(tr(OPEN).to_owned(), BreakoutMsg::Open)
         } else {
-            return None;
+            choice(self.choosing?)
         };
         Some(container(content).center_y(Fill).height(HEIGHT).boxed())
     }

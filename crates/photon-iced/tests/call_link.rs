@@ -23,6 +23,7 @@ use support::click;
 use support::client;
 use support::room;
 use support::send;
+use support::call_offers;
 use support::settle_shows;
 use support::shell_with_port;
 use support::shows;
@@ -95,9 +96,10 @@ fn a_link_to_a_call_that_ended_opens_the_room() {
 fn the_link_button_shows_only_in_a_call() {
     let (mut shell, _port) = signed_in(false);
     click(&mut shell, "General");
-    assert!(!shows(&shell, COPY_LINK));
+    assert!(!shows(&shell, "Call options"));
     click(&mut shell, "Video call");
     send(&mut shell, Message::CoreChanged);
     click(&mut shell, "Join now");
-    settle_shows(&mut shell, COPY_LINK);
+    settle_shows(&mut shell, "Call options");
+    assert!(call_offers(&mut shell, COPY_LINK));
 }

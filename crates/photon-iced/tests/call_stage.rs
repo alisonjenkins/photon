@@ -15,7 +15,7 @@ use photon_iced::shell::{Message, Shell};
 use photon_iced::stage::StageMsg;
 use photon_platform::call_media::ParticipantId;
 use support::{
-    USER, click, client, room, send, settle_shows, settle_until, shell_with_port, shows,
+    USER, call_offers, click, client, pick_in_call, room, send, settle_shows, settle_until, shell_with_port, shows,
 };
 
 const ROOM: &str = "!general:example.org";
@@ -57,10 +57,8 @@ fn in_call(host: &str, on: bool) -> (Shell<FakeCore>, FakePort) {
 #[test]
 fn a_host_sets_up_a_stage_and_lets_somebody_speak() {
     let (mut shell, port) = in_call(USER, false);
-    settle_shows(&mut shell, SET_UP);
-    click(&mut shell, SET_UP);
+    pick_in_call(&mut shell, SET_UP);
     settle_until(&mut shell, "the stage", |_| port.stage().on);
-    settle_shows(&mut shell, END);
 
     send(
         &mut shell,
@@ -79,25 +77,25 @@ fn a_host_sets_up_a_stage_and_lets_somebody_speak() {
     settle_until(&mut shell, "Amy listens", |_| {
         port.stage().invited.is_empty()
     });
-    click(&mut shell, END);
+    pick_in_call(&mut shell, END);
     settle_until(&mut shell, "no stage", |_| !port.stage().on);
 }
 
 #[test]
 fn a_change_the_room_refuses_is_taken_back() {
     let (mut shell, port) = in_call(USER, false);
-    settle_shows(&mut shell, SET_UP);
+    assert!(call_offers(&mut shell, SET_UP));
     port.refuse_call_reactions(true);
-    click(&mut shell, SET_UP);
+    pick_in_call(&mut shell, SET_UP);
     settle_shows(&mut shell, NOT_CHANGED);
-    settle_shows(&mut shell, SET_UP);
+    assert!(call_offers(&mut shell, SET_UP));
 }
 
 #[test]
 fn a_listener_sends_nothing_until_a_host_lets_them_speak() {
     let (mut shell, port) = in_call(AMY, true);
     settle_shows(&mut shell, LISTENING);
-    assert!(!shows(&shell, END) && !shows(&shell, SET_UP));
+    assert!(!call_offers(&mut shell, END) && !call_offers(&mut shell, SET_UP));
     let unmute = || {
         let mut sent = port.call_commands();
         sent.retain(|sent| *sent == FakeCallCommand::Microphone { muted: false });

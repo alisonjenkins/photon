@@ -838,7 +838,7 @@ impl IcedFrontend {
     /// The call's tiles and its line.
     fn call_view(&self) -> Element<'_, Message> {
         let outgoing = self.ringing.outgoing();
-        let call = self.call.view_waiting(&self.call_faces(), outgoing);
+        let call = self.call.view_waiting(&self.call_faces(), outgoing, self.menu);
         crate::captions::over(call, self.call.captions())
     }
 

@@ -12,8 +12,9 @@ use photon_text::tr;
 
 use crate::call::status_line;
 use crate::call_bar;
-use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::look;
+use crate::menu;
 use crate::shell::Message;
 use crate::stage::{Slot, Stage, StageMsg, tile_vm};
 use crate::tile::VideoTile;
@@ -69,14 +70,11 @@ pub fn focused(event: Event, _: event::Status, id: window::Id) -> Option<Message
         .then_some(Message::Stage(StageMsg::Focused(id)))
 }
 
-/// The button that opens the window, or closes it while it is `open`.
+/// The line of the call's menu that opens the window, or closes it while it is `open`.
 #[must_use]
-pub fn opener<'a>(open: bool) -> Element<'a, StageMsg> {
+pub fn menu_line<'a>(open: bool) -> Element<'a, Message> {
     let words = if open { tr(CLOSE) } else { tr(OPEN) };
-    focusable_button(text(words).size(look::size::SMALL), StageMsg::CallWindow)
-        .padding([2, 8])
-        .style(look::ghost)
-        .boxed()
+    menu::line(Icon::AppWindow, words, Message::Stage(StageMsg::CallWindow))
 }
 
 /// The window for `call`: the cell `focus` over `controls`, or how the call stands while it

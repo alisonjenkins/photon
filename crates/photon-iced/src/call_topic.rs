@@ -14,7 +14,9 @@ use photon_text::tr;
 
 use crate::field::text_input;
 use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::look;
+use crate::menu;
 use crate::shell::Message;
 
 /// The field the topic is written in.
@@ -58,7 +60,7 @@ impl TopicField {
         None
     }
 
-    /// The topic of `call`, or the field; `None` while the call is not up.
+    /// The topic of `call`, or the field; `None` while there is neither.
     pub(crate) fn view(&self, call: &CallVm) -> Option<Element<'_, Message>> {
         if !matches!(
             call.status,
@@ -66,11 +68,11 @@ impl TopicField {
         ) {
             return None;
         }
+        if self.0.is_none() && call.topic.is_none() {
+            return None;
+        }
         let content = self.0.as_ref().map_or_else(
-            || {
-                let label = call.topic.as_deref().unwrap_or_else(|| tr(SET_TOPIC)).to_owned();
-                press(label, CallTopicMsg::Edit)
-            },
+            || press(call.topic.as_deref().unwrap_or_default().to_owned(), CallTopicMsg::Edit),
             |typed| {
                 let field = text_input(tr!("Everyone in the room can see this"), typed)
                     .id(TOPIC_FIELD)
@@ -91,6 +93,12 @@ impl TopicField {
         );
         Some(container(content).center_y(Fill).height(HEIGHT).boxed())
     }
+}
+
+/// The line of the call's menu that gives `call` a topic, or changes it.
+pub(crate) fn menu_line<'a>(call: &CallVm) -> Element<'a, Message> {
+    let words = if call.topic.is_some() { tr!("Change the topic") } else { tr(SET_TOPIC) };
+    menu::line(Icon::Pencil, words, Message::CallTopic(CallTopicMsg::Edit))
 }
 
 fn press<'a>(label: String, message: CallTopicMsg) -> Element<'a, Message> {

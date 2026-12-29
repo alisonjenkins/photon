@@ -13,7 +13,7 @@ use photon_iced::shell::Message;
 use photon_platform::BoxFuture;
 use photon_platform::call_media::ParticipantId;
 use serde_json::json;
-use support::{click, client, room, send, settle_hides, settle_shows, shell_with_port, shows};
+use support::{call_offers, click, client, pick_in_call, room, send, settle_hides, settle_shows, shell_with_port, shows};
 
 #[test]
 fn the_topic_is_written_beside_the_calls_line_and_taken_away_when_emptied() {
@@ -21,11 +21,9 @@ fn the_topic_is_written_beside_the_calls_line_and_taken_away_when_emptied() {
         shell_with_port(client().with_room(room("!general:example.org", "General"), Vec::new()));
     support::sign_in(&mut shell);
     click(&mut shell, "General");
-    assert!(!shows(&shell, SET_TOPIC), "no call is up");
+    assert!(!shows(&shell, "Call options"), "no call is up");
     click(&mut shell, "Video call");
-    settle_shows(&mut shell, SET_TOPIC);
-
-    click(&mut shell, SET_TOPIC);
+    pick_in_call(&mut shell, SET_TOPIC);
     let typed = |text: &str| Message::CallTopic(CallTopicMsg::Typed(text.to_owned()));
     send(&mut shell, typed("Raid night"));
     click(&mut shell, "Save topic");
@@ -41,7 +39,7 @@ fn the_topic_is_written_beside_the_calls_line_and_taken_away_when_emptied() {
     send(&mut shell, typed(""));
     click(&mut shell, "Save topic");
     settle_hides(&mut shell, "Raid night");
-    assert!(shows(&shell, SET_TOPIC));
+    assert!(call_offers(&mut shell, SET_TOPIC));
 
     let said: Vec<_> = port
         .call_commands()
