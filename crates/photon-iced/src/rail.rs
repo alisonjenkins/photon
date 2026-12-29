@@ -9,8 +9,10 @@ use std::sync::Arc;
 
 use iced::Widget as _;
 use iced::alignment::Vertical::Top;
-use iced::widget::{button, column, container, row, text, tooltip};
-use iced::{Background, Border, Color, Element, Shrink, Theme};
+use iced::widget::scrollable::Direction;
+use iced::widget::scrollable::Scrollbar;
+use iced::widget::{button, column, container, row, scrollable, text, tooltip};
+use iced::{Background, Border, Color, Element, Fill, Shrink, Theme};
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::{NavVm, RailEntry, RailItem, RailUnread};
@@ -103,9 +105,14 @@ impl RailArea {
             .collect()
     }
 
-    /// The rail, with each space's picture from `pictures` once it has loaded.
+    /// The rail, with each space's picture from `pictures` once it has loaded. `foot` stays at
+    /// its lower end, however many spaces there are.
     #[must_use]
-    pub fn view(&self, pictures: &Pictures) -> Element<'_, Message> {
+    pub fn view<'a>(
+        &'a self,
+        pictures: &Pictures,
+        foot: Option<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
         let rows = rail_rows(&self.nav.rail, &self.folders)
             .into_iter()
             .map(|row| match row {
@@ -129,7 +136,10 @@ impl RailArea {
                 .boxed(),
             );
         }
-        rail.boxed()
+        // Its bar would take room from the icons; the wheel and a touch move it.
+        let bar = Scrollbar::new().width(0).scroller_width(0);
+        let spaces = scrollable(rail).direction(Direction::Vertical(bar)).height(Fill);
+        column![spaces].extend(foot).spacing(8).height(Fill).boxed()
     }
 
     fn entry<'a>(&self, item: &'a RailItem, pictures: &Pictures) -> Element<'a, Message> {
@@ -373,7 +383,7 @@ mod tests {
     #[test]
     fn the_rail_shows_people_home_and_each_space() {
         let area = area();
-        let mut ui = simulator(area.view(&Pictures::default()));
+        let mut ui = simulator(area.view(&Pictures::default(), None));
         for glyph in ["@", "#", "W"] {
             assert!(ui.find(glyph).is_ok(), "no {glyph}");
         }
@@ -397,16 +407,16 @@ mod tests {
             area.wanted_pictures(),
             vec![(MediaKey::new("mxc://example.org/work"), PictureSize::Avatar)]
         );
-        assert!(simulator(area.view(&Pictures::default())).find("W").is_ok());
+        assert!(simulator(area.view(&Pictures::default(), None)).find("W").is_ok());
         let mut pictures = Pictures::default();
         pictures.hold_ready("mxc://example.org/work", PictureSize::Avatar);
-        assert!(simulator(area.view(&pictures)).find("W").is_err());
+        assert!(simulator(area.view(&pictures, None)).find("W").is_err());
     }
 
     #[test]
     fn a_badge_caps_its_count_and_a_quiet_entry_gets_a_dot() {
         let area = area();
-        let mut ui = simulator(area.view(&Pictures::default()));
+        let mut ui = simulator(area.view(&Pictures::default(), None));
         assert!(ui.find("99+").is_ok());
         assert!(ui.find("•").is_ok());
     }
@@ -418,14 +428,14 @@ mod tests {
             rail: Arc::from([item(RailEntry::Home, "Home", RailUnread::default())]),
             ..NavVm::default()
         }));
-        let mut ui = simulator(area.view(&Pictures::default()));
+        let mut ui = simulator(area.view(&Pictures::default(), None));
         assert!(ui.find("•").is_err());
     }
 
     #[test]
     fn a_press_asks_to_show_that_entry() {
         let area = area();
-        let mut ui = simulator(area.view(&Pictures::default()));
+        let mut ui = simulator(area.view(&Pictures::default(), None));
         let _ = ui.click("W");
         let asked = ui.into_messages().any(|message| {
             matches!(&message, Message::ShowRailEntry(RailEntry::Space(id)) if id.as_str() == "!work:example.org")

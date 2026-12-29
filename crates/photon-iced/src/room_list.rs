@@ -44,6 +44,8 @@ use crate::look;
 use crate::media::disc_radius;
 use crate::media::round_picture;
 use crate::mentions::{disc_style, initial};
+use crate::menu;
+use crate::menu::Menu;
 use crate::near_rows::NearRows;
 use crate::near_rows::Row;
 use crate::near_rows::Versions;
@@ -59,6 +61,8 @@ use crate::room_menu::RoomCode;
 use crate::room_menu::RoomMenuMsg;
 use crate::past_calls::CALLS;
 use crate::past_calls::PastCallsMsg;
+use crate::saved::SAVED_MESSAGES;
+use crate::saved::SavedMsg;
 use crate::search::MENTIONS;
 use crate::search::SearchMsg;
 use crate::shell::Message;
@@ -351,7 +355,7 @@ impl RoomListArea {
 
     /// The list, with each room's picture from `pictures` once it has loaded.
     #[must_use]
-    pub fn view<'a>(&'a self, pictures: &'a Pictures) -> Element<'a, Message> {
+    pub fn view<'a>(&'a self, pictures: &'a Pictures, open: Option<Menu>) -> Element<'a, Message> {
         let heading = if self.nav.title.is_empty() {
             tr!("Rooms")
         } else {
@@ -372,7 +376,12 @@ impl RoomListArea {
                 self.picking_filter,
                 &self.marking,
             ))
-        .align_y(Center);
+            .extend(self.state.loaded.then(|| {
+                menu::under(Menu::AddRoom, open, Icon::Plus, tr!("Add or find a room"), || {
+                    DialogsArea::openers(self.space(), &self.keys)
+                })
+            }))
+            .align_y(Center);
         let mut list = column![heading.boxed()].spacing(2).width(iced::Fill);
         if let Some(files) = direct_files::view(&self.direct_files) {
             list = list.push(files);
@@ -401,6 +410,11 @@ impl RoomListArea {
                 tr(CALLS),
                 Message::PastCalls(PastCallsMsg::Open),
             ));
+            list = list.push(dialogs::line(
+                Icon::Star,
+                tr(SAVED_MESSAGES),
+                Message::Saved(SavedMsg::Open),
+            ));
         }
         if !self.visible.is_empty() {
             // A row is as tall with its pictures as without, so they are not in its version.
@@ -426,14 +440,8 @@ impl RoomListArea {
             };
             list = list.push(NearRows::new(rows, build).boxed());
         }
-        if self.state.loaded {
-            list = list.push(
-                container(DialogsArea::openers(self.space(), &self.keys))
-                    .padding(Padding::ZERO.top(look::space::CARD_PADDING))
-                    .boxed(),
-            );
-        }
-        scrollable(list).boxed()
+        // As tall as its place also with few rooms, as its menus open within it.
+        scrollable(list).height(iced::Fill).boxed()
     }
 }
 
@@ -539,9 +547,12 @@ impl RowPieces {
             return Space::new().boxed();
         };
         let mentioned = self.mentioned();
+        // One line, as the row is one line tall.
         let mut name = text(self.name.clone())
             .size(look::size::BODY)
             .width(Fill)
+            .wrapping(text::Wrapping::None)
+            .ellipsis(text::Ellipsis::End)
             .style(if self.tag == RoomTag::LowPriority {
                 look::faint_text
             } else {
@@ -567,9 +578,7 @@ impl RowPieces {
                     .boxed(),
             );
         }
-        if self.invited {
-            line = line.push(word(tr_in("room list", INVITE), look::accent));
-        }
+        line = line.extend(self.invited.then(|| word(tr_in("room list", INVITE), look::accent)));
         if self.missed_call {
             line = line.push(word(tr!("Missed call"), look::alarm));
         }
@@ -795,7 +804,7 @@ mod tests {
             ..NavVm::default()
         }));
         let pictures = Pictures::default();
-        let mut ui = simulator(area.view(&pictures));
+        let mut ui = simulator(area.view(&pictures, None));
         assert!(ui.find("Work").is_ok());
         assert!(ui.find("design").is_ok());
         assert!(ui.find("general").is_err());
@@ -808,7 +817,7 @@ mod tests {
             ..row("!a:example.org", "Ana")
         }]);
         assert!(
-            simulator(area.view(&Pictures::default()))
+            simulator(area.view(&Pictures::default(), None))
                 .find("Missed call")
                 .is_ok()
         );
@@ -822,7 +831,7 @@ mod tests {
             ..NavVm::default()
         }));
         assert!(
-            simulator(area.view(&Pictures::default()))
+            simulator(area.view(&Pictures::default(), None))
                 .find("No rooms in this space")
                 .is_ok()
         );
@@ -836,7 +845,7 @@ mod tests {
     fn a_room_shows_its_name_and_its_initial() {
         let area = shown(&[row("!a:example.org", "general")]);
         let pictures = Pictures::default();
-        let mut ui = simulator(area.view(&pictures));
+        let mut ui = simulator(area.view(&pictures, None));
         assert!(ui.find("general").is_ok());
         assert!(ui.find("G").is_ok());
     }
@@ -852,12 +861,12 @@ mod tests {
     fn a_rooms_picture_takes_the_place_of_its_initial_once_loaded() {
         let area = shown(&[pictured("!a:example.org", "general", "mxc://example.org/g")]);
         assert!(
-            simulator(area.view(&Pictures::default())).find("G").is_ok(),
+            simulator(area.view(&Pictures::default(), None)).find("G").is_ok(),
             "no initial while the picture is missing"
         );
         let mut pictures = Pictures::default();
         pictures.hold_ready("mxc://example.org/g", PictureSize::Avatar);
-        let mut ui = simulator(area.view(&pictures));
+        let mut ui = simulator(area.view(&pictures, None));
         assert!(
             ui.find("G").is_err(),
             "the initial shows over a loaded picture"
@@ -913,7 +922,7 @@ mod tests {
         }]);
         let mut pictures = Pictures::default();
         pictures.hold_ready("mxc://example.org/ana", PictureSize::Avatar);
-        let mut ui = simulator(area.view(&pictures));
+        let mut ui = simulator(area.view(&pictures, None));
         assert!(ui.find("Ana").is_ok());
         assert!(
             ui.find("A").is_err(),
@@ -927,7 +936,7 @@ mod tests {
             unread: UnreadBadge::Count(3),
             ..row("!a:example.org", "General")
         }]);
-        assert!(simulator(area.view(&Pictures::default())).find("3").is_ok());
+        assert!(simulator(area.view(&Pictures::default(), None)).find("3").is_ok());
     }
 
     #[test]
@@ -937,7 +946,7 @@ mod tests {
             mentions: 2,
             ..row("!a:example.org", "General")
         }]);
-        assert!(simulator(area.view(&Pictures::default())).find("2").is_ok());
+        assert!(simulator(area.view(&Pictures::default(), None)).find("2").is_ok());
     }
 
     #[test]
@@ -1011,7 +1020,7 @@ mod tests {
             ..row("!a:example.org", "Standup")
         }]);
         let pictures = Pictures::default();
-        let mut ui = simulator(area.view(&pictures));
+        let mut ui = simulator(area.view(&pictures, None));
         assert!(ui.find("Ana").is_ok());
         assert!(ui.find("Bo").is_ok());
     }
@@ -1044,7 +1053,7 @@ mod tests {
             ..row("!a:example.org", "General")
         }]);
         let pictures = Pictures::default();
-        let mut ui = simulator(area.view(&pictures));
+        let mut ui = simulator(area.view(&pictures, None));
         let _ = ui.click("General");
         let opened = ui.into_messages().any(
             |message| matches!(&message, Message::OpenRoom(id) if id.as_str() == "!a:example.org"),

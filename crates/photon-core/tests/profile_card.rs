@@ -290,3 +290,26 @@ fn the_card_shows_the_time_where_they_are_and_keeps_it_to_the_minute() {
         "a refresh moves the clock on though their presence is unchanged"
     );
 }
+
+#[test]
+fn my_own_name_and_picture_are_read_and_follow_a_change() {
+    let Value::Object(mine) = json!({ "displayname": "Ada", "avatar_url": "mxc://example.org/a" })
+    else {
+        panic!("an object")
+    };
+    let client = fake_client().with_profile(USER, mine);
+    let (core, session) = signed_in_core(&client);
+    let read = core.read_me(&session);
+    let short = USER.trim_start_matches('@').split(':').next();
+    assert_eq!(Some(core.me().snapshot().name.as_ref()), short, "until it is read");
+    block_on(read);
+    let me = core.me().snapshot();
+    assert_eq!(me.name.as_ref(), "Ada");
+    assert_eq!(me.avatar.as_deref(), Some("mxc://example.org/a"));
+
+    let own = core.parse_user_id(USER).unwrap_or_else(|| panic!("a user id"));
+    block_on(core.open_profile(&session, own, None).unwrap_or_else(|| panic!("a fetch")));
+    let edit = ProfileEdit::DisplayName(Some("Countess".to_owned()));
+    block_on(core.save_profile(&session, edit)).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(core.me().snapshot().name.as_ref(), "Countess");
+}

@@ -404,7 +404,17 @@ impl std::fmt::Display for ProfileSaveFailure {
 
 impl std::error::Error for ProfileSaveFailure {}
 
-/// What the core offers for profile cards.
+/// The signed-in user, as others see them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MeVm {
+    /// `None` while nobody is signed in.
+    pub user: Option<UserId>,
+    /// Their name, or the first part of their user id until it is read, or when they set none.
+    pub name: Arc<str>,
+    /// Their picture's `mxc://` URI, if they set one.
+    pub avatar: Option<Arc<str>>,
+}
+
 /// The presence one picks for oneself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum PresenceChoice {
@@ -494,6 +504,7 @@ impl MyPresenceVm {
     }
 }
 
+/// What the core offers for profile cards.
 pub trait ProfilesApi: Sized {
     /// The open card; `None` while no card is open.
     fn profile_card(&self) -> &Observable<Option<ProfileCardVm>>;
@@ -539,6 +550,13 @@ pub trait ProfilesApi: Sized {
         user: UserId,
         on: bool,
     ) -> Option<BoxFuture<()>>;
+
+    /// The signed-in user's own name and picture.
+    fn me(&self) -> &Observable<MeVm>;
+
+    /// Read the user's own name and picture, once signed in; the GUI must run the future. A
+    /// change made here shows without asking again.
+    fn read_me(&self, session: &Session<SignedIn>) -> BoxFuture<()>;
 
     /// One's own presence.
     fn my_presence(&self) -> &Observable<MyPresenceVm>;

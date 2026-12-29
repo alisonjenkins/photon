@@ -468,6 +468,11 @@ pub fn hairline(theme: &Theme) -> container::Style {
     }
 }
 
+/// The icon of a button that has nothing to do yet.
+pub fn resting(theme: &Theme) -> Color {
+    fade(faint(theme), 0.55)
+}
+
 /// `base` with its alpha times `factor`.
 fn fade(base: Color, factor: f32) -> Color {
     Color {

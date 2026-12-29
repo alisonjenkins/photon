@@ -36,4 +36,12 @@ impl<C: PhotonCore> Shell<C> {
             Task::perform(wait, |()| Message::CoreChanged)
         })
     }
+
+    /// Read one's own name and picture, for the foot of the rail.
+    pub(super) fn read_me(&self) -> Task<Message> {
+        let Held::SignedIn(session) = &self.session else {
+            return Task::none();
+        };
+        Task::perform(self.core.read_me(session), |()| Message::CoreChanged)
+    }
 }

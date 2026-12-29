@@ -301,8 +301,6 @@ fn a_button_with_a_shortcut_shows_its_keys_on_hover() {
     for (button, action) in [
         ("Settings", Action::OpenSettings),
         ("Search", Action::SearchMessages),
-        ("New room", Action::CreateRoom),
-        ("Start chat", Action::StartChat),
     ] {
         let keymap = shell.core().keymap().snapshot();
         let keys = keymap.label(action).expect("it is bound").to_owned();
@@ -318,6 +316,16 @@ fn a_button_with_a_shortcut_shows_its_keys_on_hover() {
     let keymap = shell.core().keymap().snapshot();
     let keys = keymap.label(Action::OpenSettings).expect("it is bound");
     assert!(hover_shows(&shell, "Settings", keys), "the tip is out of date");
+}
+
+#[test]
+fn the_menu_that_makes_rooms_has_the_keys_beside_its_lines() {
+    let mut shell = signed_in();
+    support::click(&mut shell, "Add or find a room");
+    let keymap = shell.core().keymap().snapshot();
+    for action in [Action::CreateRoom, Action::StartChat] {
+        assert!(shows(&shell, keymap.label(action).expect("it is bound")), "{action:?}");
+    }
 }
 
 #[test]

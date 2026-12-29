@@ -52,7 +52,7 @@ fn type_address(shell: &mut Shell<FakeCore>, address: &str) {
 #[test]
 fn a_room_is_looked_up_joined_and_opened() {
     let mut shell = signed_in();
-    click(&mut shell, "Join room");
+    support::add_room(&mut shell, "Join room");
     type_address(&mut shell, ALIAS);
     click(&mut shell, "Look up");
     assert!(shows(&shell, "Friday night") && shows(&shell, "Room, 12 people"));
@@ -78,7 +78,7 @@ fn a_link_to_a_room_elsewhere_opens_the_card_on_it() {
 #[test]
 fn a_wrong_address_is_explained_and_escape_closes_the_card() {
     let mut shell = signed_in();
-    click(&mut shell, "Join room");
+    support::add_room(&mut shell, "Join room");
     type_address(&mut shell, "games");
     click(&mut shell, "Look up");
     assert!(shows(
@@ -88,14 +88,14 @@ fn a_wrong_address_is_explained_and_escape_closes_the_card() {
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(!shows(&shell, "Join a room"));
     // The next card starts empty.
-    click(&mut shell, "Join room");
+    support::add_room(&mut shell, "Join room");
     assert!(shows(&shell, "Join a room") && !shows(&shell, "games"));
 }
 
 #[test]
 fn a_room_that_takes_requests_is_asked_from_the_card() {
     let mut shell = beside(RoomEntry::InviteOnly, JoinRequests::Open);
-    click(&mut shell, "Join room");
+    support::add_room(&mut shell, "Join room");
     type_address(&mut shell, ALIAS);
     click(&mut shell, "Look up");
     assert!(!shows(&shell, "Join"), "it needs an invite");
