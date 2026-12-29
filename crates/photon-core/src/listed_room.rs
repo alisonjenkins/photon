@@ -70,6 +70,7 @@ mod tests {
             call: Vec::new(),
             call_intent: CallIntent::Unspecified,
             powers: photon_client::RoomPowers::default(),
+            topic: None,
             public: false,
             marks: photon_client::RoomMarks::default(),
             versions: photon_client::RoomVersions::default(),

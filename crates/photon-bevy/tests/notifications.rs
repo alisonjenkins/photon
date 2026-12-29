@@ -40,6 +40,7 @@ fn mentioned(id: &str, name: &str, unread: u64, highlights: u64) -> RoomSummary 
     RoomSummary {
         powers: photon_client::RoomPowers::default(),
         marks: photon_client::RoomMarks::default(),
+        topic: None,
         versions: photon_client::RoomVersions::default(),
         public: false,
         call: Vec::new(),

@@ -38,6 +38,7 @@ fn room(room_id: String, display_name: String, kind: RoomKind) -> RoomSummary {
         call: Vec::new(),
         call_intent: CallIntent::Unspecified,
         powers: RoomPowers::default(),
+        topic: None,
         public: false,
         marks: RoomMarks::default(),
         versions: RoomVersions::default(),

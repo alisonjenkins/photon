@@ -1,6 +1,8 @@
 //! A watch party's layout: the stage fills the window, but the spaces rail and the button
 //! that opens the room list stay beside it, so another room's chat is one click away.
 
+mod support;
+
 use iced::Widget as _;
 use iced::widget::text;
 use iced::{Element, Size};
@@ -16,8 +18,9 @@ fn label(words: &str) -> Element<'_, Message> {
 
 fn drawn(panels: &PanelsArea) -> impl Fn(&str) -> bool + use<> {
     let placed = panels.place_folded(true, true);
+    let keys = KeymapVm::default();
     move |words: &str| {
-        let areas = Areas {
+        let areas = || Areas {
             banner: label(""),
             sign_in: None,
             rail: Some(label("the spaces rail")),
@@ -28,12 +31,13 @@ fn drawn(panels: &PanelsArea) -> impl Fn(&str) -> bool + use<> {
             stage: label("the shared screen"),
             settings: label(""),
             chat_button: Some(label("Show chat")),
-            keys: &KeymapVm::default(),
+            keys: &keys,
             title: None,
             openers: None,
             placed,
         };
-        simulator(arrange(areas)).find(words).is_ok()
+        simulator(arrange(areas())).find(words).is_ok()
+            || support::named_button(arrange(areas()), words).is_some()
     }
 }
 

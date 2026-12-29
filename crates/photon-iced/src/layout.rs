@@ -5,20 +5,21 @@
 //! a lane that changes one area does not touch the placing.
 
 use iced::Widget as _;
-use iced::widget::{Space, column, container, mouse_area, opaque, row, stack, text};
+use iced::widget::tooltip::Position;
+use iced::widget::{Space, column, container, mouse_area, opaque, row, stack};
 use iced::{Element, Fill, FillPortion};
 
 use photon_api::keymap::Action;
 use photon_api::keymap::KeymapVm;
 
-use crate::focusable_button::focusable_button;
+use crate::icons::Icon;
 use crate::look;
 use crate::look::space;
 use crate::panels::{Divider, GAP, PanelMsg, Placed, Rooms, Stage, toggle_label};
 use crate::shell::Message;
-use crate::shortcuts::with_keys;
 use crate::side;
 use crate::side::Side;
+use crate::tool;
 
 /// The room list's share of a narrow window's height above the chat, as Bevy's.
 const ROOMS_ABOVE_SHARE: u16 = 38;
@@ -43,7 +44,7 @@ pub struct Areas<'a> {
     pub settings: Element<'a, Message>,
     /// The open room's name, over its chat, unless the drawer covers the chat.
     pub title: Option<Element<'a, Message>>,
-    /// The buttons of the side panel's pages, where they fit beside that name.
+    /// The buttons about the room, beside that name.
     pub openers: Option<Element<'a, Message>>,
     /// The button that folds the chat of a call away, or shows it again.
     pub chat_button: Option<Element<'a, Message>>,
@@ -67,14 +68,12 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
             .boxed();
     }
     let placed = areas.placed;
-    let toggle: Element<'_, Message> = focusable_button(
-        text(toggle_label(placed.rooms)).size(look::size::SMALL),
-        panel(PanelMsg::ToggleRooms),
-    )
-    .padding([3, 8])
-    .style(look::ghost)
-    .boxed();
-    let toggle = with_keys(toggle, areas.keys, Action::ToggleRoomList);
+    let label = toggle_label(placed.rooms);
+    let toggle = tool::tip(
+        tool::tool(Icon::PanelLeft, label, panel(PanelMsg::ToggleRooms)),
+        areas.keys.with_keys(label, Action::ToggleRoomList),
+        Position::Bottom,
+    );
     if matches!(placed.stage, Some(Stage::Alone)) {
         return watch_party(areas, toggle);
     }
@@ -85,8 +84,6 @@ pub fn arrange(areas: Areas<'_>) -> Element<'_, Message> {
         .extend(areas.chat_button)
         .spacing(4)
         .boxed();
-    // The Settings button shares the row the room list's button already heads, so it
-    // takes no height of its own from the chat or the stage.
     let toggle = heading(toggle, areas.title, areas.openers, areas.settings);
     // The spaces rail goes with the room list, as in Bevy: hidden, above or in the drawer
     // together.

@@ -50,7 +50,7 @@ fn the_button_opens_the_panel_and_closes_it() {
         assert!(shows(&shell, words), "the panel does not show {words:?}");
     }
     click(&mut shell, "Close room info");
-    assert!(!shows(&shell, "Plans and lunch"), "the panel stayed open");
+    assert!(!shows(&shell, "1 person"), "the panel stayed open");
 }
 
 #[test]
@@ -60,7 +60,8 @@ fn a_new_topic_shows_while_the_panel_is_open() {
     server.set_topic(GENERAL, "Dinner");
     // The fake back-end ends a wait at once, so the test starts the next one.
     send(&mut shell, Message::RoomInfo(RoomInfoMsg::Read(true)));
-    assert!(shows(&shell, "Dinner") && !shows(&shell, "Plans and lunch"));
+    // The line over the chat has it too, once the room list hears of it.
+    assert!(shows(&shell, "Dinner"));
 }
 
 #[test]

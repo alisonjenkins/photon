@@ -12,6 +12,7 @@ use iced::Fill;
 use iced::Font;
 use iced::Widget as _;
 use iced::font;
+use iced::widget::Row;
 use iced::widget::container;
 use iced::widget::row;
 use iced::widget::text;
@@ -28,7 +29,7 @@ use crate::shell::Message;
 /// The room's picture, as in the room list.
 const DISC: f32 = 20.0;
 
-/// `room`'s picture and name, on one line: a name too long for it is cut off.
+/// `room`'s picture, name and topic, on one line: what is too long for it is cut off.
 pub fn title<'a>(room: &RoomRow, pictures: &Pictures) -> Element<'a, Message> {
     let picture = room
         .avatar
@@ -42,12 +43,22 @@ pub fn title<'a>(room: &RoomRow, pictures: &Pictures) -> Element<'a, Message> {
             ..Font::DEFAULT
         })
         .wrapping(Wrapping::None);
+    let words = Row::new().push(name.boxed()).extend(room.topic.as_deref().map(topic));
     row![
         disc(room.id.as_str(), &room.name, picture, DISC),
-        container(name).width(Fill).clip(true)
+        container(words.spacing(10).align_y(Center)).width(Fill).clip(true)
     ]
     .spacing(8)
     .width(Fill)
     .align_y(Center)
     .boxed()
+}
+
+/// What the room is about, after its name: quieter, and the first to give way.
+fn topic<'a>(topic: &str) -> Element<'a, Message> {
+    text(topic.to_owned())
+        .size(look::size::SMALL)
+        .style(look::faint_text)
+        .wrapping(Wrapping::None)
+        .boxed()
 }

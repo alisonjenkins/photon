@@ -853,6 +853,18 @@ fn is_replaced(rooms: &[ListedRoom], old: &RoomSummary) -> bool {
     })
 }
 
+/// The most of a room's topic that a row keeps: more than a line over the chat holds.
+const TOPIC_CHARS: usize = 300;
+
+/// The start of `topic` with its line breaks and runs of spaces as one space each, or `None`
+/// when it is blank.
+fn on_one_line(topic: &str) -> Option<Arc<str>> {
+    // A topic can be as long as an event: stop once there are words enough.
+    let start: String = topic.trim_start().chars().take(TOPIC_CHARS).collect();
+    let line = start.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!line.is_empty()).then(|| Arc::from(line))
+}
+
 /// The row the list shows for `summary`; public to tests that need a row as the core would show
 /// it.
 pub fn row_of(summary: &RoomSummary) -> RoomRow {
@@ -886,6 +898,7 @@ pub fn row_of(summary: &RoomSummary) -> RoomRow {
         own_section: summary.marks.own_section.as_deref().map(Arc::from),
         place: summary.marks.place,
         space_order: summary.marks.space_order.as_deref().map(Arc::from),
+        topic: summary.topic.as_deref().and_then(on_one_line),
         avatar: summary.avatar.as_ref().map(|media| Arc::from(media.key())),
         call: summary.call.iter().map(person_of).collect(),
         call_kind: match summary.call_intent {

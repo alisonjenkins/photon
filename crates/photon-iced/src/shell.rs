@@ -118,6 +118,7 @@ use crate::moderation::ModerationMsg;
 use crate::look;
 use crate::media::FilesMsg;
 use crate::mentions::MentionMsg;
+use crate::menu::MenuMsg;
 use crate::near_rows;
 use crate::panels;
 use crate::pack_editor::PackEditorMsg;
@@ -227,6 +228,7 @@ mod link_device;
 mod captions;
 mod links;
 mod members;
+mod menu;
 mod message_keys;
 mod moderation;
 mod own_picture;
@@ -472,6 +474,8 @@ pub enum Message {
     MembersRead,
     /// Something on the @mention picker.
     Mention(MentionMsg),
+    /// Something about the small menus next to their buttons.
+    Menu(MenuMsg),
     /// Something about the open card's person's place in the room.
     Moderation(ModerationMsg),
     /// Show the space above or below on the rail.
@@ -1085,6 +1089,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::MembersPresenceRefreshed => self.members_presence_refreshed(),
             Message::MembersRead => self.members_changed(false),
             Message::Mention(message) => self.pick_mention(message),
+            Message::Menu(message) => self.menu(message),
             Message::Moderation(message) => self.moderate(message),
             Message::MoveRail { down } => self.move_rail(down),
             Message::MutePerson { user, muted } => self.mute_person(user, muted),
@@ -1870,12 +1875,12 @@ impl<C: PhotonCore> Shell<C> {
             self.edit_setting(SettingsMsg::Toggle);
         } else if self.gui.emoji.is_open() {
             self.gui.emoji.close();
+        } else if self.dismiss_menu() {
+            // That closed it.
         } else if self.gui.room_list.is_picking_filter() {
             return self.dismiss_room_filter();
         } else if self.gui.room_list.menu().is_some() {
             return self.dismiss_room_menu();
-        } else if self.gui.timeline_area().picture_menu.is_some() {
-            self.gui.timeline_area().picture_menu = None;
         } else if self.gui.panels().drawer_open() {
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else if self.gui.timeline_area().delete_card().is_some() {

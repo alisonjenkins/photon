@@ -20,10 +20,10 @@ use photon_text::tr;
 use crate::field::text_input;
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::{focusable_radio, focusable_toggler};
-use crate::icons;
 use crate::icons::Icon;
 use crate::look;
 use crate::shell::Message;
+use crate::tool;
 
 /// The width of a row's value, and no more of the card.
 const VALUE_WIDTH: f32 = 280.0;
@@ -191,18 +191,7 @@ impl SettingsArea {
     /// nothing moves when a card opens over the window.
     #[must_use]
     pub fn opener(&self) -> Element<'_, Message> {
-        focusable_button(
-            row![
-                icons::tinted(Icon::Settings, 15.0, look::quiet),
-                text(tr!("Settings")).size(look::size::SMALL).style(look::quiet_text),
-            ]
-            .spacing(6)
-            .align_y(Center),
-            settings(SettingsMsg::Toggle),
-        )
-        .padding([4, 8])
-        .style(look::ghost)
-        .boxed()
+        tool::tool(Icon::Settings, tr!("Settings"), settings(SettingsMsg::Toggle)).boxed()
     }
 
     /// The screen: the opener while closed; open, a card with the pages listed down the left

@@ -17,17 +17,21 @@ use std::time::Duration;
 use iced::Widget as _;
 use iced::mouse::Interaction;
 use iced::time::Instant;
+use iced::widget::tooltip::Position;
 use iced::widget::{button, column, container, mouse_area, stack, text};
 use iced::{Color, Element, Fill};
 use photon_api::Millis;
 use photon_api::RoomId;
 use photon_api::UserId;
+use photon_api::keymap::Action;
+use photon_api::keymap::KeymapVm;
 use photon_api::timeline::{RowKind, TimelineRow, TimelineVm};
 use photon_text::tr;
 
 use crate::focusable_button::focusable_button;
-use crate::look;
+use crate::icons::Icon;
 use crate::shell::Message;
+use crate::tool;
 
 /// How far the pill sits in from the stage's edges, as Bevy's `PILL_INSET`.
 const PILL_INSET: f32 = 16.0;
@@ -173,15 +177,12 @@ impl WatchArea {
     /// The button that gives a call the whole window, and takes it back. A watch party has the
     /// pill over its stage instead.
     #[must_use]
-    pub fn chat_button<'a>(&self) -> Option<Element<'a, Message>> {
+    pub fn chat_button<'a>(&self, keys: &KeymapVm) -> Option<Element<'a, Message>> {
         (self.call_chat != CallChat::NoCall && !self.watching).then(|| {
-            focusable_button(
-                text(pill_label(self.call_chat == CallChat::Folded)).size(look::size::SMALL),
-                Message::Watch(WatchMsg::ToggleChat),
-            )
-            .padding([3, 8])
-            .style(look::ghost)
-            .boxed()
+            let label = pill_label(self.call_chat == CallChat::Folded);
+            let button = tool::tool(Icon::MessageSquare, label, Message::Watch(WatchMsg::ToggleChat));
+            let words = keys.with_keys(label, Action::ToggleWatchChat);
+            tool::tip(button, words, Position::Bottom)
         })
     }
 
@@ -488,10 +489,10 @@ mod tests {
     fn a_call_and_its_watch_party_each_keep_their_own_choice() {
         let mut area = WatchArea::default();
         area.set_in_call(true);
-        assert!(area.chat_button().is_some());
+        assert!(area.chat_button(&KeymapVm::default()).is_some());
         area.set_watching(true);
         assert!(area.chat_folded());
-        assert!(area.chat_button().is_none(), "the pill does it");
+        assert!(area.chat_button(&KeymapVm::default()).is_none(), "the pill does it");
         area.update(WatchMsg::ToggleChat);
         area.set_watching(false);
         assert!(!area.chat_folded());

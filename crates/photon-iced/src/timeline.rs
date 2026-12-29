@@ -10,7 +10,6 @@
 //! A message with replies links to its thread. While a thread of the open room is open, the
 //! area shows it instead: its root, then its replies, with a way back to the room.
 
-use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::HashSet;
 
@@ -39,6 +38,7 @@ use photon_api::links::COMMAND_SCHEME;
 use photon_api::links::LinkSpan;
 use photon_api::parts::{RowActions, RowParts};
 use photon_api::room_files::RoomFile;
+use photon_api::rooms::badge_text;
 use photon_api::show_media::ShowMediaVm;
 use photon_api::strings::MessageId;
 use photon_api::timeline::CallBack;
@@ -67,14 +67,17 @@ use crate::focusable_button::focusable_button;
 use crate::emoticon;
 use crate::formatted;
 use crate::forward::ForwardMsg;
+use crate::icons::Icon;
 use crate::line_place::LinePlace;
 use crate::long_message::SHOW_ALL;
 use crate::long_message::SHOW_LESS;
 use crate::long_message::long_message;
 use crate::long_message::may_be_long;
+use crate::own_windows;
 use crate::report::ReportMsg;
 use crate::look;
 use crate::edits::EditsMsg;
+use crate::room_bar::Tool;
 use crate::source::SourceMsg;
 use crate::hidden_pictures::HIDE;
 use crate::hidden_pictures::HiddenPictures;
@@ -99,6 +102,7 @@ use crate::passing_day::Days;
 use crate::picture_menu;
 use crate::picture_menu::PictureMenuMsg;
 use crate::readers;
+use crate::thread_window::ThreadWindowMsg;
 use crate::video_messages::VideosArea;
 use crate::voice_messages::VoiceMessagesArea;
 use crate::link_previews;
@@ -118,7 +122,6 @@ use crate::selection::SELECT;
 use crate::selection::SelectionArea;
 use crate::selection::SelectionMsg;
 use crate::shell::Message;
-use crate::shortcuts::with_keys;
 use crate::text_file::file_line;
 use crate::transfers;
 use crate::trust;
@@ -1266,42 +1269,45 @@ impl TimelineArea {
         self.keys.clone_from(keymap);
     }
 
-    /// The buttons over the messages, which open the side panel's pages.
+    /// The buttons that open the search and the side panel's pages.
     #[must_use]
-    pub fn openers(&self) -> Element<'static, Message> {
-        row![
-            opener(tr!("Room info"), Message::RoomInfo(RoomInfoMsg::Toggle)),
-            opener(tr!("Members"), Message::OpenMembers),
-            opener(tr(FILES), Message::RoomFiles(RoomFilesMsg::Toggle)),
-            self.search_opener(),
+    pub fn openers(&self) -> Vec<Tool> {
+        vec![
+            Tool::new(Icon::Search, tr!("Search"), Message::Search(SearchMsg::Open))
+                .with_action(Action::SearchMessages)
+                .stays(),
             self.threads_opener(),
+            Tool::new(Icon::Folder, tr(FILES), Message::RoomFiles(RoomFilesMsg::Toggle)),
+            Tool::new(Icon::Users, tr!("Members"), Message::OpenMembers),
+            Tool::new(Icon::Info, tr!("Room info"), Message::RoomInfo(RoomInfoMsg::Toggle)),
         ]
-        .spacing(4)
-        .boxed()
     }
 
     /// The buttons over the open room's messages: [`Self::openers`], and the one that gives the
-    /// room a window of its own. `None` with no room open, or a thread in its place.
+    /// room a window of its own. None with no room open, or a thread in its place.
     #[must_use]
-    pub fn room_openers(&self) -> Option<Element<'static, Message>> {
+    pub fn room_openers(&self) -> Vec<Tool> {
         if self.timeline.room.is_none() || self.shows_thread() {
-            return None;
+            return Vec::new();
         }
         // An older part of the room stays here: the window shows the newest messages.
-        let own_window =
-            thread_window::opener(OwnWindow::Room).filter(|_| self.timeline.past.is_none());
-        let openers = row![self.openers()].extend(own_window).spacing(4);
-        // The window's button goes below the others in a narrow chat.
-        Some(openers.wrap().boxed())
+        let own_window = own_windows::POSSIBLE && self.timeline.past.is_none();
+        let own_window = own_window.then(|| {
+            let open = OwnWindow::Room.message(ThreadWindowMsg::Open);
+            Tool::new(Icon::AppWindow, tr(thread_window::OPEN), open)
+        });
+        self.openers().into_iter().chain(own_window).collect()
     }
 
     /// The button that opens the room's threads, which says how many have replies not read yet.
-    fn threads_opener(&self) -> Element<'static, Message> {
-        let label = match self.unread_threads {
+    fn threads_opener(&self) -> Tool {
+        let unread = self.unread_threads;
+        let label = match unread {
             0 => tr!("Threads").to_owned(),
             unread => trn!(unread, "Threads (1 unread)", "Threads ({n} unread)"),
         };
-        opener(label, Message::ThreadList(ThreadListMsg::Toggle))
+        Tool::new(Icon::MessagesSquare, label, Message::ThreadList(ThreadListMsg::Toggle))
+            .with_count(badge_text(u64::from(unread)))
     }
 
     /// The open room's messages.
@@ -1314,12 +1320,6 @@ impl TimelineArea {
     #[must_use]
     pub fn shows_thread(&self) -> bool {
         self.thread_root().is_some()
-    }
-
-    /// The button that opens the search of messages.
-    fn search_opener(&self) -> Element<'static, Message> {
-        let button = opener(tr!("Search"), Message::Search(SearchMsg::Open));
-        with_keys(button, &self.keys, Action::SearchMessages)
     }
 
     /// How this window's messages look.
@@ -1384,7 +1384,7 @@ impl TimelineArea {
     /// The open room, with `pictures` for its message pictures and `say` for its words.
     #[must_use]
     pub fn view<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Element<'a, Message> {
-        self.view_in(pictures, say, true, true)
+        self.view_in(pictures, say, true)
     }
 
     /// [`Self::view`] in a place where a message's quick actions fit beside its name, or not.
@@ -1394,7 +1394,6 @@ impl TimelineArea {
         pictures: &'a Pictures,
         say: Words,
         actions_fit: bool,
-        openers_here: bool,
     ) -> Element<'a, Message> {
         let vm = &self.timeline;
         if vm.room.is_none() {
@@ -1407,9 +1406,6 @@ impl TimelineArea {
         if self.thread_root().is_some() {
             return self.thread_view(look);
         }
-        // Above the rows and not among them, so that a long room keeps them in view. Its place
-        // is there without them too, or the rows would lose how far they are scrolled.
-        let openers = container(openers_here.then(|| self.room_openers()).flatten());
         let mut lines = Column::<Element<'_, Message>>::new().spacing(4);
         if let Some(line) = self.older_line() {
             lines = lines.push(line);
@@ -1447,7 +1443,6 @@ impl TimelineArea {
             |banner| container(banner).padding(iced::Padding::ZERO.bottom(6)),
         );
         column![
-            openers,
             banner,
             rows,
             typing_view(&vm.typing, self.keyed_row())
@@ -2003,13 +1998,6 @@ fn sender_avatar<'a>(
     .center(FACE)
     .style(move |_| style)
     .boxed()
-}
-
-/// A button above the timeline that opens a page of the side panel.
-fn opener(label: impl Into<Cow<'static, str>>, opens: Message) -> Element<'static, Message> {
-    focusable_button(text(label.into()).size(look::size::SMALL), opens)
-        .style(look::ghost)
-        .boxed()
 }
 
 /// The pill over the top of the rows, saying `words`: pressed, it jumps up to the line.
@@ -4505,7 +4493,7 @@ pub(crate) mod tests {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             window,
-            area.view_in(&pictures, say, false, true),
+            area.view_in(&pictures, say, false),
         );
         for label in [tr!("Reply"), MORE_REACTIONS, ACTIONS_LABEL] {
             let button = ui.find(label).expect("the button").bounds();
