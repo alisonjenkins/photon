@@ -892,8 +892,12 @@ impl IcedFrontend {
         crate::invite::card(self.room_list.rows(), self.room_list.state())
             .unwrap_or_else(|| {
                 let timeline = self.posts().unwrap_or_else(|| {
+                    let open = self.timeline.room();
+                    let start = open
+                        .and_then(|room| self.room_list.row(room))
+                        .map(|room| crate::room_start::view(room, &self.pictures, !self.room_info.is_open()));
                     let timeline = self.timeline
-                        .view_in(&self.pictures, self.say, actions_fit);
+                        .view_in(&self.pictures, self.say, actions_fit, start);
                     match self.forum.back(self.timeline.room()) {
                         Some(back) if !self.timeline.shows_thread() => {
                             column![back, timeline].spacing(4).boxed()

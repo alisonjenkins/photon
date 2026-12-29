@@ -154,6 +154,17 @@ pub const ACTIONS_LABEL: &str = "⋯";
 /// The height of a message's name line, which holds its action bar when that is open.
 const BAR_HEIGHT: f32 = 24.0;
 
+/// The least height of a message that goes on from the one above, whose actions fit in it.
+const GOES_ON_HEIGHT: f32 = 22.0;
+/// The room such a message leaves at its end for its actions, so they cover none of its words.
+const GOES_ON_END: f32 = 100.0;
+
+/// Between two lines of the messages.
+const LINE_GAP: u16 = 4;
+/// Above a message that shows who wrote it, which sets one person's messages apart from the
+/// next one's.
+const GROUP_GAP: u16 = 8;
+
 /// The room a compact message leaves at its end for its "⋯".
 const COMPACT_END: f32 = 32.0;
 
@@ -455,6 +466,8 @@ enum Line {
 #[derive(Debug, Default)]
 struct Lines {
     placed: Vec<(Line, Row)>,
+    /// Whether each row is drawn without its sender, as it goes on from the line above.
+    goes_on: Vec<bool>,
     /// The version of each row.
     of_rows: Vec<u64>,
     versions: Versions,
@@ -488,38 +501,59 @@ impl Lines {
         self.hung.iter().filter_map(|&(_, at)| rows.get(at))
     }
 
-    /// Lay `rows` out as lines `gap` apart, with each of `folds` folded unless it is in
+    /// Lay `rows` out as lines, close together when `compact`, with each of `folds` folded unless it is in
     /// `open`, and the "New messages" line above the row that `starts_new`.
     fn place(
         &mut self,
         rows: &[TimelineRow],
         folds: &[NoticeFold],
         open: &HashSet<Arc<str>>,
-        gap: u16,
+        compact: bool,
         starts_new: impl Fn(&TimelineRow) -> bool,
     ) {
         self.placed.clear();
-        let mut push = |line, key, version| self.placed.push((line, Row { key, version, gap }));
+        self.goes_on.clear();
+        self.goes_on.resize(rows.len(), false);
+        let between = if compact { 0 } else { LINE_GAP };
+        let push = |placed: &mut Vec<(Line, Row)>, line, key, version| {
+            let gap = between;
+            placed.push((line, Row { key, version, gap }));
+        };
         let mut at: usize = 0;
         // The line goes above an open fold that starts there, and not again above its first row.
         let mut line_placed = false;
         for entry in folded(rows, |row| &row.id, folds, |first| open.contains(first)) {
             if !line_placed && rows.get(at).is_some_and(&starts_new) {
                 line_placed = true;
-                push(Line::New, key("new messages"), 0);
+                push(&mut self.placed, Line::New, key("new messages"), 0);
             }
             match entry {
                 Folded::Row(row) => {
                     let version = self.of_rows.get(at).copied().unwrap_or_default();
-                    push(Line::Row(at), key(&row.id), version);
+                    let follows = at.checked_sub(1).map(Line::Row);
+                    let above = self.placed.last().map(|&(line, _)| line);
+                    let goes_on = !compact && row.continues && above.is_some() && above == follows;
+                    if let Some(slot) = self.goes_on.get_mut(at) {
+                        *slot = goes_on;
+                    }
+                    let gap = match row.kind {
+                        _ if goes_on => 0,
+                        RowKind::Message if !compact => GROUP_GAP,
+                        _ => between,
+                    };
+                    let line = Row { key: key(&row.id), version, gap };
+                    // Without its name line it is lower.
+                    let line = if goes_on { line.with("goes on") } else { line };
+                    self.placed.push((Line::Row(at), line));
                     at = at.saturating_add(1);
                 }
                 Folded::Fold { fold, open } => {
                     if let Some(day) = rows.get(at).and_then(|row| row.day.as_ref()) {
-                        push(Line::Day(at), key(("day", &fold.first)), key(day));
+                        push(&mut self.placed, Line::Day(at), key(("day", &fold.first)), key(day));
                     }
                     if let Some(index) = folds.iter().position(|other| other.first == fold.first) {
                         push(
+                            &mut self.placed,
                             Line::Fold { fold: index, open },
                             key(("fold", &fold.first)),
                             key((&fold.summary, open)),
@@ -823,9 +857,8 @@ impl TimelineArea {
 
     /// Work out the open thread's lines again.
     fn place_thread(&mut self) {
-        let gap = if self.compact { 0 } else { 6 };
         self.thread_lines
-            .place(&self.thread.rows, &[], &self.open_folds, gap, |_| false);
+            .place(&self.thread.rows, &[], &self.open_folds, self.compact, |_| false);
     }
 
     /// Draw each name in its person's colour from now on, or all in the colour of the words.
@@ -861,9 +894,9 @@ impl TimelineArea {
     /// Work out the room's lines again: its rows, its folds or the open ones changed.
     fn place_lines(&mut self) {
         let vm = &self.timeline;
-        let gap = if self.compact { 0 } else { 4 };
+        let compact = self.compact;
         self.lines
-            .place(&vm.rows, &vm.folds, &self.open_folds, gap, |row| {
+            .place(&vm.rows, &vm.folds, &self.open_folds, compact, |row| {
                 starts_new(vm, row)
             });
     }
@@ -1384,16 +1417,18 @@ impl TimelineArea {
     /// The open room, with `pictures` for its message pictures and `say` for its words.
     #[must_use]
     pub fn view<'a>(&'a self, pictures: &'a Pictures, say: Words) -> Element<'a, Message> {
-        self.view_in(pictures, say, true)
+        self.view_in(pictures, say, true, None)
     }
 
-    /// [`Self::view`] in a place where a message's quick actions fit beside its name, or not.
+    /// [`Self::view`] in a place where a message's quick actions fit beside its name, or not,
+    /// with `start` above the room's oldest message.
     #[must_use]
     pub fn view_in<'a>(
         &'a self,
         pictures: &'a Pictures,
         say: Words,
         actions_fit: bool,
+        start: Option<Element<'a, Message>>,
     ) -> Element<'a, Message> {
         let vm = &self.timeline;
         if vm.room.is_none() {
@@ -1407,7 +1442,8 @@ impl TimelineArea {
             return self.thread_view(look);
         }
         let mut lines = Column::<Element<'_, Message>>::new().spacing(4);
-        if let Some(line) = self.older_line() {
+        let start = start.filter(|_| vm.at_start && vm.past.is_none());
+        if let Some(line) = self.older_line().or(start) {
             lines = lines.push(line);
         }
         lines = self.push_rows(lines, &vm.rows, &self.lines, Place::Room, look);
@@ -1506,7 +1542,11 @@ impl TimelineArea {
             lines = lines.push(text(tr(LOADING_THREAD)).boxed());
         }
         lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, Place::Thread, look);
-        scrollable(beside_bar(lines)).id(jump::thread_scroll_id()).boxed()
+        // As tall as its place also with few replies, as a message's menu opens within it.
+        scrollable(beside_bar(lines))
+            .id(jump::thread_scroll_id())
+            .height(iced::Length::Fill)
+            .boxed()
     }
 
     /// Add `of_rows`, the lines of `rows`, drawn at `place`.
@@ -1537,7 +1577,10 @@ impl TimelineArea {
             let drawn = match line(at) {
                 Some(Line::New) => Some(new_messages_line()),
                 Some(Line::Day(at)) => rows.get(at).and_then(|row| row.day.as_deref()).map(day_divider),
-                Some(Line::Row(at)) => rows.get(at).map(|row| self.row_view(row, place, look)),
+                Some(Line::Row(at)) => {
+                    let goes_on = of_rows.goes_on.get(at) == Some(&true);
+                    rows.get(at).map(|row| self.row_view(row, goes_on, place, look))
+                }
                 Some(Line::Fold { fold, open }) => {
                     self.timeline.folds.get(fold).map(|fold| fold_line(fold, open))
                 }
@@ -1791,10 +1834,21 @@ impl TimelineArea {
         }
     }
 
-    /// One row, lit when it mentions this account.
+    /// `drawn`, with the box that picks its message while messages are being picked.
+    fn ticked<'a>(&'a self, message: &TimelineRow, drawn: Element<'a, Message>) -> Element<'a, Message> {
+        let event = message.event_id.as_ref();
+        match event.and_then(|event| self.selection.tick(event)) {
+            Some(tick) => row![tick, drawn].spacing(8).boxed(),
+            None => drawn,
+        }
+    }
+
+    /// One row, lit when it mentions this account. One that `goes_on` from the message above
+    /// is drawn without its sender.
     fn row_view<'a>(
         &'a self,
         message: &'a TimelineRow,
+        goes_on: bool,
         place: Place,
         look: Look<'a>,
     ) -> Element<'a, Message> {
@@ -1809,6 +1863,8 @@ impl TimelineArea {
             quick: self.quick.unwrap_or(QUICK_REACTIONS),
             bar: None,
             kind: RowKind::Message,
+            goes_on,
+            said_below: said_below(message.attachment.as_ref()),
             time: None,
             sender: None,
             body: None,
@@ -1839,7 +1895,8 @@ impl TimelineArea {
             face,
             head,
             bar,
-            readers,
+            mut readers,
+            time,
             ..
         } = parts;
         let mut words = Column::<Element<'_, Message>>::new()
@@ -1848,6 +1905,8 @@ impl TimelineArea {
         let (mut beside, mut over) = (None, None);
         if look.compact {
             beside = head;
+            over = bar;
+        } else if goes_on {
             over = bar;
         } else if let Some(head) = head {
             // The bar takes the empty end of the name line, where the "⋯" sits while it is
@@ -1858,7 +1917,7 @@ impl TimelineArea {
                 .align_y(iced::Alignment::Center)
                 .height(BAR_HEIGHT)
                 .push(iced::widget::Space::new().width(iced::Length::Fill).boxed())
-                .extend(readers);
+                .extend(readers.take());
             let head = if look.actions_fit {
                 head.extend(bar).boxed()
             } else {
@@ -1869,6 +1928,10 @@ impl TimelineArea {
         }
         let words = words.extend(lines);
         let drawn: Element<'_, Message> = match (kind, face) {
+            (RowKind::Message, _) if goes_on => {
+                let time = time.filter(|_| self.bar_open(id));
+                going_on(time.as_deref(), words.boxed(), readers, over)
+            }
             (RowKind::Message, _) if look.compact => {
                 compact_line(beside.unwrap_or_default(), words.boxed(), over)
             },
@@ -1881,15 +1944,8 @@ impl TimelineArea {
             _ if look.compact => words.boxed(),
             _ => container(words).padding([0, 58]).boxed(),
         };
-        let tick = message
-            .event_id
-            .as_ref()
-            .filter(|_| place == Place::Room && kind == RowKind::Message)
-            .and_then(|event| self.selection.tick(event));
-        let drawn = match tick {
-            Some(tick) => row![tick, drawn].spacing(8).boxed(),
-            None => drawn,
-        };
+        let may_pick = place == Place::Room && kind == RowKind::Message;
+        let drawn = if may_pick { self.ticked(message, drawn) } else { drawn };
         let drawn = Column::<Element<'_, Message>>::new()
             .extend(day_line)
             .push(drawn)
@@ -1900,6 +1956,36 @@ impl TimelineArea {
             .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id))))
             .boxed()
     }
+}
+
+/// Whether `attachment` says its name or caption below. A player shows its time there instead.
+const fn said_below(attachment: Option<&Attachment>) -> bool {
+    matches!(
+        attachment,
+        Some(Attachment::File { .. } | Attachment::Image { .. } | Attachment::Sticker { .. })
+    )
+}
+
+/// A message that goes on from the one above: its `words` under those, its `time` where the
+/// picture would be, and its `bar` over the end that is left free for it.
+fn going_on<'a>(
+    time: Option<&str>,
+    words: Element<'a, Message>,
+    readers: Option<Element<'a, Message>>,
+    bar: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let time = text(time.unwrap_or_default().to_owned())
+        .size(look::size::CAPTION)
+        .wrapping(text::Wrapping::None)
+        .style(look::faint_text);
+    let beside = container(time)
+        .width(look::space::MESSAGE_AVATAR + 10.0)
+        .center_y(GOES_ON_HEIGHT);
+    let line = row![beside, words]
+        .extend(readers)
+        .push(iced::widget::Space::new().width(GOES_ON_END).boxed())
+        .boxed();
+    over_end(line, bar)
 }
 
 /// A message on one line with its time and sender, and its bar over the end of that line.
@@ -2178,8 +2264,16 @@ fn bar_button(face: Element<'_, Message>, press: Message) -> Element<'_, Message
 }
 
 /// A line of a message's action menu.
-fn menu_line<'a>(label: impl text::IntoFragment<'a>, press: Message) -> Element<'a, Message> {
-    focusable_button(text(label).size(look::size::SMALL), press)
+fn menu_line<'a>(
+    icon: Icon,
+    label: impl text::IntoFragment<'a>,
+    press: Message,
+) -> Element<'a, Message> {
+    menu_press(crate::menu::face(icon, label, false), press)
+}
+
+fn menu_press(face: Element<'_, Message>, press: Message) -> Element<'_, Message> {
+    focusable_button(face, press)
         .width(iced::Length::Fill)
         .padding([5, 10])
         .style(look::plain_row)
@@ -2486,6 +2580,10 @@ struct Leads<'a> {
 }
 
 /// One row's pieces as lines, in the order the row hands them over.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each says one thing of the row, and none rules out another"
+)]
 struct RowLines<'a> {
     lines: Vec<Element<'a, Message>>,
     /// The row's id, which its action bar button names.
@@ -2506,7 +2604,11 @@ struct RowLines<'a> {
     bar: Option<Element<'a, Message>>,
     /// What kind of row this is: a message, or a notice drawn as one quiet line.
     kind: RowKind,
-    /// A notice's time, which follows its words on the line.
+    /// The message goes on from the one above, so it is drawn without its sender.
+    goes_on: bool,
+    /// The row's file or picture says its name or caption below, so its words need not.
+    said_below: bool,
+    /// The time of a notice, which follows its words on the line, or of a message that goes on.
     time: Option<Arc<str>>,
     /// Who sent the row, once its header is drawn, kept only while the bar shows; a reply
     /// names them.
@@ -2731,6 +2833,10 @@ impl RowParts for RowLines<'_> {
         if self.bar_open {
             self.sender = Some(Arc::from(sender));
         }
+        if self.goes_on {
+            self.time = Some(Arc::from(time));
+            return;
+        }
         let picture = self
             .avatar
             .as_ref()
@@ -2851,6 +2957,11 @@ impl RowParts for RowLines<'_> {
         if self.bar_open {
             self.body = Some(Arc::from(body));
             self.links = links.iter().map(|link| Arc::clone(&link.href)).collect();
+        }
+        // Words that lead somewhere stay, as the name below a picture does not.
+        if self.said_below && mentions.is_empty() && links.is_empty() {
+            self.push_translation();
+            return;
         }
         // A message's words can be selected with the mouse, across messages too, and copied
         // with Ctrl+C (Cmd+C on macOS): iced's own text selection (spec 017 R2).
@@ -3075,13 +3186,9 @@ impl RowParts for RowLines<'_> {
         // quick actions, so keyboard focus stays on it as the bar opens.
         let mut quick = iced::widget::Row::new().spacing(0);
         if self.bar_open {
-            // Where there is no room for these, the "+" has them all.
-            for key in self.quick.into_iter().filter(|_| self.look.actions_fit) {
-                let press = Message::Timeline(TimelineMsg::React {
-                    event: event.clone(),
-                    key: Arc::from(key),
-                });
-                quick = quick.push(bar_button(text(key).size(look::size::BODY).boxed(), press));
+            // Where there is no room for these, the menu has them.
+            if self.quick_fit() {
+                quick = quick.extend(self.quick_reactions(event));
             }
             let more = Message::Timeline(TimelineMsg::PickEmoji(event.clone()));
             let plus = focusable_button(text(MORE_REACTIONS).size(look::size::BODY), more)
@@ -3099,6 +3206,9 @@ impl RowParts for RowLines<'_> {
                 quick = quick.push(bar_button(label, reply));
             }
         }
+        // Every message of one person with a "⋯" would be a column of them: it shows with the
+        // bar, or always where there may be no pointer.
+        let resting = self.goes_on && !self.bar_open && self.look.actions_fit;
         let menu = self.menu_open.then(|| self.menu(event, &actions));
         let id = Arc::clone(self.id);
         // Closed, "⋯" opens the bar; open, it opens the menu; with the menu open, it closes
@@ -3113,7 +3223,13 @@ impl RowParts for RowLines<'_> {
                 .named(tr!("Message actions"))
                 .id(actions_id(self.id))
                 .padding([1, 5])
-                .style(look::ghost),
+                .style(move |theme, status| {
+                    let mut style = look::ghost(theme, status);
+                    if resting && status == button::Status::Active {
+                        style.text_color = iced::Color::TRANSPARENT;
+                    }
+                    style
+                }),
             menu,
         )
         .position(iced::widget::popover::Position::Bottom)
@@ -3139,6 +3255,23 @@ impl<'a> RowLines<'a> {
     fn push_translation(&mut self) {
         let look = self.look;
         self.lines.extend(self.event.and_then(|event| look.translations.view(event, look.scale())));
+    }
+
+    /// Whether the reactions used most fit beside the name.
+    const fn quick_fit(&self) -> bool {
+        self.look.actions_fit && !self.goes_on
+    }
+
+    /// A button for each of the reactions used most.
+    fn quick_reactions(&self, event: &EventId) -> impl Iterator<Item = Element<'a, Message>> {
+        let event = event.clone();
+        self.quick.into_iter().map(move |key| {
+            let press = Message::Timeline(TimelineMsg::React {
+                event: event.clone(),
+                key: Arc::from(key),
+            });
+            bar_button(text(key).size(look::size::BODY).boxed(), press)
+        })
     }
 
     /// The translation, the card of the page the row links to, if it is known, and the button that shows a game
@@ -3183,121 +3316,141 @@ impl<'a> RowLines<'a> {
             return Vec::new();
         };
         let copy = self.copy.take();
-        let copy = copy.map(|copy| menu_line(tr(picture_menu::COPY), copy));
-        let kept = [(MessageId::SaveFile, false), (MessageId::OpenFile, true)];
-        let kept = kept.map(|(label, open)| {
+        let copy = copy.map(|copy| menu_line(Icon::Copy, tr(picture_menu::COPY), copy));
+        let kept = [
+            (Icon::Download, MessageId::SaveFile, false),
+            (Icon::ExternalLink, MessageId::OpenFile, true),
+        ];
+        let kept = kept.map(|(icon, label, open)| {
             let save = FilesMsg::Save {
                 key: key.clone(),
                 name: Arc::clone(&name),
                 open,
             };
-            menu_line((self.look.say)(label), Message::Files(save))
+            menu_line(icon, (self.look.say)(label), Message::Files(save))
         });
         copy.into_iter().chain(kept).collect()
     }
 
-    /// The actions past the bar's, as a menu card under its "⋯": edit, copy link, the
-    /// message's next spoiler and links, delete, and save or open its file.
-    fn menu(&mut self, event: &EventId, actions: &RowActions<'_>) -> Element<'a, Message> {
-        let mut menu = Column::<Element<'a, Message>>::new().spacing(2);
+    /// The menu's lines that answer the message, change it or keep it for later.
+    fn use_lines(&self, event: &EventId, actions: &RowActions<'_>) -> [Vec<Element<'a, Message>>; 2] {
+        let mut answers = Vec::new();
         if let Some(cap) = actions.edit {
-            menu = menu.push(menu_line(
-                tr!("Edit"),
-                Message::Timeline(TimelineMsg::Edit {
-                    event: event.clone(),
-                    body: self.body.clone().unwrap_or_else(|| Arc::from("")),
-                    cap: *cap,
-                }),
-            ));
+            let edit = TimelineMsg::Edit {
+                event: event.clone(),
+                body: self.body.clone().unwrap_or_else(|| Arc::from("")),
+                cap: *cap,
+            };
+            answers.push(menu_line(Icon::Pencil, tr!("Edit"), Message::Timeline(edit)));
         }
         let in_room = self.place == Place::Room;
         if in_room || self.place == Place::RoomWindow {
-            menu = menu.push(menu_line(
-                tr(REPLY_IN_THREAD),
-                Message::Timeline(TimelineMsg::OpenThread(event.clone())),
-            ));
+            let thread = Message::Timeline(TimelineMsg::OpenThread(event.clone()));
+            answers.push(menu_line(Icon::MessagesSquare, tr(REPLY_IN_THREAD), thread));
         }
-        menu = menu.push(menu_line(
-            tr(COPY_LINK),
-            Message::Timeline(TimelineMsg::CopyLink(event.clone())),
-        ));
+        if actions.acts.forward {
+            let forward = Message::Forward(ForwardMsg::Open(event.clone()));
+            answers.push(menu_line(Icon::Forward, tr(FORWARD), forward));
+        }
+        let link = Message::Timeline(TimelineMsg::CopyLink(event.clone()));
+        let mut keeps = vec![menu_line(Icon::Link, tr(COPY_LINK), link)];
         if in_room {
-            menu = menu.push(menu_line(tr(UNREAD_FROM), Message::UnreadFrom(event.clone())));
+            let unread = Message::UnreadFrom(event.clone());
+            keeps.push(menu_line(Icon::Mail, tr(UNREAD_FROM), unread));
         }
         // A window of its own may show another room than the one whose pins are known.
         if !matches!(self.place, Place::RoomWindow | Place::Window)
             && let Some((label, press)) = self.look.pins.offer(event)
         {
-            menu = menu.push(menu_line(label, press));
+            keeps.push(menu_line(Icon::Pin, label, press));
         }
         let (label, press) = self.look.saved.offer(event);
-        menu = menu.push(menu_line(label, press));
+        keeps.push(menu_line(Icon::Bookmark, label, press));
         let remind = RemindMsg::Open {
             room: None,
             event: event.clone(),
         };
-        menu = menu.push(menu_line(tr(REMIND_ME), Message::Remind(remind)));
-        if actions.acts.forward {
-            let forward = Message::Forward(ForwardMsg::Open(event.clone()));
-            menu = menu.push(menu_line(tr(FORWARD), forward));
-        }
+        keeps.push(menu_line(Icon::AlarmClock, tr(REMIND_ME), Message::Remind(remind)));
         if in_room {
             let select = Message::Selection(SelectionMsg::Start(event.clone()));
-            menu = menu.push(menu_line(tr(SELECT), select));
+            keeps.push(menu_line(Icon::ListChecks, tr(SELECT), select));
         }
+        [answers, keeps]
+    }
+
+    /// The menu's lines about what the message holds, and about reading it.
+    fn content_lines(&mut self, event: &EventId) -> [Vec<Element<'a, Message>>; 2] {
+        let mut holds = Vec::new();
         // A spoiler, or a link in the text, is pressed with the pointer; these reach them from
         // the keyboard.
         if let Some(index) = self.closed_spoiler {
             let row = Arc::clone(self.id);
-            menu = menu.push(menu_line(
-                tr(SHOW_SPOILER),
-                Message::Timeline(TimelineMsg::RevealSpoiler { row, index }),
-            ));
+            let reveal = Message::Timeline(TimelineMsg::RevealSpoiler { row, index });
+            holds.push(menu_line(Icon::Eye, tr(SHOW_SPOILER), reveal));
         }
         for href in self.links.iter().take(LINK_BUTTONS) {
-            menu = menu.push(menu_line(
-                link_label(href),
-                Message::Timeline(TimelineMsg::OpenLink(Arc::clone(href))),
-            ));
+            let open = Message::Timeline(TimelineMsg::OpenLink(Arc::clone(href)));
+            holds.push(menu_line(Icon::ExternalLink, link_label(href), open));
         }
-        menu = menu.extend(self.file_lines());
+        holds.extend(self.file_lines());
+        let mut reads = Vec::new();
         // Not while a spoiler is closed, as reading it would give it away.
         if self.closed_spoiler.is_none()
             && let Some((label, press)) = self.look.aloud.offer(event)
         {
-            menu = menu.push(menu_line(label, press));
+            reads.push(menu_line(Icon::Volume, label, press));
         }
         // Nor would a translation keep it covered. A file has no words to translate.
         if self.closed_spoiler.is_none()
             && self.body.is_some()
             && let Some((label, press)) = self.look.translations.offer(event)
         {
-            menu = menu.push(menu_line(label, press));
+            reads.push(menu_line(Icon::Languages, label, press));
         }
+        let source = Message::Source(SourceMsg::Open(event.clone()));
+        reads.push(menu_line(Icon::Code, tr(VIEW_SOURCE), source));
+        [holds, reads]
+    }
+
+    /// The menu's lines that take the message, or a part of it, out of sight.
+    fn ending_lines(&mut self, event: &EventId, actions: &RowActions<'_>) -> Vec<Element<'a, Message>> {
+        let mut ends = Vec::new();
         if let Some(hide) = self.hide.take() {
-            menu = menu.push(menu_line(tr(HIDE), hide));
+            ends.push(menu_line(Icon::EyeOff, tr(HIDE), hide));
         }
         for (label, picture) in self.hideable.drain(..) {
-            menu = menu.push(menu_line(label, Message::HideEmoji(picture)));
+            ends.push(menu_line(Icon::EyeOff, label, Message::HideEmoji(picture)));
         }
         if actions.acts.report {
             let report = Message::Report(ReportMsg::Open(event.clone()));
-            menu = menu.push(menu_line(tr(REPORT), report));
+            ends.push(menu_line(Icon::Flag, tr(REPORT), report));
         }
-        let source = Message::Source(SourceMsg::Open(event.clone()));
-        menu = menu.push(menu_line(tr(VIEW_SOURCE), source));
         if let Some(cap) = actions.redact {
-            menu = menu.push(menu_line(
-                if self.look.shift { tr(DELETE_NOW) } else { tr!("Delete") },
-                Message::Timeline(TimelineMsg::AskDelete {
-                    event: event.clone(),
-                    preview: self.body.clone().unwrap_or_else(|| Arc::from("")),
-                    cap: *cap,
-                }),
-            ));
+            let label = if self.look.shift { tr(DELETE_NOW) } else { tr!("Delete") };
+            let ask = TimelineMsg::AskDelete {
+                event: event.clone(),
+                preview: self.body.clone().unwrap_or_else(|| Arc::from("")),
+                cap: *cap,
+            };
+            let face = crate::menu::face(Icon::Trash, label, true);
+            ends.push(menu_press(face, Message::Timeline(ask)));
         }
-        container(menu)
-            .width(180)
+        ends
+    }
+
+    /// The actions past the bar's, as a menu card under its "⋯".
+    fn menu(&mut self, event: &EventId, actions: &RowActions<'_>) -> Element<'a, Message> {
+        let [answers, keeps] = self.use_lines(event, actions);
+        let [holds, reads] = self.content_lines(event);
+        let ends = self.ending_lines(event, actions);
+        let quick = if self.quick_fit() {
+            Vec::new()
+        } else {
+            let row = iced::widget::Row::new().extend(self.quick_reactions(event));
+            vec![row.boxed()]
+        };
+        container(crate::menu::grouped([quick, answers, keeps, holds, reads, ends]))
+            .width(220)
             .padding(4)
             .style(look::raised)
             .boxed()
@@ -3349,6 +3502,7 @@ pub(crate) mod tests {
             formatted: None,
             trust: None,
             readers: None,
+            continues: false,
         }
     }
 
@@ -4493,7 +4647,7 @@ pub(crate) mod tests {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             window,
-            area.view_in(&pictures, say, false),
+            area.view_in(&pictures, say, false, None),
         );
         for label in [tr!("Reply"), MORE_REACTIONS, ACTIONS_LABEL] {
             let button = ui.find(label).expect("the button").bounds();
@@ -4546,6 +4700,52 @@ pub(crate) mod tests {
         let _ = area.update(TimelineMsg::ToggleActions(Arc::from("item-e1")));
         assert!(shows(&area, "😂"));
         assert_eq!(bounds_of(&area, "hello"), before, "the message moved");
+    }
+
+    /// `n` messages of one person, each going on from the one above.
+    fn run(n: usize) -> Vec<TimelineRow> {
+        (0..n)
+            .map(|at| TimelineRow {
+                continues: at > 0,
+                body: Arc::from(format!("words {at}")),
+                ..reacted(&format!("e{at}"), &[])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_run_of_messages_names_its_sender_once_and_takes_less_room() {
+        let mut area = area_with(run(3));
+        assert_eq!(area.lines.goes_on, [false, true, true]);
+        assert!(shows(&area, "Alice"));
+        let top = |words| bounds_of(&area, words).map_or(f32::NAN, |at| at.y);
+        let step = top("words 2") - top("words 1");
+        assert!(step < 30.0, "{step} between two short messages");
+        area.show_compact(true);
+        assert_eq!(area.lines.goes_on, [false; 3], "a compact message is one line with its sender");
+    }
+
+    #[test]
+    fn a_message_that_goes_on_opens_its_actions_and_nothing_moves() {
+        let mut area = area_with(run(3));
+        assert!(!shows(&area, "Reply"));
+        let before = bounds_of(&area, "words 2");
+        let _ = area.update(TimelineMsg::Hover(Arc::from("item-e1")));
+        assert!(shows(&area, "Reply") && shows(&area, MORE_REACTIONS));
+        assert!(shows(&area, "09:30"));
+        assert_eq!(bounds_of(&area, "words 2"), before, "the next message moved");
+    }
+
+    #[test]
+    fn the_first_new_message_says_who_wrote_it() {
+        let mut area = TimelineArea::default();
+        area.show_timeline(&TimelineVm {
+            room: Some(RoomId::new("!room:example.org")),
+            rows: run(3).into(),
+            new_messages_line: Some(EventId::new("$e1")),
+            ..TimelineVm::default()
+        });
+        assert_eq!(area.lines.goes_on, [false, false, true]);
     }
 
     #[test]

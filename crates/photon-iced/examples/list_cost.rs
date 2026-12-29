@@ -71,6 +71,7 @@ fn message(at: usize) -> TimelineRow {
         formatted: None,
         trust: None,
         readers: None,
+        continues: false,
         links: Arc::from([]),
     }
 }

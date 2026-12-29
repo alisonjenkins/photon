@@ -547,6 +547,7 @@ mod tests {
             formatted: None,
             trust: None,
             readers: None,
+            continues: false,
         }
     }
 

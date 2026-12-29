@@ -738,6 +738,9 @@ pub struct TimelineRow {
     pub trust: Option<TrustIssue>,
     /// Who has read up to this message and no further.
     pub readers: Option<ReadersRow>,
+    /// The message goes on from the row before it: the same person sent it soon after, so a GUI
+    /// may leave out their name and picture.
+    pub continues: bool,
 }
 
 // Message text stays out of logs: a derived `Debug` would print `body` and `quote`.
@@ -1069,6 +1072,7 @@ mod tests {
             formatted: None,
             trust: None,
             readers: None,
+            continues: false,
         }
     }
 
