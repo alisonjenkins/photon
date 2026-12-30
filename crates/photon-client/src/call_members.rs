@@ -23,7 +23,7 @@ use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState;
 use matrix_sdk::event_handler::EventHandlerDropGuard;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{OwnedRoomId, RoomId};
+use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -255,6 +255,31 @@ async fn only_joined(room: &Room, events: &mut Vec<Value>) -> Result<(), CallMem
 
 /// Those of `users` who are joined to `room`, as the store has it.
 async fn joined_among(room: &Room, users: &[&str]) -> Result<HashSet<String>, CallMemberReadError> {
+    let stored = stored_memberships(room, users).await?;
+    let joined = stored.into_iter().filter(|(_, membership)| membership == "join");
+    Ok(joined.map(|(user_id, _)| user_id).collect())
+}
+
+/// Those of `users` who the store says are not in `room` any more. Somebody it knows nothing of is
+/// not among them: the member list of a room that was never opened has gaps.
+pub async fn gone_among(room: &Room, users: &[OwnedUserId]) -> HashSet<String> {
+    if users.is_empty() {
+        return HashSet::new();
+    }
+    let users: Vec<&str> = users.iter().map(|user_id| user_id.as_str()).collect();
+    let stored = stored_memberships(room, &users).await.unwrap_or_else(|error| {
+        tracing::debug!(%error, "cannot read who left the room");
+        Vec::new()
+    });
+    let gone = stored.into_iter().filter(|(_, membership)| membership != "join");
+    gone.map(|(user_id, _)| user_id).collect()
+}
+
+/// The `m.room.member` membership of each of `users` that the store has, with whose it is.
+async fn stored_memberships(
+    room: &Room,
+    users: &[&str],
+) -> Result<Vec<(String, String)>, CallMemberReadError> {
     #[derive(Deserialize)]
     struct Member {
         state_key: String,
@@ -282,8 +307,7 @@ async fn joined_among(room: &Room, users: &[&str]) -> Result<HashSet<String>, Ca
             };
             serde_json::from_str::<Member>(json.get()).ok()
         })
-        .filter(|member| member.content.membership == "join")
-        .map(|member| member.state_key)
+        .map(|member| (member.state_key, member.content.membership))
         .collect())
 }
 

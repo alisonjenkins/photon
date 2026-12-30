@@ -67,6 +67,7 @@ mod known_members;
 mod leave;
 mod legacy_keys;
 mod link_preview;
+mod listed_calls;
 mod link_device;
 mod markdown;
 mod media;

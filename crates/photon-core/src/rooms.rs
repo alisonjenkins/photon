@@ -85,6 +85,8 @@ struct State {
     missed: HashSet<String>,
     /// The threads with replies not read yet.
     unread_threads: UnreadThreads,
+    /// The room of the running call, and the people in its list who are not in it.
+    not_there: Option<(String, Vec<String>)>,
     /// The rooms opened since sign-in, to go back and forward through.
     visits: Visits,
 }
@@ -154,6 +156,16 @@ impl RoomsShared {
         let mut state = self.lock();
         if state.unread_threads != threads {
             state.unread_threads = threads;
+            self.publish_rooms(&mut state);
+        }
+        drop(state);
+    }
+
+    /// In the call of a room, these people are not there, whatever their memberships say.
+    pub fn show_not_there(&self, not_there: Option<(String, Vec<String>)>) {
+        let mut state = self.lock();
+        if state.not_there != not_there {
+            state.not_there = not_there;
             self.publish_rooms(&mut state);
         }
         drop(state);
@@ -489,7 +501,13 @@ impl RoomsShared {
 
     /// Show the list as `state` holds it, and the rail over it.
     fn publish_rooms(&self, state: &mut State) {
-        let rows = rows_of(&state.rooms, &state.missed, &state.unread_threads);
+        let mut rows = rows_of(&state.rooms, &state.missed, &state.unread_threads);
+        if let Some((room, people)) = &state.not_there
+            && let Some(row) = rows.iter_mut().find(|row| row.id.as_str() == room)
+        {
+            let there = |person: &&CallPerson| !people.iter().any(|id| id == person.user.as_str());
+            row.call = row.call.iter().filter(there).cloned().collect();
+        }
         self.publish_nav(&rows, state);
         self.list.reconcile(rows);
     }
@@ -1153,6 +1171,7 @@ impl<P: DirectFilesPort + RoomsPort> RoomsApi for Core<P> {
         while let Some(threads) = self.port.poll_unread_threads() {
             self.rooms.show_unread_threads(threads);
         }
+        self.rooms.show_not_there(self.calls.not_there());
         let reading = self.reading();
         let notices = self
             .rooms

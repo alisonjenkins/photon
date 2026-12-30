@@ -76,17 +76,12 @@ impl StickyWatch {
             watch: self,
             updates: self.take(),
         };
-        loop {
-            let Some(updates) = updates.updates.as_mut() else {
-                return std::future::pending().await;
-            };
-            match updates.recv().await {
-                Ok(update) if touches_a_call(&update) => return,
-                Ok(_) => {}
-                // Some were missed, and one of them may have been a membership.
-                Err(RecvError::Lagged(_)) => return,
-                Err(RecvError::Closed) => return std::future::pending().await,
-            }
+        let updates = updates.updates.as_mut();
+        let Some(updates) = updates else {
+            return std::future::pending().await;
+        };
+        if !call_changed(updates).await {
+            std::future::pending::<()>().await;
         }
     }
 
@@ -105,6 +100,20 @@ impl Drop for Waiting<'_> {
     fn drop(&mut self) {
         let updates = self.updates.take();
         *self.watch.0.lock().unwrap_or_else(PoisonError::into_inner) = updates;
+    }
+}
+
+/// Resolves once `updates` say that a call membership came, went, lapsed or was sent again.
+/// `false` when they can say no more.
+pub async fn call_changed(updates: &mut Receiver<StickyEventsUpdate>) -> bool {
+    loop {
+        match updates.recv().await {
+            Ok(update) if touches_a_call(&update) => return true,
+            Ok(_) => {}
+            // Some were missed, and one of them may have been a membership.
+            Err(RecvError::Lagged(_)) => return true,
+            Err(RecvError::Closed) => return false,
+        }
     }
 }
 

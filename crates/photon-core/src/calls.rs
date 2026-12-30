@@ -616,6 +616,18 @@ impl CallShared {
         (slot.revision, slot.detail.clone())
     }
 
+    /// The room of the running call and who only seems to be in it, see
+    /// [`CallDetail::not_there`]. `None` while there is nobody like that.
+    pub fn not_there(&self) -> Option<(String, Vec<String>)> {
+        let slot = lock(&self.detail);
+        let detail = &slot.detail;
+        let some = detail.call.state == CallState::Connected && !detail.not_there.is_empty();
+        let room = detail.call.room_id.clone().filter(|_| some);
+        let told = room.map(|room| (room, detail.not_there.clone()));
+        drop(slot);
+        told
+    }
+
     /// The other devices in the call as (user id, device id), sorted, with the detail's
     /// revision; `None` when that is `seen`.
     pub fn other_devices_since(&self, seen: Option<u64>) -> Option<(u64, Vec<(String, String)>)> {
