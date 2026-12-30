@@ -15,7 +15,7 @@ pkg-config = "0.3.5"
 
 [build-dependencies.bindgen]
 optional = true
-version = "0.68.1"
+version = "0.72.1"
 
 [features]
 default = []

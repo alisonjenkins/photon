@@ -76,6 +76,18 @@ patch entry stops applying.
 Drop it when a ruma-html release that `matrix-sdk` uses bounds both: delete
 `vendor/ruma-html` and the patch entry, then run `cargo update -p ruma-html`.
 
+## env-libvpx-sys 5.1.3
+
+Change: its bindings are generated with bindgen 0.72 instead of 0.68 (`Cargo.toml`). The
+pre-generated bindings in `generated/`, which Photon does not use, are kept as published.
+
+Why: bindgen 0.68 reads libvpx's structs as empty ones with clang 22 or newer, so `vpx-encode`
+does not build. The last release is from 2023. The bindings 0.72 makes with clang 23 are those
+0.68 made with clang 21, but for `unsafe` in front of each `extern` block.
+
+Drop it when a release uses bindgen 0.72 or newer: delete `vendor/env-libvpx-sys` and the patch
+entry, then run `cargo update -p env-libvpx-sys`.
+
 ## iced_wgpu 0.15.0-dev (iced master 1778a675)
 
 Not from crates.io: iced has not released 0.15, so `photon-iced` depends on iced's git
