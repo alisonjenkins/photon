@@ -54,6 +54,7 @@ make_stick() {
 tell() { { printf '%s\n' "$2" >&"$1"; } 2>/dev/null || true; }
 
 # boot <disk> <vars> <stick> <screens-dir> <timeout> [qemu args...]
+# The arguments must attach the drive called "stick".
 # Returns 0 when Windows turned itself off, 124 when time ran out.
 boot() {
   local disk=$1 vars=$2 stick=$3 screens=$4 limit=$5 qemu_share status=0 start shot=0
@@ -69,9 +70,7 @@ boot() {
     # Every device here has its driver in Windows itself, so none needs installing.
     -drive "if=none,id=disk,format=qcow2,cache=unsafe,discard=unmap,file=$disk"
     -device nvme,drive=disk,serial=photon,bootindex=1
-    -device qemu-xhci
     -drive "if=none,id=stick,format=raw,file=$stick"
-    -device usb-storage,drive=stick,removable=on
     -audiodev none,id=silent -device ich9-intel-hda -device hda-duplex,audiodev=silent
     -nic none -display none -device VGA,edid=on,xres=1280,yres=800
     -monitor stdio
@@ -128,7 +127,9 @@ build() {
   chmod u+w "$work/vars.fd"
   qemu-img create -q -f qcow2 "$work/disk.qcow2" 64G
   log "event=install_start dir=$work"
+  # Windows Setup looks for its answers on removable disks.
   press_key_for=20 shot_every=15 boot "$work/disk.qcow2" "$work/vars.fd" "$work/stick.img" "$work/screens" "$install_timeout" \
+    -device qemu-xhci -device usb-storage,drive=stick,removable=on \
     -drive "if=none,id=disc,media=cdrom,readonly=on,file=$iso" -device ide-cd,drive=disc,bootindex=2 || status=$?
   mkdir -p "$work/results"
   job=$(take_results "$work/stick.img" "$work/results")
@@ -151,7 +152,10 @@ run() {
   chmod u+w "$work/vars.fd"
   qemu-img create -q -f qcow2 -F qcow2 -b "$vm_dir/base.qcow2" "$work/disk.qcow2"
   log "event=run_start payload=$payload"
-  boot "$work/disk.qcow2" "$work/vars.fd" "$work/stick.img" "$results/screens" "$run_timeout" || status=$?
+  # Not USB: a read from an emulated USB disk now and then goes missing, and Windows waits
+  # half a minute or more before it asks again, with the program that needed it frozen.
+  boot "$work/disk.qcow2" "$work/vars.fd" "$work/stick.img" "$results/screens" "$run_timeout" \
+    -device nvme,drive=stick,serial=photonjob || status=$?
   job=$(take_results "$work/stick.img" "$results")
   rm -rf "$work"
   [ "$status" -eq 0 ] || job=$status
