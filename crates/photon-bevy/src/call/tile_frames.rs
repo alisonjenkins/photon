@@ -17,8 +17,7 @@ pub use photon_gpu_import::GpuPicture;
 
 /// No GPU pictures off Linux; nothing can build one.
 #[cfg(not(target_os = "linux"))]
-#[derive(Debug, Clone)]
-pub struct GpuPicture(std::convert::Infallible);
+pub type GpuPicture = std::convert::Infallible;
 
 /// What a tile takes: a packed picture to upload, or a converted GPU texture to copy.
 #[derive(Debug)]
