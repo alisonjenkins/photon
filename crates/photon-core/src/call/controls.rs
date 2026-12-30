@@ -212,6 +212,8 @@ pub struct ControlsStatus {
     pub share_sounds: Option<Vec<StreamActivity>>,
     /// "Follow active tab" is on. Kept across shares.
     pub follow_active_tab: bool,
+    /// The user is choosing what to share.
+    pub screen_picking: bool,
     /// A stream share was asked for and the stream has not sent a picture yet.
     pub stream_waiting: bool,
     /// The call can share a stream from another app (OBS), so the UI may offer it.
@@ -299,6 +301,12 @@ pub trait ShareState: MaybeSend {
     /// One poll of "Follow active tab", run on the call's 1 s tick. Whether the share moved.
     fn follow_audio(&mut self, now: Duration) -> impl Future<Output = bool> + MaybeSend;
 
+    /// Waits until the user has chosen what to share, or has cancelled; forever while nobody is
+    /// choosing. Dropping the wait loses nothing.
+    fn screen_picked(&mut self) -> impl Future<Output = ()> + MaybeSend {
+        std::future::pending()
+    }
+
     /// The mouse and keyboard of the monitor being shared; `None` when it is not a whole one,
     /// or they cannot be used from here.
     fn input(&self) -> Option<Arc<dyn ScreenInput>> {
@@ -332,11 +340,22 @@ where
         session: &mut CallSession<M, G, S>,
     ) -> impl Future<Output = ShareChange> + MaybeSend;
 
-    /// Asks the platform what to share and shares it. Nothing happens while a share is live.
+    /// Asks the platform what to share and shares it. Nothing happens while a share is live or
+    /// the user is still choosing. When the choice takes the user time, this returns at once and
+    /// the share goes live on a later [`Self::start_screen_if_picked`], so the call goes on.
     fn start_screen(
         &mut self,
         session: &mut CallSession<M, G, S>,
     ) -> impl Future<Output = Result<(), <Self as ShareState>::Error>> + MaybeSend;
+
+    /// Shares what the user has chosen since [`Self::start_screen`]. `None` while there is no
+    /// choice to act on.
+    fn start_screen_if_picked(
+        &mut self,
+        _session: &mut CallSession<M, G, S>,
+    ) -> impl Future<Output = Option<Result<(), <Self as ShareState>::Error>>> + MaybeSend {
+        std::future::ready(None)
+    }
 
     /// Shares what `device` of `cameras` films. Nothing happens while a share is live.
     fn start_camera<C: CameraBackend>(
@@ -622,6 +641,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         self.microphone.live()
             || self.camera_source.live()
             || share.screen_live
+            || share.screen_picking
             || share.stream_waiting
     }
 
@@ -673,6 +693,52 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             self.share_ended(session);
         }
         change != ShareChange::Unchanged
+    }
+
+    /// See [`ShareState::screen_picked`].
+    pub async fn screen_picked(&mut self)
+    where
+        X: ShareState,
+    {
+        self.share.screen_picked().await;
+    }
+
+    /// Starts the screen share the user has chosen a source for, or reports in
+    /// [`ControlsStatus::screen_error`] why there is none. Returns whether anything changed, so
+    /// the caller can report.
+    pub async fn start_screen_share_if_picked<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+    ) -> bool
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+        X: ShareControl<M, G, S>,
+    {
+        let Some(started) = self.share.start_screen_if_picked(session).await else {
+            return false;
+        };
+        self.screen_share_started(session, &started);
+        true
+    }
+
+    fn screen_share_started<M, G, S>(
+        &mut self,
+        session: &CallSession<M, G, S>,
+        started: &Result<(), X::Error>,
+    ) where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+        X: ShareState,
+    {
+        self.share
+            .set_error(started.as_ref().err().map(|error| error_chain(error)));
+        if started.is_err() {
+            // No share came of it, so what it was to send is not the next one's.
+            self.share_ended(session);
+        }
     }
 
     /// Publishes a waiting stream share once the stream has sent a picture, or reports the
@@ -1118,12 +1184,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             }
             CallControlRequest::StartScreenShare => {
                 let started = self.share.start_screen(session).await;
-                self.share
-                    .set_error(started.as_ref().err().map(|error| error_chain(error)));
-                if started.is_err() {
-                    // No share came of it, so what it was to send is not the next one's.
-                    self.share_ended(session);
-                }
+                self.screen_share_started(session, &started);
                 started.map_err(ControlsError::Share)
             }
             CallControlRequest::ListShareSounds => {
