@@ -51,7 +51,7 @@ pub fn window_attributes(
         .with_decorations(settings.decorations)
         .with_transparent(settings.transparent)
         .with_blur(settings.blur)
-        .with_window_icon(settings.icon.and_then(icon))
+        .with_window_icon(settings.icon.clone().and_then(icon))
         .with_window_level(window_level(settings.level))
         .with_visible(settings.visible);
 
@@ -91,6 +91,9 @@ pub fn window_attributes(
     {
         use window::settings::platform;
         use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
+
+        // Photon change: winit gives `with_window_icon` to the title bar only.
+        attributes = attributes.with_taskbar_icon(settings.icon.and_then(icon));
 
         attributes = attributes.with_drag_and_drop(settings.platform_specific.drag_and_drop);
 
