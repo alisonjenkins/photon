@@ -15,7 +15,7 @@ use serde_json::json;
 use crate::TimelineError;
 
 /// The field of the message that holds the plan. Never change it: messages in rooms have it.
-pub const PLANNED_CALL_FIELD: &str = "com.alisonjenkins.photon.planned_call";
+pub const PLANNED_CALL_FIELD: &str = photon_types::extension_name!("planned_call");
 
 /// A call planned for a time. Whoever wrote the message can claim anything here.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

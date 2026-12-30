@@ -24,7 +24,7 @@ use crate::ModerationError;
 use crate::SignedIn;
 
 /// The type the list is kept under.
-pub const TIMEOUTS_TYPE: &str = "com.alisonjenkins.photon.timeouts";
+pub const TIMEOUTS_TYPE: &str = photon_types::extension_name!("timeouts");
 
 /// Someone this account timed out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

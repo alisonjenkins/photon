@@ -20,7 +20,7 @@ use crate::timeline::read_to_end;
 /// The account's own data about a room that says from which event it was marked unread, as
 /// `event_id`; empty once the room is read. Matrix has no such mark: `m.marked_unread` is only
 /// on or off, and the read markers do not go back.
-const UNREAD_FROM: &str = "com.alisonjenkins.photon.unread_from";
+const UNREAD_FROM: &str = photon_types::extension_name!("unread_from");
 /// The account's own data about a space that says where it is among the top-level ones, as
 /// `order` (MSC3230). Element keeps the order of its spaces the same way.
 const SPACE_ORDER: &str = "org.matrix.msc3230.space_order";
@@ -29,13 +29,13 @@ const LONGEST_ORDER: usize = 50;
 /// How the tag of an archived room starts; the rest is the time of its newest message then, in
 /// milliseconds. Matrix has no tag for this. With the time in the name, archiving is one
 /// request, and a room archived again gets another tag, which the room list notices.
-const ARCHIVED: &str = "u.com.alisonjenkins.photon.archived.";
+const ARCHIVED: &str = concat!("u.", photon_types::extension_name!("archived."));
 
 /// How a tag the user named starts, as Matrix has it.
 const OWN: &str = "u.";
 
 /// How the tags start that Photon keeps for itself, which name no heading.
-const RESERVED: &str = "u.com.alisonjenkins.photon.";
+const RESERVED: &str = concat!("u.", photon_types::extension_name!(""));
 
 /// Where the account keeps a room in its list: at most one of the two tags is set.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

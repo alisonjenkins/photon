@@ -29,7 +29,7 @@ pub use reminders::set_reminder;
 pub use reminders::take_reminders;
 
 /// The type the list is kept under.
-pub const SAVED_TYPE: &str = "com.alisonjenkins.photon.saved_messages";
+pub const SAVED_TYPE: &str = photon_types::extension_name!("saved_messages");
 
 /// How many messages can be saved: account data has to fit in one event, and each costs about
 /// 150 bytes of its 64 KB, or 200 with a reminder.

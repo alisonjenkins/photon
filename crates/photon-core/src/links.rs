@@ -48,7 +48,7 @@ pub fn room_link(room_id: &str, via: &[String]) -> String {
 }
 
 /// What marks a link to a room's call; its value is the room's id.
-const CALL: &str = "com.alisonjenkins.photon.call";
+const CALL: &str = photon_types::extension_name!("call");
 
 /// `link`, to the room `room_id`, as a link to the call there. Other clients skip a part they do
 /// not know, so for them it stays a link to the room.

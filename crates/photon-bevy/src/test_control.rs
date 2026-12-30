@@ -544,8 +544,7 @@ const fn history_name(history: OlderHistory) -> &'static str {
 #[must_use]
 pub const fn decryption_name(decryption: &Decryption) -> &'static str {
     match decryption {
-        Decryption::Plain => "plain",
-        Decryption::SentInClear => "plain",
+        Decryption::Plain | Decryption::SentInClear => "plain",
         Decryption::Decrypted { .. } => "decrypted",
         Decryption::UnableToDecrypt { .. } => "utd",
     }
@@ -655,6 +654,7 @@ pub fn snapshot(world: &World) -> StateSnapshot {
                         ItemContent::Image { body, .. } => format!("[image: {body}]"),
                         ItemContent::Audio { name, .. } | ItemContent::Video { name, .. } | ItemContent::Voice { name, .. } | ItemContent::File { name, .. } => format!("[file: {name}]"),
                         ItemContent::Sticker { body, .. } => format!("[sticker: {body}]"),
+                        ItemContent::PlannedCall(call) => format!("[planned call: {}]", call.title),
                         ItemContent::Poll(poll) => format!("[poll: {}]", poll.question),
                         ItemContent::CallNotice { intent, .. } => format!("[call notice: {intent:?}]"),
                         ItemContent::Member {
@@ -724,8 +724,7 @@ const fn published_name(live: bool) -> &'static str {
 fn call_status(world: &World) -> CoreCallStatus {
     world
         .get_resource::<CallOwner>()
-        .map(CallOwner::call)
-        .unwrap_or_default()
+        .map_or_default(CallOwner::call)
 }
 
 /// Read the call resources into a snapshot.
@@ -967,8 +966,7 @@ fn frames(world: &mut World, clear: bool) -> Started {
     let mut store = world.resource_mut::<DiagnosticsStore>();
     let samples: Vec<f64> = store
         .get(&FrameTimeDiagnosticsPlugin::FRAME_TIME)
-        .map(|diagnostic| diagnostic.values().copied().collect())
-        .unwrap_or_default();
+        .map_or_default(|diagnostic| diagnostic.values().copied().collect());
     if clear && let Some(diagnostic) = store.get_mut(&FrameTimeDiagnosticsPlugin::FRAME_TIME) {
         diagnostic.clear_history();
     }

@@ -23,11 +23,11 @@ pub mod keys {
     /// MSC4426 custom status: `{ "text": ..., "emoji": ... }`.
     pub const STATUS: &str = "org.matrix.msc4426.status";
     /// No proposal yet: spec 018 research R1.
-    pub const ABOUT: &str = "com.alisonjenkins.photon.about";
+    pub const ABOUT: &str = photon_types::extension_name!("about");
     /// No proposal yet: spec 018 research R1. An `mxc://` URI.
-    pub const BANNER: &str = "com.alisonjenkins.photon.banner";
+    pub const BANNER: &str = photon_types::extension_name!("banner");
     /// No proposal yet. A list of `{ "service": "Steam", "name": "Ada" }`.
-    pub const GAME_ACCOUNTS: &str = "com.alisonjenkins.photon.game_accounts";
+    pub const GAME_ACCOUNTS: &str = photon_types::extension_name!("game_accounts");
     /// MSC4592 pronouns, `{ "summary": "she/her" }`, under the proposal's unstable key.
     pub const PRONOUNS: &str = "com.girlkisserwx.pronouns";
     /// MSC4592's stable key, read when another client already writes it.
