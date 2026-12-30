@@ -19,12 +19,7 @@ use photon_types::I420Frame;
 use crate::captured_frame::CapturedFrame;
 
 use crate::pipewire_nodes::PipewireError;
-
-/// Frame rate requested when a caller does not ask for one.
-///
-/// 30 is what video calls are built around. Streaming and screen capture legitimately want
-/// 60 or more, which is why this is a default rather than a limit.
-pub const DEFAULT_CAPTURE_FPS: u32 = 30;
+pub use crate::video_source::DEFAULT_CAPTURE_FPS;
 
 /// The fastest camera rate negotiation accepts: past any webcam or loopback in use, and a
 /// bound that still rules out a nonsense format.

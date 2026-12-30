@@ -13,28 +13,23 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use crate::captured_frame::CapturedFrame;
 
 use crate::camera::CameraCapturer;
+#[cfg(target_os = "linux")]
 use crate::pipewire_capture::PipewireCapturer;
+#[cfg(target_os = "linux")]
+use crate::pipewire_source::{requested_size, start_pipewire};
 
-/// How long a source has to produce its first frame.
+/// Frame rate requested when a caller does not ask for one.
 ///
-/// Generous on purpose. A camera does not start when the format is agreed: an OBSBOT Tiny 2
-/// on this machine negotiates in 170ms and then takes a further 1.9 seconds to deliver
-/// anything, because the sensor has to wake, expose and settle. A tighter bound would give
-/// up on a working camera and fall back for no reason, and the fallback is the worse path
-/// -- it cannot be told which format to produce.
-///
-/// The cost of being generous is bounded: a stream that has actually failed reports an
-/// error and is abandoned immediately, so this timeout is only ever waited out by a source
-/// that is silent without saying why.
-const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(10);
+/// 30 is what video calls are built around. Streaming and screen capture legitimately want
+/// 60 or more, which is why this is a default rather than a limit.
+pub const DEFAULT_CAPTURE_FPS: u32 = 30;
 
 /// A video source fed by a capturer that pushes frames from a thread it owns, rather than
-/// one this module pulls from (contrast [`PipewireCapturer`]).
+/// one this module pulls from (contrast `PipewireCapturer`).
 ///
 /// This crate cannot depend on `photon-screen` -- the dependency runs the other way, so
 /// that crate can use [`VideoSource`] for its own capturers -- so this type knows nothing
@@ -118,6 +113,7 @@ impl Drop for PushCapturer {
 
 /// A running video capture, from whichever backend worked.
 pub enum VideoSource {
+    #[cfg(target_os = "linux")]
     Pipewire(PipewireCapturer),
     V4l2(CameraCapturer),
     /// Fed by a push-based producer -- X11 today, see [`PushCapturer`].
@@ -141,7 +137,7 @@ impl VideoSource {
         Self::start_at(
             width,
             height,
-            crate::pipewire_capture::DEFAULT_CAPTURE_FPS,
+            DEFAULT_CAPTURE_FPS,
             photon_codec::EncodeTarget::software(),
         )
     }
@@ -156,7 +152,7 @@ impl VideoSource {
     /// this exists rather than a constant.
     ///
     /// `target` says which encoder the frames are destined for, which decides the capture
-    /// format worth asking for -- see [`crate::pipewire_capture::PipewireCapturer::start_at`].
+    /// format worth asking for -- see `PipewireCapturer::start_at`.
     /// It reaches only the `PipeWire` path; the `V4L2` fallback takes what the device gives.
     ///
     /// # Errors
@@ -191,6 +187,17 @@ impl VideoSource {
         if let Some(fake) = crate::fake_camera::from_env().map_err(|e| e.to_string())? {
             return Self::start_fake(&fake, width, height, target_fps, target);
         }
+        Self::start_real(width, height, target_fps, target, preferred_node)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn start_real(
+        width: Option<u32>,
+        height: Option<u32>,
+        target_fps: u32,
+        target: photon_codec::EncodeTarget,
+        preferred_node: Option<u32>,
+    ) -> Result<Self, String> {
         let pipewire_err = match start_pipewire(
             target_fps,
             requested_size(width, height),
@@ -218,6 +225,20 @@ impl VideoSource {
         }
     }
 
+    /// The system's camera interface picks the format and the rate, so only the size is asked for.
+    #[cfg(not(target_os = "linux"))]
+    fn start_real(
+        width: Option<u32>,
+        height: Option<u32>,
+        _target_fps: u32,
+        _target: photon_codec::EncodeTarget,
+        _preferred_node: Option<u32>,
+    ) -> Result<Self, String> {
+        CameraCapturer::start(width, height)
+            .map(Self::V4l2)
+            .map_err(|error| format!("no camera could be started: {error}"))
+    }
+
     /// Start the one camera `PHOTON_FAKE_CAMERA` named, and no other.
     fn start_fake(
         fake: &crate::fake_camera::FakeCamera,
@@ -235,6 +256,7 @@ impl VideoSource {
                     .map(Self::V4l2)
                     .map_err(|e| format!("PHOTON_FAKE_CAMERA /dev/video{index}: {e}"))
             }
+            #[cfg(target_os = "linux")]
             FakeCamera::PipewireNode(name) => start_pipewire(
                 target_fps,
                 requested_size(width, height),
@@ -242,6 +264,10 @@ impl VideoSource {
                 None,
                 Some(name),
             ),
+            #[cfg(not(target_os = "linux"))]
+            FakeCamera::PipewireNode(name) => Err(format!(
+                "PHOTON_FAKE_CAMERA {name}: PipeWire cameras exist only on Linux ({target_fps} fps, {target:?})"
+            )),
         }
     }
 
@@ -264,6 +290,7 @@ impl VideoSource {
     /// Returns a description of why the `PipeWire` connection to `node_id` failed. There is
     /// no fallback to try, unlike [`VideoSource::start_at`] -- `V4L2` cannot open a node the
     /// portal handed out, so there is nothing a second attempt could do differently.
+    #[cfg(target_os = "linux")]
     pub fn start_screencast(
         node_id: u32,
         target: photon_codec::EncodeTarget,
@@ -271,7 +298,7 @@ impl VideoSource {
         let capturer = PipewireCapturer::start_with(
             node_id,
             crate::pipewire_capture::CaptureRequest {
-                target_fps: crate::pipewire_capture::DEFAULT_CAPTURE_FPS,
+                target_fps: DEFAULT_CAPTURE_FPS,
                 // A share's geometry is the monitor's or the window's; there is nothing to
                 // prefer, and the portal has already decided what is being captured.
                 target_size: crate::pipewire_capture::DEFAULT_CAPTURE_SIZE,
@@ -348,6 +375,7 @@ impl VideoSource {
     #[must_use]
     pub fn try_recv(&self) -> Option<CapturedFrame> {
         match self {
+            #[cfg(target_os = "linux")]
             Self::Pipewire(c) => c.try_recv(),
             Self::V4l2(c) => c.try_recv().map(CapturedFrame::Planar),
             Self::Push(c) => c.try_recv(),
@@ -358,6 +386,7 @@ impl VideoSource {
     #[must_use]
     pub fn size(&self) -> (u32, u32) {
         match self {
+            #[cfg(target_os = "linux")]
             Self::Pipewire(c) => c.size(),
             Self::V4l2(c) => (c.width(), c.height()),
             Self::Push(c) => c.size(),
@@ -368,8 +397,10 @@ impl VideoSource {
     #[must_use]
     pub const fn backend(&self) -> &'static str {
         match self {
+            #[cfg(target_os = "linux")]
             Self::Pipewire(_) => "pipewire",
-            Self::V4l2(_) => "v4l2",
+            Self::V4l2(_) if cfg!(target_os = "linux") => "v4l2",
+            Self::V4l2(_) => "nokhwa",
             Self::Push(c) => c.backend(),
         }
     }
@@ -391,6 +422,7 @@ impl VideoSource {
     #[must_use]
     pub fn failed(&self) -> bool {
         match self {
+            #[cfg(target_os = "linux")]
             Self::Pipewire(c) => c.failed(),
             Self::V4l2(_) => false,
             Self::Push(c) => c.failed(),
@@ -400,129 +432,12 @@ impl VideoSource {
     /// Stop capturing.
     pub fn stop(&self) {
         match self {
+            #[cfg(target_os = "linux")]
             Self::Pipewire(c) => c.stop(),
             Self::V4l2(c) => c.stop(),
             Self::Push(c) => c.stop(),
         }
     }
-}
-
-/// Wait for one frame, or say why it will not come.
-///
-/// Gives up early when the stream reports an error rather than waiting out the timeout: a
-/// stream that has failed will not recover, and every second spent here is a second the
-/// camera is not running on the path that would have worked.
-fn wait_for_first_frame(capturer: &PipewireCapturer) -> Result<(), String> {
-    let deadline = Instant::now().checked_add(FIRST_FRAME_TIMEOUT);
-    while deadline.is_some_and(|d| Instant::now() < d) {
-        if capturer.try_recv().is_some() {
-            return Ok(());
-        }
-        if capturer.failed() {
-            return Err("the stream failed after connecting".to_owned());
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let (width, height) = capturer.size();
-    if width > 0 && height > 0 {
-        return Err(format!(
-            "negotiated {width}x{height} and then delivered no frames"
-        ));
-    }
-    Err("negotiated no usable format".to_owned())
-}
-
-/// Start the first `PipeWire` source that actually delivers a frame.
-///
-/// A frame, not a format. Negotiating a size proves only that both ends agreed on what a
-/// picture would look like, and a stream can do that and then fail on the buffers — which
-/// is what an OBSBOT Tiny 2 does here, reporting a perfectly good 1280x720 and then
-/// producing nothing at all. Accepting that leaves the camera silently dead: the log says
-/// capture started, no frames ever arrive, and the `V4L2` path that would have worked is
-/// never tried.
-///
-/// The cost is one frame, which is consumed to prove the stream is live and cannot be put
-/// back. That is a fair price for knowing the difference between a working camera and a
-/// convincing impression of one.
-/// The frame size to ask a `PipeWire` camera for, from a caller's optional width and height.
-///
-/// A caller that names neither gets [`crate::pipewire_capture::DEFAULT_CAPTURE_SIZE`], which
-/// is what this negotiation asked for unconditionally until the size became a parameter. One
-/// that names only a width gets that width with the default's height, rather than nothing:
-/// half an answer is still a preference, and dropping it silently is how the page's
-/// constraints came to have no effect for the life of the project.
-fn requested_size(width: Option<u32>, height: Option<u32>) -> libspa::utils::Rectangle {
-    let default = crate::pipewire_capture::DEFAULT_CAPTURE_SIZE;
-    if width.is_none() && height.is_none() {
-        return default;
-    }
-    libspa::utils::Rectangle {
-        width: width.unwrap_or(default.width),
-        height: height.unwrap_or(default.height),
-    }
-}
-
-fn start_pipewire(
-    target_fps: u32,
-    target_size: libspa::utils::Rectangle,
-    target: photon_codec::EncodeTarget,
-    preferred_node: Option<u32>,
-    only_named: Option<&str>,
-) -> Result<VideoSource, String> {
-    let mut sources = crate::pipewire_nodes::list_video_sources().map_err(|e| e.to_string())?;
-    if let Some(name) = only_named {
-        sources = crate::fake_camera::only_named(sources, name).map_err(|e| e.to_string())?;
-    }
-    if sources.is_empty() {
-        return Err("PipeWire offered no video sources".to_owned());
-    }
-
-    // The requested camera first, then the rest as fallbacks.
-    //
-    // Ordered rather than filtered, deliberately: a user who picked a camera that has since
-    // been unplugged should still get a working call, and the alternative -- refusing --
-    // trades a wrong camera for no camera. But taking a different one silently is this
-    // codebase's oldest sin, so the substitution is logged as a substitution.
-    let mut ordered: Vec<&crate::pipewire_nodes::PipewireVideoSource> = sources.iter().collect();
-    if let Some(wanted) = preferred_node {
-        ordered.sort_by_key(|s| u8::from(s.node_id != wanted));
-        if !sources.iter().any(|s| s.node_id == wanted) {
-            tracing::warn!(
-                wanted_node = wanted,
-                "the requested camera is not among PipeWire's sources; using another"
-            );
-        }
-    }
-
-    let mut last_error = String::new();
-    for source in ordered {
-        match PipewireCapturer::start_at(source.node_id, target_fps, target_size, target) {
-            Ok(capturer) => match wait_for_first_frame(&capturer) {
-                Ok(()) => {
-                    let (width, height) = capturer.size();
-                    tracing::info!(
-                        node_id = source.node_id,
-                        name = %source.description,
-                        width,
-                        height,
-                        "Camera capture started via PipeWire"
-                    );
-                    return Ok(VideoSource::Pipewire(capturer));
-                }
-                Err(reason) => {
-                    capturer.stop();
-                    last_error =
-                        format!("node {} ({}): {reason}", source.node_id, source.description);
-                    tracing::warn!(reason = %last_error, "Skipping PipeWire source");
-                }
-            },
-            Err(e) => {
-                last_error = format!("node {}: {e}", source.node_id);
-                tracing::warn!(reason = %last_error, "Skipping PipeWire source");
-            }
-        }
-    }
-    Err(last_error)
 }
 
 #[cfg(test)]
