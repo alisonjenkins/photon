@@ -170,8 +170,8 @@ impl PeopleShared {
 
     /// Those of `users` whom this device does not know, as far as the search was told.
     pub fn unknown(&self, users: Vec<String>) -> Vec<String> {
-        let state = self.state();
-        let known: HashSet<&str> = state.known.iter().map(|p| p.user.as_str()).collect();
+        let known = self.state().known.clone();
+        let known: HashSet<&str> = known.iter().map(|person| person.user.as_str()).collect();
         users
             .into_iter()
             .filter(|user| !known.contains(user.as_str()))

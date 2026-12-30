@@ -97,10 +97,10 @@ async fn who_is_in_a_shared_room_is_known_and_the_rest_once_fetched() {
         user_id!("@dan:example.org"),
     );
     let factory = EventFactory::new().room(club);
-    let named = |id, name| factory.member(id).display_name(name);
+    let member = |id, name| factory.member(id).display_name(name);
     let joined = JoinedRoomBuilder::new(club)
-        .add_state_event(named(bob, "Bob"))
-        .add_state_event(named(dan, "Dan").membership(MembershipState::Leave));
+        .add_state_event(member(bob, "Bob"))
+        .add_state_event(member(dan, "Dan").membership(MembershipState::Leave));
     server.sync_room(&session.client, joined).await;
     let names = |people: Vec<FoundUser>| -> Vec<Option<String>> {
         people.into_iter().map(|person| person.display_name).collect()
@@ -109,7 +109,7 @@ async fn who_is_in_a_shared_room_is_known_and_the_rest_once_fetched() {
 
     server
         .mock_get_members()
-        .ok(vec![named(bob, "Bob").into_raw(), named(eve, "Eve").into_raw()])
+        .ok(vec![member(bob, "Bob").into_raw(), member(eve, "Eve").into_raw()])
         .mock_once()
         .mount()
         .await;
