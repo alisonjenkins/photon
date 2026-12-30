@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Build everything the Windows test machine runs, and lay it out the way
-# scripts/windows-vm/photon/job.ps1 wants it. scripts/windows-test.sh calls this.
+# Build everything the Windows test machine runs, and lay it out the way the job wants it:
+# scripts/windows-vm/photon/job.ps1 for scripts/windows-test.sh, or, with `call`,
+# scripts/windows-vm/call/job.ps1 for scripts/windows-call-test.sh.
 #
-# Usage: nix develop .#windows -c scripts/windows-payload.sh <empty-or-missing-dir>
+# Usage: nix develop .#windows -c scripts/windows-payload.sh <empty-or-missing-dir> [call]
 # Env: see scripts/windows-build.sh
 #      WINDOWS_TESTS  the photon-iced test programs to take along, by name. There are about
 #                     200 of 100 MB each, so CI runs them all and this takes those that
@@ -11,12 +12,15 @@ set -euo pipefail
 
 die() { echo "windows-payload: $*" >&2; exit 2; }
 
-[ $# -eq 1 ] || die "usage: $0 <payload-dir>"
+case "${2-} $#" in
+  " 1" | "call 2") ;;
+  *) die "usage: $0 <payload-dir> [call]" ;;
+esac
 payload=$1
 here=$(cd "$(dirname "$0")" && pwd)
 if [ -e "$payload" ] && [ -n "$(ls -A "$payload")" ]; then die "not empty: $payload"; fi
 command -v jq >/dev/null || die "missing tool: jq"
-mkdir -p "$payload/tests" "$payload/shipped"
+mkdir -p "$payload"
 
 # Prints "<kind> <path>" for each program a build made; kind is "test" or "bin".
 programs() {
@@ -42,6 +46,14 @@ copy() {
 
 decoder=$(programs build -p photon-decoder --bin photon-decoder)
 copy bin "$payload" "$decoder"
+
+if [ "${2-}" = call ]; then
+  copy bin "$payload" "$(programs build -p photon-headless --features test-control --bin photon-headless)"
+  cp "$here/../test-env/tone-440.wav" "$here/windows-vm/call/"{job.ps1,relay.cs} "$payload/"
+  exit 0
+fi
+
+mkdir -p "$payload/tests" "$payload/shipped"
 copy bin "$payload/shipped" "$decoder"
 
 # Both builds of the app have the same file name, so each is copied before the next one.
