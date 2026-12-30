@@ -724,8 +724,7 @@ const fn published_name(live: bool) -> &'static str {
 fn call_status(world: &World) -> CoreCallStatus {
     world
         .get_resource::<CallOwner>()
-        .map(CallOwner::call)
-        .unwrap_or_default()
+        .map_or_default(CallOwner::call)
 }
 
 /// Read the call resources into a snapshot.
@@ -967,8 +966,7 @@ fn frames(world: &mut World, clear: bool) -> Started {
     let mut store = world.resource_mut::<DiagnosticsStore>();
     let samples: Vec<f64> = store
         .get(&FrameTimeDiagnosticsPlugin::FRAME_TIME)
-        .map(|diagnostic| diagnostic.values().copied().collect())
-        .unwrap_or_default();
+        .map_or_default(|diagnostic| diagnostic.values().copied().collect());
     if clear && let Some(diagnostic) = store.get_mut(&FrameTimeDiagnosticsPlugin::FRAME_TIME) {
         diagnostic.clear_history();
     }
