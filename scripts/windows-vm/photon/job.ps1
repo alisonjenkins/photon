@@ -77,9 +77,21 @@ function Test-Window([string]$name, [string]$program, [string[]]$arguments) {
     Report "$name-exit" ($app.ExitCode -eq 0) "exit=$($app.ExitCode)"
 }
 
+# Windows can hold a closed program's file locks a moment longer, so one start proves nothing.
+function Test-Reopen([string]$program, [int]$times) {
+    $codes = foreach ($time in 1..$times) {
+        $app = Start-Process $program -PassThru -ArgumentList @('--exit-after', '1') `
+            -RedirectStandardOutput "$results\reopen-$time.log" -RedirectStandardError "$results\reopen-$time.err"
+        $null = $app.Handle
+        if ($app.WaitForExit(60000)) { $app.ExitCode } else { $app.Kill(); 'never' }
+    }
+    Report 'reopen' (-not ($codes | Where-Object { $_ -ne 0 })) "exits=$($codes -join ',')"
+}
+
 Test-Window 'fake' "$here\photon-iced.exe" @('--fake')
 if (Test-Path "$here\shipped\photon-iced.exe") {
     Test-Window 'shipped' "$here\shipped\photon-iced.exe" @()
+    Test-Reopen "$here\shipped\photon-iced.exe" 10
 }
 
 # Cargo sets this for the tests it runs itself.
