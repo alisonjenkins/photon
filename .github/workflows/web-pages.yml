@@ -66,7 +66,9 @@ jobs:
         with:
           # Its own cache key: the wasm target and `web` profile share
           # nothing with the native clippy cache of ci.yml.
-          key: web
+          # The flake is part of the key because cached build scripts link to the
+          # dev shell's Nix store paths, and do not run once those change.
+          key: web-${{ hashFiles('flake.nix', 'flake.lock') }}
           # Only main writes the cache, so a PR cannot poison it for others.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
