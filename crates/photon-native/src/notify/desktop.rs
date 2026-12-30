@@ -1,5 +1,6 @@
 //! [`DesktopNotifier`]: notices through the desktop's notification service (`notify-rust`).
 
+#[cfg(all(unix, not(target_os = "macos")))]
 use photon_text::tr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

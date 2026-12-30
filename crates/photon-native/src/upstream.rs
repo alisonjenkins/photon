@@ -11,8 +11,11 @@ use photon_api::Millis;
 use photon_api::voice::Upstream;
 use photon_core::voice::{UpstreamFinding, VoiceControl};
 
-/// The probe this build has: `PipeWire`'s.
+/// The probe this build has: `PipeWire`'s on Linux, and none elsewhere.
+#[cfg(target_os = "linux")]
 type Probe = photon_media::upstream::PipewireUpstreamProbe;
+#[cfg(not(target_os = "linux"))]
+type Probe = photon_platform::NoUpstreamProbe;
 
 /// The microphone name "Use Photon's anyway" keeps for the system's default input.
 pub const DEFAULT_INPUT: &str = "default";

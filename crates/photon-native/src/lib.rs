@@ -9,22 +9,22 @@
 pub mod allocator;
 #[cfg(target_os = "linux")]
 pub mod awake;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod camera_effects;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod captions;
 pub mod clipboard;
 #[cfg(target_os = "linux")]
 mod computer_sound;
 #[cfg(target_os = "linux")]
 mod desktop_entry;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod device_check;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod devices;
 pub mod diagnostics_buffer;
 pub mod diagnostics_export;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod dictionaries;
 #[cfg(target_os = "linux")]
 pub mod do_not_disturb;
@@ -41,39 +41,39 @@ pub mod logging;
 pub mod matrix_links;
 pub mod memory;
 pub mod memory_in_call;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 mod model_file;
 #[cfg(target_os = "linux")]
 pub mod music;
 
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod native_encoders;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod network;
 pub mod notify;
 #[cfg(all(feature = "otlp", not(target_arch = "wasm32")))]
 pub mod otlp;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod obs;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod other_apps;
 #[cfg(target_os = "linux")]
 pub mod outside_keys;
 #[cfg(target_os = "linux")]
 pub mod overlay;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod real;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod recorder;
 pub mod running;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod screen;
 #[cfg(target_os = "linux")]
 pub mod screen_input;
 #[cfg(target_os = "linux")]
 pub mod screen_reader;
 pub mod screenshot;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod secrets;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod background;
@@ -85,37 +85,37 @@ mod page_files;
 pub mod settings_files;
 pub mod share;
 pub mod sounds;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod speakers;
 #[cfg(target_os = "linux")]
 pub mod speech;
 #[cfg(target_os = "linux")]
 pub mod start_at_login;
 pub mod stream_share;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod translator;
 #[cfg(target_os = "linux")]
 pub mod tray;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod upstream;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod video_player;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod video_reader;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod voice;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod voice_player;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod voice_writer;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod wire;
 
 /// Run as the confined child that decodes a call's media, if this start was asked to be one.
 ///
 /// Every binary that makes calls does this first in `main` (spec 010); without it, calls
 /// have neither sound nor pictures from others.
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 #[must_use]
 pub fn run_as_decoder_child() -> Option<std::process::ExitCode> {
     photon_decoder::run_as_decoder_child(std::env::args_os().skip(1))
