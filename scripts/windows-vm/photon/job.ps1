@@ -152,6 +152,10 @@ foreach ($test in Get-ChildItem "$here\tests\*.exe" -ErrorAction SilentlyContinu
         continue
     }
     $summary = (Select-String -Path "$results\$name.log" -Pattern '^test result:' | Select-Object -Last 1).Line
+    if ($run.ExitCode -eq 0 -and $summary -match ' 0 passed; 0 failed; 0 ignored;') {
+        "check=$name result=none it holds no tests for Windows"
+        continue
+    }
     Report $name ($run.ExitCode -eq 0) "exit=$($run.ExitCode) $summary"
 }
 
