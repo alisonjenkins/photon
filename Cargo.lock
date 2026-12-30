@@ -9549,6 +9549,7 @@ dependencies = [
  "html5ever 0.40.1",
  "image",
  "jiff",
+ "open",
  "photon-api",
  "photon-browser",
  "photon-client",

@@ -220,9 +220,25 @@ fn a_line_one_byte_over_the_limit_without_a_newline_is_dropped() {
     );
 }
 
+#[test]
+fn open_in_browser_refuses_what_is_not_a_web_page() {
+    for address in [
+        "file:///C:/Windows/System32/calc.exe",
+        "calc.exe",
+        "ms-settings:",
+        "",
+    ] {
+        let error = photon_core::runtime::open_in_browser(address).expect_err(address);
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{address}");
+    }
+}
+
 /// Set on the re-run that does the opening; see the test below.
+#[cfg(not(windows))]
 const OPEN_CHILD_ENV: &str = "PHOTON_RUNTIME_OPEN_CHILD";
 
+// Windows opens a page itself, without a program found through PATH.
+#[cfg(not(windows))]
 #[test]
 fn open_in_browser_reports_failure_when_no_opener_can_run() {
     if std::env::var_os(OPEN_CHILD_ENV).is_some() {

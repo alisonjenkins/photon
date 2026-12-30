@@ -63,6 +63,9 @@ tokio = { workspace = true }
 # The data directory the client's store and session file live in (paths.rs).
 dirs = "7.0.0"
 
+[target."cfg(windows)".dependencies]
+open = "5.4"
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # The browser's randomness source, as photon-client asks for it.
 getrandom = { version = "0.4", features = ["wasm_js"] }

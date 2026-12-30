@@ -274,12 +274,32 @@ impl Drop for Executor {
     }
 }
 
-/// Open `url` in the user's web browser and return without waiting for them.
+/// Open the web page at `url` in the user's browser and return without waiting for them.
 ///
 /// # Errors
-/// The operating system's error when no opener exists or it fails; targets without one report
-/// [`std::io::ErrorKind::Unsupported`].
+/// [`std::io::ErrorKind::InvalidInput`] for anything but an `http` or `https` address: a server
+/// chooses the sign-in page, and the system would start a program from a `file` address.
+/// Otherwise the operating system's error when no opener exists or it fails; targets without
+/// one report [`std::io::ErrorKind::Unsupported`].
 pub fn open_in_browser(url: &str) -> std::io::Result<()> {
+    let is_web_page =
+        url::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
+    if !is_web_page {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a web address",
+        ));
+    }
+    open_web_page(url)
+}
+
+#[cfg(windows)]
+fn open_web_page(url: &str) -> std::io::Result<()> {
+    open::that_detached(url)
+}
+
+#[cfg(not(windows))]
+fn open_web_page(url: &str) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     let opener = Some("xdg-open");
     #[cfg(target_os = "macos")]
