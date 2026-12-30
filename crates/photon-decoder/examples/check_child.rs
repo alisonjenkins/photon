@@ -1,22 +1,26 @@
-//! Checks that a packed Photon starts as the confined decoder child, sound and video: the libraries
-//! that came with it must load, and every layer of the sandbox must be in force.
+//! Checks that a packed Photon can start its confined decoder child, sound and video: the
+//! libraries that came with it must load, and every layer of the sandbox must be in force.
 //!
-//! `cargo run -p photon-decoder --example check_child -- <photon-iced>`
+//! `cargo run -p photon-decoder --example check_child -- <program>`, where the program is
+//! `photon-iced` itself on Linux and the `photon-decoder.exe` packed beside it on Windows.
 
 use std::process::ExitCode;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn main() -> ExitCode {
     use photon_decoder::DECODER_ARGUMENT;
     use photon_decoder::link::DecoderSandbox as _;
-    use photon_decoder::linux::LinuxSandbox;
+    #[cfg(target_os = "linux")]
+    use photon_decoder::linux::LinuxSandbox as Sandbox;
+    #[cfg(windows)]
+    use photon_decoder::windows::WindowsSandbox as Sandbox;
     use photon_decoder::wire::{Layers, MediaKind};
 
     let Some(program) = std::env::args_os().nth(1) else {
-        eprintln!("usage: check_child <photon-iced>");
+        eprintln!("usage: check_child <program>");
         return ExitCode::from(2);
     };
-    let sandbox = LinuxSandbox::with_program(program, [DECODER_ARGUMENT]);
+    let sandbox = Sandbox::with_program(program, [DECODER_ARGUMENT]);
     let every = Layers::SYSCALLS
         .with(Layers::FILES)
         .with(Layers::NETWORK)
@@ -37,8 +41,8 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn main() -> ExitCode {
-    eprintln!("only Photon for Linux is its own decoder child");
+    eprintln!("Photon is not packed for this system yet");
     ExitCode::from(2)
 }

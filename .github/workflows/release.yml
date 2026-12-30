@@ -96,9 +96,73 @@ jobs:
           path: out/
           if-no-files-found: error
 
+  windows:
+    name: build for Windows
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.ref != 'queue/train'
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+      # The build script of env-libvpx-sys: where the library is. It wants a version, but only
+      # hands it on.
+      VPX_LIB_DIR: C:\vcpkg\installed\x64-windows-static\lib
+      VPX_INCLUDE_DIR: C:\vcpkg\installed\x64-windows-static\include
+      VPX_VERSION: vcpkg
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install the compiler and libvpx
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
+          vcpkg install libvpx:x64-windows-static
+
+      - name: Build
+        run: cargo build --locked --profile dist -p photon-iced --features bin --bin photon-iced
+
+      # On its own, so that nothing the app turns on in a shared crate gets into the decoder.
+      - name: Build its decoder
+        run: cargo build --locked --profile dist -p photon-decoder --bin photon-decoder
+
+      # Photon only decodes with the decoder beside it, so the two stay together in a folder.
+      - name: Pack
+        run: |
+          New-Item -ItemType Directory out, pack\Photon | Out-Null
+          Copy-Item target\dist\photon-iced.exe pack\Photon\Photon.exe
+          Copy-Item target\dist\photon-decoder.exe pack\Photon\
+          Compress-Archive pack\Photon out\Photon-windows-x86_64.zip
+
+      # As someone who downloaded it has it: in their own folder, and marked as from the internet.
+      - name: Try the packed app
+        run: |
+          $folder = "$env:USERPROFILE\Downloads"
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          Expand-Archive out\Photon-windows-x86_64.zip $folder
+          Get-ChildItem "$folder\Photon" | ForEach-Object {
+            Set-Content $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]", "ZoneId=3"
+          }
+          cargo run --locked -p photon-decoder --example check_child -- "$folder\Photon\photon-decoder.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $app = Start-Process "$folder\Photon\Photon.exe" "--exit-after 10" -PassThru `
+            -RedirectStandardOutput out.log -RedirectStandardError err.log
+          # Without the handle, PowerShell does not keep the exit code.
+          $null = $app.Handle
+          $ended = $app.WaitForExit(120000)
+          Get-Content out.log, err.log
+          if (-not $ended) { $app.Kill(); throw "Photon did not close" }
+          if ($app.ExitCode -ne 0) { throw "Photon ended with $($app.ExitCode)" }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows
+          path: out/
+          if-no-files-found: error
+
   publish:
     name: publish
-    needs: linux
+    needs: [linux, windows]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -140,6 +204,11 @@ jobs:
           **Linux** (x86-64, glibc 2.39 or newer: Ubuntu 24.04, Fedora 40, Debian 13): download
           \`Photon-linux-x86_64.AppImage\`, make it executable and run it. On NixOS, run it with
           \`appimage-run\`.
+
+          **Windows** (x86-64, Windows 10 version 1809 or newer; new, and much less tried than Linux):
+          download \`Photon-windows-x86_64.zip\`, extract all of it and start \`Photon.exe\` in the
+          folder. Keep \`photon-decoder.exe\` beside it. The files are not signed, so Windows may
+          warn about an unknown publisher.
           NOTES
           if gh release view preview >/dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/preview" -f sha="$GITHUB_SHA" -F force=true --silent
