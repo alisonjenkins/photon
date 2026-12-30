@@ -10,16 +10,13 @@ use std::sync::Arc;
 use iced::{Subscription, Task};
 use photon_api::PhotonCore;
 use photon_api::session::{Session, SignedOut};
-#[cfg(unix)]
 use photon_core::store_lock::StoreLockError;
 use photon_iced::alerts::Alerts;
 use photon_iced::asked::{Ask, Asks};
 use photon_iced::diagnostics::Diagnostics;
 use photon_iced::launch::{Backend, Launch};
 use photon_iced::shell::{Handoff, Message, Shell};
-#[cfg(unix)]
 use photon_native::running;
-#[cfg(unix)]
 use photon_native::wire::WireError;
 
 /// Where this run sends telemetry, set once at start.
@@ -103,7 +100,6 @@ fn real(launch: &Launch) -> ExitCode {
                 ..
             } = account;
             let asks = Asks::default();
-            #[cfg(unix)]
             hear_other_starts(&asks);
             let last = Arc::clone(&core);
             let code = run(launch, core, signed_out, alerts, asks, Shell::restoring);
@@ -113,7 +109,6 @@ fn real(launch: &Launch) -> ExitCode {
             }
             code
         }
-        #[cfg(unix)]
         Err(WireError::Store(StoreLockError::AlreadyRunning { path }))
             if running::hand_over(&path, &asked_by(launch)) =>
         {
@@ -128,13 +123,11 @@ fn real(launch: &Launch) -> ExitCode {
 }
 
 /// What this start asks of a Photon that already runs.
-#[cfg(unix)]
 fn asked_by(launch: &Launch) -> Ask {
     launch.link.clone().map_or(Ask::Show, Ask::Open)
 }
 
 /// Do what later starts of Photon ask, while this one runs.
-#[cfg(unix)]
 fn hear_other_starts(asks: &Asks) {
     let Some(store) = photon_core::paths::default_store_location() else {
         return;
