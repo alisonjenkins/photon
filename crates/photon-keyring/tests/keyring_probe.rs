@@ -65,6 +65,7 @@ fn writes(service: &str) -> usize {
         .map_or(0, |p| p.writes)
 }
 
+#[cfg(not(windows))]
 fn slots_of(service: &str) -> Vec<String> {
     fake()
         .slots
