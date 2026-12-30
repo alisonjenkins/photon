@@ -1,19 +1,22 @@
 //! Photon on iced over the real core: the user's account by default, or the in-memory back-end
 //! or a test account when asked.
 
+// Windows would otherwise open a console window behind the app.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use iced::{Subscription, Task};
 use photon_api::PhotonCore;
 use photon_api::session::{Session, SignedOut};
+#[cfg(unix)]
+use photon_core::store_lock::StoreLockError;
 use photon_iced::alerts::Alerts;
 use photon_iced::asked::{Ask, Asks};
 use photon_iced::diagnostics::Diagnostics;
 use photon_iced::launch::{Backend, Launch};
 use photon_iced::shell::{Handoff, Message, Shell};
-#[cfg(unix)]
-use photon_core::store_lock::StoreLockError;
 #[cfg(unix)]
 use photon_native::running;
 #[cfg(unix)]
