@@ -6,6 +6,7 @@ use keyring_core::{CredentialStore, Entry};
 use tracing::{debug, warn};
 
 use crate::error::{Result, SecretStoreError};
+use crate::pieces::{self, Head};
 use crate::{SENSITIVE_KEYS, SERVICE_NAME, SecretStore};
 
 pub struct KeyringBackend {
@@ -147,12 +148,11 @@ impl KeyringBackend {
     }
 }
 
-impl SecretStore for KeyringBackend {
-    fn get(&self, key: &str) -> Result<Option<String>> {
-        let entry = entry(self.service, key)?;
-
-        match entry.get_password() {
-            Ok(val) => Ok(Some(val)),
+impl KeyringBackend {
+    /// What the entry `key` itself holds: a value, or the head of one kept in pieces.
+    fn read(&self, key: &str) -> Result<Option<String>> {
+        match entry(self.service, key)?.get_password() {
+            Ok(stored) => Ok(Some(stored)),
             Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(e) => {
                 warn!("keyring get({key}) failed: {e}");
@@ -161,19 +161,90 @@ impl SecretStore for KeyringBackend {
         }
     }
 
-    fn set(&self, key: &str, value: &str) -> Result<()> {
-        let entry = entry(self.service, key)?;
-
-        entry.set_password(value).map_err(SecretStoreError::Keyring)
-    }
-
-    fn delete(&self, key: &str) -> Result<()> {
-        let entry = entry(self.service, key)?;
-
-        match entry.delete_credential() {
+    fn remove(&self, key: &str) -> Result<()> {
+        match entry(self.service, key)?.delete_credential() {
             Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()), // already gone
             Err(e) => Err(SecretStoreError::Keyring(e)),
         }
+    }
+
+    fn remove_pieces(&self, key: &str, head: Head) -> Result<()> {
+        head.piece_keys(key)
+            .try_for_each(|piece| self.remove(&piece))
+    }
+
+    /// Writes the pieces first and the head last, so the old value reads back until the new
+    /// one is complete.
+    fn set_in_pieces(&self, key: &str, value: &str) -> Result<()> {
+        let pieces = pieces::split(value);
+        let head = Head::new(rand::random(), pieces.len());
+        let written = head
+            .piece_keys(key)
+            .zip(&pieces)
+            .try_for_each(|(piece_key, piece)| {
+                entry(self.service, &piece_key)?
+                    .set_password(piece)
+                    .map_err(SecretStoreError::Keyring)
+            })
+            .and_then(|()| {
+                entry(self.service, key)?
+                    .set_password(&head.encode())
+                    .map_err(SecretStoreError::Keyring)
+            });
+        if written.is_err()
+            && let Err(error) = self.remove_pieces(key, head)
+        {
+            warn!(%error, key, "pieces of a value that was not saved are left in the keyring");
+        }
+        written
+    }
+}
+
+impl SecretStore for KeyringBackend {
+    fn get(&self, key: &str) -> Result<Option<String>> {
+        let Some(stored) = self.read(key)? else {
+            return Ok(None);
+        };
+        let Some(head) = Head::parse(&stored) else {
+            return Ok(Some(stored));
+        };
+        head.piece_keys(key)
+            .map(|piece| self.read(&piece)?.ok_or(SecretStoreError::MissingPiece))
+            .collect::<Result<String>>()
+            .map(Some)
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<()> {
+        // A value that cannot be read is still replaced; only its pieces, if any, stay behind.
+        let replaced = self
+            .read(key)
+            .ok()
+            .flatten()
+            .and_then(|stored| Head::parse(&stored));
+
+        if pieces::looks_like_head(value) {
+            self.set_in_pieces(key, value)?;
+        } else {
+            match entry(self.service, key)?.set_password(value) {
+                Err(keyring_core::Error::TooLong(..)) => self.set_in_pieces(key, value)?,
+                saved => saved.map_err(SecretStoreError::Keyring)?,
+            }
+        }
+
+        if let Some(head) = replaced
+            && let Err(error) = self.remove_pieces(key, head)
+        {
+            warn!(%error, key, "pieces of a replaced value are left in the keyring");
+        }
+        Ok(())
+    }
+
+    /// The head goes last, so a delete that fails half way can be tried again.
+    fn delete(&self, key: &str) -> Result<()> {
+        if let Some(head) = self.read(key)?.and_then(|stored| Head::parse(&stored)) {
+            self.remove_pieces(key, head)?;
+        }
+        self.remove(key)
     }
 
     fn get_all(&self) -> Result<HashMap<String, String>> {

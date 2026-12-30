@@ -24,6 +24,10 @@ pub enum SecretStoreError {
     )]
     ProbeMismatch,
 
+    /// A value kept in several credentials has lost one of them, so it cannot be put together.
+    #[error("a piece of a long value is missing from the OS keyring")]
+    MissingPiece,
+
     /// AES-256-GCM rejected the derived key material's length. In practice unreachable: the
     /// key is always exactly `KEY_LEN` (32) bytes, `Aes256Gcm`'s required length, so nothing
     /// has ever hit this at runtime -- see this crate's audit report for why it is kept as a

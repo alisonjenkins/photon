@@ -1,6 +1,7 @@
 pub mod error;
 pub mod file_backend;
 pub mod keyring_backend;
+mod pieces;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
