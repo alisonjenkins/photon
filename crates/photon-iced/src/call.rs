@@ -48,6 +48,7 @@ use crate::tile::GpuConnector;
 use crate::tile_chrome::Faces;
 use crate::tile_chrome::fallback_name;
 use crate::video::VideoFrames;
+use crate::window_icon;
 use crate::windows::{Windows, open_size, window_title};
 
 /// The call as the iced GUI draws it.
@@ -285,7 +286,7 @@ impl CallArea {
             size: Size::new(width, height),
             // A close request is the shell's to answer, so it can put the screen back.
             exit_on_close_request: false,
-            ..window::Settings::default()
+            ..window_icon::settings()
         });
         self.windows.pop_out(target.clone(), id);
         self.stage.unpin(&Slot::Video(target.clone()));

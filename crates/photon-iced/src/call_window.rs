@@ -22,6 +22,7 @@ use crate::tile_chrome::EDGE;
 use crate::tile_chrome::INNER_RADIUS;
 use crate::tile_chrome::{Faces, TileChrome};
 use crate::video::VideoFrames;
+use crate::window_icon;
 
 /// The window's title, which a compositor's window rules can go by.
 pub const TITLE: &str = "Call \u{b7} Photon";
@@ -47,7 +48,7 @@ pub fn settings() -> window::Settings {
         level: window::Level::AlwaysOnTop,
         // The shell answers the close request: only this window goes.
         exit_on_close_request: false,
-        ..window::Settings::default()
+        ..window_icon::settings()
     }
 }
 
