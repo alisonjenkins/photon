@@ -69,7 +69,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # One cache per leg: they build different targets.
-          key: ${{ matrix.check }}
+          # The flake is part of the key because cached build scripts link to the
+          # dev shell's Nix store paths, and do not run once those change.
+          key: ${{ matrix.check }}-${{ hashFiles('flake.nix', 'flake.lock') }}
           # Only main writes the cache, so a PR cannot poison it for others.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
