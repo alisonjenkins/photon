@@ -17,8 +17,9 @@ enum Said {
 }
 
 const FINGER: Finger = Finger(1);
-/// Longer than the hold, as the press comes a little after the times here are made.
-const LONG: Duration = HOLD.saturating_mul(2);
+/// Far longer than the hold, as the times here are made before a first drawing that can take
+/// seconds on a slow machine.
+const LONG: Duration = HOLD.saturating_mul(120);
 const AT: Point = Point::new(5.0, 5.0);
 
 fn row<'a>() -> Simulator<'a, Said> {
