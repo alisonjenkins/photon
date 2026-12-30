@@ -73,7 +73,7 @@ impl CapturedFrame {
     pub fn to_planar(&self) -> Option<I420Frame> {
         match self {
             Self::Planar(frame) => Some(frame.clone()),
-            Self::Mjpeg { data, .. } => crate::pipewire_capture::decode_mjpeg_to_i420(data),
+            Self::Mjpeg { data, .. } => crate::mjpeg::decode_to_i420(data),
         }
     }
 
@@ -85,7 +85,7 @@ impl CapturedFrame {
     pub fn into_planar(self) -> Option<I420Frame> {
         match self {
             Self::Planar(frame) => Some(frame),
-            Self::Mjpeg { data, .. } => crate::pipewire_capture::decode_mjpeg_to_i420(&data),
+            Self::Mjpeg { data, .. } => crate::mjpeg::decode_to_i420(&data),
         }
     }
 
@@ -135,7 +135,7 @@ impl CapturedFrame {
             Self::Planar(frame) => {
                 Some(photon_codec::halve_i420(frame).unwrap_or_else(|| frame.clone()))
             }
-            Self::Mjpeg { data, .. } => crate::pipewire_capture::decode_mjpeg_half_scale(data),
+            Self::Mjpeg { data, .. } => crate::mjpeg::decode_to_i420_half_scale(data),
         }
     }
 }
