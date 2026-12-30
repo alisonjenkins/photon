@@ -98,17 +98,25 @@ fn a_message_goes_with_every_invite_until_one_is_done_inviting() {
 }
 
 #[test]
-fn people_one_chats_with_come_first_even_if_the_server_does_not_know_them() {
+fn people_one_knows_are_found_even_if_the_server_does_not_list_them() {
     let person = |user_id: &str, name: &str| FoundUser {
         user_id: user_id.to_owned(),
         display_name: Some(name.to_owned()),
         avatar: None,
     };
     let boris = person("@boris:other.org", "Boris");
-    let (mut shell, _) = in_general(client().with_chat_partners(vec![boris]));
+    let named = serde_json::json!({ "displayname": "Bodil" });
+    let client = client()
+        .with_known_people(vec![boris])
+        .with_fetched_people(vec![person("@ambo:other.org", "Ambo")])
+        .with_friend("@friend:other.org")
+        .with_profile("@friend:other.org", named.as_object().cloned().unwrap_or_default());
+    let (mut shell, _) = in_general(client);
     click(&mut shell, "Invite");
     type_person(&mut shell, "bo");
-    assert!(shows(&shell, "Boris") && shows(&shell, "Bob"));
+    for name in ["Boris", "Bob", "Ambo", "Bodil"] {
+        assert!(shows(&shell, name), "{name} is not found");
+    }
 }
 
 #[test]

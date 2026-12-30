@@ -11,7 +11,7 @@ use matrix_sdk::StateStoreExt as _;
 use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
-use matrix_sdk::ruma::{OwnedMxcUri, OwnedRoomId, RoomId, UserId};
+use matrix_sdk::ruma::{OwnedMxcUri, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::sync::RoomUpdates;
 use matrix_sdk::{CallIntentConsensus, Client, Room, RoomState};
 use matrix_sdk_ui::eyeball_im::Vector;
@@ -20,6 +20,8 @@ use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{mpsc, watch};
 
+use crate::call_members::gone_among;
+use crate::listed_calls::ListedCalls;
 use crate::room_marks::is_space_order;
 use crate::{CallIntent, CorrelationId, ListDiff, ListUpdates, Media, RoomMarks, SyncError};
 
@@ -306,16 +308,22 @@ const fn call_intent(consensus: &CallIntentConsensus) -> CallIntent {
 }
 
 /// The people in `room`'s call, once each, in the order the call lists them. Names and
-/// pictures come from the stored member list; someone not in it yet shows by id.
+/// pictures come from the stored member list; someone not in it yet shows by id. Someone known to
+/// have left the room is not in its call, though the membership they left behind still stands.
 async fn call_members(room: &Room) -> Vec<CallMember> {
     let mut seen = std::collections::HashSet::new();
-    let mut members = Vec::new();
     let by_state = room.active_room_call_participants();
-    for user_id in by_state.into_iter().chain(crate::sticky_members::people(room)) {
-        if !seen.insert(user_id.clone()) {
-            continue;
+    let people: Vec<OwnedUserId> = by_state
+        .into_iter()
+        .chain(crate::sticky_members::people(room))
+        .filter(|user_id| seen.insert(user_id.clone()))
+        .collect();
+    let gone = gone_among(room, &people).await;
+    let mut members = Vec::new();
+    for user_id in people {
+        if !gone.contains(user_id.as_str()) {
+            members.push(call_member(room, &user_id).await);
         }
-        members.push(call_member(room, &user_id).await);
     }
     members
 }
@@ -594,6 +602,7 @@ async fn forward_room_list(
     changes: broadcast::Receiver<RoomUpdates>,
     tx: mpsc::UnboundedSender<Vec<ListDiff<RoomSummary>>>,
 ) {
+    use futures_util::FutureExt as _;
     use futures_util::StreamExt as _;
     use matrix_sdk_ui::room_list_service::filters::new_filter_non_left;
     let (stream, controller) = list.entries_with_dynamic_adapters(ROOM_PAGE_SIZE);
@@ -602,17 +611,23 @@ async fn forward_room_list(
     let mut moved = std::pin::pin!(moved_spaces(changes).fuse());
     // The rooms as `tx` was told of them.
     let mut listed: Vector<Room> = Vector::new();
+    let mut calls = ListedCalls::default();
     loop {
         let diffs = futures_util::select! {
             batch = stream.next() => {
                 let Some(batch) = batch else { break };
                 let mut diffs = Vec::with_capacity(batch.len());
+                let mut touched = Vec::new();
                 for diff in batch {
                     let diff =
                         diff.map(matrix_sdk_ui::room_list_service::RoomListItem::into_inner);
                     diff.clone().apply(&mut listed);
+                    let _ = diff.clone().map(|room| touched.push(room.room_id().to_owned()));
                     diffs.push(diff);
                 }
+                // Before the rooms are read, so that no change to their calls falls in between.
+                calls.follow(&listed);
+                calls.time(&listed, &touched).await;
                 // A sync after a while away changes many rooms at once.
                 futures_util::stream::iter(diffs)
                     .map(summarise)
@@ -621,6 +636,10 @@ async fn forward_room_list(
                     .await
             }
             moved = moved.select_next_some() => again(&listed, &moved).await,
+            touched = calls.changed().fuse() => {
+                calls.time(&listed, &touched).await;
+                again(&listed, &Moved::These(touched)).await
+            }
         };
         if !diffs.is_empty() && tx.send(diffs).is_err() {
             break;
@@ -628,7 +647,7 @@ async fn forward_room_list(
     }
 }
 
-/// The spaces a sync gave a new order.
+/// The rooms to read again: the spaces a sync gave a new order, or rooms whose call changed.
 enum Moved {
     These(Vec<OwnedRoomId>),
     /// Too many syncs came at once to tell.
@@ -659,7 +678,7 @@ fn moved_spaces(
     })
 }
 
-/// The rows of the `moved` spaces among `listed`, read again.
+/// The rows of the `moved` rooms among `listed`, read again.
 async fn again(listed: &Vector<Room>, moved: &Moved) -> Vec<ListDiff<RoomSummary>> {
     let mut diffs = Vec::new();
     for (index, room) in listed.iter().enumerate() {

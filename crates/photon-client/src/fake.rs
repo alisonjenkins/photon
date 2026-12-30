@@ -359,7 +359,8 @@ struct State {
     next_unsent: Option<SendFailure>,
     /// The direct message room with each user, by user id.
     dms: HashMap<String, String>,
-    chat_partners: Vec<crate::FoundUser>,
+    known_people: Vec<crate::FoundUser>,
+    fetched_people: Vec<crate::FoundUser>,
     /// Uploaded files' bytes, by `mxc://` URI.
     media: HashMap<String, Vec<u8>>,
     pages: HashMap<String, LinkedPage>,
@@ -563,7 +564,8 @@ impl FakeClient {
                 next_local: 0,
                 next_unsent: None,
                 dms: HashMap::new(),
-                chat_partners: Vec::new(),
+                known_people: Vec::new(),
+                fetched_people: Vec::new(),
                 media: HashMap::new(),
                 pages: HashMap::new(),
                 downloads_stop: false,
@@ -664,17 +666,27 @@ impl FakeClient {
         self
     }
 
-    /// The account has direct chats with `people`, the newest first.
+    /// This device knows `people`, best first.
     #[must_use]
-    pub fn with_chat_partners(self, people: Vec<crate::FoundUser>) -> Self {
-        self.state().chat_partners = people;
+    pub fn with_known_people(self, people: Vec<crate::FoundUser>) -> Self {
+        self.state().known_people = people;
         self
     }
 
-    /// Those given with [`Self::with_chat_partners`].
+    /// Those given with [`Self::with_known_people`], and with `fetch` also those given with
+    /// [`Self::with_fetched_people`].
     #[must_use]
-    pub fn chat_partners(&self) -> Vec<crate::FoundUser> {
-        self.state().chat_partners.clone()
+    pub fn known_people(&self, fetch: bool) -> Vec<crate::FoundUser> {
+        let state = self.state();
+        let fetched = state.fetched_people.iter().filter(|_| fetch);
+        state.known_people.iter().chain(fetched).cloned().collect()
+    }
+
+    /// This device knows `people` only once the homeserver is asked who is in the rooms.
+    #[must_use]
+    pub fn with_fetched_people(self, people: Vec<crate::FoundUser>) -> Self {
+        self.state().fetched_people = people;
+        self
     }
 
     /// The first `limit` people of the directory whose name or id contains `term`, any case.

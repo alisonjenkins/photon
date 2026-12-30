@@ -13,6 +13,7 @@ use super::Held;
 use super::Message;
 use super::Shell;
 use crate::attach::Chosen;
+use crate::panels::PanelMsg;
 use crate::room_info::INVITE_FIELD;
 use crate::room_info::NAME_FIELD;
 use crate::room_info::RoomInfoMsg;
@@ -179,6 +180,23 @@ impl<C: PhotonCore> Shell<C> {
         self.gui.room_info.start_inviting();
         let focus = iced::widget::operation::focus(INVITE_FIELD);
         Task::batch([focus, self.read_who_is_there()])
+    }
+
+    /// Open `room`, if it is not open yet, with its panel at the search for someone to invite.
+    pub(super) fn invite_to(&mut self, room: RoomId) -> Task<Message> {
+        self.gui.panels_update(PanelMsg::RoomPicked);
+        let opened = if self.gui.open_room_id() == Some(&room) {
+            Task::none()
+        } else {
+            self.open_room(room.clone())
+        };
+        // A search that is open starts again, as the message below would close it.
+        self.gui.room_info.stop_inviting();
+        // Whether the account may invite is known, and the field there, once the room is read.
+        let panel = self
+            .open_panel(room, false)
+            .chain(Task::done(Message::RoomInfo(RoomInfoMsg::Invite)));
+        Task::batch([opened, panel])
     }
 
     fn invite(&mut self, person: UserId) -> Task<Message> {

@@ -233,6 +233,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let together = Mutex::new(WatchTogether::new(room_id.clone(), own.clone()));
     let door = Mutex::new(DoorState::default());
     let length = Mutex::new(CallLength::default());
+    let not_there = Mutex::new(Vec::<String>::new());
     let marks = Mutex::new(ShareMarks::default());
     let control = Mutex::new(control);
     let report = |session: &CallSession<M, G, S>, controls: &CallControls<A, C, X>| {
@@ -301,6 +302,10 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),
             together: together.lock().unwrap_or_else(PoisonError::into_inner).status(),
+            not_there: not_there
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
             missing_sfus: session.missing_sfus(),
             minutes: length
                 .lock()
@@ -609,6 +614,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     changed |= microphones_changed(&session, &mut microphones);
                     changed |= drop_left_sfu(&mut session, &known, &mut waiting, keys.now());
                     changed |= retry_waiting(&mut session, &mut waiting, keys.now()).await;
+                    changed |= not_there_changed(&session, &own, &waiting, &not_there);
                     changed |= controls.end_share_if_gone(&mut session).await;
                     changed |= controls.start_stream_share_if_ready(&mut session).await;
                     changed |= controls.follow_share_audio(keys.now()).await;
@@ -901,6 +907,37 @@ where
     }
     let servers: Vec<&str> = now.iter().map(|sfu| sfu.server_name.as_str()).collect();
     tracing::info!(?servers, "the media servers the call cannot join changed");
+    *last = now;
+    true
+}
+
+/// Refreshes `last` and says whether it differs: who has a membership in the call but is not in
+/// it, see [`CallDetail::not_there`]. Nobody, while a media server they may be on is not joined.
+fn not_there_changed<M, G, S>(
+    session: &CallSession<M, G, S>,
+    own: &ParticipantId,
+    waiting: &Waiting,
+    last: &Mutex<Vec<String>>,
+) -> bool
+where
+    M: CallMediaBackend,
+    G: SfuGrantProvider,
+    S: MembershipPort,
+{
+    let mut now = Vec::new();
+    if session.missing_sfus().is_empty() {
+        let members = members_of(session, own);
+        now = waiting.not_there().into_iter().map(|device| device.user_id).collect();
+        now.dedup();
+        now.retain(|user| {
+            *user != own.user_id && members.others.iter().all(|other| other.user_id != *user)
+        });
+    }
+    let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
+    if now == *last {
+        return false;
+    }
+    tracing::info!(people = ?now, "who has a membership in the call but is not in it changed");
     *last = now;
     true
 }
@@ -1262,6 +1299,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         together: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
+        not_there: Vec::new(),
         missing_sfus: Vec::new(),
         minutes: None,
     }
@@ -1618,6 +1656,7 @@ pub async fn fail_until_left(
         together: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
+        not_there: Vec::new(),
         missing_sfus: Vec::new(),
         minutes: None,
     });
@@ -1652,6 +1691,7 @@ pub async fn fail_until_left(
         together: None,
         unsupported: UnsupportedNotices::default(),
         paused: Vec::new(),
+        not_there: Vec::new(),
         missing_sfus: Vec::new(),
         minutes: None,
     });

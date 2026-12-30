@@ -14,6 +14,9 @@ use photon_platform::call_media::{ParticipantId, TrackKind};
 pub const FIRST_RETRY: Duration = Duration::from_secs(1);
 /// The longest wait between two retries.
 pub const LONGEST_RETRY: Duration = Duration::from_secs(30);
+/// Somebody whose retries have come to wait this long is not on their way to the SFU: they were
+/// looked for over seven seconds.
+const NOT_COMING: Duration = Duration::from_secs(8);
 
 /// One track waiting for its participant to reach the SFU.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +55,16 @@ impl Waiting {
         self.entries
             .iter()
             .any(|entry| entry.participant == *participant && entry.track == track)
+    }
+
+    /// Those who were looked for on the SFU for a while and are not there, each once, sorted.
+    #[must_use]
+    pub fn not_there(&self) -> Vec<ParticipantId> {
+        let long = self.entries.iter().filter(|entry| entry.wait >= NOT_COMING);
+        let mut people: Vec<ParticipantId> = long.map(|entry| entry.participant.clone()).collect();
+        people.sort_by(|a, b| (&a.user_id, &a.device_id).cmp(&(&b.user_id, &b.device_id)));
+        people.dedup();
+        people
     }
 
     /// Keeps only the tracks of participants `keep` holds.

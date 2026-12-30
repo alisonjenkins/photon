@@ -85,6 +85,7 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> RoomMenuApi for Core<P> {
             own_sections: own_sections(&rows),
             may_move_up: self.step(&rows, room, RoomMove::Up).is_some(),
             may_move_down: self.step(&rows, room, RoomMove::Down).is_some(),
+            may_invite: false,
             unread: is_unread(row),
             muted: false,
             snoozed: self.events.snoozer().room_until(room),
@@ -102,7 +103,8 @@ impl<P: RoomsPort + Clone + Send + Sync + 'static> RoomMenuApi for Core<P> {
             async move {
                 match read.await {
                     Ok(details) => {
-                        menu.read(generation, details.notify.mode() == NotifyMode::Mute);
+                        let muted = details.notify.mode() == NotifyMode::Mute;
+                        menu.read(generation, muted, details.may_invite);
                     }
                     // The menu then offers to mute, which does no harm to a muted room.
                     Err(error) => tracing::warn!(%error, "room notifications not read"),

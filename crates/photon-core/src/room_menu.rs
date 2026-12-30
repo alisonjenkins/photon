@@ -67,8 +67,9 @@ impl RoomMenuShared {
         Some((state.generation, menu.room.clone()))
     }
 
-    /// The room of the menu opened as `generation` is muted, or not.
-    pub fn read(&self, generation: u64, muted: bool) {
+    /// The room of the menu opened as `generation` is muted, or not, and the account may
+    /// invite to it, or not.
+    pub fn read(&self, generation: u64, muted: bool, may_invite: bool) {
         let mut state = self.state();
         if state.generation != generation {
             return;
@@ -77,6 +78,7 @@ impl RoomMenuShared {
             return;
         };
         menu.muted = muted;
+        menu.may_invite = may_invite;
         let shown = menu.clone();
         drop(state);
         self.vm.publish(Some(shown));
@@ -141,6 +143,7 @@ mod tests {
             own_sections: Arc::default(),
             may_move_up: false,
             may_move_down: false,
+            may_invite: false,
             unread: false,
             muted: false,
             snoozed: None,
@@ -170,12 +173,12 @@ mod tests {
         let shared = opened("!a:x");
         assert_eq!(shared.asked(), Some((1, RoomId::new("!a:x"))));
         shared.open(menu("!b:x"));
-        shared.read(1, true);
+        shared.read(1, true, true);
         assert_eq!(shown(&shared), Some(menu("!b:x")));
-        shared.read(2, true);
-        assert!(shown(&shared).is_some_and(|menu| menu.muted));
+        shared.read(2, true, true);
+        assert!(shown(&shared).is_some_and(|menu| menu.muted && menu.may_invite));
         shared.close();
-        shared.read(2, true);
+        shared.read(2, true, true);
         assert_eq!(shown(&shared), None, "a closed menu opened again");
         assert_eq!(shared.asked(), None);
     }

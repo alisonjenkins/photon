@@ -61,11 +61,14 @@ pub fn layer<'a>(
     )
     .on_press(Message::Cards(CardsMsg::Dismiss));
     let (around, within) = if phone { (8, 12) } else { (32, 16) };
-    let card = opaque(
+    // Presses are not captured here, as `opaque` would: iced starts selecting text only at a
+    // press nobody took. Answering for the pointer is what keeps them from what is under it.
+    let card = mouse_area(
         iced::widget::container(card)
             .padding(within)
             .style(crate::look::raised),
-    );
+    )
+    .interaction(iced::mouse::Interaction::Idle);
     let card = if beside && !phone {
         near_pointer(card.boxed())
     } else {

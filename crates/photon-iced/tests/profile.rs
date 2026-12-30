@@ -1,9 +1,12 @@
 //! A person's profile card in the iced window (spec 018), over the real core and its in-memory
 //! back-end: clicking a sender's name opens their card, which fills in from their server.
-#![allow(clippy::panic)]
+#![allow(clippy::expect_used, clippy::panic)]
 
 mod support;
 
+use iced::Point;
+use iced::advanced::widget::operation;
+use iced_test::simulator;
 use photon_api::profiles::ProfileDraftField;
 use photon_api::profiles::ProfileSaveFailure;
 use photon_api::status_end::StatusEnd;
@@ -11,6 +14,8 @@ use photon_iced::cards::CardsMsg;
 use photon_iced::profile::ProfileMsg;
 use photon_iced::shell::Message;
 use serde_json::{Value, json};
+use support::selecting::copied;
+use support::selecting::drag;
 use support::{click, client, message_from_bob, room, send, shell, shows};
 
 const GENERAL: &str = "!general:example.org";
@@ -54,6 +59,47 @@ fn clicking_a_senders_name_opens_their_filled_in_card() {
         !shows(&shell, "Loading profile…"),
         "the card still waits after the server answered"
     );
+}
+
+#[test]
+fn their_username_is_selected_with_the_mouse_and_copied() {
+    let mut shell = signed_in_in_general();
+    click(&mut shell, "Bob");
+    let mut ui = simulator(shell.view());
+    let username = ui.find("@bob:example.org").expect("the username").bounds();
+
+    let y = username.center_y();
+    let end = Point::new(username.x + username.width - 0.5, y);
+    drag(&mut ui, Point::new(username.x + 0.5, y), end);
+
+    assert_eq!(copied(&mut ui), "@bob:example.org");
+    assert_eq!(ui.into_messages().count(), 0, "the drag did something else too");
+}
+
+#[test]
+fn what_the_card_says_of_them_is_selectable_and_its_buttons_are_not() {
+    let mut shell = signed_in_in_general();
+    click(&mut shell, "Bob");
+    let mut ui = simulator(shell.view());
+    ui.operate(&mut operation::black_box(&mut operation::text::select_all()));
+    assert_eq!(
+        copied(&mut ui),
+        "Bob\n@bob:example.org\nLikes trains\nLocal time: 13:34 (Europe/London)"
+    );
+}
+
+#[test]
+fn a_press_on_the_card_keeps_it_open_and_one_beside_it_closes_it() {
+    let mut shell = signed_in_in_general();
+    click(&mut shell, "Bob");
+    let pressed = |at: Option<Point>| {
+        let mut ui = simulator(shell.view());
+        let at = at.unwrap_or_else(|| ui.find("About me").expect("the heading").bounds().center());
+        drag(&mut ui, at, at);
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    assert_eq!(pressed(None), []);
+    assert_eq!(pressed(Some(Point::new(40.0, 300.0))), [Message::Cards(CardsMsg::Dismiss)]);
 }
 
 #[test]

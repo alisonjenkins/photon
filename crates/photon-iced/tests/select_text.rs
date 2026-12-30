@@ -6,10 +6,8 @@
 
 mod support;
 
-use iced::advanced::widget::Operation as _;
 use iced::advanced::widget::operation;
-use iced::mouse;
-use iced::{Event, Point};
+use iced::Point;
 use iced_test::simulator;
 use photon_api::DraftId;
 use photon_api::EventId;
@@ -19,6 +17,8 @@ use photon_core::FakeCore;
 use photon_iced::composer::ComposerMsg;
 use photon_iced::shell::{Message, Shell};
 use photon_iced::timeline::TimelineMsg;
+use support::selecting::copied;
+use support::selecting::drag;
 use support::{click, client, message_from_bob, room, send};
 
 const GENERAL: &str = "!general:example.org";
@@ -36,29 +36,6 @@ fn opened(bodies: &[&str]) -> Shell<FakeCore> {
     click(&mut shell, "General");
     send(&mut shell, Message::CoreChanged);
     shell
-}
-
-/// What the runtime's Ctrl+C would put on the clipboard: every selected text, joined.
-fn copied(ui: &mut iced_test::Simulator<'_, Message>) -> String {
-    let mut copy = operation::text::copy();
-    ui.operate(&mut operation::black_box(&mut copy));
-    match copy.finish() {
-        operation::Outcome::Some(text) => text,
-        _ => String::new(),
-    }
-}
-
-/// Press at `from`, drag to `to` and let go, as the user selects with the mouse.
-fn drag(ui: &mut iced_test::Simulator<'_, Message>, from: Point, to: Point) {
-    ui.point_at(from);
-    let _ = ui.simulate([Event::Mouse(mouse::Event::ButtonPressed(
-        mouse::Button::Left,
-    ))]);
-    ui.point_at(to);
-    let _ = ui.simulate([Event::Mouse(mouse::Event::CursorMoved { position: to })]);
-    let _ = ui.simulate([Event::Mouse(mouse::Event::ButtonReleased(
-        mouse::Button::Left,
-    ))]);
 }
 
 #[test]
