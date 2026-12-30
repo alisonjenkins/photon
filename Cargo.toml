@@ -156,6 +156,12 @@ nokhwa = { version = "0.10", default-features = false, features = ["input-native
 # Screen capture
 xcap = "0.11"
 
+# Share audio on Windows
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+wasapi = "0.29"
+# The version wasapi uses, to set up COM for it.
+windows-core = "0.101"
+
 # LiveKit signaling
 livekit-protocol = "0.13"
 # rustls, not native-tls: native-tls is OpenSSL on Linux, a C TLS stack parsing bytes off the

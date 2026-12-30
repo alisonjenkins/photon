@@ -66,7 +66,8 @@ Capture the audio that goes with a share.
 |---|---|
 | Linux | `photon-screen` / `photon-media` PipeWire per-application nodes, desktop-mix fallback (spec 008) |
 | Web | the audio track of `getDisplayMedia`, where the browser supplies one |
-| Windows / macOS | later: WASAPI process loopback / ScreenCaptureKit audio |
+| Windows | WASAPI process loopback: the program of a shared window, or everything but Photon for a screen. No sound where Windows lacks it, as plain loopback would echo the call |
+| macOS | later: ScreenCaptureKit audio |
 
 ### `AudioDevices` and `CameraBackend`
 

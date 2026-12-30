@@ -54,7 +54,7 @@ copy test "$payload/tests" "$fake"
 # A sign-in is kept in the Windows Credential Manager, which only a real Windows has.
 copy test "$payload/tests" "$(programs test --no-run -p photon-keyring)"
 # Listing and capturing a screen or a window needs a real desktop too.
-copy test "$payload/tests" "$(programs test --no-run -p photon-screen --test windows_capture)"
+copy test "$payload/tests" "$(programs test --no-run -p photon-screen --test windows_capture --test windows_audio)"
 shipped=$(programs build -p photon-iced --features bin --bin photon-iced)
 copy bin "$payload/shipped" "$shipped"
 
