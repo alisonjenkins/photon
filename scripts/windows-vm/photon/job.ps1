@@ -1,0 +1,108 @@
+# Does Photon work on this Windows? Exits 0 only when every check passed; the results
+# folder keeps each program's output and a picture of the window.
+#
+# The payload holds photon-iced.exe (built with the `fake` feature) and photon-decoder.exe,
+# and may hold test programs in tests\ and the build without `fake` in shipped\.
+$ErrorActionPreference = 'Stop'
+$results = $env:PHOTON_RESULTS
+$here = (Get-Location).Path
+$failed = @()
+Add-Type -AssemblyName System.Drawing
+
+function Report([string]$check, [bool]$passed, [string]$detail) {
+    $verdict = if ($passed) { 'pass' } else { 'FAIL' }
+    Write-Output "check=$check result=$verdict $detail"
+    if (-not $passed) { $script:failed += $check }
+}
+
+# How many different colours a grid over the window has: a window nothing was drawn in has
+# one or two.
+function Get-Colours([IntPtr]$window, [string]$picture) {
+    $box = New-Object Photon.Win32+Rect
+    if (-not [Photon.Win32]::GetWindowRect($window, [ref]$box)) { return 0 }
+    $width = $box.Right - $box.Left
+    $height = $box.Bottom - $box.Top
+    if ($width -lt 100 -or $height -lt 100) { return 0 }
+    $bitmap = New-Object System.Drawing.Bitmap $width, $height
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($box.Left, $box.Top, 0, 0, $bitmap.Size)
+    $bitmap.Save($picture, [System.Drawing.Imaging.ImageFormat]::Png)
+    $colours = @{}
+    # Inside the title bar and the borders, which Windows draws.
+    for ($x = 20; $x -lt $width - 20; $x += 7) {
+        for ($y = 50; $y -lt $height - 20; $y += 7) {
+            $colours[$bitmap.GetPixel($x, $y).ToArgb()] = $true
+        }
+    }
+    $graphics.Dispose()
+    $bitmap.Dispose()
+    return $colours.Count
+}
+
+Add-Type -Namespace Photon -Name Win32 -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect box);
+public struct Rect { public int Left; public int Top; public int Right; public int Bottom; }
+'@
+
+# Starts the app, wants a drawn window, and wants it to close itself without an error.
+function Test-Window([string]$name, [string]$program, [string[]]$arguments) {
+    $app = Start-Process $program -PassThru -ArgumentList ($arguments + @('--exit-after', '40')) `
+        -RedirectStandardOutput "$results\$name.log" -RedirectStandardError "$results\$name.err"
+    # Without this read, PowerShell forgets the exit code.
+    $null = $app.Handle
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $colours = 0
+    $seen = 'never'
+    while ($clock.Elapsed.TotalSeconds -lt 35 -and -not $app.HasExited) {
+        Start-Sleep -Milliseconds 500
+        $app.Refresh()
+        if ($app.MainWindowHandle -eq [IntPtr]::Zero) { continue }
+        $colours = Get-Colours $app.MainWindowHandle "$results\$name.png"
+        if ($colours -gt 8) {
+            $seen = [math]::Round($clock.Elapsed.TotalSeconds, 1)
+            # While a window fades in, the desktop behind it lends it colours.
+            Start-Sleep -Seconds 2
+            $app.Refresh()
+            $colours = Get-Colours $app.MainWindowHandle "$results\$name.png"
+            if ($colours -gt 8) { break }
+        }
+    }
+    Report "$name-window" ($colours -gt 8) "colours=$colours after_seconds=$seen"
+    # The app counts its 40 seconds from its first frame, which a busy host delays.
+    if (-not $app.WaitForExit(120000)) {
+        $app.Kill()
+        Report "$name-exit" $false 'exit=never'
+        return
+    }
+    Report "$name-exit" ($app.ExitCode -eq 0) "exit=$($app.ExitCode)"
+}
+
+Test-Window 'fake' "$here\photon-iced.exe" @('--fake')
+if (Test-Path "$here\shipped\photon-iced.exe") {
+    Test-Window 'shipped' "$here\shipped\photon-iced.exe" @()
+}
+
+# Cargo sets this for the tests it runs itself.
+${env:CARGO_BIN_EXE_photon-iced} = "$here\photon-iced.exe"
+foreach ($test in Get-ChildItem "$here\tests\*.exe" -ErrorAction SilentlyContinue) {
+    $name = $test.BaseName
+    $run = Start-Process $test.FullName -PassThru -NoNewWindow `
+        -RedirectStandardOutput "$results\$name.log" -RedirectStandardError "$results\$name.err"
+    $null = $run.Handle
+    if (-not $run.WaitForExit(30000)) {
+        "slow=$name after_seconds=30, busiest programs since the start:"
+        Get-Process | Sort-Object CPU -Descending | Select-Object -First 6 |
+            ForEach-Object { '  {0} cpu_seconds={1:n0} threads={2}' -f $_.Name, $_.CPU, $_.Threads.Count }
+    }
+    if (-not $run.WaitForExit(270000)) {
+        $run.Kill()
+        Report $name $false 'exit=never'
+        Get-Content "$results\$name.log", "$results\$name.err" -Tail 20
+        continue
+    }
+    $summary = (Select-String -Path "$results\$name.log" -Pattern '^test result:' | Select-Object -Last 1).Line
+    Report $name ($run.ExitCode -eq 0) "exit=$($run.ExitCode) $summary"
+}
+
+Write-Output "failed=$($failed.Count) $($failed -join ',')"
+exit [int]($failed.Count -gt 0)
