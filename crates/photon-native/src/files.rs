@@ -1,9 +1,10 @@
-//! Choosing a file to attach, through the desktop portal; and where saved files go and what
+//! Choosing a file to attach, through the desktop's chooser; and where saved files go and what
 //! opens them.
 //!
 //! Any front end asks for one file and gets its name and bytes, or `None` when the chooser is
-//! closed without a file. The portal is Linux only, and a page has the browser's own chooser
-//! (`page_files.rs`); elsewhere the answer is "unsupported".
+//! closed without a file. Linux asks through the desktop portal, Windows opens its own dialog,
+//! and a page has the browser's own chooser (`page_files.rs`); elsewhere the answer is
+//! "unsupported".
 //! [`downloads_dir`] and [`open_with_desktop`] are what each GUI hands the core's
 //! `use_downloads`, so every GUI saves to the same folder and opens files the same way.
 
@@ -42,13 +43,13 @@ fn failed(error: impl std::error::Error + Send + Sync + 'static) -> ClientPortEr
     }
 }
 
-/// Ask the desktop portal for one file and read it. `Ok(None)` when the chooser is closed
+/// Ask the desktop's chooser for one file and read it. `Ok(None)` when the chooser is closed
 /// without a file.
 ///
 /// # Errors
-/// [`ClientPortError`] when the portal fails, the file is not local, or it is over
+/// [`ClientPortError`] when the chooser fails, the file is not local, or it is over
 /// [`MAX_ATTACH_BYTES`].
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
     let Some(path) = ask_for_file(tr!("Attach a file"), tr!("Attach"), None).await? else {
         return Ok(None);
@@ -56,44 +57,67 @@ pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
     read_file(path).await.map(Some)
 }
 
-/// Ask the desktop portal for any number of files: where they are, or none when the chooser is
+/// Ask the desktop's chooser for any number of files: where they are, or none when the chooser is
 /// closed.
 ///
 /// # Errors
-/// [`ClientPortError`] when the portal fails or a file is not local.
-#[cfg(target_os = "linux")]
+/// [`ClientPortError`] when the chooser fails or a file is not local.
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn choose_files() -> Result<Vec<PathBuf>, ClientPortError> {
-    ask_portal(tr!("Attach files"), tr!("Attach"), true, None).await
+    ask_desktop(tr!("Attach files"), tr!("Attach"), true, None).await
 }
 
-/// Ask the desktop portal for one local file, of the `kinds` given if any. `Ok(None)` when the
-/// chooser is closed without a file.
-#[cfg(target_os = "linux")]
+/// Ask the desktop's chooser for one local file, of the `kinds` given if any. `Ok(None)` when
+/// the chooser is closed without a file.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn ask_for_file(
     title: &str,
     accept: &str,
-    kinds: Option<ashpd::desktop::file_chooser::FileFilter>,
+    kinds: Option<FileKinds>,
 ) -> Result<Option<PathBuf>, ClientPortError> {
-    let files = ask_portal(title, accept, false, kinds).await?;
+    let files = ask_desktop(title, accept, false, kinds).await?;
     Ok(files.into_iter().next())
 }
 
+/// The kinds of file a chooser offers.
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(
+    not(target_os = "linux"),
+    allow(dead_code, reason = "only the portal asks by MIME type")
+)]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FileKinds {
+    /// What the chooser calls them.
+    pub name: &'static str,
+    pub mime_types: &'static [&'static str],
+    /// Without the dot.
+    pub extensions: &'static [&'static str],
+}
+
 #[cfg(target_os = "linux")]
-async fn ask_portal(
+async fn ask_desktop(
     title: &str,
     accept: &str,
     several: bool,
-    kinds: Option<ashpd::desktop::file_chooser::FileFilter>,
+    kinds: Option<FileKinds>,
 ) -> Result<Vec<PathBuf>, ClientPortError> {
     use ashpd::desktop::ResponseError;
-    use ashpd::desktop::file_chooser::SelectedFiles;
+    use ashpd::desktop::file_chooser::{FileFilter, SelectedFiles};
 
+    let filter = kinds.map(|kinds| {
+        let named = FileFilter::new(kinds.name);
+        let typed = kinds.mime_types.iter().copied().fold(named, FileFilter::mimetype);
+        kinds
+            .extensions
+            .iter()
+            .fold(typed, |filter, ending| filter.glob(&format!("*.{ending}")))
+    });
     let request = SelectedFiles::open_file()
         .title(title)
         .accept_label(accept)
         .modal(true)
         .multiple(several)
-        .filters(kinds)
+        .filters(filter)
         .send()
         .await
         .map_err(failed)?;
@@ -114,6 +138,41 @@ async fn ask_portal(
             })
         })
         .collect()
+}
+
+/// Windows labels the button itself. The dialog runs on a thread of its own, so nothing waits
+/// on the caller's.
+#[cfg(target_os = "windows")]
+async fn ask_desktop(
+    title: &str,
+    _accept: &str,
+    several: bool,
+    kinds: Option<FileKinds>,
+) -> Result<Vec<PathBuf>, ClientPortError> {
+    let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
+    if let Some(kinds) = kinds {
+        dialog = dialog.add_filter(kinds.name, kinds.extensions);
+    }
+    let files = if several {
+        dialog.pick_files().await.unwrap_or_default()
+    } else {
+        dialog.pick_file().await.into_iter().collect()
+    };
+    Ok(files.into_iter().map(PathBuf::from).collect())
+}
+
+/// This target has no file chooser.
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_arch = "wasm32")))]
+#[allow(clippy::unused_async, reason = "same shape as the other choosers")]
+async fn ask_desktop(
+    _title: &str,
+    _accept: &str,
+    _several: bool,
+    _kinds: Option<FileKinds>,
+) -> Result<Vec<PathBuf>, ClientPortError> {
+    Err(ClientPortError::Unsupported {
+        operation: tr!("Attaching a file"),
+    })
 }
 
 /// A file on this device that can be attached, not read yet.
@@ -182,30 +241,6 @@ pub async fn read_file(path: PathBuf) -> Result<ChosenFile, ClientPortError> {
     Ok(ChosenFile {
         filename: found.filename,
         bytes,
-    })
-}
-
-/// This target has no file chooser.
-///
-/// # Errors
-/// Always [`ClientPortError::Unsupported`].
-#[cfg(not(any(target_os = "linux", target_arch = "wasm32")))]
-#[allow(clippy::unused_async, reason = "same shape as the portal chooser")]
-pub async fn choose_file() -> Result<Option<ChosenFile>, ClientPortError> {
-    Err(ClientPortError::Unsupported {
-        operation: tr!("Attaching a file"),
-    })
-}
-
-/// This target has no file chooser.
-///
-/// # Errors
-/// Always [`ClientPortError::Unsupported`].
-#[cfg(not(any(target_os = "linux", target_arch = "wasm32")))]
-#[allow(clippy::unused_async, reason = "same shape as the portal chooser")]
-pub async fn choose_files() -> Result<Vec<PathBuf>, ClientPortError> {
-    Err(ClientPortError::Unsupported {
-        operation: tr!("Attaching files"),
     })
 }
 

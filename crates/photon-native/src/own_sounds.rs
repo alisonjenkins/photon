@@ -12,7 +12,6 @@ use photon_core::sounds::{SoundId, synth};
 use photon_media::audio_playback::resample_interleaved;
 use photon_platform::sound::SoundClip;
 use photon_platform::voice::STAGE_RATE;
-#[cfg(target_os = "linux")]
 use photon_text::tr;
 use symphonia::core::audio::GenericAudioBufferRef;
 use symphonia::core::codecs::audio::AudioDecoderOptions;
@@ -22,6 +21,7 @@ use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
 
+use crate::files::FileKinds;
 use crate::sounds::SoundPlayer;
 
 /// A file cut at [`longest`] fades out over this, so it does not click.
@@ -69,26 +69,17 @@ fn on_a_thread(work: impl FnOnce() + Send + 'static) {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn ask() -> Result<Option<PathBuf>, SoundFileError> {
-    use ashpd::desktop::file_chooser::FileFilter;
-
-    let kinds = FileFilter::new(tr!("Sounds"))
-        .mimetype("audio/x-wav")
-        .mimetype("audio/ogg")
-        .mimetype("audio/mpeg")
-        .mimetype("audio/flac");
+    let kinds = FileKinds {
+        name: tr!("Sounds"),
+        mime_types: &["audio/x-wav", "audio/ogg", "audio/mpeg", "audio/flac"],
+        extensions: &["wav", "ogg", "oga", "mp3", "flac"],
+    };
     let file = crate::files::ask_for_file(tr!("Choose a sound"), "Choose", Some(kinds));
     futures_lite::future::block_on(file).map_err(|error| {
         tracing::warn!(%error, "could not ask for a sound file");
         SoundFileError::NoChooser
     })
-}
-
-/// This target has no file chooser.
-#[cfg(not(target_os = "linux"))]
-const fn ask() -> Result<Option<PathBuf>, SoundFileError> {
-    Err(SoundFileError::NoChooser)
 }
 
 /// The first [`longest`] of `file`, as one channel and no louder than the built-in sounds. One
