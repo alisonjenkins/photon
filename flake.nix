@@ -19,8 +19,8 @@
         overlays = [ (import rust-overlay) ];
         pkgs = import nixpkgs { inherit system overlays; };
 
-        # Named, so that a flake update cannot bring in a new clippy's lints. The Windows and BSD
-        # workflows name the same version; move all three together.
+        # Named, so that a flake update cannot bring in a new clippy's lints. The Windows, BSD
+        # and release workflows name the same version; move all four together.
         stableRust = pkgs.rust-bin.stable."1.101.0";
         rustToolchain = stableRust.default.override {
           extensions = [ "rust-src" "rust-analyzer" "clippy" ];
