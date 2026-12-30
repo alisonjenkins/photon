@@ -35,7 +35,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.ref != 'queue/train'
     # GitHub-hosted (free for a public repo). Not a newer Ubuntu without need: the app
     # only runs where glibc is at least as new as here.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     env:
       CARGO_INCREMENTAL: "0"
@@ -100,7 +100,7 @@ jobs:
     name: publish
     needs: linux
     if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       # Writes the release.
