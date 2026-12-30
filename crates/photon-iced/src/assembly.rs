@@ -26,15 +26,11 @@ pub fn use_files_and_clips<P>(core: &Core<P>) {
         Arc::new(photon_native::files::open_with_desktop),
     );
     core.use_file_shower(Arc::new(photon_native::files::show_in_folder));
-    // Videos and voice messages play only where their decoder can be confined; elsewhere they are files.
-    #[cfg(target_os = "linux")]
-    {
-        let voice = photon_native::voice_player::SandboxedVoicePlayer::default();
-        let videos = photon_native::video_player::SandboxedVideoPlayer::beside(&voice);
-        core.use_video_player(Arc::new(videos));
-        core.use_video_reader(Arc::new(photon_native::video_reader::SandboxedVideoReader));
-        core.use_voice_player(Arc::new(voice));
-    }
+    let voice = photon_native::voice_player::SandboxedVoicePlayer::default();
+    let videos = photon_native::video_player::SandboxedVideoPlayer::beside(&voice);
+    core.use_video_player(Arc::new(videos));
+    core.use_video_reader(Arc::new(photon_native::video_reader::SandboxedVideoReader));
+    core.use_voice_player(Arc::new(voice));
 }
 
 /// `shell` with the panel sizes the last run saved, and saving them as they change.

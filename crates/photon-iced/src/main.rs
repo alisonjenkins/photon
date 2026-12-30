@@ -12,11 +12,11 @@ use photon_iced::asked::{Ask, Asks};
 use photon_iced::diagnostics::Diagnostics;
 use photon_iced::launch::{Backend, Launch};
 use photon_iced::shell::{Handoff, Message, Shell};
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use photon_core::store_lock::StoreLockError;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use photon_native::running;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use photon_native::wire::WireError;
 
 /// Where this run sends telemetry, set once at start.
@@ -27,7 +27,6 @@ static DIAGNOSTICS: std::sync::OnceLock<Diagnostics> = std::sync::OnceLock::new(
 
 fn main() -> ExitCode {
     // First of all: started as the child that decodes a call's media, this is nothing else.
-    #[cfg(target_os = "linux")]
     if let Some(ended) = photon_native::run_as_decoder_child() {
         return ended;
     }
@@ -82,7 +81,6 @@ fn in_memory(launch: &Launch) -> ExitCode {
 }
 
 /// The user's account: the saved session restored from the keyring, or the sign-in screen.
-#[cfg(target_os = "linux")]
 fn real(launch: &Launch) -> ExitCode {
     // Runs calls and the network watch; it outlives the window.
     let executor = match photon_core::runtime::Executor::new() {
@@ -102,6 +100,7 @@ fn real(launch: &Launch) -> ExitCode {
                 ..
             } = account;
             let asks = Asks::default();
+            #[cfg(unix)]
             hear_other_starts(&asks);
             let last = Arc::clone(&core);
             let code = run(launch, core, signed_out, alerts, asks, Shell::restoring);
@@ -111,6 +110,7 @@ fn real(launch: &Launch) -> ExitCode {
             }
             code
         }
+        #[cfg(unix)]
         Err(WireError::Store(StoreLockError::AlreadyRunning { path }))
             if running::hand_over(&path, &asked_by(launch)) =>
         {
@@ -125,13 +125,13 @@ fn real(launch: &Launch) -> ExitCode {
 }
 
 /// What this start asks of a Photon that already runs.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn asked_by(launch: &Launch) -> Ask {
     launch.link.clone().map_or(Ask::Show, Ask::Open)
 }
 
 /// Do what later starts of Photon ask, while this one runs.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn hear_other_starts(asks: &Asks) {
     let Some(store) = photon_core::paths::default_store_location() else {
         return;
@@ -139,14 +139,6 @@ fn hear_other_starts(asks: &Asks) {
     let asks = asks.clone();
     let lock = photon_core::store_lock::lock_path_for(&store);
     running::listen(&lock, move |ask| asks.ask(ask));
-}
-
-#[cfg(not(target_os = "linux"))]
-fn real(_: &Launch) -> ExitCode {
-    eprintln!(
-        "photon-iced: this platform has no native back-end yet; pass --fake for the in-memory one"
-    );
-    ExitCode::from(2)
 }
 
 #[cfg(not(feature = "fake"))]
@@ -198,10 +190,6 @@ fn with_screen_reader<C: PhotonCore>(shell: Shell<C>) -> Shell<C> {
 
 /// Open the window over `core`; `first` builds the first shell from the signed-out session,
 /// and it shows notices and plays sounds through `alerts`, and does what `asks` gets.
-#[cfg_attr(
-    not(any(feature = "fake", feature = "test-account", target_os = "linux")),
-    allow(dead_code, reason = "a build with no back-end never opens the window")
-)]
 fn run<C>(
     launch: &Launch,
     core: Arc<C>,

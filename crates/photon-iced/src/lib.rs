@@ -108,7 +108,7 @@ pub mod picture_menu;
 pub mod picture_pane;
 pub mod picture_wakes;
 pub mod pins;
-#[cfg(all(feature = "bin", target_os = "linux"))]
+#[cfg(all(feature = "bin", not(target_arch = "wasm32")))]
 pub mod platform;
 pub mod planned_calls;
 pub mod polls;
