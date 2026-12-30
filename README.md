@@ -10,6 +10,12 @@ The browser build of `main` is hosted at <https://alisonjenkins.github.io/photon
 (`.github/workflows/web-pages.yml`). It draws with WebGPU or WebGL2, which current browsers
 have; calls also need WebRTC encoded transforms.
 
+## Downloads
+
+[Releases](https://github.com/alisonjenkins/photon/releases) has the desktop app for Linux as one
+AppImage file (`.github/workflows/release.yml`). `preview` is replaced by the newest build of
+`main`. A tag `v1.2.3`, with the same version in `Cargo.toml`, makes a release that stays.
+
 ## Running it
 
 ```sh
