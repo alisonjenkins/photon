@@ -2,8 +2,9 @@
 # results folder keeps what each client said.
 #
 # Two real clients sign in, join the same room, and must each decode the other's microphone
-# and camera, which are made-up signals here. Then two more do the same with the media
-# packets dropped, and must decode nothing: that shows the first result came over the
+# and camera, which are made-up signals here. Then app.ps1 puts the app itself in a call with
+# one of them. Last, two more clients join with the media
+# packets dropped, and must decode nothing: that shows the other results came over the
 # network. The payload is laid out by `scripts/windows-payload.sh <dir> call`; call.json
 # comes from scripts/windows-call-test.sh.
 $ErrorActionPreference = 'Stop'
@@ -38,7 +39,7 @@ function Start-Client([string]$phase, $person, [string]$room) {
     $env:PHOTON_TEST_SYNTHETIC_MEDIA = '1'
     $env:PHOTON_FAKE_MIC = "$here\tone-440.wav"
     $env:NO_COLOR = '1'
-    $process = Start-Process "$here\photon-headless.exe" -ArgumentList '--join', $room -PassThru -WindowStyle Hidden `
+    $process = Start-Process "$here\photon-headless.exe" -ArgumentList '--watch-shares', '--join', $room -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput "$results\$name.out" -RedirectStandardError "$results\$name.err"
     # Without this read, PowerShell forgets the exit code.
     $null = $process.Handle
@@ -122,6 +123,9 @@ if ($answer) {
     $outcome = Watch-Call $clients 120
     Report 'call' $outcome.Good "$(Format-Seen $outcome) udp_out=$([Photon.Relay]::UdpToHost) udp_in=$([Photon.Relay]::UdpToGuest)"
     Stop-Clients $clients
+
+    . "$here\app.ps1"
+    Test-App $call.people[0] $call.people[1] $call.app_room
 
     [Photon.Relay]::UdpOpen = $false
     $before = [Photon.Relay]::TcpConnections($call.signalling)
