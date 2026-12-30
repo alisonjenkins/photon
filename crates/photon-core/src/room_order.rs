@@ -178,7 +178,7 @@ mod tests {
         step: RoomMove,
     ) -> (Vec<String>, usize) {
         let step = Step::of(rows, visible, RoomSort::Newest, &RoomId::new(room), step);
-        let places = step.map(Step::places).unwrap_or_default();
+        let places = step.map_or_default(Step::places);
         for (room, place) in &places {
             for row in rows.iter_mut().filter(|row| row.id == *room) {
                 row.place = Some(*place);

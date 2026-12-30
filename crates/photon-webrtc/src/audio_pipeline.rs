@@ -79,7 +79,7 @@ impl OutboundAudioCounters {
 
     #[must_use]
     pub fn snapshot(&self) -> OutboundAudioSnapshot {
-        let mut snapshot = self.inner.lock().map(|g| g.clone()).unwrap_or_default();
+        let mut snapshot = self.inner.lock().map_or_default(|g| g.clone());
         if let Some(events) = self.capture.lock().ok().and_then(|g| g.clone()) {
             snapshot.frames_captured =
                 Some(with_attached(snapshot.frames_captured, &events.captured));
@@ -153,7 +153,7 @@ impl InboundAudioCounters {
 
     #[must_use]
     pub fn snapshot(&self) -> InboundAudioSnapshot {
-        let mut snapshot = self.inner.lock().map(|g| *g).unwrap_or_default();
+        let mut snapshot = self.inner.lock().map_or_default(|g| *g);
         if let Some(underruns) = self.playout_underruns.lock().ok().and_then(|g| g.clone()) {
             snapshot.playout_underruns =
                 Some(with_attached(snapshot.playout_underruns, &underruns));

@@ -250,8 +250,13 @@ impl RoomsShared {
             .rooms
             .iter()
             .find(|summary| summary.room_id == room)
-            .map(|summary| summary.call.iter().map(|member| member.user_id.clone()).collect())
-            .unwrap_or_default()
+            .map_or_default(|summary| {
+                summary
+                    .call
+                    .iter()
+                    .map(|member| member.user_id.clone())
+                    .collect()
+            })
     }
 
     /// Who a call that `me` starts in `room` rings: the name of a chat between two people,

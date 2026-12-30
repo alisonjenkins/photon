@@ -143,8 +143,7 @@ fn main() {
 
     println!("\n== per-device open ==");
     let indices: Vec<u32> = nokhwa::query(nokhwa::utils::ApiBackend::Auto)
-        .map(|l| l.iter().filter_map(|c| c.index().as_index().ok()).collect())
-        .unwrap_or_default();
+        .map_or_default(|l| l.iter().filter_map(|c| c.index().as_index().ok()).collect());
 
     for idx in &indices {
         print!("  /dev/video{idx}: ");

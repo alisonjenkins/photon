@@ -969,7 +969,7 @@ impl TrackBuffer {
     }
 
     /// Whether this track should contribute audio to the next callback.
-    fn ready(&mut self, config: &JitterConfig) -> bool {
+    const fn ready(&mut self, config: &JitterConfig) -> bool {
         if !self.playing && self.samples.len() >= config.prefill_samples {
             self.playing = true;
         }
@@ -978,13 +978,13 @@ impl TrackBuffer {
 
     /// Number of buffered samples, for tests and stats.
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub const fn len(&self) -> usize {
         self.samples.len()
     }
 
     /// Whether the track holds no audio at all.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.samples.is_empty()
     }
 }

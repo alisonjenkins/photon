@@ -46,7 +46,6 @@ pub struct TranscodeOutputs {
 impl TranscodeFeed {
     /// The feed and the pump that drives it. The caller runs the pump where blocking is fine
     /// ([`Self::spawn_thread`]); stopping the feed ends it.
-    #[must_use]
     pub fn start(
         source: Arc<dyn EncodedShareSource>,
         decoder: Box<dyn VideoDecoder>,

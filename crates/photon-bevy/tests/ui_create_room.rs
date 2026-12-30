@@ -132,8 +132,7 @@ fn typed(app: &mut App, wanted: CreateRoomField) -> String {
     fields
         .iter(world)
         .find(|(field, _)| **field == wanted)
-        .map(|(_, input)| input.value().to_string())
-        .unwrap_or_default()
+        .map_or_default(|(_, input)| input.value().to_string())
 }
 
 fn open(app: &mut App) {

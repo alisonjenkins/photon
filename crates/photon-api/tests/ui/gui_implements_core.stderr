@@ -11,3 +11,8 @@ note: found an item that was configured out
   |       ----------------------- the item is gated behind the `implementor` feature
   | pub mod sealed {
   |         ^^^^^^
+help: a module with a similar name exists
+  |
+8 - use photon_api::sealed::Sealed;
+8 + use photon_api::saved::Sealed;
+  |

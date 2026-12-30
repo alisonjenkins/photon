@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn a_source_is_indented_and_reads_back_as_the_same_json() {
         let raw = Raw::<()>::from_json_string("{\"a\":{\"b\":\"x\u{202e}y\"}}".to_owned());
-        let shown = raw.map(|raw| indented(&raw)).unwrap_or_default();
+        let shown = raw.map_or_default(|raw| indented(&raw));
         assert_eq!(shown, "{\n  \"a\": {\n    \"b\": \"x\\u202ey\"\n  }\n}");
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&shown).ok(),

@@ -53,8 +53,7 @@ fn decode_icon(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         RenderAssetUsages::RENDER_WORLD,
     )
     .inspect_err(|error| tracing::warn!(%error, "the muted icon did not decode"))
-    .map(|image| images.add(image))
-    .unwrap_or_default();
+    .map_or_default(|image| images.add(image));
     commands.insert_resource(MicOffIcon(handle));
 }
 
@@ -66,7 +65,7 @@ fn add_badges(
     dots: Query<(&PillDot, &ChildOf), Added<PillDot>>,
     icon: Option<Res<MicOffIcon>>,
 ) {
-    let image = icon.map(|icon| icon.0.clone()).unwrap_or_default();
+    let image = icon.map_or_default(|icon| icon.0.clone());
     for (PillDot(user), ChildOf(pill)) in &dots {
         let badge = commands
             .spawn((

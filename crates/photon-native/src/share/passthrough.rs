@@ -37,7 +37,6 @@ impl std::fmt::Debug for PassthroughFeed {
 
 impl PassthroughFeed {
     /// The feed and the pump that drives it. The caller spawns the pump; the feed stops it.
-    #[must_use]
     pub fn start(
         source: Arc<dyn EncodedShareSource>,
         writer: Arc<dyn MediaWriter>,

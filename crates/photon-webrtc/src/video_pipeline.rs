@@ -310,7 +310,7 @@ impl InboundVideoCounters {
 
     #[must_use]
     pub fn snapshot(&self) -> InboundVideoSnapshot {
-        self.inner.lock().map(|g| *g).unwrap_or_default()
+        self.inner.lock().map_or_default(|g| *g)
     }
 }
 
@@ -334,8 +334,7 @@ impl PcDiagnostics {
     pub fn outbound(&self, key: MediaTrackKey) -> Arc<OutboundVideoCounters> {
         self.outbound
             .lock()
-            .map(|mut m| Arc::clone(m.entry(key).or_default()))
-            .unwrap_or_default()
+            .map_or_default(|mut m| Arc::clone(m.entry(key).or_default()))
     }
 
     /// The counters for an inbound track, created on first use.
@@ -343,8 +342,7 @@ impl PcDiagnostics {
     pub fn inbound(&self, mid: &str) -> Arc<InboundVideoCounters> {
         self.inbound
             .lock()
-            .map(|mut m| Arc::clone(m.entry(mid.to_owned()).or_default()))
-            .unwrap_or_default()
+            .map_or_default(|mut m| Arc::clone(m.entry(mid.to_owned()).or_default()))
     }
 
     /// The counters for an outbound audio track, created on first use.
@@ -352,8 +350,7 @@ impl PcDiagnostics {
     pub fn outbound_audio(&self, key: MediaTrackKey) -> Arc<OutboundAudioCounters> {
         self.outbound_audio
             .lock()
-            .map(|mut m| Arc::clone(m.entry(key).or_default()))
-            .unwrap_or_default()
+            .map_or_default(|mut m| Arc::clone(m.entry(key).or_default()))
     }
 
     /// The counters for an inbound audio track, created on first use.
@@ -361,8 +358,7 @@ impl PcDiagnostics {
     pub fn inbound_audio(&self, mid: &str) -> Arc<InboundAudioCounters> {
         self.inbound_audio
             .lock()
-            .map(|mut m| Arc::clone(m.entry(mid.to_owned()).or_default()))
-            .unwrap_or_default()
+            .map_or_default(|mut m| Arc::clone(m.entry(mid.to_owned()).or_default()))
     }
 
     /// Every outbound audio track's totals so far.
@@ -370,8 +366,7 @@ impl PcDiagnostics {
     pub fn outbound_audio_snapshots(&self) -> Vec<(MediaTrackKey, OutboundAudioSnapshot)> {
         self.outbound_audio
             .lock()
-            .map(|m| m.iter().map(|(k, c)| (*k, c.snapshot())).collect())
-            .unwrap_or_default()
+            .map_or_default(|m| m.iter().map(|(k, c)| (*k, c.snapshot())).collect())
     }
 
     /// Every inbound audio track's totals so far, ordered by `mid`.
@@ -380,8 +375,7 @@ impl PcDiagnostics {
         let mut all: Vec<_> = self
             .inbound_audio
             .lock()
-            .map(|m| m.iter().map(|(k, c)| (k.clone(), c.snapshot())).collect())
-            .unwrap_or_default();
+            .map_or_default(|m| m.iter().map(|(k, c)| (k.clone(), c.snapshot())).collect());
         all.sort_by(|a, b| a.0.cmp(&b.0));
         all
     }
@@ -391,8 +385,7 @@ impl PcDiagnostics {
     pub fn outbound_snapshots(&self) -> Vec<(MediaTrackKey, OutboundVideoSnapshot)> {
         self.outbound
             .lock()
-            .map(|m| m.iter().map(|(k, c)| (*k, c.snapshot())).collect())
-            .unwrap_or_default()
+            .map_or_default(|m| m.iter().map(|(k, c)| (*k, c.snapshot())).collect())
     }
 
     /// Every inbound track's totals so far, ordered by `mid` so reports are stable.
@@ -401,8 +394,7 @@ impl PcDiagnostics {
         let mut all: Vec<_> = self
             .inbound
             .lock()
-            .map(|m| m.iter().map(|(k, c)| (k.clone(), c.snapshot())).collect())
-            .unwrap_or_default();
+            .map_or_default(|m| m.iter().map(|(k, c)| (k.clone(), c.snapshot())).collect());
         all.sort_by(|a, b| a.0.cmp(&b.0));
         all
     }

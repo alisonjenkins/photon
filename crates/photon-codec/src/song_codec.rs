@@ -143,7 +143,7 @@ fn plain(header: &[u8], sound: &[u8]) -> Result<AudioFrame, SongError> {
 }
 
 fn pieces<const N: usize>(sound: &[u8]) -> impl Iterator<Item = [u8; N]> {
-    sound.chunks_exact(N).filter_map(|piece| piece.try_into().ok())
+    sound.as_chunks::<N>().0.iter().copied()
 }
 
 #[cfg(test)]

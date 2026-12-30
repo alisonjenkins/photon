@@ -86,7 +86,7 @@ pub async fn follow_call_groups(
     loop {
         if let Ok(content) = state.read().await
             && tell
-                .unbounded_send(content.as_ref().map(groups_of).unwrap_or_default())
+                .unbounded_send(content.as_ref().map_or_default(groups_of))
                 .is_err()
         {
             return Ok(());

@@ -222,8 +222,7 @@ fn name_of(app: u32, steam: &[PathBuf]) -> Option<String> {
 /// The other folders Steam at `steam` keeps games in.
 fn libraries(steam: &Path) -> Vec<PathBuf> {
     fs::read_to_string(steam.join("steamapps/libraryfolders.vdf"))
-        .map(|text| values(&text, "path").map(PathBuf::from).collect())
-        .unwrap_or_default()
+        .map_or_default(|text| values(&text, "path").map(PathBuf::from).collect())
 }
 
 /// The values of `key` in Valve's text format, which has one `"key" "value"` on a line.

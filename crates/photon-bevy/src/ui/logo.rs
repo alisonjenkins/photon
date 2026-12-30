@@ -64,7 +64,7 @@ const NOISE_FLOOR: f32 = 0.08;
 /// result drawn over `backdrop` again looks like the source.
 pub fn color_to_alpha(rgba: &mut [u8], backdrop: [u8; 3]) {
     let backdrop = backdrop.map(unit);
-    for pixel in rgba.chunks_exact_mut(4) {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
         let mut colour = [0.0_f32; 3];
         for (out, byte) in colour.iter_mut().zip(pixel.iter()) {
             *out = unit(*byte);

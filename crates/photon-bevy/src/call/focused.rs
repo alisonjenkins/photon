@@ -262,7 +262,7 @@ mod tests {
         for area in [TALL, Vec2::new(0.5, 3.0), WIDE, SQUARE] {
             let shown = focused(1, area);
             assert!(
-                drawn(shown.strip[0]) <= drawn(shown.main) * STRIP_TILE_MAX + 1e-3,
+                drawn(shown.strip[0]) <= drawn(shown.main).mul_add(STRIP_TILE_MAX, 1e-3),
                 "{area}: {shown:?}"
             );
         }

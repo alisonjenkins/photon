@@ -356,14 +356,20 @@ impl PackedReducer {
         // Whole 2x2 blocks divide by a constant, which is what lets this loop vectorise;
         // everything else (other factors, and a short last block) divides by its own count.
         let done = if self.factor == 2 && count == 2 {
-            for (block, pixel) in self.sums.chunks_exact(8).zip(out.chunks_exact_mut(4)) {
-                let [a0, a1, a2, a3, b0, b1, b2, b3]: [u16; 8] = block.try_into().ok()?;
-                pixel.copy_from_slice(&[
+            for (block, pixel) in self
+                .sums
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .zip(out.as_chunks_mut::<4>().0)
+            {
+                let [a0, a1, a2, a3, b0, b1, b2, b3] = *block;
+                *pixel = [
                     quarter(a0, b0),
                     quarter(a1, b1),
                     quarter(a2, b2),
                     quarter(a3, b3),
-                ]);
+                ];
             }
             self.width.checked_div(2)?
         } else {
@@ -373,18 +379,18 @@ impl PackedReducer {
         for (block, pixel) in self
             .sums
             .chunks(group)
-            .zip(out.chunks_exact_mut(4))
+            .zip(out.as_chunks_mut::<4>().0)
             .skip(done)
         {
             let mut totals = [0_u32; 4];
-            for source_pixel in block.chunks_exact(4) {
+            for source_pixel in block.as_chunks::<4>().0 {
                 for (total, sum) in totals.iter_mut().zip(source_pixel) {
                     *total = total.saturating_add(u32::from(*sum));
                 }
             }
             let columns = u32::try_from(block.len().checked_div(4)?).ok()?;
             let samples = rows_in_group.saturating_mul(columns);
-            pixel.copy_from_slice(&totals.map(|total| mean_of(total, samples)));
+            *pixel = totals.map(|total| mean_of(total, samples));
         }
         self.rows_taken = self.rows_taken.saturating_add(count);
         Some(())
@@ -555,9 +561,9 @@ pub fn halve_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<(Vec<u8>, u32,
         // this took 111ms per 720p frame in a debug build, an 9fps ceiling on the camera
         // thread, while costing 1.4ms in release. `just dev` builds debug, so the
         // unoptimised cost is the one developers actually run into.
-        for (t, b) in top.chunks_exact(8).zip(bottom.chunks_exact(8)) {
-            let [t0, t1, t2, t3, t4, t5, t6, t7]: [u8; 8] = t.try_into().ok()?;
-            let [b0, b1, b2, b3, b4, b5, b6, b7]: [u8; 8] = b.try_into().ok()?;
+        for (t, b) in top.as_chunks::<8>().0.iter().zip(bottom.as_chunks::<8>().0) {
+            let [t0, t1, t2, t3, t4, t5, t6, t7] = *t;
+            let [b0, b1, b2, b3, b4, b5, b6, b7] = *b;
             out.push(mean4(t0, t4, b0, b4));
             out.push(mean4(t1, t5, b1, b5));
             out.push(mean4(t2, t6, b2, b6));
@@ -734,13 +740,8 @@ mod tests {
         // Create a simple test pattern: solid red in BGRA
         let pixel_count = dim(width).saturating_mul(dim(height));
         let mut bgra = vec![0u8; pixel_count.saturating_mul(4)];
-        for px in bgra.chunks_exact_mut(4) {
-            if let [b, g, r, a] = px {
-                *b = 0;
-                *g = 0;
-                *r = 255;
-                *a = 255;
-            }
+        for px in bgra.as_chunks_mut::<4>().0 {
+            *px = [0, 0, 255, 255];
         }
 
         let i420 = bgra_to_i420(width, height, &bgra);
@@ -777,7 +778,10 @@ mod halve_tests {
         assert_eq!((w, h), (2, 2));
         assert_eq!(out.len(), 2 * 2 * 4);
         assert!(
-            out.chunks_exact(4).all(|px| px == [10, 20, 30, 255]),
+            out.as_chunks::<4>()
+                .0
+                .iter()
+                .all(|px| *px == [10, 20, 30, 255]),
             "got {out:?}"
         );
     }

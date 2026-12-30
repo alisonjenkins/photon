@@ -81,7 +81,7 @@ impl NetworkLossEstimate {
         // observations from several peer connections cannot lose each other entirely.
         let _ = self
             .centi_perc
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 let weighted_new = observed.saturating_mul(OBSERVATION_WEIGHT_PERC);
                 let weighted_old =
                     current.saturating_mul(100_u32.saturating_sub(OBSERVATION_WEIGHT_PERC));

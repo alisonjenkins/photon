@@ -101,7 +101,7 @@ fn choose(shell: &mut Shell<FakeCore>, at: usize) {
 fn row(shell: &Shell<FakeCore>) -> (Control, String) {
     let settings = shell.core().settings().snapshot();
     let page = settings.pages.iter().find(|page| page.info.id == "privacy");
-    let rows = page.map(|page| page.rows.as_slice()).unwrap_or_default();
+    let rows = page.map_or_default(|page| page.rows.as_slice());
     let row = rows.iter().find(|row| row.id == "show-media");
     let row = row.unwrap_or_else(|| panic!("the privacy page has no choice of pictures"));
     (row.control.clone(), row.hint.clone().unwrap_or_default())

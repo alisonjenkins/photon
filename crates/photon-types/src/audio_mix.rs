@@ -66,7 +66,15 @@ pub fn downmix_to_stereo(interleaved: &[f32], channels: u16) -> Option<Vec<f32>>
         _ => return None,
     };
     if channels == 2 {
-        return Some(interleaved.chunks_exact(2).flatten().copied().collect());
+        return Some(
+            interleaved
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .flatten()
+                .copied()
+                .collect(),
+        );
     }
     let headroom = gains.iter().map(|(left, _)| left).sum::<f32>();
     Some(

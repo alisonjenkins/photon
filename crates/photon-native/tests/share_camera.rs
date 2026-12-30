@@ -143,6 +143,10 @@ impl Rig {
         rig
     }
 
+    #[allow(
+        clippy::result_large_err,
+        reason = "the error the call controls return"
+    )]
     async fn ask(&mut self, request: CallControlRequest) -> Result<(), ControlsError<ShareError>> {
         self.controls
             .apply(&mut self.session, request, Duration::ZERO)
@@ -150,6 +154,10 @@ impl Rig {
             .map(|_| ())
     }
 
+    #[allow(
+        clippy::result_large_err,
+        reason = "the error the call controls return"
+    )]
     async fn share(&mut self, id: &str) -> Result<(), ControlsError<ShareError>> {
         self.ask(CallControlRequest::StartCameraShare(id.to_owned())).await
     }

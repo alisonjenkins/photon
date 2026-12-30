@@ -170,10 +170,7 @@ impl<C: PhotonCore> Shell<C> {
         } else {
             self.open_room(room)
         };
-        let next = thread.map_or_else(
-            || TimelineMsg::CloseThread,
-            TimelineMsg::OpenThread,
-        );
+        let next = thread.map_or(TimelineMsg::CloseThread, TimelineMsg::OpenThread);
         opened.chain(Task::done(Message::Timeline(next)))
     }
 

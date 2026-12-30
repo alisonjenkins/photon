@@ -60,7 +60,7 @@ async fn sign_in_opens_a_span_with_the_session_id() {
         )
         .await
         .expect("sign in");
-        let id = signed_in.session_id.clone();
+        let id = signed_in.session_id;
         assert!(
             span_has_session("sign_in_password", &id),
             "no sign_in_password span carries session_id {id}"

@@ -24,7 +24,10 @@ const EVE: &str = "@eve:example.org";
 
 fn friends(core: &FakeCore) -> Vec<Friend> {
     let shown = core.friends().snapshot();
-    shown.people.as_ref().map(|people| people.to_vec()).unwrap_or_default()
+    shown
+        .people
+        .as_ref()
+        .map_or_default(|people| people.to_vec())
 }
 
 fn named(name: &str) -> serde_json::Map<String, serde_json::Value> {

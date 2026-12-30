@@ -616,7 +616,7 @@ mod tests {
         let list = ObservableList::new(old.to_vec(), no_wake);
         list.reconcile(new.to_vec());
         assert_eq!(&*list.snapshot(), new);
-        list.diffs_since(0).map(|diffs| diffs.to_vec()).unwrap_or_default()
+        list.diffs_since(0).map_or_default(|diffs| diffs.to_vec())
     }
 
     #[test]

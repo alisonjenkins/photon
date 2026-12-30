@@ -143,7 +143,7 @@ impl Moments {
 
     #[cfg(test)]
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.pictures.is_empty()
     }
 

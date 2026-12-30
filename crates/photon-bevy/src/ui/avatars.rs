@@ -144,8 +144,7 @@ fn request_listed(
     // The people the open mention list shows.
     let mentioned = mentions
         .as_deref()
-        .map(MentionPicker::shown_avatars)
-        .unwrap_or_default();
+        .map_or_default(MentionPicker::shown_avatars);
     for media in mentioned {
         if listed.iter().all(|held| held.key() != media.key()) {
             listed.push(media);

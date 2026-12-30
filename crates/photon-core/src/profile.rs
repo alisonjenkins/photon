@@ -98,8 +98,7 @@ impl Profile {
             game_accounts: fields
                 .get(keys::GAME_ACCOUNTS)
                 .and_then(Value::as_array)
-                .map(|accounts| game_accounts(accounts))
-                .unwrap_or_default(),
+                .map_or_default(|accounts| game_accounts(accounts)),
             banner: mxc(fields.get(keys::BANNER)),
             pronouns: [keys::PRONOUNS_STABLE, keys::PRONOUNS]
                 .into_iter()

@@ -109,7 +109,9 @@ fn sample_i420(width: u32, height: u32) -> I420Frame {
 fn sample_jpeg(width: u32, height: u32) -> Vec<u8> {
     let rgba = sample_rgba(width, height);
     let rgb: Vec<u8> = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|px| [px[0], px[1], px[2]])
         .collect();
     let mut out = Vec::new();

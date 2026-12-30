@@ -6,10 +6,12 @@ error[E0308]: mismatched types
   |           |
   |           arguments to this method are incorrect
   |
-  = note: expected reference `&photon_api::calls::Call<photon_api::calls::Joined>`
-             found reference `&photon_api::calls::Call<photon_api::calls::Idle>`
+  = note: expected reference `&Call<photon_api::calls::Joined>`
+             found reference `&Call<photon_api::calls::Idle>`
 note: method defined here
  --> src/calls.rs
   |
+  | pub trait CallApi: Sized {
+...
   |     fn set_microphone_muted(&self, call: &Call<Joined>, muted: bool);
   |        ^^^^^^^^^^^^^^^^^^^^

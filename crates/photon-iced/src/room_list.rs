@@ -435,7 +435,7 @@ impl RoomListArea {
                     }
                     None => {}
                 }
-                let drag = pieces.id.as_ref().map(|id| self.drag(id)).unwrap_or_default();
+                let drag = pieces.id.as_ref().map_or_default(|id| self.drag(id));
                 pieces.view(pictures, self.menu.as_ref(), self.open_room(), drag)
             };
             list = list.push(NearRows::new(rows, build).boxed());

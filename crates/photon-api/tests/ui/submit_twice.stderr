@@ -6,11 +6,13 @@ error[E0308]: mismatched types
    |                |
    |                arguments to this method are incorrect
    |
-   = note: expected struct `photon_api::vault::Vault<photon_api::vault::Open>`
-              found struct `photon_api::vault::Vault<photon_api::vault::Asking>`
+   = note: expected struct `Vault<photon_api::vault::Open>`
+              found struct `Vault<photon_api::vault::Asking>`
 note: method defined here
   --> src/vault.rs
    |
+   | pub trait VaultApi: SessionApi {
+...
    |     fn opened(&self, _: Vault<Open>, session: Session<SignedOut>) -> BoxFuture<SessionSlot> {
    |        ^^^^^^
 

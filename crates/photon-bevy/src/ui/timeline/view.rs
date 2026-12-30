@@ -376,8 +376,7 @@ fn rooms_icon(images: &mut Assets<Image>) -> Handle<Image> {
         RenderAssetUsages::RENDER_WORLD,
     )
     .inspect_err(|error| tracing::warn!(%error, "room list icon did not decode"))
-    .map(|image| images.add(image))
-    .unwrap_or_default()
+    .map_or_default(|image| images.add(image))
 }
 
 /// The header's button that hides or shows the room list (Ctrl+Shift+B does the same).
@@ -564,8 +563,7 @@ fn show_composer_placeholder(
     let typed = inputs
         .iter()
         .next()
-        .map(|input| input.value().to_string())
-        .unwrap_or_default();
+        .map_or_default(|input| input.value().to_string());
     let wanted = if view.in_thread {
         thread_placeholder(&typed)
     } else {
@@ -1988,8 +1986,7 @@ fn show_room_avatar(
         .as_deref()
         .and_then(|id| rooms.row(id))
         .and_then(|room| room.avatar.as_deref())
-        .map(str::to_owned)
-        .unwrap_or_default();
+        .map_or_default(str::to_owned);
     picture.set_if_neq(AvatarImage(key));
     avatar.0 = if view.title.is_empty() {
         Color::NONE

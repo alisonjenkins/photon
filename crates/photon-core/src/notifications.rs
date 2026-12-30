@@ -125,8 +125,7 @@ fn notice(before: Option<Seen>, room: &RoomSummary) -> Option<NotificationKind> 
         Membership::Joined => {
             let earlier = before
                 .filter(|seen| seen.membership == Membership::Joined)
-                .map(|seen| seen.unread)
-                .unwrap_or_default();
+                .map_or_default(|seen| seen.unread);
             let now = room.unread;
             if now.highlights > earlier.highlights {
                 Some(NotificationKind::Mention)

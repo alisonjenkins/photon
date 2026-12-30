@@ -41,7 +41,7 @@ const fn bit(size: SentSize) -> u8 {
 
 /// The largest size of `sizes` alone.
 const fn largest(sizes: u8) -> u8 {
-    sizes & sizes.wrapping_neg()
+    sizes.isolate_lowest_one()
 }
 
 /// The name the SFU gives a size.

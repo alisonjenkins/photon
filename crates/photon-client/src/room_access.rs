@@ -25,8 +25,7 @@ pub fn room_access(room: &Room, keeps: Option<Keeping>) -> RoomAccess {
 pub fn let_in(room: &Room) -> Vec<String> {
     room.join_rule()
         .as_ref()
-        .map(allowed)
-        .unwrap_or_default()
+        .map_or_default(allowed)
         .iter()
         .filter_map(|rule| match rule {
             AllowRule::RoomMembership(member) => Some(member.room_id.to_string()),
@@ -47,8 +46,7 @@ fn allowed(rule: &JoinRule) -> &[AllowRule] {
 /// stay.
 pub fn joins_from(now: Option<&JoinRule>, spaces: Vec<OwnedRoomId>, both: bool) -> JoinRule {
     let mut allow: Vec<AllowRule> = now
-        .map(allowed)
-        .unwrap_or_default()
+        .map_or_default(allowed)
         .iter()
         .filter(|rule| !matches!(rule, AllowRule::RoomMembership(_)))
         .cloned()

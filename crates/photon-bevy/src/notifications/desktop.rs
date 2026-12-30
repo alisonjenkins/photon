@@ -65,8 +65,7 @@ fn open_clicked(
     let clicked: Vec<String> = clicks
         .receiver
         .lock()
-        .map(|receiver| receiver.try_iter().collect())
-        .unwrap_or_default();
+        .map_or_default(|receiver| receiver.try_iter().collect());
     let Some(room_id) = clicked.into_iter().last() else {
         return;
     };

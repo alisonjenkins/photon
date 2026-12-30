@@ -155,6 +155,10 @@ async fn sharing() -> (Session, Controls, Arc<TwoStreams>) {
     (session, controls, backend)
 }
 
+#[allow(
+    clippy::result_large_err,
+    reason = "the error the call controls return"
+)]
 async fn switch(
     session: &mut Session,
     controls: &mut Controls,

@@ -23,12 +23,10 @@ impl Panner {
         let pairs = u16::try_from(interleaved.len().div_euclid(2)).unwrap_or(u16::MAX);
         let step = f32::from(pairs.max(1)).recip();
         let mut way = 0.0_f32;
-        for pair in interleaved.chunks_exact_mut(2) {
+        for [left, right] in interleaved.as_chunks_mut::<2>().0 {
             way = (way + step).min(1.0);
-            if let [left, right] = pair {
-                *left *= (to.0 - from.0).mul_add(way, from.0);
-                *right *= (to.1 - from.1).mul_add(way, from.1);
-            }
+            *left *= (to.0 - from.0).mul_add(way, from.0);
+            *right *= (to.1 - from.1).mul_add(way, from.1);
         }
     }
 }
@@ -83,10 +81,11 @@ mod tests {
         end(&mut panner, -1.0);
         let mut data = frame();
         panner.apply(&mut data, 1.0);
-        let jumps = data
-            .chunks_exact(2)
-            .zip(data.chunks_exact(2).skip(1))
-            .filter_map(|(a, b)| Some((a.first()? - b.first()?).abs()))
+        let pairs = data.as_chunks::<2>().0;
+        let jumps = pairs
+            .iter()
+            .zip(pairs.iter().skip(1))
+            .map(|([a, _], [b, _])| (a - b).abs())
             .fold(0.0_f32, f32::max);
         assert!(jumps < 0.001, "{jumps}");
         assert!(near(end(&mut panner, 1.0), (0.125, 0.5)));

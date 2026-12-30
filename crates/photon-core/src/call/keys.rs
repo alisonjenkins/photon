@@ -452,8 +452,7 @@ impl KeyState {
         self.answered
             .iter_mut()
             .find(|answered| answered.who == *who)
-            .map(|answered| std::mem::take(&mut answered.indices))
-            .unwrap_or_default()
+            .map_or_default(|answered| std::mem::take(&mut answered.indices))
     }
 
     /// Makes a new key once somebody who was sent ours on asking has not come for a while.
@@ -689,7 +688,6 @@ impl KeyState {
     }
 
     /// Waits out `wait`, as measured by the injected clock.
-    #[must_use]
     pub fn wait(&self, wait: Duration) -> BoxFuture<'static, ()> {
         self.clock
             .sleep(u64::try_from(wait.as_millis()).unwrap_or(u64::MAX))

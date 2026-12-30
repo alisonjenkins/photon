@@ -244,11 +244,7 @@ impl LogCapture {
     /// fields recorded up to the time of this call (including `Span::record`).
     #[must_use]
     pub fn spans(&self) -> Vec<CapturedSpan> {
-        let slots: Vec<SpanSlot> = self
-            .spans
-            .lock()
-            .map(|guard| guard.clone())
-            .unwrap_or_default();
+        let slots: Vec<SpanSlot> = self.spans.lock().map_or_default(|guard| guard.clone());
         slots
             .iter()
             .filter_map(|slot| slot.lock().ok().map(|span| span.clone()))
@@ -258,10 +254,7 @@ impl LogCapture {
     /// All events captured so far, in emission order.
     #[must_use]
     pub fn events(&self) -> Vec<CapturedEvent> {
-        self.events
-            .lock()
-            .map(|guard| guard.clone())
-            .unwrap_or_default()
+        self.events.lock().map_or_default(|guard| guard.clone())
     }
 
     /// Find the first captured span whose metadata name equals `name` exactly.

@@ -577,8 +577,7 @@ where
     pub fn take_unsupported_media(&self) -> Vec<photon_platform::call_media::UnsupportedMedia> {
         self.media
             .as_ref()
-            .map(photon_platform::call_media::MediaSession::take_unsupported_media)
-            .unwrap_or_default()
+            .map_or_default(photon_platform::call_media::MediaSession::take_unsupported_media)
     }
 
     /// The tracks not received for now because they kept crashing the decoder; empty without a
@@ -587,8 +586,7 @@ where
     pub fn paused_media(&self) -> Vec<photon_platform::call_media::PausedMedia> {
         self.media
             .as_ref()
-            .map(photon_platform::call_media::MediaSession::paused_media)
-            .unwrap_or_default()
+            .map_or_default(photon_platform::call_media::MediaSession::paused_media)
     }
 
     /// Receives `track` of `user_id` again, on each device it is paused for.
@@ -720,8 +718,7 @@ where
     pub fn missing_sfus(&self) -> Vec<MissingSfu> {
         self.media
             .as_ref()
-            .map(MediaSession::missing_sfus)
-            .unwrap_or_default()
+            .map_or_default(MediaSession::missing_sfus)
     }
 
     /// Plays `user_id` at `percent` of their level, up to

@@ -9,7 +9,6 @@ description = "Audio/video codec wrappers (Opus, VP8/VP9, pixel conversion)"
 photon-types = { workspace = true }
 photon-platform = { workspace = true }
 opus = { workspace = true }
-vpx-encode = { workspace = true }
 env-libvpx-sys = { workspace = true }
 openh264 = { workspace = true }
 symphonia-bundle-flac = { workspace = true }

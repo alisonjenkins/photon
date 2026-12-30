@@ -136,9 +136,10 @@ pub fn parse_wav(bytes: &[u8]) -> Result<Wav, FakeMicError> {
     };
 
     let samples: Vec<f32> = data
-        .chunks_exact(2)
-        .filter_map(|pair| <[u8; 2]>::try_from(pair).ok())
-        .map(|pair| f32::from(i16::from_le_bytes(pair)) / 32768.0)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| f32::from(i16::from_le_bytes(*pair)) / 32768.0)
         .collect();
     if samples.is_empty() {
         return Err(FakeMicError::Format("the data chunk is empty"));

@@ -392,8 +392,7 @@ impl OpusDecoder {
         let data = self
             .scratch
             .get(..decoded.saturating_mul(channels))
-            .map(<[f32]>::to_vec)
-            .unwrap_or_default();
+            .map_or_default(<[f32]>::to_vec);
 
         Ok(AudioFrame {
             sample_rate: self.sample_rate,

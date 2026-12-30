@@ -35,7 +35,7 @@ impl Drops {
         let drop = move |event: DragEvent| {
             event.prevent_default();
             let files = event.data_transfer().and_then(|data| data.files());
-            for path in files.map(keep_all).unwrap_or_default() {
+            for path in files.map_or_default(keep_all) {
                 // Fails only when nobody listens any more.
                 let _ = dropped.unbounded_send(path);
             }

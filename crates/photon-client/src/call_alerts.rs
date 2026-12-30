@@ -476,7 +476,7 @@ pub async fn tell_call(
 /// may not have brought it yet.
 pub async fn own_membership(room: &Room) -> Result<String, AnnounceCallError> {
     let client = room.client();
-    let device = client.device_id().map(ToString::to_string).unwrap_or_default();
+    let device = client.device_id().map_or_default(ToString::to_string);
     let mut request = get_state_event_for_key::v3::Request::new(
         room.room_id().to_owned(),
         StateEventType::from(SENT_EVENT_TYPE),

@@ -351,7 +351,7 @@ pub fn kept_mentions(
 /// `@room` when the message notifies the `room`. Sorted by place.
 #[must_use]
 pub fn incoming_mentions(body: &str, formatted: Option<&str>, room: bool) -> Vec<Mention> {
-    let links = formatted.map(user_links).unwrap_or_default();
+    let links = formatted.map_or_default(user_links);
     place_mentions(body, links, room)
 }
 
@@ -366,7 +366,7 @@ pub fn shown_body<'a>(body: &'a str, formatted: Option<&str>) -> Cow<'a, str> {
     if !body.contains(LINK_MIDDLE) {
         return Cow::Borrowed(body);
     }
-    let mut people = formatted.map(user_links).unwrap_or_default();
+    let mut people = formatted.map_or_default(user_links);
     let mut shown = String::with_capacity(body.len());
     let mut at = 0;
     for (middle, _) in body.match_indices(LINK_MIDDLE) {
