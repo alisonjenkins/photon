@@ -3,7 +3,7 @@
 //! Each search bumps a generation, so the answer to one that was replaced is dropped, and a
 //! replaced search still waiting for a pause in the typing never asks the homeserver.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -33,23 +33,29 @@ struct State {
     generation: u64,
     vm: PeopleVm,
     pause: Duration,
-    /// The people the account has direct chats with, the newest chat first; `None` until read
-    /// for the search that is open.
-    partners: Option<Arc<[FoundPerson]>>,
+    /// Counts the times the search was cleared, so nobody read for one that is over is kept.
+    opened: u64,
+    /// The people this device knows, best first, are read or being read for the search that is
+    /// open.
+    asked_known: bool,
+    known: Vec<FoundPerson>,
 }
 
 impl State {
-    /// `found`, with the partners who match the search first. One who is in both is there once,
-    /// in the partners' place.
+    /// `found`, with the known people who match the search best before them, at most [`LIMIT`].
+    /// One who is in both is there once, in the known people's place.
     fn ranked(&self, found: Vec<FoundPerson>) -> Arc<[FoundPerson]> {
         let needle = self.vm.query.to_lowercase();
-        let mut people: Vec<FoundPerson> = self
-            .partners
+        let mut people: Vec<(Rank, &FoundPerson)> = self
+            .known
             .iter()
-            .flat_map(|partners| partners.iter())
-            .filter(|person| matches(person, &needle))
-            .cloned()
+            .filter_map(|person| Some((rank(person, &needle)?, person)))
             .collect();
+        // Stable, so equal matches stay best known first.
+        people.sort_by_key(|(rank, _)| *rank);
+        people.truncate(usize::try_from(LIMIT).unwrap_or(usize::MAX));
+        let mut people: Vec<FoundPerson> =
+            people.into_iter().map(|(_, person)| person.clone()).collect();
         let known: HashSet<UserId> = people.iter().map(|person| person.user.clone()).collect();
         people.extend(
             found
@@ -58,7 +64,6 @@ impl State {
         );
         people.into()
     }
-
 
     /// Take `vm` as the search, so answers to the one before it are dropped. Returns the new
     /// search's generation.
@@ -78,7 +83,9 @@ impl PeopleShared {
                 generation: 0,
                 vm: PeopleVm::default(),
                 pause: PAUSE,
-                partners: None,
+                opened: 0,
+                asked_known: false,
+                known: Vec::new(),
             }),
         }
     }
@@ -118,27 +125,40 @@ impl PeopleShared {
         (state.generation == generation).then(|| Arc::clone(&state.vm.query))
     }
 
-    /// Whether the open search has yet to be told who the account chats with.
-    pub fn wants_partners(&self) -> bool {
-        self.state().partners.is_none()
+    /// Start reading the people this device knows, once for each opened search: what to hand to
+    /// [`Self::known_read`]. `None` when they are read or being read.
+    pub fn read_known(&self) -> Option<u64> {
+        let mut state = self.state();
+        if state.asked_known {
+            return None;
+        }
+        state.asked_known = true;
+        Some(state.opened)
     }
 
-    /// The account has direct chats with `partners`, the newest first, as read for search
-    /// `generation`. They are kept for the searches after it, until [`Self::forget`].
-    pub fn partners_read(&self, generation: u64, partners: &[FoundUser], own: &UserId) {
+    /// This device knows `people`, best first, after those it said before. They are kept for
+    /// the searches after this one, until [`Self::forget`].
+    pub fn known_read(&self, opened: u64, people: &[FoundUser], own: &UserId) {
         let mut state = self.state();
-        if state.vm == PeopleVm::default() {
+        if state.opened != opened {
             // Closed while they were read.
             return;
         }
-        let partners = partners
-            .iter()
-            .filter(|user| user.user_id != own.as_str())
-            .map(person)
+        let mut places: HashMap<UserId, usize> = (0..)
+            .zip(&state.known)
+            .map(|(place, known)| (known.user.clone(), place))
             .collect();
-        state.partners = Some(partners);
-        // One typed on since shows them with its own answer.
-        if state.generation != generation {
+        for user in people.iter().filter(|user| user.user_id != own.as_str()) {
+            let person = person(user);
+            let place = *places
+                .entry(person.user.clone())
+                .or_insert(state.known.len());
+            match state.known.get_mut(place) {
+                Some(known) => *known = person,
+                None => state.known.push(person),
+            }
+        }
+        if state.vm.query.is_empty() {
             return;
         }
         let found = state.vm.people.to_vec();
@@ -146,6 +166,16 @@ impl PeopleShared {
         let vm = state.vm.clone();
         drop(state);
         self.vm.publish(vm);
+    }
+
+    /// Those of `users` whom this device does not know, as far as the search was told.
+    pub fn unknown(&self, users: Vec<String>) -> Vec<String> {
+        let state = self.state();
+        let known: HashSet<&str> = state.known.iter().map(|p| p.user.as_str()).collect();
+        users
+            .into_iter()
+            .filter(|user| !known.contains(user.as_str()))
+            .collect()
     }
 
     /// The homeserver's answer to search `generation`.
@@ -186,7 +216,9 @@ impl PeopleShared {
             return;
         }
         state.replace(PeopleVm::default());
-        state.partners = None;
+        state.opened = state.opened.wrapping_add(1);
+        state.asked_known = false;
+        state.known.clear();
         drop(state);
         self.vm.publish(PeopleVm::default());
     }
@@ -225,7 +257,7 @@ fn started(query: &str, people: &[FoundPerson], own: &UserId) -> PeopleVm {
         query: Arc::from(query),
         people: people
             .iter()
-            .filter(|person| matches(person, &needle))
+            .filter(|person| rank(person, &needle).is_some())
             .cloned()
             .collect(),
         searching: true,
@@ -247,10 +279,42 @@ fn person(user: &FoundUser) -> FoundPerson {
     }
 }
 
-/// Whether `needle`, in lower case, is in the person's name or id.
-fn matches(person: &FoundPerson, needle: &str) -> bool {
-    person.name.to_lowercase().contains(needle)
-        || person.user.as_str().to_lowercase().contains(needle)
+/// How well a person matches, best first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Rank {
+    /// Their name or username starts with what was typed.
+    Start,
+    /// Every word typed starts a word of their name.
+    WordStarts,
+    /// It is somewhere in their name or username.
+    Inside,
+}
+
+/// How well `needle`, in lower case, matches the person's name or id, or `None` when it does
+/// not. The homeserver in the id counts only for a needle that looks like an id: everybody of
+/// one homeserver has it.
+fn rank(person: &FoundPerson, needle: &str) -> Option<Rank> {
+    let name = person.name.to_lowercase();
+    let id = person.user.as_str().to_lowercase();
+    let username = id.split(':').next().unwrap_or_default();
+    // A person without a name goes by their id.
+    let name = if name == id { username } else { name.as_str() };
+    let starts = |typed: &str| {
+        name.split(|c: char| !c.is_alphanumeric())
+            .any(|word| word.starts_with(typed))
+    };
+    if name.starts_with(needle) || username.trim_start_matches('@').starts_with(needle) {
+        Some(Rank::Start)
+    } else if needle.split_whitespace().all(starts) {
+        Some(Rank::WordStarts)
+    } else if name.contains(needle)
+        || username.contains(needle)
+        || (needle.contains(':') && id.contains(needle))
+    {
+        Some(Rank::Inside)
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -317,19 +381,28 @@ mod tests {
         assert_eq!(names(&shared), ["Robert", "BOBBY"]);
     }
 
+    /// The search opened, and what reads the people this device knows.
+    fn reading(shared: &PeopleShared) -> u64 {
+        shared
+            .read_known()
+            .unwrap_or_else(|| panic!("they were read before"))
+    }
+
     #[test]
-    fn people_the_account_chats_with_come_first_and_before_the_answer() {
+    fn people_this_device_knows_come_first_and_before_the_answer() {
         let shared = PeopleShared::new();
         let generation = search(&shared, "bo");
-        assert!(shared.wants_partners());
-        let partners = [
+        let opened = reading(&shared);
+        assert_eq!(shared.read_known(), None, "read twice");
+        let known = [
             user("@bob:example.org", Some("Bob")),
             user("@eve:example.org", Some("Eve")),
             user("@boris:other.org", Some("Boris")),
+            user("@me:example.org", Some("Bo")),
         ];
-        shared.partners_read(generation, &partners, &me());
+        shared.known_read(opened, &known, &me());
         assert_eq!(names(&shared), ["Bob", "Boris"]);
-        assert!(shared.vm().snapshot().searching && !shared.wants_partners());
+        assert!(shared.vm().snapshot().searching);
 
         shared.answered(
             generation,
@@ -341,15 +414,62 @@ mod tests {
         );
         assert_eq!(names(&shared), ["Bob", "Boris", "Bobby"]);
 
-        search(&shared, "e");
-        assert_eq!(names(&shared).first().map(String::as_str), Some("Bob"));
         search(&shared, "ev");
-        assert_eq!(names(&shared), ["Eve"], "partners were not kept");
+        assert_eq!(names(&shared), ["Eve"], "they were not kept");
 
         shared.forget();
-        assert!(shared.wants_partners());
-        shared.partners_read(generation, &partners, &me());
+        shared.known_read(opened, &known, &me());
         assert_eq!(*shared.vm().snapshot(), PeopleVm::default());
+        search(&shared, "bo");
+        assert!(names(&shared).is_empty(), "kept from the search before");
+        assert_ne!(reading(&shared), opened);
+    }
+
+    #[test]
+    fn someone_known_later_shows_after_the_answer_and_a_name_replaces_an_id() {
+        let shared = PeopleShared::new();
+        let generation = search(&shared, "bo");
+        let opened = reading(&shared);
+        shared.known_read(opened, &[user("@bob:example.org", None)], &me());
+        shared.answered(generation, Ok(Vec::new()), &me());
+        assert_eq!(names(&shared), ["@bob:example.org"]);
+        let friends = vec!["@bob:example.org".to_owned(), "@boris:x.org".to_owned()];
+        assert_eq!(shared.unknown(friends), ["@boris:x.org"]);
+        let later = [
+            user("@boris:x.org", Some("Boris")),
+            user("@bob:example.org", Some("Bob")),
+        ];
+        shared.known_read(opened, &later, &me());
+        assert_eq!(names(&shared), ["Bob", "Boris"]);
+    }
+
+    #[test]
+    fn a_better_match_comes_first_and_the_homeserver_is_no_match() {
+        let shared = PeopleShared::new();
+        search(&shared, "ex");
+        let known = [
+            user("@a:example.org", Some("Flex")),
+            user("@b:example.org", Some("xXexXx")),
+            user("@c:example.org", Some("Old (ex) Boss")),
+            user("@exa:example.org", Some("Zed")),
+            user("@d:example.org", None),
+            user("@e:example.org", Some("Eve")),
+        ];
+        shared.known_read(reading(&shared), &known, &me());
+        assert_eq!(names(&shared), ["Zed", "Old (ex) Boss", "Flex", "xXexXx"]);
+        search(&shared, "e:ex");
+        assert_eq!(names(&shared), ["Eve"]);
+    }
+
+    #[test]
+    fn a_long_list_of_known_people_is_cut_short() {
+        let shared = PeopleShared::new();
+        search(&shared, "bo");
+        let known: Vec<FoundUser> = (0..100)
+            .map(|n| user(&format!("@bo{n}:example.org"), None))
+            .collect();
+        shared.known_read(reading(&shared), &known, &me());
+        assert_eq!(names(&shared).len(), usize::try_from(LIMIT).unwrap_or(0));
     }
 
     #[test]

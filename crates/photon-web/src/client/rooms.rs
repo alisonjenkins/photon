@@ -619,10 +619,11 @@ impl ProfilesPort for WebClientPort {
         self.forward("Finding people", move |port| port.find_people(term, limit))
     }
 
-    fn chat_partners(
+    fn known_people(
         &self,
+        fetch: bool,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
-        self.forward("Reading who you chat with", |port| port.chat_partners())
+        self.forward("Reading who you know", move |port| port.known_people(fetch))
     }
 
     fn friends(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {
