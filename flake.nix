@@ -19,11 +19,18 @@
         overlays = [ (import rust-overlay) ];
         pkgs = import nixpkgs { inherit system overlays; };
 
-        rustToolchain = pkgs.rust-bin.stable.latest.default.override {
+        # Named, so that a flake update cannot bring in a new clippy's lints. The Windows and BSD
+        # workflows name the same version; move all three together.
+        stableRust = pkgs.rust-bin.stable."1.97.1";
+        rustToolchain = stableRust.default.override {
           extensions = [ "rust-src" "rust-analyzer" "clippy" ];
           # The browser build of crates/photon-bevy (R1 criterion 3).
           targets = [ "wasm32-unknown-unknown" ];
         };
+
+        # env-libvpx-sys generates its bindings with bindgen 0.68, which turns libvpx's structs into
+        # empty ones when it reads them with clang 22 or newer.
+        bindgenLibclang = pkgs.llvmPackages_21.libclang.lib;
 
         # Nightly toolchain for the opt-in fast-compile shell (R12). Cranelift builds the
         # workspace crates; dependencies stay on LLVM. Never used by CI or the default shell.
@@ -247,7 +254,7 @@
             # needs the toolchain's own std dylib. `cargo run` sets this up; a binary
             # started directly does not.
             export LD_LIBRARY_PATH="$(rustc --print target-libdir):$LD_LIBRARY_PATH"
-            export LIBCLANG_PATH="${pkgs.llvmPackages.libclang.lib}/lib"
+            export LIBCLANG_PATH="${bindgenLibclang}/lib"
             # Use the nix-provided browsers; playwright must not download its own.
             export PLAYWRIGHT_BROWSERS_PATH="${pkgs.playwright-driver.browsers}"
             export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
@@ -285,7 +292,7 @@
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = "${pkgs.writeShellScript "cc-lld" ''
             exec ${pkgs.llvmPackages.clang}/bin/clang -fuse-ld=lld "$@"
           ''}";
-          LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+          LIBCLANG_PATH = "${bindgenLibclang}/lib";
         };
         # crane's dummy source replaces every crate's code with an empty stub, the vendored
         # crates under vendor/ too, but those are dependencies that other dependencies call
@@ -530,7 +537,7 @@
         packages.default = self.packages.${system}.photon;
         packages.photon =
           let
-            packageCraneLib = (crane.mkLib pkgs).overrideToolchain pkgs.rust-bin.stable.latest.minimal;
+            packageCraneLib = (crane.mkLib pkgs).overrideToolchain stableRust.minimal;
             packageArgs = {
               pname = "photon";
               version = "0.1.0";
@@ -548,7 +555,7 @@
               cargoExtraArgs = "--locked -p photon-bevy";
               # The workspace tests need the client fake and a display; CI runs them.
               doCheck = false;
-              LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+              LIBCLANG_PATH = "${bindgenLibclang}/lib";
               # .cargo/config.toml names scripts/cc-lld.sh for x86_64, which crane's dummy source
               # for the dependency build leaves out (see ciArgs).
               CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = "${pkgs.writeShellScript "cc-lld" ''
