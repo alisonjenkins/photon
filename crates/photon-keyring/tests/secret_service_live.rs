@@ -14,6 +14,8 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
+use std::sync::Mutex;
+
 use photon_keyring::SecretStore;
 use photon_keyring::keyring_backend::KeyringBackend;
 
@@ -47,4 +49,55 @@ fn a_secret_round_trips_through_the_secret_service_from_a_plain_thread() {
 )]
 async fn a_secret_round_trips_through_the_secret_service_from_a_tokio_worker() {
     round_trip("photon-keyring-live-test.tokio");
+}
+
+/// The app saves and reads from several threads. A store that loses sight of a saved sign-in
+/// while another thread writes would sign the person out.
+#[test]
+#[cfg_attr(
+    not(windows),
+    ignore = "needs a Secret Service daemon: run `just keyring-live`"
+)]
+fn a_saved_secret_stays_readable_while_other_threads_save() {
+    let service = "photon-keyring-live-test.threads";
+    let backend = KeyringBackend::try_new_with_service(service).expect("open the store");
+    backend
+        .set("kept", "still here")
+        .expect("save the kept one");
+
+    let wrong = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for thread in 0..8 {
+            let (backend, wrong) = (&backend, &wrong);
+            scope.spawn(move || {
+                let key = format!("own-{thread}");
+                for round in 0..40 {
+                    let own = format!("{thread}.{round}");
+                    let saved = backend.set(&key, &own);
+                    let read = backend.get(&key);
+                    let kept = backend.get("kept");
+                    if !matches!(&read, Ok(Some(value)) if *value == own) {
+                        let line = format!("own {own}: saved={saved:?} read={read:?}");
+                        wrong.lock().expect("the list").push(line);
+                    }
+                    if !matches!(&kept, Ok(Some(value)) if value == "still here") {
+                        let line = format!("kept {own}: {kept:?}");
+                        wrong.lock().expect("the list").push(line);
+                    }
+                }
+            });
+        }
+    });
+    let wrong = wrong.into_inner().expect("the list");
+
+    for thread in 0..8 {
+        backend.delete(&format!("own-{thread}")).expect("delete");
+    }
+    backend.delete("kept").expect("delete the kept one");
+    assert!(
+        wrong.is_empty(),
+        "{} of 640 reads were wrong: {:?}",
+        wrong.len(),
+        wrong.iter().take(5).collect::<Vec<_>>()
+    );
 }

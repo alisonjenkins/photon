@@ -34,6 +34,14 @@ fn install_store() -> keyring_core::Result<()> {
     Ok(())
 }
 
+/// Held for one whole operation on the credential manager, which can report a saved credential as
+/// missing while another thread writes a different one. That would read as "signed out".
+#[cfg(windows)]
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static IN_USE: Mutex<()> = Mutex::new(());
+    IN_USE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The Secret Service. It finds items by their `service` and `username` attributes, as
 /// keyring 3 did, so secrets saved before keyring 4 still read back.
 #[cfg(target_os = "linux")]
@@ -124,6 +132,8 @@ impl KeyringBackend {
     /// Returns an error if the OS keyring cannot be reached, or the probe entry
     /// cannot be written, read back correctly, or deleted.
     pub fn try_new_with_service(service: &'static str) -> Result<Self> {
+        #[cfg(windows)]
+        let _in_use = one_at_a_time();
         let test_key = probe_key();
         let test_value = "probe";
 
@@ -202,6 +212,8 @@ impl KeyringBackend {
 
 impl SecretStore for KeyringBackend {
     fn get(&self, key: &str) -> Result<Option<String>> {
+        #[cfg(windows)]
+        let _in_use = one_at_a_time();
         let Some(stored) = self.read(key)? else {
             return Ok(None);
         };
@@ -215,6 +227,8 @@ impl SecretStore for KeyringBackend {
     }
 
     fn set(&self, key: &str, value: &str) -> Result<()> {
+        #[cfg(windows)]
+        let _in_use = one_at_a_time();
         // A value that cannot be read is still replaced; only its pieces, if any, stay behind.
         let replaced = self
             .read(key)
@@ -241,6 +255,8 @@ impl SecretStore for KeyringBackend {
 
     /// The head goes last, so a delete that fails half way can be tried again.
     fn delete(&self, key: &str) -> Result<()> {
+        #[cfg(windows)]
+        let _in_use = one_at_a_time();
         if let Some(head) = self.read(key)?.and_then(|stored| Head::parse(&stored)) {
             self.remove_pieces(key, head)?;
         }
