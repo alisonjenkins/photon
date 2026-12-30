@@ -86,7 +86,7 @@ nothing that uses them builds. The last release is from 2023. The bindings 0.72 
 0.68 made with clang 21, but for `unsafe` in front of each `extern` block.
 
 Drop it when a release uses bindgen 0.72 or newer: delete `vendor/env-libvpx-sys` and the patch
-entry, then run `cargo update -p env-libvpx-sys`.
+entries in `Cargo.toml` and `fuzz/Cargo.toml`, then run `cargo update -p env-libvpx-sys`.
 
 ## iced_wgpu 0.15.0-dev (iced master 1778a675)
 
