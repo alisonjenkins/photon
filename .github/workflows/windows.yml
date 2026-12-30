@@ -102,6 +102,11 @@ jobs:
       - name: Test
         run: cargo test --locked --no-fail-fast -p photon-iced --features bin
 
+      # A saved sign-in must come back out of the real Credential Manager.
+      - name: Test the keyring
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --no-fail-fast -p photon-keyring
+
   lint:
     name: whole app lint (Windows)
     runs-on: windows-2025

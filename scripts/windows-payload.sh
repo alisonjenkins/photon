@@ -51,6 +51,8 @@ for name in "${names[@]}"; do tests+=(--test "$name"); done
 fake=$(programs test --no-run -p photon-iced --features bin,fake --bin photon-iced "${tests[@]}")
 copy bin "$payload" "$fake"
 copy test "$payload/tests" "$fake"
+# A sign-in is kept in the Windows Credential Manager, which only a real Windows has.
+copy test "$payload/tests" "$(programs test --no-run -p photon-keyring --test secret_service_live)"
 shipped=$(programs build -p photon-iced --features bin --bin photon-iced)
 copy bin "$payload/shipped" "$shipped"
 

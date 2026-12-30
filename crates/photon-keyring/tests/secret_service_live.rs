@@ -1,7 +1,9 @@
-//! `KeyringBackend` against a real Secret Service daemon over D-Bus.
+//! `KeyringBackend` against the system's real keyring: a Secret Service daemon over D-Bus on
+//! Linux, the Credential Manager on Windows.
 //!
-//! Ignored by default: it needs a session bus with an unlocked Secret Service
-//! (gnome-keyring, `KeePassXC`, ...). Run it with `just keyring-live`, which starts a
+//! Windows always has one, so the tests run there. Elsewhere they are ignored by default: they
+//! need a session bus with an unlocked Secret Service
+//! (gnome-keyring, `KeePassXC`, ...). Run them with `just keyring-live`, which starts a
 //! throwaway session bus and gnome-keyring. The in-memory tests elsewhere in this
 //! directory cover the backend's logic. This one covers the transport, which is the
 //! part the mocks cannot reach.
@@ -18,20 +20,31 @@ use photon_keyring::keyring_backend::KeyringBackend;
 fn round_trip(service: &'static str) {
     let backend = KeyringBackend::try_new_with_service(service).expect("open the Secret Service");
     let key = "mx_access_token";
-    backend.set(key, "s3cret value").expect("set");
-    assert_eq!(backend.get(key).expect("get").as_deref(), Some("s3cret value"));
+    // As long as a saved sign-in with two long tokens. One Windows credential holds 1280
+    // characters.
+    let secret = "s3cret value".repeat(400);
+    backend.set(key, &secret).expect("set");
+    // A second backend, as after a restart: the first one's memory cannot answer for the store.
+    let reopened = KeyringBackend::try_new_with_service(service).expect("open it again");
+    assert_eq!(reopened.get(key).expect("get"), Some(secret));
     backend.delete(key).expect("delete");
     assert_eq!(backend.get(key).expect("get after delete"), None);
 }
 
 #[test]
-#[ignore = "needs a Secret Service daemon: run `just keyring-live`"]
+#[cfg_attr(
+    not(windows),
+    ignore = "needs a Secret Service daemon: run `just keyring-live`"
+)]
 fn a_secret_round_trips_through_the_secret_service_from_a_plain_thread() {
     round_trip("photon-keyring-live-test.plain");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs a Secret Service daemon: run `just keyring-live`"]
+#[cfg_attr(
+    not(windows),
+    ignore = "needs a Secret Service daemon: run `just keyring-live`"
+)]
 async fn a_secret_round_trips_through_the_secret_service_from_a_tokio_worker() {
     round_trip("photon-keyring-live-test.tokio");
 }
