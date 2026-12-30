@@ -235,6 +235,8 @@ pub use moderation::{
 pub use new_devices::NewDevice;
 pub use new_devices::NewDevicesWatch;
 pub use notified::Notified;
+pub use notified::NoticeSaid;
+pub use notified::Words as NoticeWords;
 pub use pack_changes::PackChangeError;
 pub use pack_changes::RoomPacks;
 pub use pack_changes::room_packs;

@@ -2,7 +2,8 @@
 //!
 //! Nothing of such an account is shown, so its room list is not read. [`AccountNewsWatch`]
 //! hears the messages and invites the account's push rules notify about, and the calls that ask
-//! for the account, and passes on that there is one and in which room. Never who wrote it, or a word of it.
+//! for the account, and passes on that there is one, in which room, and what a message says when it
+//! can be read as it comes.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -20,6 +21,8 @@ use serde_json::Value;
 use crate::call_alerts::CallAlert;
 use crate::call_alerts::CallAlerts;
 use crate::notified::MESSAGE_TYPES;
+use crate::notified::NoticeSaid;
+use crate::notified::said;
 
 /// What kind of thing is new.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +42,8 @@ pub struct AccountNews {
     pub kind: NewsKind,
     /// How long ago it was sent, as the homeserver dates it. An invite has no date.
     pub age_ms: Option<u64>,
+    /// Who wrote a message, and what; `None` when it could not be read.
+    pub said: Option<NoticeSaid>,
 }
 
 /// The [`AccountNews`] of one account. Drop it to stop listening.
@@ -60,14 +65,22 @@ impl AccountNewsWatch {
         client
             .register_notification_handler(move |notification, room, _| {
                 // The client keeps its handlers for good; this one is idle once the watch is gone.
-                if !sender.is_closed()
-                    && let Some((kind, age_ms)) = read(&notification)
-                    && (kind != NewsKind::Invite
-                        || invited
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .insert(room.room_id().to_owned()))
-                {
+                let new = if sender.is_closed() {
+                    None
+                } else {
+                    read(&notification).filter(|(kind, _)| {
+                        *kind != NewsKind::Invite
+                            || invited
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .insert(room.room_id().to_owned())
+                    })
+                };
+                let sender = sender.clone();
+                async move {
+                    let Some((kind, age_ms)) = new else {
+                        return;
+                    };
                     let id = room.room_id().to_string();
                     let name = room.cached_display_name();
                     let news = AccountNews {
@@ -75,12 +88,17 @@ impl AccountNewsWatch {
                         room_id: id,
                         kind,
                         age_ms,
+                        said: match &notification.event {
+                            RawAnySyncOrStrippedTimelineEvent::Sync(event) => {
+                                said(event, &room).await
+                            }
+                            RawAnySyncOrStrippedTimelineEvent::Stripped(_) => None,
+                        },
                     };
                     if sender.unbounded_send(news).is_ok() {
                         ui_wake::request();
                     }
                 }
-                std::future::ready(())
             })
             .await;
         Self { news, calls }
@@ -100,6 +118,7 @@ impl AccountNewsWatch {
                     room_name: call.room_name,
                     kind,
                     age_ms: Some(0),
+                    said: None,
                 });
             }
         }

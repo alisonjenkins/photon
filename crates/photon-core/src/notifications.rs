@@ -6,7 +6,7 @@
 //! [`NotificationVm`] for it. The first list after sign-in only sets the baseline, so start-up
 //! does not replay rooms that were already unread.
 //!
-//! Room names and counts only: no message text passes through here.
+//! Room names and counts only: `crate::notice_words` adds who wrote what.
 
 use std::collections::HashMap;
 use std::collections::HashSet;

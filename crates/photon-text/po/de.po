@@ -986,6 +986,12 @@ msgstr "Benachrichtigungen auf dem Desktop"
 msgid "New messages, mentions and invites in rooms you are not reading. Your homeserver's push rules decide which messages count."
 msgstr "Neue Nachrichten, Erwähnungen und Einladungen in Räumen, die du gerade nicht liest. Die Push-Regeln deines Homeservers entscheiden, welche Nachrichten zählen."
 
+msgid "Show who wrote and what they wrote"
+msgstr "Zeigen, wer geschrieben hat und was"
+
+msgid "Others who can see your screen can read it. Off, a notification only says which room has something new. While Photon is locked, nothing of a message shows."
+msgstr "Andere, die deinen Bildschirm sehen, können es lesen. Wenn aus, sagt eine Benachrichtigung nur, in welchem Raum es etwas Neues gibt. Solange Photon gesperrt ist, ist von Nachrichten nichts zu sehen."
+
 msgid "Messages and calls to my other accounts"
 msgstr "Nachrichten und Anrufe an meine anderen Konten"
 
@@ -7499,6 +7505,9 @@ msgstr "Gelesen von {last}"
 
 msgid "Read by {names} and {last}"
 msgstr "Gelesen von {names} und {last}"
+
+msgid "{by} mentioned you in {room}"
+msgstr "{by} hat dich in {room} erwähnt"
 
 msgid "{by} in {room}"
 msgstr "{by} in {room}"

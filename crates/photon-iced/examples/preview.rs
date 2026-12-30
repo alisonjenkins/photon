@@ -978,6 +978,7 @@ fn run() -> iced::Result {
             room_name: "Work".to_owned(),
             kind: photon_client::NewsKind::Mention,
             age_ms: Some(0),
+            said: None,
         };
         port.deliver_other_news(photon_api::accounts::AccountId::new(2), news);
     }

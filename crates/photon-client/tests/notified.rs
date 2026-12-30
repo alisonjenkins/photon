@@ -10,6 +10,8 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
+use photon_client::ItemContent;
+use photon_client::NoticeWords;
 use photon_client::Notified;
 use serde_json::Value;
 use serde_json::json;
@@ -126,4 +128,83 @@ async fn an_edit_that_mentions_leads_to_the_message_it_edits() {
         .await;
 
     assert_eq!(listening.mention().as_deref(), Some("$first"));
+}
+
+/// What the next notification of the room says: "who: what".
+fn words(listening: &Listening, mention: bool) -> Option<String> {
+    let NoticeWords::Said(said) = listening.notified.take_words(ROOM, mention) else {
+        return None;
+    };
+    let ItemContent::Text { body } = said.content else {
+        return None;
+    };
+    Some(format!("{}: {body}", said.by))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_gives_its_words_once() {
+    let listening = Listening::start().await;
+    assert_eq!(words(&listening, false), None);
+
+    listening.hear(vec![text("$one")]).await;
+    assert_eq!(words(&listening, false).as_deref(), Some("@ana:example.org: hello"));
+    assert_eq!(words(&listening, false), None, "it was told");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mention_gives_its_own_words_and_not_those_after_it() {
+    let listening = Listening::start().await;
+    listening
+        .hear(vec![mention("$you", &listening.client), text("$later")])
+        .await;
+
+    assert_eq!(words(&listening, true).as_deref(), Some("@ana:example.org: you"));
+    assert_eq!(words(&listening, false), None, "one notification tells of all");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_and_an_edit_give_only_the_new_words() {
+    let listening = Listening::start().await;
+    let answer = json!({
+        "msgtype": "m.text",
+        "body": "> <@bob:example.org> lunch?\n\nyes",
+        "format": "org.matrix.custom.html",
+        "formatted_body": "<mx-reply><blockquote>lunch?</blockquote></mx-reply>yes",
+        "m.relates_to": {"m.in_reply_to": {"event_id": "$lunch"}},
+    });
+    listening
+        .hear(vec![event("$answer", "m.room.message", &answer)])
+        .await;
+    assert_eq!(words(&listening, false).as_deref(), Some("@ana:example.org: yes"));
+
+    let me = listening.client.user_id().expect("signed in").to_owned();
+    let edit = json!({
+        "msgtype": "m.text",
+        "body": "* you",
+        "m.mentions": {"user_ids": [me]},
+        "m.new_content": {"msgtype": "m.text", "body": "you", "m.mentions": {"user_ids": [me]}},
+        "m.relates_to": {"rel_type": "m.replace", "event_id": "$first"},
+    });
+    listening
+        .hear(vec![event("$edit", "m.room.message", &edit)])
+        .await;
+    assert_eq!(words(&listening, true).as_deref(), Some("@ana:example.org: you"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_that_cannot_be_read_hides_the_words_of_the_one_before() {
+    let listening = Listening::start().await;
+    let encrypted = json!({
+        "algorithm": "m.megolm.v1.aes-sha2",
+        "ciphertext": "AwgAEnACgAkLmt6qF84IK++J7UDH2Za1YVchHyprqTqsg2yyOwAtHaZTwyNg37afzg",
+        "device_id": "ANADEVICE",
+        "sender_key": "IlRMeOPX2e0MurIyfWEucYBRVOEEUMrOHqn/8mLqMjA",
+        "session_id": "X3lUlvLELLYxeTx4yOVu6UDpasGEVO0Jbu+QFnm0cKQ",
+    });
+
+    listening
+        .hear(vec![text("$one"), event("$two", "m.room.encrypted", &encrypted)])
+        .await;
+
+    assert_eq!(words(&listening, false), None);
 }

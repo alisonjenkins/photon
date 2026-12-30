@@ -89,6 +89,7 @@ impl World {
             room_name: "General".to_owned(),
             kind: NewsKind::Mention,
             age_ms: Some(0),
+            said: None,
         };
         self.port.deliver_other_news(AccountId::new(2), news);
         send(&mut self.shell, Message::CoreChanged);

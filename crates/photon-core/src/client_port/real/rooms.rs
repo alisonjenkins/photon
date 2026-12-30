@@ -116,6 +116,13 @@ impl RoomsPort for RealPort {
             .message(room_id, mention)
     }
 
+    fn notified_words(&self, room_id: &str, mention: bool) -> photon_client::NoticeWords {
+        let live = self.inner.live();
+        live.as_ref().map_or(photon_client::NoticeWords::NotKept, |live| {
+            live.notified.take_words(room_id, mention)
+        })
+    }
+
     fn poll_reacted(&self) -> Option<photon_client::Reacted> {
         self.inner.live().as_mut()?.reacted.try_next()
     }

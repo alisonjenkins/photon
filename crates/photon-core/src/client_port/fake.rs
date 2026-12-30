@@ -1,5 +1,6 @@
 //! [`ClientPort`](super::ClientPort) over `photon-client`'s in-memory `FakeClient`, for headless UI tests.
 
+use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -58,6 +59,8 @@ pub struct FakePort {
     /// The name of each request made of the port, oldest first.
     requests: Arc<Mutex<Vec<&'static str>>>,
     calls: Arc<Mutex<calls::FakeCalls>>,
+    /// What each room's next notification says, by whether it is a mention.
+    notified_words: Arc<Mutex<HashMap<(String, bool), photon_client::NoticeWords>>>,
     reacted: Arc<Mutex<VecDeque<photon_client::Reacted>>>,
     /// The unread threads, and whether they changed since they were last polled.
     unread_threads: Arc<Mutex<(photon_client::UnreadThreads, bool)>>,
@@ -123,6 +126,7 @@ impl FakePort {
             sent: Arc::default(),
             requests: Arc::default(),
             calls: Arc::default(),
+            notified_words: Arc::default(),
             reacted: Arc::default(),
             unread_threads: Arc::default(),
             direct_files: Arc::default(),

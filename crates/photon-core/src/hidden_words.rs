@@ -53,6 +53,12 @@ impl HiddenWords {
         }
         Self { words }
     }
+
+    /// Whether `text` has one of the words.
+    pub fn are_in(&self, text: &str) -> bool {
+        let text = lower(text);
+        self.words.iter().any(|word| has_word(&text, &lower(word)))
+    }
 }
 
 /// The covers over the rows of one list.

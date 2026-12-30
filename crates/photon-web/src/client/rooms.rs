@@ -539,6 +539,12 @@ impl RoomsPort for WebClientPort {
         self.here()?.notified_message(room_id, mention)
     }
 
+    fn notified_words(&self, room_id: &str, mention: bool) -> photon_client::NoticeWords {
+        self.here().map_or(photon_client::NoticeWords::NotKept, |port| {
+            port.notified_words(room_id, mention)
+        })
+    }
+
     fn poll_reacted(&self) -> Option<Reacted> {
         self.here()?.poll_reacted()
     }

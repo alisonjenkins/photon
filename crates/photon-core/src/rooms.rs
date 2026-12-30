@@ -27,6 +27,7 @@ use photon_api::rooms::{
 };
 use photon_api::room_menu::RoomTag;
 use photon_api::sounds::SoundId;
+use photon_api::timeline::NotificationKind;
 use photon_api::timeline::NotificationVm;
 use photon_api::{Observable, ObservableList, RoomId, UserId};
 
@@ -38,6 +39,7 @@ use crate::client_port::{ClientPortError, RoomsPort};
 use crate::client_port::DirectFilesPort;
 use crate::listed_room::ListedRoom;
 use crate::navigation;
+use crate::notice_words;
 use crate::notifications::NotificationWatch;
 use crate::rail::unread_everywhere;
 use crate::room_habits::Likely;
@@ -1061,6 +1063,40 @@ pub fn parse_room_id(text: &str) -> Result<RoomId, RoomsFailure> {
 }
 
 impl<P: RoomsPort> Core<P> {
+    /// Notify of `notices`, those about messages with who wrote what once that is known.
+    fn tell(&self, notices: Vec<NotificationVm>, reading: Option<&str>) {
+        let now = web_time::Instant::now();
+        let words = notice_words::wanted(&self.settings);
+        let tell_ready = || {
+            let take = |room: &str, mention| self.port.notified_words(room, mention);
+            for notice in self.notice_words.release(now, reading, &self.settings, take) {
+                self.events.notify(notice);
+            }
+        };
+        tell_ready();
+        let mut holds = false;
+        for notice in notices {
+            let about_messages = matches!(
+                notice.kind,
+                NotificationKind::Mention | NotificationKind::Messages(_)
+            );
+            if words && about_messages {
+                self.notice_words.hold(notice, now);
+                tell_ready();
+                holds = true;
+            } else {
+                self.events.notify(notice);
+            }
+        }
+        if holds {
+            // The message wakes the UI as it is heard. This is for one that never is.
+            self.calls.spawn(Box::pin(async {
+                crate::runtime::sleep(notice_words::WAIT).await;
+                request_ui_wake();
+            }));
+        }
+    }
+
     /// Tell of the reactions to the user's messages since the last call, if they want that:
     /// not of one in the room they are `reading`, where it shows.
     fn tell_reactions(&self, reading: Option<&str>) {
@@ -1122,9 +1158,7 @@ impl<P: DirectFilesPort + RoomsPort> RoomsApi for Core<P> {
             .rooms
             .poll(|| self.port.poll_room_list(), reading.as_deref());
         let heard = notices.iter().any(|notice| self.events.is_heard(notice));
-        for notice in notices {
-            self.events.notify(notice);
-        }
+        self.tell(notices, reading.as_deref());
         // However many messages came in at once, one sound.
         if heard {
             self.events.play(SoundId::Mention);

@@ -1148,7 +1148,12 @@ fn readers(item: &EventTimelineItem, own_user_id: &UserId) -> Vec<Reader> {
 
 /// The HTML of a text, notice or emote: see [`EventItem::formatted`].
 fn message_html(content: &TimelineItemContent) -> Option<String> {
-    let formatted = match content.as_message()?.msgtype() {
+    html_of(content.as_message()?.msgtype())
+}
+
+/// The HTML of `msgtype`, when it is a text, notice or emote.
+pub fn html_of(msgtype: &MessageType) -> Option<String> {
+    let formatted = match msgtype {
         MessageType::Text(text) => text.formatted.as_ref(),
         MessageType::Notice(notice) => notice.formatted.as_ref(),
         MessageType::Emote(emote) => emote.formatted.as_ref(),
