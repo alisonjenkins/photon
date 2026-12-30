@@ -19,7 +19,10 @@
         overlays = [ (import rust-overlay) ];
         pkgs = import nixpkgs { inherit system overlays; };
 
-        rustToolchain = pkgs.rust-bin.stable.latest.default.override {
+        # Named, so that a flake update cannot bring in a new clippy's lints. The Windows and BSD
+        # workflows name the same version; move all three together.
+        stableRust = pkgs.rust-bin.stable."1.97.1";
+        rustToolchain = stableRust.default.override {
           extensions = [ "rust-src" "rust-analyzer" "clippy" ];
           # The browser build of crates/photon-bevy (R1 criterion 3).
           targets = [ "wasm32-unknown-unknown" ];
@@ -534,7 +537,7 @@
         packages.default = self.packages.${system}.photon;
         packages.photon =
           let
-            packageCraneLib = (crane.mkLib pkgs).overrideToolchain pkgs.rust-bin.stable.latest.minimal;
+            packageCraneLib = (crane.mkLib pkgs).overrideToolchain stableRust.minimal;
             packageArgs = {
               pname = "photon";
               version = "0.1.0";
