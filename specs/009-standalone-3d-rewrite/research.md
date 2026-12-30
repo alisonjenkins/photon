@@ -760,6 +760,15 @@ noise for lld. **Kept: lld, workspace `opt-level` left at 0.** `.cargo/config.to
 uses `-fuse-ld=lld` and the devshell provides `lld`. Re-measure on a quiet machine, and
 again once the UI has real code in it; mold is a one-line change back.
 
+**Moved to mold** (2026-12-30): with the real app the result turned round. The final link of
+photon-iced (dev profile, debuginfo, 3.7 GB program; 4-core cloud machine, mold 3.0.0, LLD
+23.1.8) took a median 5.0 s with mold and 8.7 s with lld over six alternating runs, and
+14.4 s against 19.2 s over four with 12 busy loops running. Memory is the same for both
+(about 13 GB resident, most of it the mapped inputs and output). The driver is now
+`scripts/cc-mold.sh`. It names mold after cargo's arguments, because rustc itself passes
+`-fuse-ld=lld` on x86_64 Linux and clang takes the last one;
+`scripts/tests/cc-mold-test.sh` checks which linker a program was really linked by.
+
 **Linker wrapper** (2026-11-26): lld is now chosen by `linker = "scripts/cc-lld.sh"`, which
 execs `clang -fuse-ld=lld`, not by a `rustflags` entry. `RUSTFLAGS` and
 `CARGO_ENCODED_RUSTFLAGS` replace config `rustflags`, and cargo-mutants sets the latter
