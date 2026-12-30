@@ -23,17 +23,18 @@ pub struct SourcePrompt {
 }
 
 /// The one question open at a time, shared by the backend that asks it and the UI.
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct SourceChooser {
     state: Arc<Mutex<State>>,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct State {
     last_id: u64,
     open: Option<Open>,
 }
 
+#[derive(Debug)]
 struct Open {
     prompt: SourcePrompt,
     answer: oneshot::Sender<ShareSource>,

@@ -94,6 +94,7 @@ use crate::sessions::SessionsApi;
 use crate::settings::SettingsApi;
 use crate::share::ShareApi;
 use crate::share_clip::ShareClipApi;
+use crate::share_picker::SharePickerApi;
 use crate::show_media::ShowMediaApi;
 use crate::smaller::SmallerApi;
 use crate::sounds::SoundsApi;
@@ -158,6 +159,7 @@ pub trait PhotonCore:
     + ChatLogApi
     + ShareApi
     + ShareClipApi
+    + SharePickerApi
     + SettingsApi
     + SmallerApi
     + SoundsApi
@@ -283,6 +285,7 @@ impl<T> PhotonCore for T where
         + ChatLogApi
         + ShareApi
         + ShareClipApi
+        + SharePickerApi
         + SettingsApi
         + SmallerApi
         + SoundsApi
