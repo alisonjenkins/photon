@@ -1,6 +1,6 @@
 //! The real account's wiring (spec 017, T029), over a private store and the encrypted secrets
 //! file, so no keyring, homeserver, sound output or notification service is touched.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
