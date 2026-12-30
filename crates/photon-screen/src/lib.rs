@@ -5,6 +5,8 @@ pub mod share;
 mod source_end;
 pub mod traits;
 pub mod window_owner;
+#[cfg(target_os = "linux")]
+mod xcap_capture;
 
 #[cfg(target_os = "linux")]
 pub mod niri;
