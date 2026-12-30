@@ -47,6 +47,11 @@ photon-types = { workspace = true, optional = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 photon-gpu-import = { workspace = true }
 
+# The Windows program's icon (build.rs). Not under `target.'cfg(windows)'`, which would mean the
+# computer that builds and leave out a build from Linux.
+[build-dependencies]
+embed-resource = "3.0.12"
+
 [features]
 # The bin with neither back-end; each feature below adds one.
 bin = ["dep:photon-core", "dep:tracing-subscriber", "dep:photon-types", "photon-native/otlp"]
