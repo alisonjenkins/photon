@@ -242,7 +242,7 @@ impl<P> SettingsApi for Core<P> {
         if page == crate::settings::sections::network::PAGE.id {
             return self.network_page.edit(row, &edit);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_arch = "wasm32"))]
         if page == crate::settings::sections::obs::PAGE.id {
             if let Some(text) = self.obs_page.edit(row, &edit)? {
                 self.events.push(Event::Copy(text));

@@ -88,7 +88,7 @@ mod new_sessions;
 pub mod network;
 mod newly_said;
 pub mod notifications;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod obs;
 mod ogg_opus;
 mod ogg_vorbis;
@@ -368,7 +368,7 @@ pub struct Core<P> {
     voice_page: Arc<settings::sections::voice::VoicePage>,
     #[cfg(not(target_arch = "wasm32"))]
     network_page: Arc<settings::sections::network::NetworkPage>,
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_arch = "wasm32"))]
     obs_page: Arc<settings::sections::obs::ObsPage>,
 }
 
@@ -424,7 +424,7 @@ impl<P> Core<P> {
         #[cfg(not(target_arch = "wasm32"))]
         let network_page =
             Arc::new(settings::sections::network::NetworkPage::new(Arc::clone(&settings)));
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_arch = "wasm32"))]
         let obs_page = Arc::new(settings::sections::obs::ObsPage::new(Arc::clone(&settings)));
         let call_log = Arc::new(call_log::CallLog::new(
             Arc::clone(&calls_page),
@@ -432,7 +432,7 @@ impl<P> Core<P> {
         ));
         let calls = call_service(&events, &calls_page, &voice_page, &camera_page);
         let own_sounds = Arc::new(OwnSounds::new(Arc::clone(&settings), Arc::clone(&calls)));
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_arch = "wasm32"))]
         obs_page.use_calls(Arc::clone(&calls));
         let tray = Arc::new(tray::TrayShared::new(Arc::clone(&events)));
         let rooms = Arc::new(RoomsShared::new(Arc::clone(&tray)));
@@ -555,7 +555,7 @@ impl<P> Core<P> {
             voice_page,
             #[cfg(not(target_arch = "wasm32"))]
             network_page,
-            #[cfg(target_os = "linux")]
+            #[cfg(not(target_arch = "wasm32"))]
             obs_page,
         };
         core.hide_details_while_streaming();
@@ -629,7 +629,7 @@ impl<P> Core<P> {
         self.voice_page.use_settings(Arc::clone(&settings));
         #[cfg(not(target_arch = "wasm32"))]
         self.network_page.use_settings(Arc::clone(&settings));
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_arch = "wasm32"))]
         self.obs_page.use_settings(Arc::clone(&settings));
         let core = Self { settings, ..self };
         core.show_time_as_chosen();
@@ -856,7 +856,7 @@ impl<P> Core<P> {
 
     /// The OBS page, which keeps what the call's OBS share reads. A frontend hands it the
     /// secret store and a runtime with [`settings::sections::obs::ObsPage::start`].
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
     pub const fn obs(&self) -> &Arc<settings::sections::obs::ObsPage> {
         &self.obs_page

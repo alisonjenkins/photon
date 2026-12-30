@@ -17,7 +17,7 @@ mod lower_others;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod network;
 pub mod notifications;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod obs;
 #[cfg(not(target_arch = "wasm32"))]
 mod own_certificate;
