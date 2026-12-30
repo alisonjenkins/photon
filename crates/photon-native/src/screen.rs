@@ -103,22 +103,22 @@ fn platform(
     }
 }
 
-/// Windows shares the picture without sound for now.
 #[cfg(target_os = "windows")]
 fn platform(
     id: &CorrelationId,
     _quality: Arc<VideoQualityControl>,
     chooser: &SourceChooser,
 ) -> ScreenBackends {
-    use photon_platform::{NoShareAudio, Traced};
+    use photon_platform::Traced;
     use photon_screen::windows::WindowsScreenBackend;
+    use photon_screen::windows_audio::WindowsShareAudio;
 
     ScreenBackends {
         capture: Arc::new(Traced::new(
             WindowsScreenBackend::new(chooser.clone()),
             id.clone(),
         )),
-        audio: Arc::new(Traced::new(NoShareAudio, id.clone())),
+        audio: Arc::new(Traced::new(WindowsShareAudio::new(), id.clone())),
     }
 }
 
