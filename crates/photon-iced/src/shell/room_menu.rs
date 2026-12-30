@@ -46,6 +46,10 @@ impl<C: PhotonCore> Shell<C> {
                 self.copy_room_link(&room)
             }
             RoomMenuMsg::CloseRoom => return self.close_room(),
+            RoomMenuMsg::Invite(room) => {
+                self.core.close_room_menu();
+                return self.invite_to(room);
+            }
             RoomMenuMsg::MarkOpenRead => self.gui.open_room_id().map_or_else(Task::none, |room| {
                 self.ask_room_menu(|core, session| core.mark_notified_read(session, room))
             }),

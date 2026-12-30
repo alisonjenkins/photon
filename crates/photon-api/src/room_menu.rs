@@ -98,6 +98,9 @@ pub struct RoomMenuVm {
     pub may_move_up: bool,
     /// The room can go one down there.
     pub may_move_down: bool,
+    /// The account may invite people to the room. `false` until
+    /// [`RoomMenuApi::read_room_menu`] has looked.
+    pub may_invite: bool,
     /// Something in the room is unread, or the user marked it so: offer to mark it read, and
     /// otherwise unread.
     pub unread: bool,
@@ -122,8 +125,8 @@ pub trait RoomMenuApi: Sized {
     /// an invite is answered on its card.
     fn open_room_menu(&self, room: &RoomId);
 
-    /// Look up what the list does not say about the menu's room: whether it is muted. `None`
-    /// when no menu is open.
+    /// Look up what the list does not say about the menu's room: whether it is muted, and
+    /// whether the account may invite to it. `None` when no menu is open.
     fn read_room_menu(&self, session: &Session<SignedIn>) -> Option<BoxFuture<()>>;
 
     /// Close the menu. A request still running goes on.
