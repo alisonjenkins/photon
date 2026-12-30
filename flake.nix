@@ -132,7 +132,7 @@
           # System font discovery (named fonts, CJK fallback).
           fontconfig
           libx11
-          # photon-screen's X11 capture links it; lld adds no Nix rpath for it.
+          # photon-screen's X11 capture links it, and the linker may add no Nix rpath for it.
           libxcb
           libxcursor
           libxi
@@ -282,11 +282,11 @@
           # at once filled the builder's disk ("No space left on device", 2026-11-29).
           installCargoArtifactsMode = "use-symlink";
           cargoExtraArgs = "--locked --features photon-bevy/fake";
-          # .cargo/config.toml names scripts/cc-lld.sh as the linker, and crane's dummy
+          # .cargo/config.toml names scripts/cc-mold.sh as the linker, and crane's dummy
           # source for the dependency build leaves scripts/ out, so point cargo at the
           # same driver from the store.
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = "${pkgs.writeShellScript "cc-lld" ''
-            exec ${pkgs.llvmPackages.clang}/bin/clang -fuse-ld=lld "$@"
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = "${pkgs.writeShellScript "cc-mold" ''
+            exec ${pkgs.llvmPackages.clang}/bin/clang "$@" -fuse-ld=mold
           ''}";
           LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
         };
@@ -543,7 +543,7 @@
                 cmake
                 pkg-config
                 llvmPackages.clang
-                lld
+                mold
                 makeWrapper
                 copyDesktopItems
               ];
@@ -552,10 +552,10 @@
               # The workspace tests need the client fake and a display; CI runs them.
               doCheck = false;
               LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
-              # .cargo/config.toml names scripts/cc-lld.sh for x86_64, which crane's dummy source
+              # .cargo/config.toml names scripts/cc-mold.sh for x86_64, which crane's dummy source
               # for the dependency build leaves out (see ciArgs).
-              CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = "${pkgs.writeShellScript "cc-lld" ''
-                exec ${pkgs.llvmPackages.clang}/bin/clang -fuse-ld=lld "$@"
+              CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = "${pkgs.writeShellScript "cc-mold" ''
+                exec ${pkgs.llvmPackages.clang}/bin/clang "$@" -fuse-ld=mold
               ''}";
             };
           in
