@@ -154,6 +154,7 @@ pub mod share_sound;
 pub mod share_camera;
 mod share_clip;
 pub mod share_part;
+pub mod share_picker;
 pub mod share_window;
 pub mod share_zoom;
 pub mod shell;

@@ -232,6 +232,7 @@ impl<C: PhotonCore> Shell<C> {
         self.show_captions();
         self.show_recording();
         self.show_share_clip();
+        self.show_share_picker();
         self.show_ring_in();
         self.show_ringing();
         self.show_room_files();
@@ -690,6 +691,10 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.send_later.show(scheduled);
             self.look_for_due();
         }
+    }
+
+    fn show_share_picker(&mut self) {
+        self.gui.share_picker.show(self.core.share_question());
     }
 
     fn show_reminders(&mut self) {
