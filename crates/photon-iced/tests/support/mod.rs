@@ -3,6 +3,7 @@
 #![allow(dead_code, clippy::expect_used)]
 
 pub mod keyboard;
+pub mod selecting;
 
 use std::sync::{Arc, OnceLock};
 

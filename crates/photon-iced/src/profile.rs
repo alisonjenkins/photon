@@ -2,7 +2,7 @@
 //!
 //! It shows who they are, their status, about text, time zone and the rooms the viewer shares
 //! with them. It opens on the cards layer when a sender's name is clicked and fills in as their
-//! server answers.
+//! server answers. What it says of the person can be selected with the mouse and copied.
 
 use std::sync::Arc;
 
@@ -231,13 +231,13 @@ impl ProfileArea {
             .and_then(|(key, size)| pictures.get(&key, size));
         let mut lines = column![disc(card.user.as_str(), title, picture, PICTURE)]
             .extend(card.is_me.then(|| self.own_picture.view(card.avatar.is_some())))
-            .push(text(title).size(22).boxed())
+            .push(text(title).size(22).selectable(true).boxed())
             .spacing(6);
         if named {
-            lines = lines.push(text(address).size(12).boxed());
+            lines = lines.push(text(address).size(12).selectable(true).boxed());
         }
         if let Some(pronouns) = &card.pronouns {
-            lines = lines.push(text(pronouns.as_ref()).size(12).boxed());
+            lines = lines.push(text(pronouns.as_ref()).size(12).selectable(true).boxed());
         }
         if let Some(presence) = card.presence {
             lines = lines.push(text(presence.line()).size(12).boxed());
@@ -254,25 +254,26 @@ impl ProfileArea {
             lines = lines.push(ring_in(card, ring));
         }
         if let Some(name) = &card.also_known_as {
-            lines = lines.push(text(tr!("Also known as {name}", name = name)).size(12).boxed());
+            let line = tr!("Also known as {name}", name = name);
+            lines = lines.push(text(line).size(12).selectable(true).boxed());
         }
         if card.is_me {
             lines = lines.push(text(tr!("This is you")).size(12).boxed());
         }
         if let Some(status) = card.status.as_ref().and_then(status_line) {
-            lines = lines.push(text(status).boxed());
+            lines = lines.push(text(status).selectable(true).boxed());
         }
         if let Some(when) = self.status_clears() {
             lines = lines.push(text(status_end::line(when)).size(12).boxed());
         }
         lines = lines.extend(about(card)).extend(game_accounts(card));
         if let Some(time) = card.time_line() {
-            lines = lines.push(text(time).size(12).boxed());
+            lines = lines.push(text(time).size(12).selectable(true).boxed());
         }
         if !card.mutual_rooms.is_empty() {
             let rooms = card.mutual_rooms.iter().fold(
                 column![text(tr!("Rooms in common")).size(14)].spacing(2),
-                |rooms, room| rooms.push(text(room.name.as_ref()).size(12).boxed()),
+                |rooms, room| rooms.push(text(room.name.as_ref()).size(12).selectable(true).boxed()),
             );
             lines = lines.push(rooms.boxed());
         }
@@ -312,7 +313,7 @@ impl ProfileArea {
 /// What `card`'s person says about themselves.
 fn about(card: &ProfileCardVm) -> Option<Element<'_, Message>> {
     let about = card.about.as_deref()?;
-    let lines = column![text(tr!("About me")).size(14), text(about)];
+    let lines = column![text(tr!("About me")).size(14), text(about).selectable(true)];
     Some(lines.spacing(2).boxed())
 }
 
@@ -326,7 +327,7 @@ fn game_accounts(card: &ProfileCardVm) -> Option<Element<'_, Message>> {
         let copy = Message::CopyGameName(Arc::clone(&account.name));
         accounts.push(
             row![
-                text(account.line()).size(12),
+                text(account.line()).size(12).selectable(true),
                 focusable_button(text(tr!("Copy name")).size(12), copy),
             ]
             .spacing(8)
