@@ -14,8 +14,23 @@ use std::fs::{File, OpenOptions, TryLockError};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 use std::path::PathBuf;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::{Duration, Instant};
 
 use photon_text::tr;
+
+/// How long a held lock may take to come free. Windows can release a closed program's locks
+/// only some time after it has gone, so a Photon started again at once would be refused.
+/// Elsewhere they go with the process, and a second start should hand over without a wait.
+#[cfg(not(target_arch = "wasm32"))]
+const PATIENCE: Duration = if cfg!(windows) {
+    Duration::from_secs(2)
+} else {
+    Duration::ZERO
+};
+
+#[cfg(not(target_arch = "wasm32"))]
+const RETRY_EVERY: Duration = Duration::from_millis(50);
 
 /// Why the store could not be locked for this process.
 #[derive(Debug, thiserror::Error)]
@@ -62,6 +77,10 @@ impl StoreLock {
     /// locked.
     #[tracing::instrument(name = "core.store_lock", skip_all)]
     pub fn acquire(store: &Path) -> Result<Self, StoreLockError> {
+        Self::acquire_within(store, PATIENCE)
+    }
+
+    fn acquire_within(store: &Path, patience: Duration) -> Result<Self, StoreLockError> {
         let path = lock_path_for(store);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|source| StoreLockError::Lock {
@@ -79,16 +98,24 @@ impl StoreLock {
                 path: path.clone(),
                 source,
             })?;
-        match file.try_lock() {
-            Ok(()) => {
-                tracing::info!("locked the store for this process");
-                Ok(Self { _file: file, path })
+        let started = Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => {
+                    tracing::info!(waited = ?started.elapsed(), "locked the store for this process");
+                    return Ok(Self { _file: file, path });
+                }
+                Err(TryLockError::WouldBlock) if started.elapsed() < patience => {
+                    std::thread::sleep(RETRY_EVERY);
+                }
+                Err(TryLockError::WouldBlock) => {
+                    tracing::warn!("another Photon holds the store's lock");
+                    return Err(StoreLockError::AlreadyRunning { path });
+                }
+                Err(TryLockError::Error(source)) => {
+                    return Err(StoreLockError::Lock { path, source });
+                }
             }
-            Err(TryLockError::WouldBlock) => {
-                tracing::warn!("another Photon holds the store's lock");
-                Err(StoreLockError::AlreadyRunning { path })
-            }
-            Err(TryLockError::Error(source)) => Err(StoreLockError::Lock { path, source }),
         }
     }
 
@@ -131,6 +158,22 @@ mod tests {
 
         let again = StoreLock::acquire(&store);
 
+        assert!(again.is_ok(), "the store did not lock again: {again:?}");
+    }
+
+    #[test]
+    fn a_lock_that_comes_free_while_waiting_is_taken() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = store_in(&dir);
+        let first = StoreLock::acquire(&store).expect("the first lock was refused");
+        let closing = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(first);
+        });
+
+        let again = StoreLock::acquire_within(&store, Duration::from_secs(30));
+
+        closing.join().expect("the first holder panicked");
         assert!(again.is_ok(), "the store did not lock again: {again:?}");
     }
 
