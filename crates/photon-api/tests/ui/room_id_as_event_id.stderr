@@ -11,5 +11,7 @@ error[E0308]: mismatched types
 note: method defined here
   --> src/timeline.rs
    |
+   | pub trait TimelineApi: Sized {
+...
    |     fn redact(
    |        ^^^^^^
