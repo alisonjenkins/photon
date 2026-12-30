@@ -41,6 +41,8 @@ function Get-Colours([IntPtr]$window, [string]$picture) {
 
 Add-Type -Namespace Photon -Name Win32 -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect box);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
 public struct Rect { public int Left; public int Top; public int Right; public int Bottom; }
 '@
 
@@ -88,10 +90,45 @@ function Test-Reopen([string]$program, [int]$times) {
     Report 'reopen' (-not ($codes | Where-Object { $_ -ne 0 })) "exits=$($codes -join ',')"
 }
 
+# Whether a window of this program is the one in front, within so many seconds.
+function Wait-InFront($program, [int]$seconds) {
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt $seconds) {
+        $front = [uint32]0
+        $null = [Photon.Win32]::GetWindowThreadProcessId([Photon.Win32]::GetForegroundWindow(), [ref]$front)
+        if ($front -eq $program.Id) { return $true }
+        Start-Sleep -Milliseconds 200
+    }
+    return $false
+}
+
+# Starting the app again must end the second one and bring the first one's window forward.
+function Test-SecondStart([string]$program) {
+    $first = Start-Process $program -PassThru -ArgumentList @('--exit-after', '120') `
+        -RedirectStandardOutput "$results\first.log" -RedirectStandardError "$results\first.err"
+    $null = $first.Handle
+    $opened = Wait-InFront $first 60
+    $cover = Start-Process notepad.exe -PassThru -WindowStyle Maximized
+    $covered = Wait-InFront $cover 30
+    $second = Start-Process $program -PassThru -ArgumentList @('--exit-after', '120') `
+        -RedirectStandardOutput "$results\second.log" -RedirectStandardError "$results\second.err"
+    $null = $second.Handle
+    $left = $second.WaitForExit(30000)
+    $code = if ($left) { $second.ExitCode } else { 'never' }
+    $said = Select-String -Quiet -Path "$results\second.log" -Pattern 'already running'
+    Report 'second-start-leaves' ($opened -and $covered -and $code -eq 0 -and $said) `
+        "first_opened=$opened covered=$covered exit=$code said_so=$said"
+    Report 'second-start-shows-first' ($covered -and (Wait-InFront $first 15)) "first_running=$(-not $first.HasExited)"
+    foreach ($started in $second, $cover, $first) {
+        if (-not $started.HasExited) { $started.Kill(); $started.WaitForExit() }
+    }
+}
+
 Test-Window 'fake' "$here\photon-iced.exe" @('--fake')
 if (Test-Path "$here\shipped\photon-iced.exe") {
     Test-Window 'shipped' "$here\shipped\photon-iced.exe" @()
     Test-Reopen "$here\shipped\photon-iced.exe" 10
+    Test-SecondStart "$here\shipped\photon-iced.exe"
 }
 
 # Cargo sets this for the tests it runs itself.
