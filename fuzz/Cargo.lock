@@ -855,6 +855,7 @@ dependencies = [
  "photon-api",
  "photon-decoder",
  "photon-text",
+ "photon-types",
  "regex",
  "serde",
  "serde_json",

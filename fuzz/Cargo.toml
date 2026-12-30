@@ -19,6 +19,7 @@ libfuzzer-sys = "0.4"
 photon-api = { path = "../crates/photon-api", features = ["implementor"] }
 photon-decoder = { path = "../crates/photon-decoder" }
 photon-text = { path = "../crates/photon-text" }
+photon-types = { path = "../crates/photon-types" }
 # What the files of photon-core in src/lib.rs use, as it has them.
 html5ever = "0.40"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
