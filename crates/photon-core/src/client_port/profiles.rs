@@ -104,11 +104,14 @@ pub trait ProfilesPort {
         })
     }
 
-    /// The people the account has direct chats with, the newest chat first, from what this
-    /// device knows, never asking the server. Ports that cannot tell return none.
-    fn chat_partners(
+    /// The people this device knows: those the account has direct chats with, the newest chat
+    /// first, then those in its other rooms. With `fetch` the server is first asked who is in
+    /// the small rooms, and without it never. Ports that cannot tell return none.
+    fn known_people(
         &self,
+        fetch: bool,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
+        let _ = fetch;
         Box::pin(async { Ok(Vec::new()) })
     }
 
@@ -273,10 +276,11 @@ impl<T: ProfilesPort + ?Sized> ProfilesPort for std::sync::Arc<T> {
         (**self).find_people(term, limit)
     }
 
-    fn chat_partners(
+    fn known_people(
         &self,
+        fetch: bool,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
-        (**self).chat_partners()
+        (**self).known_people(fetch)
     }
 
     fn friends(&self) -> BoxFuture<'static, Result<Vec<String>, ClientPortError>> {

@@ -119,10 +119,11 @@ impl ProfilesPort for FakePort {
         })
     }
 
-    fn chat_partners(
+    fn known_people(
         &self,
+        fetch: bool,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
-        let partners = self.client.chat_partners();
+        let partners = self.client.known_people(fetch);
         Box::pin(async move { Ok(partners) })
     }
 

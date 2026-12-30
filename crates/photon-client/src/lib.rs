@@ -243,7 +243,7 @@ pub use pack_changes::RoomPacks;
 pub use pack_changes::room_packs;
 pub use pack_changes::set_pack;
 pub use pack_changes::upload_emoji;
-pub use people::{FindPeopleError, FoundUser, chat_partners, find_people};
+pub use people::{FindPeopleError, FoundUser, known_people, find_people};
 pub use permalink::{PermalinkError, event_permalink, room_permalink};
 pub use reacted::{Reacted, ReactedWatch};
 pub use removed::Removed;

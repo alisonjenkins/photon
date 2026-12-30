@@ -172,13 +172,14 @@ impl ProfilesPort for RealPort {
         })
     }
 
-    fn chat_partners(
+    fn known_people(
         &self,
+        fetch: bool,
     ) -> BoxFuture<'static, Result<Vec<photon_client::FoundUser>, ClientPortError>> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {
             let signed_in = inner.signed_in()?;
-            Ok(photon_client::chat_partners(&signed_in).await)
+            Ok(photon_client::known_people(&signed_in, fetch).await)
         })
     }
 
