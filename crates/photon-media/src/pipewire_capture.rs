@@ -383,12 +383,7 @@ fn reduce_from_device(
 /// BT.601 in studio range, which is what `V4L2` webcams give raw. Chroma is shared
 /// between each pixel pair, so both pixels take the same U and V.
 fn yuy2_row_to_rgba(row: &[u8], out: &mut Vec<u8>) {
-    for quad in row.chunks_exact(4) {
-        let (Some(&y0), Some(&u), Some(&y1), Some(&v)) =
-            (quad.first(), quad.get(1), quad.get(2), quad.get(3))
-        else {
-            return;
-        };
+    for &[y0, u, y1, v] in row.as_chunks::<4>().0 {
         push_yuv_pixel(y0, u, v, out);
         push_yuv_pixel(y1, u, v, out);
     }
@@ -539,10 +534,11 @@ pub fn planar_to_i420(
                 let start = stride.checked_mul(row)?;
                 let pairs = chroma
                     .get(start..start.checked_add(chroma_width.checked_mul(2)?)?)?
-                    .chunks_exact(2);
-                for pair in pairs {
-                    out.push(*pair.first()?);
-                    v_plane.push(*pair.get(1)?);
+                    .as_chunks::<2>()
+                    .0;
+                for &[u, v] in pairs {
+                    out.push(u);
+                    v_plane.push(v);
                 }
             }
             out.append(&mut v_plane);
@@ -2010,7 +2006,12 @@ fn stream_copy_sse41(src: &[u8], dst: &mut Vec<u8>) {
     dst.extend_from_slice(head);
 
     let spare = dst.spare_capacity_mut();
-    for (block, out) in body.chunks_exact(BLOCK).zip(spare.chunks_exact_mut(BLOCK)) {
+    for (block, out) in body
+        .as_chunks::<BLOCK>()
+        .0
+        .iter()
+        .zip(spare.as_chunks_mut::<BLOCK>().0)
+    {
         let from = block.as_ptr().cast::<__m128i>();
         let to = out.as_mut_ptr().cast::<__m128i>();
         // SAFETY: `block` is 64 readable bytes starting 16-byte aligned (`head` took the
@@ -2268,8 +2269,7 @@ fn serialize(obj: libspa::pod::Object) -> Vec<u8> {
         std::io::Cursor::new(Vec::new()),
         &libspa::pod::Value::Object(obj),
     )
-    .map(|(cursor, _)| cursor.into_inner())
-    .unwrap_or_default()
+    .map_or_default(|(cursor, _)| cursor.into_inner())
 }
 
 #[cfg(test)]
@@ -2972,7 +2972,12 @@ mod tests {
         let (width, height, stride) = (32_usize, 16_usize, 80_usize);
         let mut src = vec![0xEE_u8; stride * height];
         for (y, row) in src.chunks_exact_mut(stride).enumerate() {
-            for (pair, quad) in row[..width * 2].chunks_exact_mut(4).enumerate() {
+            for (pair, quad) in row[..width * 2]
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .enumerate()
+            {
                 let luma = u8::try_from(90 + pair * 4 + y).expect("fits");
                 let u = u8::try_from(110 + pair).expect("fits");
                 let v = u8::try_from(140 - y / 2).expect("fits");

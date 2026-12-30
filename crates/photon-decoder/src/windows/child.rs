@@ -12,7 +12,6 @@ use crate::serve::{Line, serve};
 use crate::wire::{MediaKind, REQUEST_BYTES, Reply, Request};
 
 /// Run as a decoder child until Photon closes the pipe. The handles follow in `arguments`.
-#[must_use]
 pub fn run(kind: MediaKind, arguments: impl Iterator<Item = OsString>) -> ExitCode {
     let Ok(channel) = Channel::from_arguments(kind, arguments) else {
         return ExitCode::from(2);

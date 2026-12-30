@@ -31,7 +31,6 @@ use crate::wire::{
 };
 
 /// Run as a decoder child until Photon closes the socket.
-#[must_use]
 pub fn run(kind: MediaKind) -> ExitCode {
     let channel = match set_up(kind) {
         Ok((channel, ready, card)) => channel.reply(ready).map(|()| (channel, card)),

@@ -701,7 +701,7 @@ impl Inner {
         let track = event.track();
         let receiver = event.receiver();
         let stream = event.streams().get(0).dyn_into::<MediaStream>().ok();
-        let stream_id = stream.as_ref().map(MediaStream::id).unwrap_or_default();
+        let stream_id = stream.as_ref().map_or_default(MediaStream::id);
         let video = track.kind() == "video";
         let mime = event
             .transceiver()
@@ -906,7 +906,7 @@ impl Inner {
                 self.retry_unresolved();
             }
             Message::TrackPublished(published) => {
-                let sid = published.track.map(|t| t.sid).unwrap_or_default();
+                let sid = published.track.map_or_default(|t| t.sid);
                 let kind = self.room.borrow_mut().track_published(&published.cid, &sid);
                 tracing::info!(cid = %published.cid, %sid, ?kind, "the SFU confirmed a published track");
                 if let Some(tx) = self.confirms.borrow_mut().remove(&published.cid) {

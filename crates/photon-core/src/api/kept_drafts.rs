@@ -99,7 +99,7 @@ impl<P: DraftsPort> KeptDraftsApi for Core<P> {
                 if !shared.was_read(turn, kept.clone()) {
                     return;
                 }
-                let kept = kept.as_deref().map(kept_drafts::read).unwrap_or_default();
+                let kept = kept.as_deref().map_or_default(kept_drafts::read);
                 tracing::info!(drafts = kept.len(), "kept drafts read");
                 for draft in kept {
                     let id: DraftId = draft.id();

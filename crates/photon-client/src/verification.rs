@@ -113,8 +113,8 @@ pub mod mapping {
             SasState::Created { .. } | SasState::Started { .. } | SasState::Accepted { .. } => {
                 VerificationState::Waiting
             }
-            SasState::KeysExchanged { decimals, .. } => emoji.map_or(
-                VerificationState::ShowingDecimals([decimals.0, decimals.1, decimals.2]),
+            SasState::KeysExchanged { decimals, .. } => emoji.map_or_else(
+                || VerificationState::ShowingDecimals((*decimals).into()),
                 |e| VerificationState::ShowingEmoji(emoji_pairs(e)),
             ),
             SasState::Confirmed => VerificationState::Confirmed,
@@ -334,7 +334,6 @@ impl VerificationHandle {
 
     /// The flow's states, starting with the current one, ending after a terminal state.
     /// Consecutive repeats are dropped.
-    #[must_use]
     pub fn states(&self) -> StateStream {
         let request = self.request.clone();
         let driver = Driver {

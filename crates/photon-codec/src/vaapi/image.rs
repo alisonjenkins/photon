@@ -360,13 +360,13 @@ impl ImageView {
                             .ok_or_else(|| fail("chroma row"))?,
                 )
                 .ok_or_else(|| fail("surface chroma plane too small"))?;
-            for (pair, (&u, &v)) in interleaved.chunks_exact_mut(2).zip(u_row.iter().zip(v_row)) {
-                // `chunks_exact_mut(2)` yields exactly two elements, so neither write can
-                // be out of bounds.
-                if let [first, second] = pair {
-                    *first = u;
-                    *second = v;
-                }
+            for (pair, (&u, &v)) in interleaved
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .zip(u_row.iter().zip(v_row))
+            {
+                *pair = [u, v];
             }
         }
 

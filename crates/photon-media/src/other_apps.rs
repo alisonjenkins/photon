@@ -437,8 +437,7 @@ fn write_volumes(gains: Vec<f32>) -> Vec<u8> {
         }],
     };
     PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &Value::Object(props))
-        .map(|(written, _)| written.into_inner())
-        .unwrap_or_default()
+        .map_or_default(|(written, _)| written.into_inner())
 }
 
 #[cfg(test)]

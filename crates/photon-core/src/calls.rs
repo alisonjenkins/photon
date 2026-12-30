@@ -211,8 +211,7 @@ impl CallShared {
             events,
             clips: page
                 .as_ref()
-                .map(|page| Arc::clone(page.clips()))
-                .unwrap_or_default(),
+                .map_or_default(|page| Arc::clone(page.clips())),
             recording: Arc::new(RecordingShared::new(Arc::clone(&voice))),
             captions: Arc::new(CaptionsShared::new()),
             presence: Mutex::default(),
@@ -233,8 +232,7 @@ impl CallShared {
             connection: Arc::default(),
             video_quality: page
                 .as_ref()
-                .map(|page| Arc::clone(page.quality()))
-                .unwrap_or_default(),
+                .map_or_default(|page| Arc::clone(page.quality())),
             voice,
             topic: Arc::default(),
             camera_effects,
@@ -346,7 +344,7 @@ impl CallShared {
     /// Whom every call plays over the others, by user id.
     pub(crate) fn heard_first(&self) -> BTreeSet<String> {
         let page = self.page.as_ref();
-        page.map(|page| page.heard_first().people()).unwrap_or_default()
+        page.map_or_default(|page| page.heard_first().people())
     }
 
     fn heard_first_vm(&self) -> Arc<[UserId]> {

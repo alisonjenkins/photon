@@ -189,15 +189,15 @@ impl VoiceChain {
         let Some(echo) = self.echo.as_mut() else {
             return report;
         };
-        let mut chunks = far.chunks_exact(STAGE_FRAME);
+        let (chunks, rest) = far.as_chunks::<STAGE_FRAME>();
         let mut failed = None;
-        for chunk in &mut chunks {
+        for chunk in chunks {
             if let Err(error) = echo.played(chunk) {
                 failed = Some(error);
                 break;
             }
         }
-        report.unaligned = chunks.remainder().len();
+        report.unaligned = rest.len();
         if let Some(error) = failed {
             self.echo = None;
             self.fail(error, &mut report);
@@ -209,11 +209,11 @@ impl VoiceChain {
     /// whole frame pass untouched and are counted in [`ChainReport::unaligned`].
     pub fn process(&mut self, mono: &mut [f32]) -> ChainReport {
         let mut report = ChainReport::default();
-        let mut chunks = mono.chunks_exact_mut(STAGE_FRAME);
-        for frame in &mut chunks {
+        let (frames, rest) = mono.as_chunks_mut::<STAGE_FRAME>();
+        for frame in frames {
             self.process_frame(frame, &mut report);
         }
-        report.unaligned = chunks.into_remainder().len();
+        report.unaligned = rest.len();
         report
     }
 

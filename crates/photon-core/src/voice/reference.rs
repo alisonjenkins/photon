@@ -238,7 +238,7 @@ mod tests {
     #[test]
     fn everything_is_heard_only_while_it_and_echo_cancellation_are_wanted() {
         let (reference, told) = followed();
-        let told = || told.lock().map(|told| told.clone()).unwrap_or_default();
+        let told = || told.lock().map_or_default(|told| told.clone());
         reference.want_all(true);
         assert!(told().is_empty(), "echo cancellation is off");
         reference.want(true);

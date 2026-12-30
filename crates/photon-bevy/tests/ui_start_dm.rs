@@ -116,8 +116,7 @@ fn typed(app: &mut App) -> String {
         .query_filtered::<&EditableText, With<StartDmField>>()
         .iter(world)
         .next()
-        .map(|input| input.value().to_string())
-        .unwrap_or_default()
+        .map_or_default(|input| input.value().to_string())
 }
 
 fn open_room(world: &World) -> Option<String> {

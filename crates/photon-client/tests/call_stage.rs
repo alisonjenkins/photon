@@ -1,5 +1,5 @@
 #![recursion_limit = "256"]
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 #![cfg(not(target_arch = "wasm32"))]
 //! The stage of a call: what this account reads of it from the homeserver, and what it sends.
 

@@ -243,7 +243,6 @@ pub fn pump_audio(
 
 /// Frames pushed into the returned sink play through `context`, each scheduled right after the
 /// previous one. The second value closes the context.
-#[must_use]
 pub fn play_audio(context: AudioContext) -> (AudioFrameSink, StopPump) {
     // A little headroom so scheduling jitter does not leave gaps between buffers.
     const LEAD_SECONDS: f64 = 0.02;

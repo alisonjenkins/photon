@@ -263,7 +263,7 @@ impl ProfileDraft {
     /// nickname hides when there is one, else the title unless that is only the user id.
     #[must_use]
     pub fn of(card: &ProfileCardVm) -> Self {
-        let own = |value: Option<&Arc<str>>| value.map(ToString::to_string).unwrap_or_default();
+        let own = |value: Option<&Arc<str>>| value.map_or_default(ToString::to_string);
         let title = (card.title.as_ref() != card.user.as_str()).then_some(&card.title);
         let status = card.status.as_ref();
         Self {

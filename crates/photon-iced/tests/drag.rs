@@ -92,7 +92,7 @@ fn listed(shell: &Shell<FakeCore>) -> Vec<RoomId> {
     let nav = shell.core().navigation().snapshot();
     let favourites = |section: &&SectionVm| section.section == RoomSection::Favourites;
     let section = nav.sections.iter().find(favourites);
-    section.map(|section| section.rooms.to_vec()).unwrap_or_default()
+    section.map_or_default(|section| section.rooms.to_vec())
 }
 
 fn on_rail(shell: &Shell<FakeCore>) -> Vec<String> {

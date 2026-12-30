@@ -186,8 +186,7 @@ fn submit(
     let user_id = fields
         .iter()
         .next()
-        .map(|(_, input)| input.value().to_string())
-        .unwrap_or_default();
+        .map_or_default(|(_, input)| input.value().to_string());
     // The core refuses a blank id and says why; the homeserver checks the id's shape.
     requests.write(StartDmRequested { user_id });
 }

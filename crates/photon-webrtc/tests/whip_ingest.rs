@@ -188,8 +188,7 @@ async fn post_offer_full(port: u16, token: &str, sdp: &str) -> (u16, String, Str
         .unwrap_or(0);
     let (head, body) = response
         .split_once("\r\n\r\n")
-        .map(|(h, b)| (h.to_owned(), b.to_owned()))
-        .unwrap_or_default();
+        .map_or_default(|(h, b)| (h.to_owned(), b.to_owned()));
     (status, body, head)
 }
 

@@ -124,8 +124,7 @@ impl ProfileArea {
     pub fn picked_status_end(&self) -> StatusEnd {
         self.draft
             .as_ref()
-            .map(|draft| draft.end.clone())
-            .unwrap_or_default()
+            .map_or_default(|draft| draft.end.clone())
     }
 
     /// Offer to ring the open card's person into the call, or say that they ring.

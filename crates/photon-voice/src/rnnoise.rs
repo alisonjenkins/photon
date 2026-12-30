@@ -82,7 +82,7 @@ mod tests {
     fn run(suppressor: &mut RnnoiseSuppressor, audio: &[f32]) -> (Vec<f32>, Vec<f32>) {
         let mut out = Vec::with_capacity(audio.len());
         let mut voice = Vec::new();
-        for chunk in audio.chunks_exact(STAGE_FRAME) {
+        for chunk in audio.as_chunks::<STAGE_FRAME>().0 {
             let mut frame = chunk.to_vec();
             voice.push(suppressor.suppress(&mut frame).unwrap().0);
             out.extend_from_slice(&frame);

@@ -221,7 +221,7 @@ impl ThreadWindowArea {
 
     /// Show the messages `shown`, of the room `room`.
     pub fn show_room(&mut self, shown: &TimelineVm, room: Option<&RoomRow>) {
-        self.room = room.map(|room| room.name.to_string()).unwrap_or_default();
+        self.room = room.map_or_default(|room| room.name.to_string());
         let draft = shown.room.clone().map(DraftId::Composer);
         self.hint = hint(draft.as_ref(), room);
         self.timeline.show_timeline(shown);

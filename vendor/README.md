@@ -81,8 +81,8 @@ Drop it when a ruma-html release that `matrix-sdk` uses bounds both: delete
 Change: its bindings are generated with bindgen 0.72 instead of 0.68 (`Cargo.toml`). The
 pre-generated bindings in `generated/`, which Photon does not use, are kept as published.
 
-Why: bindgen 0.68 reads libvpx's structs as empty ones with clang 22 or newer, so `vpx-encode`
-does not build. The last release is from 2023. The bindings 0.72 makes with clang 23 are those
+Why: bindgen 0.68 reads libvpx's structs as empty ones with clang 22 or newer, so
+nothing that uses them builds. The last release is from 2023. The bindings 0.72 makes with clang 23 are those
 0.68 made with clang 21, but for `unsafe` in front of each `extern` block.
 
 Drop it when a release uses bindgen 0.72 or newer: delete `vendor/env-libvpx-sys` and the patch

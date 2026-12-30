@@ -9530,7 +9530,6 @@ dependencies = [
  "thiserror 2.0.27",
  "tracing",
  "tracing-subscriber",
- "vpx-encode",
  "yuv",
  "zune-core",
  "zune-jpeg",
@@ -13866,16 +13865,6 @@ dependencies = [
  "thiserror 2.0.27",
  "x25519-dalek",
  "zeroize",
-]
-
-[[package]]
-name = "vpx-encode"
-version = "0.6.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd1f41af42de7667cbdba44e8c38c36e9ede970f1291c32ea57c0ded8eb6f4b6"
-dependencies = [
- "env-libvpx-sys",
- "thiserror 1.0.69",
 ]
 
 [[package]]

@@ -289,7 +289,13 @@ mod files {
                 }
             }
             assert!(heard.len() >= 2_048, "{codec:?}");
-            assert!(heard.chunks_exact(2).all(|pair| pair[0].to_bits() == pair[1].to_bits()));
+            assert!(
+                heard
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .all(|pair| pair[0].to_bits() == pair[1].to_bits())
+            );
             // The tone was made at an eighth of the loudest, shared by both sides.
             let loudest = heard.iter().copied().fold(0.0, f32::max);
             assert!((0.08..0.1).contains(&loudest), "{codec:?} {loudest}");

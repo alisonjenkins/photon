@@ -300,8 +300,7 @@ impl ImagePacksShared {
         let rooms = self.rooms();
         rooms
             .get(room)
-            .map(|kept| Arc::clone(&kept.offered))
-            .unwrap_or_default()
+            .map_or_default(|kept| Arc::clone(&kept.offered))
     }
 
     /// Whether to read the packs of `room` at `now`, which then counts as asked for.

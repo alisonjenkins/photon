@@ -104,9 +104,7 @@ impl Diagnostics {
                 tr!("Diagnostics saved to {path}", path = path.display())
             }
             Err(error) => {
-                let cause = std::error::Error::source(&error)
-                    .map(ToString::to_string)
-                    .unwrap_or_default();
+                let cause = std::error::Error::source(&error).map_or_default(ToString::to_string);
                 tracing::error!(%error, %cause, "diagnostics not saved");
                 tr!("Could not save diagnostics: {error}: {cause}", error = error, cause = cause)
             }

@@ -339,13 +339,7 @@ fn show_error(
     mut text: Single<&mut Text, With<ErrorText>>,
 ) {
     let wanted = form.0.map_or_else(
-        || {
-            server
-                .0
-                .as_ref()
-                .map(ToString::to_string)
-                .unwrap_or_default()
-        },
+        || server.0.as_ref().map_or_default(ToString::to_string),
         |error| error.to_string(),
     );
     if text.0 != wanted {

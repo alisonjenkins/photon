@@ -194,7 +194,7 @@ impl ScheduledShared {
             return false;
         }
         state.ready = true;
-        for kept in text.map(read).unwrap_or_default() {
+        for kept in text.map_or_default(read) {
             let how = if kept.sending {
                 ScheduledState::Unsure
             } else {

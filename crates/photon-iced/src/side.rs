@@ -36,7 +36,7 @@ pub struct Side<'a> {
     reason = "f32 geometry has no overflow to guard"
 )]
 pub const fn fits(width: f32) -> bool {
-    width >= CHAT_MIN + GAP + WIDTH + 2.0 * space::CARD_PADDING
+    width >= 2.0f32.mul_add(space::CARD_PADDING, CHAT_MIN + GAP + WIDTH)
 }
 
 /// [`page_under`] with nothing over its body.

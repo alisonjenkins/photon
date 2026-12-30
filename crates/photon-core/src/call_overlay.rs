@@ -188,7 +188,7 @@ mod tests {
     }
 
     fn names(view: Option<OverlayView>) -> Vec<String> {
-        let people = view.map(|view| view.people).unwrap_or_default();
+        let people = view.map_or_default(|view| view.people);
         people.into_iter().map(|person| person.name).collect()
     }
 

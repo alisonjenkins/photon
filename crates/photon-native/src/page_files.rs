@@ -91,7 +91,7 @@ async fn ask(several: bool) -> Result<Vec<PathBuf>, ClientPortError> {
     });
     input.click();
     JsFuture::from(answered).await.map_err(refused)?;
-    Ok(input.files().map(keep_all).unwrap_or_default())
+    Ok(input.files().map_or_default(keep_all))
 }
 
 /// Ask for one file and read it. `Ok(None)` when the chooser is closed without a file.

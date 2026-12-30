@@ -66,12 +66,16 @@ as_conversions = "deny"
 # Every `unsafe` block that is allowed still has to say why it is sound.
 undocumented_unsafe_blocks = "deny"
 unnecessary_safety_comment = "deny"
+# New in Rust 1.101's clippy, and not for us. The first wants `assert_eq!(list, [] as [T; 0])` for
+# `assert!(list.is_empty())`; the second wants the fakes, whose traits are async, written as
+# functions that return a ready future.
+assert_is_empty = "allow"
+unused_async_trait_impl = "allow"
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
-repository = "https://github.com/alisonjenkins/photon"
 
 [workspace.dependencies]
 # Internal crates
@@ -133,7 +137,6 @@ symphonia-codec-vorbis = "0.6"
 symphonia-core = "0.6"
 
 # Video
-vpx-encode = "0.6"
 env-libvpx-sys = { version = "5.1", features = ["generate"] }
 # Software H.264 decode. A peer publishing H.264 was previously a black tile: the encoder
 # side has had a VAAPI H.264 path for a while, but `NegotiatedDecoder` knew only VP8.

@@ -695,8 +695,7 @@ fn show_labels(
     let name = short_name(&shown.picture.name);
     let count = place(&view, shown.picture.media.key())
         .filter(|(_, of)| *of > 1)
-        .map(|(at, of)| format!("{at} of {of}"))
-        .unwrap_or_default();
+        .map_or_default(|(at, of)| format!("{at} of {of}"));
     let zoom = shown.zoom.percent_label();
     let hint = match shown.full {
         MediaState::Loading => format!("Loading full size\u{2026}   \u{00b7}   {HINT}"),

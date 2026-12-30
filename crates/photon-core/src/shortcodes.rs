@@ -252,14 +252,12 @@ mod tests {
     }
 
     fn offered(text: &str) -> Vec<(&'static str, String)> {
-        suggest(text, text.len())
-            .map(|list| {
-                list.results
-                    .iter()
-                    .map(|found| (glyph(found), found.shortcode.clone()))
-                    .collect()
-            })
-            .unwrap_or_default()
+        suggest(text, text.len()).map_or_default(|list| {
+            list.results
+                .iter()
+                .map(|found| (glyph(found), found.shortcode.clone()))
+                .collect()
+        })
     }
 
     #[test]

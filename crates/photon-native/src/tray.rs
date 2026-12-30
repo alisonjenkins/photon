@@ -315,7 +315,10 @@ mod tests {
             .unwrap_or_default()
             .saturating_mul(4);
         let row = icon.data.chunks_exact(row).nth(y).unwrap_or_default();
-        row.chunks_exact(4).nth(x).unwrap_or_default()
+        row.as_chunks::<4>()
+            .0
+            .get(x)
+            .map_or_default(<[u8; 4]>::as_slice)
     }
 
     #[test]

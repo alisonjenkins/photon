@@ -557,13 +557,13 @@ fn enqueue(tx: &mpsc::SyncSender<AudioFrame>, frame: AudioFrame, overruns: &Even
 /// not a whole number of 4-byte samples, which would otherwise silently drop a trailing
 /// partial sample.
 fn bytes_to_f32_samples(bytes: &[u8]) -> Option<Vec<f32>> {
-    if !bytes.len().is_multiple_of(4) {
-        return None;
-    }
-    bytes
-        .chunks_exact(4)
-        .map(|c| Some(f32::from_le_bytes(c.try_into().ok()?)))
-        .collect()
+    let (samples, partial) = bytes.as_chunks::<4>();
+    partial.is_empty().then(|| {
+        samples
+            .iter()
+            .map(|sample| f32::from_le_bytes(*sample))
+            .collect()
+    })
 }
 
 /// Run the main loop until a stop is requested.
@@ -621,8 +621,7 @@ fn audio_format_param() -> Vec<u8> {
         std::io::Cursor::new(Vec::new()),
         &libspa::pod::Value::Object(obj),
     )
-    .map(|(cursor, _)| cursor.into_inner())
-    .unwrap_or_default()
+    .map_or_default(|(cursor, _)| cursor.into_inner())
 }
 
 #[cfg(test)]

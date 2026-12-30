@@ -725,18 +725,15 @@ impl LiveKitRoom {
         let room_name = join_response
             .room
             .as_ref()
-            .map(|r| r.name.clone())
-            .unwrap_or_default();
+            .map_or_default(|r| r.name.clone());
         let local_identity = join_response
             .participant
             .as_ref()
-            .map(|p| p.identity.clone())
-            .unwrap_or_default();
+            .map_or_default(|p| p.identity.clone());
         let local_sid = join_response
             .participant
             .as_ref()
-            .map(|p| p.sid.clone())
-            .unwrap_or_default();
+            .map_or_default(|p| p.sid.clone());
 
         // What the SFU will accept from us. Offering a codec it has not enabled wastes a
         // negotiation round at best, and at worst has it forward a stream no subscriber
@@ -1125,17 +1122,15 @@ impl LiveKitRoom {
                     width: video.map_or(0, |video| video.width),
                     height: video.map_or(0, |video| video.height),
                     // The codec, for the same reason. Without this the SFU assumes VP8.
-                    simulcast_codecs: video
-                        .map(|video| {
-                            vec![livekit_protocol::SimulcastCodec {
-                                codec: video.codec.sdp_name().to_lowercase(),
-                                cid: cid.clone(),
-                                layers: video.layers(),
-                                ..Default::default()
-                            }]
-                        })
-                        .unwrap_or_default(),
-                    layers: video.map(VideoTrack::layers).unwrap_or_default(),
+                    simulcast_codecs: video.map_or_default(|video| {
+                        vec![livekit_protocol::SimulcastCodec {
+                            codec: video.codec.sdp_name().to_lowercase(),
+                            cid: cid.clone(),
+                            layers: video.layers(),
+                            ..Default::default()
+                        }]
+                    }),
+                    layers: video.map_or_default(VideoTrack::layers),
                     // How the SFU should handle a subscriber that cannot decode our codec.
                     //
                     // The case this exists for: a room where everyone supports AV1 gains a

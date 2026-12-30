@@ -19,7 +19,6 @@ use crate::wire::{Layers, MediaKind, REQUEST_BYTES, Reply, Request, SetupStep};
 const LONGEST_PACKET: u32 = 10;
 
 /// Run as a decoder child until Photon closes the socket.
-#[must_use]
 pub fn run(kind: MediaKind) -> ExitCode {
     let channel = match set_up(kind) {
         Ok((channel, layers)) => channel.reply(Reply::Ready { layers }).map(|()| channel),

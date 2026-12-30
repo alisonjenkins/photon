@@ -570,7 +570,7 @@ impl FakeWriter {
     /// Count one screen frame coming by; `true` while the screen track cannot be sent yet.
     fn screen_frame_finds_it_not_ready(&self) -> bool {
         self.screen_not_ready
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
                 left.checked_sub(1)
             })
             .is_ok()
