@@ -96,6 +96,8 @@ if (Test-Path "$here\shipped\photon-iced.exe") {
 
 # Cargo sets this for the tests it runs itself.
 ${env:CARGO_BIN_EXE_photon-iced} = "$here\photon-iced.exe"
+# This machine's sound card goes nowhere.
+$env:PHOTON_TEST_PLAYS_SOUND = '1'
 foreach ($test in Get-ChildItem "$here\tests\*.exe" -ErrorAction SilentlyContinue) {
     $name = $test.BaseName
     $run = Start-Process $test.FullName -PassThru -NoNewWindow `
