@@ -311,6 +311,7 @@ fn set_owner_only(path: &Path) -> Result<()> {
 }
 
 #[cfg(not(unix))]
+#[expect(clippy::unnecessary_wraps, reason = "it can fail on Unix")]
 const fn set_owner_only(_path: &Path) -> Result<()> {
     Ok(())
 }

@@ -62,6 +62,10 @@ fn tidy_process_name(comm: &str) -> String {
 /// taken by something on the same desktop. Anything unreadable is skipped rather than
 /// reported as an error -- the point is to add detail to a failure, never to become one.
 #[must_use]
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(clippy::missing_const_for_fn, reason = "it reads /proc on Linux")
+)]
 pub fn holders_of(prefix: &str) -> Vec<DeviceHolder> {
     #[cfg(not(target_os = "linux"))]
     {

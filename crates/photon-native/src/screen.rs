@@ -48,6 +48,10 @@ pub fn backends(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> Screen
 /// Captures the screen for a video that is sent to a chat. `None` on X11 and off Linux, which
 /// have nothing that lets the user pick a screen.
 #[must_use]
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(clippy::needless_pass_by_value, reason = "Linux keeps it")
+)]
 pub fn for_recording(quality: Arc<VideoQualityControl>) -> Option<Arc<dyn ScreenCaptureBackend>> {
     #[cfg(target_os = "linux")]
     return crate::wayland_session().then(|| backends(&CorrelationId::default(), quality).capture);
