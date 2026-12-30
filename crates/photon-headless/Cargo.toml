@@ -22,8 +22,8 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-# The real call stack and the client's back-end wiring: Linux has the back-ends today.
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+# The real call stack and the client's back-end wiring: Linux and Windows have the back-ends.
 photon-native = { workspace = true }
 
 [dev-dependencies]
