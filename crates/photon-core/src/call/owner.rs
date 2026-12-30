@@ -417,7 +417,11 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     &mut incoming,
                     &mut sent,
                     &mut words,
-                    until_tick(&keys, ticked),
+                    // A choice made is acted on at once, as part of the regular work.
+                    async {
+                        let due = Box::pin(until_tick(&keys, ticked));
+                        select(due, Box::pin(controls.screen_picked())).await;
+                    },
                 );
                 let mut next = Box::pin(next);
                 loop {
@@ -616,6 +620,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     changed |= retry_waiting(&mut session, &mut waiting, keys.now()).await;
                     changed |= not_there_changed(&session, &own, &waiting, &not_there);
                     changed |= controls.end_share_if_gone(&mut session).await;
+                    changed |= controls.start_screen_share_if_picked(&mut session).await;
                     changed |= controls.start_stream_share_if_ready(&mut session).await;
                     changed |= controls.follow_share_audio(keys.now()).await;
                     // Only used while the own microphone is muted, so these are the others.

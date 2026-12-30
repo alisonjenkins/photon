@@ -84,7 +84,7 @@ pub const fn sends_something(request: &CallControlRequest) -> bool {
 
 /// What stops all that `controls` send.
 pub(super) fn stops(controls: &ControlsStatus) -> Vec<CallControlRequest> {
-    let shares = controls.screen_live || controls.stream_waiting;
+    let shares = controls.screen_live || controls.screen_picking || controls.stream_waiting;
     [
         (controls.microphone_live, CallControlRequest::SetMuted(true)),
         (controls.camera_live, CallControlRequest::SetCameraOn(false)),

@@ -108,6 +108,7 @@ use crate::sessions::SessionsArea;
 use crate::settings::SettingsArea;
 use crate::share::ShareArea;
 use crate::share_part::SharePartArea;
+use crate::share_picker::SharePickerArea;
 use crate::shell::Message;
 use crate::shortcuts::ShortcutsArea;
 use crate::side::Side;
@@ -214,6 +215,7 @@ pub struct IcedFrontend {
     pub(crate) settings: SettingsArea,
     /// The card on which a part of a share is marked.
     pub(crate) share_part: SharePartArea,
+    pub(crate) share_picker: SharePickerArea,
     pub(crate) sign_in: SignInArea,
     pub(crate) sign_out: SignOutArea,
     pub(crate) source: SourceArea,
@@ -313,6 +315,7 @@ impl IcedFrontend {
             sessions: SessionsArea::default(),
             settings: SettingsArea::default(),
             share_part: SharePartArea::default(),
+            share_picker: SharePickerArea::default(),
             sign_in: SignInArea::default(),
             sign_out: SignOutArea::default(),
             source: SourceArea::default(),
@@ -668,6 +671,9 @@ impl IcedFrontend {
             self.camera_effects.shown(),
             self.say,
         ) {
+            return Some(card);
+        }
+        if let Some(card) = self.share_picker.card() {
             return Some(card);
         }
         let part = self.share_part.card(self.call.vm(), self.call.video());

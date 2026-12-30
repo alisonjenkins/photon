@@ -153,6 +153,7 @@ use crate::sessions::SessionsMsg;
 use crate::settings::SettingsMsg;
 use crate::share::ShareMsg;
 use crate::share_part::SharePartMsg;
+use crate::share_picker::SharePickerMsg;
 use crate::share_zoom::ZoomMsg;
 use crate::share_zoom::zoom_key;
 use crate::shortcuts::Pressed;
@@ -278,6 +279,7 @@ mod sessions;
 mod share_camera;
 mod share_sound;
 mod share_part;
+mod share_picker;
 mod shortcuts;
 mod side;
 mod sign_out;
@@ -582,6 +584,8 @@ pub enum Message {
     Share(ShareMsg),
     /// The card on which a part of the share is marked.
     SharePart(SharePartMsg),
+    /// An answer to which screen or window to share.
+    SharePicker(SharePickerMsg),
     /// Shift went down or up.
     ShiftHeld(bool),
     /// Something on the shortcuts card.
@@ -1145,6 +1149,7 @@ impl<C: PhotonCore> Shell<C> {
             Message::Settings(message) => self.settings(message),
             Message::Share(message) => self.share(message),
             Message::SharePart(message) => self.share_part(message),
+            Message::SharePicker(message) => self.share_picker(message),
             Message::ShiftHeld(held) => self.shift_held(held),
             Message::Shortcuts(message) => self.shortcuts(message),
             Message::ShowRailEntry(entry) => self.show_rail_entry(entry),
@@ -1792,6 +1797,7 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Close the top card, if one is open.
+    #[allow(clippy::too_many_lines, reason = "one branch for each card")]
     fn dismiss_card(&mut self) -> Task<Message> {
         if self.gui.keymap.is_open() {
             return self.shortcuts(ShortcutsMsg::Toggle);
@@ -1801,6 +1807,8 @@ impl<C: PhotonCore> Shell<C> {
             return self.close_switcher();
         } else if self.gui.device_check.is_open() {
             return self.device_check(DeviceCheckMsg::Cancel);
+        } else if self.gui.share_picker.asked().is_some() {
+            return self.share_picker(SharePickerMsg::Cancel);
         } else if crate::share_part::is_open(self.gui.call.vm()) {
             return self.share_part(SharePartMsg::Cancel);
         } else if self.gui.device_picker_area().is_open() {

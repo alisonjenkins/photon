@@ -8482,3 +8482,12 @@ msgstr "Verkleinern"
 
 msgid "More"
 msgstr "Mehr"
+
+msgid "Choose what to share"
+msgstr "Wähle, was du teilen willst"
+
+msgid "Screens"
+msgstr "Bildschirme"
+
+msgid "Windows"
+msgstr "Fenster"
