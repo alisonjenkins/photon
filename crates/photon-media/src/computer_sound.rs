@@ -2,7 +2,7 @@
 //!
 //! What Photon plays it knows already ([`crate::playback_tap`]). A game or music that comes
 //! back through the microphone it can only cancel by hearing the speaker's whole mix, which
-//! `PipeWire` offers as the sink's monitor.
+//! `PipeWire` offers as the sink's monitor and Windows as the speaker's loopback.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,7 +10,10 @@ use std::time::Duration;
 
 use photon_types::AudioFrame;
 
+#[cfg(target_os = "linux")]
 use crate::pipewire_audio::PipewireAudioCapture;
+#[cfg(windows)]
+use crate::speaker_loopback::SpeakerLoopback;
 use crate::speakers::picked;
 
 /// How long nothing may come before the listener is told so. Sound comes every few
@@ -33,11 +36,22 @@ impl ComputerSound {
         let spawned = std::thread::Builder::new()
             .name("computer-sound".to_owned())
             .spawn(move || {
+                let everything = || picked().everything;
+                #[cfg(target_os = "linux")]
                 follow(
                     &ended,
                     None,
-                    || picked().everything,
+                    everything,
                     |id| PipewireAudioCapture::start_speakers(id.map(sink_of)),
+                    hear,
+                );
+                // Windows ends the stream when another speaker becomes the default one.
+                #[cfg(windows)]
+                follow(
+                    &ended,
+                    Some(QUIET),
+                    everything,
+                    SpeakerLoopback::start,
                     hear,
                 );
             });
@@ -59,6 +73,7 @@ impl Drop for ComputerSound {
 }
 
 /// The name of the sink that a speaker id from [`crate::speakers::list_speakers`] is for.
+#[cfg(target_os = "linux")]
 fn sink_of(speaker: &str) -> &str {
     speaker
         .split_once(':')
@@ -74,9 +89,21 @@ trait Speaker {
     fn failed(&self) -> bool;
 }
 
+#[cfg(target_os = "linux")]
 impl Speaker for PipewireAudioCapture {
     fn next(&self, within: Duration) -> Option<AudioFrame> {
         self.recv_timeout(within)
+    }
+
+    fn failed(&self) -> bool {
+        self.failed()
+    }
+}
+
+#[cfg(windows)]
+impl Speaker for SpeakerLoopback {
+    fn next(&self, within: Duration) -> Option<AudioFrame> {
+        self.next(within)
     }
 
     fn failed(&self) -> bool {
@@ -221,6 +248,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_speakers_id_names_its_sink() {
         assert_eq!(
             sink_of("pipewire:alsa_output.usb-Speaker"),

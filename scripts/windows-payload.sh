@@ -68,6 +68,8 @@ copy test "$payload/tests" "$fake"
 copy test "$payload/tests" "$(programs test --no-run -p photon-keyring)"
 # Listing and capturing a screen or a window needs a real desktop too.
 copy test "$payload/tests" "$(programs test --no-run -p photon-screen --test windows_capture --test windows_audio)"
+# So does hearing what the speakers play.
+copy test "$payload/tests" "$(programs test --no-run -p photon-media --test windows_computer_sound)"
 shipped=$(programs build -p photon-iced --features bin --bin photon-iced)
 copy bin "$payload/shipped" "$shipped"
 

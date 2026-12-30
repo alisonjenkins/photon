@@ -26,10 +26,12 @@ pub mod pipewire_capture;
 pub mod pipewire_nodes;
 #[cfg(target_os = "linux")]
 mod pipewire_source;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub mod computer_sound;
 pub mod playback_tap;
 pub mod sound_effects;
+#[cfg(windows)]
+mod speaker_loopback;
 pub mod speakers;
 pub mod stream_config;
 pub mod stretch;
