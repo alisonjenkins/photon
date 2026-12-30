@@ -43,8 +43,25 @@ Add-Type -Namespace Photon -Name Win32 -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect box);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wide, IntPtr extra);
+[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern uint ExtractIconExW(string file, int index, IntPtr large, IntPtr small, uint count);
 public struct Rect { public int Left; public int Top; public int Right; public int Bottom; }
 '@
+
+# Counts the icons inside a program, which is what Explorer and shortcuts show.
+function Test-ProgramIcon([string]$name, [string]$program) {
+    $icons = [Photon.Win32]::ExtractIconExW($program, -1, [IntPtr]::Zero, [IntPtr]::Zero, 0)
+    Report "$name-program-icon" ($icons -eq 1) "icons=$icons"
+}
+
+# Asks a window for its title bar icon (0) and its Alt+Tab icon (1).
+function Test-WindowIcon([string]$name, [IntPtr]$window) {
+    $getIcon = 0x7F
+    $small = [Photon.Win32]::SendMessageW($window, $getIcon, [IntPtr]0, [IntPtr]::Zero)
+    $big = [Photon.Win32]::SendMessageW($window, $getIcon, [IntPtr]1, [IntPtr]::Zero)
+    $both = $small -ne [IntPtr]::Zero -and $big -ne [IntPtr]::Zero
+    Report "$name-window-icon" $both "small=$small big=$big"
+}
 
 # Starts the app, wants a drawn window, and wants it to close itself without an error.
 function Test-Window([string]$name, [string]$program, [string[]]$arguments) {
@@ -70,6 +87,7 @@ function Test-Window([string]$name, [string]$program, [string[]]$arguments) {
         }
     }
     Report "$name-window" ($colours -gt 8) "colours=$colours after_seconds=$seen"
+    Test-WindowIcon $name $app.MainWindowHandle
     # The app counts its 40 seconds from its first frame, which a busy host delays.
     if (-not $app.WaitForExit(120000)) {
         $app.Kill()
@@ -124,8 +142,10 @@ function Test-SecondStart([string]$program) {
     }
 }
 
+Test-ProgramIcon 'fake' "$here\photon-iced.exe"
 Test-Window 'fake' "$here\photon-iced.exe" @('--fake')
 if (Test-Path "$here\shipped\photon-iced.exe") {
+    Test-ProgramIcon 'shipped' "$here\shipped\photon-iced.exe"
     Test-Window 'shipped' "$here\shipped\photon-iced.exe" @()
     Test-Reopen "$here\shipped\photon-iced.exe" 10
     Test-SecondStart "$here\shipped\photon-iced.exe"
