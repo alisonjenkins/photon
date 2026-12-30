@@ -78,7 +78,8 @@ matrix-sdk-base = { version = "=0.21.0", default-features = false, features = ["
 photon-observability-test = { workspace = true }
 photon-platform = { workspace = true, features = ["fake"] }
 tempfile = "3"
-tokio = { workspace = true }
+# test-util: the tests that wait start with the clock paused.
+tokio = { workspace = true, features = ["test-util"] }
 wiremock = "=0.6.5"
 
 # The SDK's own mock homeserver and OAuth server (wiremock). Native only: the tests do not run in a browser.
