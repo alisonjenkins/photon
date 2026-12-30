@@ -1,0 +1,151 @@
+name: release builds
+
+# Builds the desktop app that people download, and publishes it on GitHub Releases:
+#
+# - every push to main replaces the files of the pre-release `preview`, so its links always give
+#   the newest build;
+# - a tag `v1.2.3` makes the release 1.2.3, which is never changed afterwards. The version in
+#   Cargo.toml has to be the same.
+#
+# An operating system is only added here once other people's audio and video are decoded in a
+# sandbox there (spec 010). macOS is not built: its runners cost too much.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "scripts/package-linux.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time: a newer push to main replaces a queued build but never cancels a running one.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: build for Linux
+    # Not on the merge train's PR, which would wait for it.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.ref != 'queue/train'
+    # GitHub-hosted (free for a public repo). Not a newer Ubuntu without need: the app
+    # only runs where glibc is at least as new as here.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Check the version
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(gh api "repos/$GITHUB_REPOSITORY/contents/Cargo.toml?ref=$GITHUB_SHA" \
+            -H 'Accept: application/vnd.github.raw' | sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p')
+          [ "v$version" = "$GITHUB_REF_NAME" ] || {
+            echo "::error::the tag is $GITHUB_REF_NAME, but Cargo.toml says $version"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install the compiler and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            clang cmake libasound2-dev libclang-dev libdbus-1-dev libdrm-dev libegl1-mesa-dev \
+            libfontconfig1-dev libgbm-dev libpipewire-0.3-dev libssl-dev libudev-dev libva-dev \
+            libvpx-dev libwayland-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-0 libxrandr-dev \
+            lld mesa-vulkan-drivers nasm patchelf pkg-config squashfs-tools xvfb
+          rustup toolchain install 1.97.1 --profile minimal
+          rustup default 1.97.1
+
+      # No cache on purpose: a release is built from its sources alone, and a cache this size
+      # would push out the ones pull requests wait for.
+      - name: Build
+        run: cargo build --locked --profile dist -p photon-iced --features bin --bin photon-iced
+
+      - name: Pack
+        env:
+          RUNTIME_URL: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/runtime" "$RUNTIME_URL"
+          echo "$RUNTIME_SHA256  $RUNNER_TEMP/runtime" | sha256sum --check
+          mkdir out
+          APPIMAGE_RUNTIME="$RUNNER_TEMP/runtime" scripts/package-linux.sh \
+            target/dist/photon-iced out/Photon-linux-x86_64.AppImage
+
+      # What is published has to start, and its decoder child has to be confined.
+      - name: Try the packed app
+        run: |
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/out/Photon-linux-x86_64.AppImage" --appimage-extract >/dev/null)
+          cargo run --locked -p photon-decoder --example check_child -- \
+            "$RUNNER_TEMP/squashfs-root/usr/bin/photon-iced"
+          APPIMAGE_EXTRACT_AND_RUN=1 WGPU_BACKEND=vulkan timeout 120 \
+            xvfb-run --auto-servernum dbus-run-session out/Photon-linux-x86_64.AppImage --exit-after 10
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: linux
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: linux
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      # Writes the release.
+      contents: write
+      # Signs where and from what the files were built: `gh attestation verify <file> -R <repo>`.
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          path: files
+          merge-multiple: true
+
+      - name: Write the checksums
+        run: cd files && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+
+      - uses: actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373 # v4
+        with:
+          subject-checksums: files/SHA256SUMS
+
+      - name: Release this version
+        if: github.ref_type == 'tag'
+        run: gh release create "$GITHUB_REF_NAME" files/* --verify-tag --generate-notes
+
+      - name: Replace the preview
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cat > notes.md <<NOTES
+          The newest build of \`main\`, replaced whenever it changes. For trying things out: it has
+          had no testing beyond the automatic checks.
+
+          Built from $GITHUB_SHA on $(date -u '+%Y-%m-%d %H:%M') UTC.
+
+          **Linux** (x86-64, glibc 2.39 or newer: Ubuntu 24.04, Fedora 40, Debian 13): download
+          \`Photon-linux-x86_64.AppImage\`, make it executable and run it. On NixOS, run it with
+          \`appimage-run\`.
+          NOTES
+          if gh release view preview >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/preview" -f sha="$GITHUB_SHA" -F force=true --silent
+            gh release upload preview files/* --clobber
+            gh release edit preview --prerelease --notes-file notes.md
+          else
+            gh release create preview files/* --target "$GITHUB_SHA" --prerelease \
+              --title 'Photon preview' --notes-file notes.md
+          fi

@@ -7,8 +7,20 @@ use std::path::{Path, PathBuf};
 /// The program that is running, by a path that lasts. `None` when it is not known.
 pub fn this_program() -> Option<PathBuf> {
     let running = std::env::current_exe().ok()?;
+    let var = |name| std::env::var_os(name).map(PathBuf::from);
+    if let Some(image) = app_image(&running, var("APPIMAGE"), var("APPDIR")) {
+        return Some(image);
+    }
     let search = std::env::var_os("PATH").unwrap_or_default();
     Some(lasting(&running, std::env::split_paths(&search)))
+}
+
+/// The `AppImage` that `running` was started from. It runs from a folder that is gone once it
+/// ends, and names itself in `APPIMAGE` and that folder in `APPDIR`. Every program started from
+/// one gets both, so they only count when `running` is in that folder.
+fn app_image(running: &Path, image: Option<PathBuf>, folder: Option<PathBuf>) -> Option<PathBuf> {
+    let folder = folder.filter(|folder| folder.is_absolute())?;
+    image.filter(|image| image.is_absolute() && running.starts_with(folder))
 }
 
 /// The path that should still start Photon after an update: the one the user's `PATH` finds
@@ -95,6 +107,20 @@ mod tests {
         for path in ["/a\nExec=evil", "/100%/photon-iced"] {
             assert!(super::entry(Path::new(path), "", "").is_err(), "{path}");
         }
+    }
+
+    #[test]
+    fn an_app_image_is_started_by_its_own_file() {
+        let image = || Some(PathBuf::from("/home/ada/Photon.AppImage"));
+        let folder = || Some(PathBuf::from("/tmp/.mount_PhotonAb"));
+        let inside = Path::new("/tmp/.mount_PhotonAb/usr/bin/photon-iced");
+        assert_eq!(app_image(inside, image(), folder()), image());
+        // Another program's image, which started this one.
+        let own = Path::new("/usr/bin/photon-iced");
+        assert_eq!(app_image(own, image(), folder()), None);
+        assert_eq!(app_image(inside, None, folder()), None);
+        assert_eq!(app_image(inside, image(), None), None);
+        assert_eq!(app_image(inside, image(), Some(PathBuf::new())), None);
     }
 
     #[test]
