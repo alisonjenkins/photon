@@ -41,7 +41,7 @@ jobs:
         include:
           - check: native
             name: light (boundaries + clippy)
-            run: just check-crate-boundaries && just lint
+            run: ./scripts/tests/cc-mold-test.sh && just check-crate-boundaries && just lint
           - check: wasm
             name: light (browser wasm32 clippy)
             # The browser build compiles different code (cfg wasm32), and the
