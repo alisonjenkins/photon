@@ -1,10 +1,12 @@
 #[cfg(target_os = "linux")]
 pub mod portal;
 pub mod share;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod source_end;
 pub mod traits;
 pub mod window_owner;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod xcap_capture;
 
 #[cfg(target_os = "linux")]
 pub mod niri;
@@ -13,9 +15,6 @@ pub mod niri;
 pub mod wayland;
 #[cfg(target_os = "linux")]
 pub mod x11;
-
-#[cfg(target_os = "macos")]
-pub mod macos;
 
 #[cfg(target_os = "windows")]
 pub mod windows;

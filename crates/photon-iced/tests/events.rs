@@ -43,7 +43,7 @@ fn clipboard_writes(task: Task<Message>) -> Vec<String> {
     )
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_copy_the_core_asks_for_reaches_the_clipboard() {
     let mut shell = support::shell(support::client());

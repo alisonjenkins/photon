@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use photon_core::background::read;
 use photon_core::background::{BackgroundError, BackgroundFiles, OnChosen, OnLoaded};
 use photon_core::picture::DynamicImage;
+#[cfg(target_os = "linux")]
 use photon_text::tr;
 
 /// The largest file read, in bytes.

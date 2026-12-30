@@ -57,6 +57,24 @@ symphonia = { version = "0.6", default-features = false, features = ["flac", "id
 # Opens a link in the system browser or mail app (links.rs), and a saved file in its app
 # (files.rs).
 open = "5.4"
+photon-client = { path = "../photon-client" }
+photon-keyring = { workspace = true }
+photon-network = { workspace = true }
+# The camera's background effect: the person model and the compositor (camera_effects.rs).
+photon-camera-effects = { workspace = true }
+# Writes down what is said in a call, for its captions (captions.rs), and checks the model it
+# fetches for that.
+photon-speech = { workspace = true }
+photon-translate = { workspace = true }
+sha2 = "0.11"
+photon-codec = { workspace = true }
+# Decodes other people's media in a confined child (spec 010).
+photon-decoder = { workspace = true }
+photon-media = { workspace = true }
+photon-screen = { workspace = true }
+# The WHIP endpoint OBS streams to (obs/provider.rs).
+photon-webrtc = { workspace = true, features = ["whip-ingest"] }
+futures-channel = "0.3"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # The page's async Clipboard API, for a pasted picture (clipboard.rs), and its file chooser and
@@ -79,11 +97,8 @@ wayland-protocols-misc = { version = "0.3", features = ["client"] }
 # the lock through winit.
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 rustix = { version = "1", features = ["fs"] }
-photon-client = { path = "../photon-client" }
 # glibc's malloc controls (allocator.rs).
 libc = "0.2"
-photon-keyring = { workspace = true }
-photon-network = { workspace = true }
 # The desktop portal's file chooser for attaching a file (files.rs), and its screenshots (screenshot.rs). async-io, not tokio: xcap
 # turns async-io on for the same ashpd, and ashpd refuses both at once.
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "file_chooser", "screenshot"] }
@@ -99,21 +114,6 @@ ksni = { version = "0.4", default-features = false, features = ["zruntime", "blo
 # bus. Pure Rust. Kept at the accesskit that Bevy's winit has, so there is one of it.
 accesskit = "0.24"
 accesskit_unix = "0.22"
-# The camera's background effect: the person model and the compositor (camera_effects.rs).
-photon-camera-effects = { workspace = true }
-# Writes down what is said in a call, for its captions (captions.rs), and checks the model it
-# fetches for that.
-photon-speech = { workspace = true }
-photon-translate = { workspace = true }
-sha2 = "0.11"
-photon-codec = { workspace = true }
-# Decodes other people's media in a confined child (spec 010).
-photon-decoder = { workspace = true }
-photon-media = { workspace = true }
-photon-screen = { workspace = true }
-# The WHIP endpoint OBS streams to (obs/provider.rs).
-photon-webrtc = { workspace = true, features = ["whip-ingest"] }
-futures-channel = "0.3"
 
 [dev-dependencies]
 # Builds the JPEG the encoder test feeds in, and the PNG the clipboard tests paste.

@@ -103,3 +103,25 @@ pub trait ShareAudioBackend: MaybeSend + MaybeSync {
         sink: AudioFrameSink,
     ) -> BoxFuture<'_, Result<CaptureHandle, ShareAudioError>>;
 }
+
+/// A platform that captures no sound: every share is picture only.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoShareAudio;
+
+impl ShareAudioBackend for NoShareAudio {
+    fn capabilities(&self) -> ShareAudioCaps {
+        ShareAudioCaps::default()
+    }
+
+    fn scope_for(&self, _source: &ShareSource) -> AudioScope {
+        AudioScope::NoAudio
+    }
+
+    fn start(
+        &self,
+        scope: AudioScope,
+        _sink: AudioFrameSink,
+    ) -> BoxFuture<'_, Result<CaptureHandle, ShareAudioError>> {
+        Box::pin(async { Err(ShareAudioError::ScopeUnavailable { scope }) })
+    }
+}

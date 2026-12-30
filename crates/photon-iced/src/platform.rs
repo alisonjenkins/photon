@@ -11,15 +11,15 @@
 //! here opens the sound output or the notification service: each starts on first use. The
 //! OBS page reads its stream key at once, so the call bar can show where OBS should stream.
 
+#[cfg(target_os = "linux")]
+mod linux;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use photon_platform::BoxAny;
-use photon_platform::SecretStore;
-use photon_platform::loudness::EvenLoudness;
-use photon_platform::voice_places::VoicePlaces;
 use photon_api::session::{Session, SignedOut};
 use photon_core::Core;
+use photon_core::background::BackgroundFiles;
 use photon_core::call::presence_feed::ClientPresence;
 use photon_core::client_port::RealPort;
 use photon_core::proxy::ProxySettings;
@@ -28,11 +28,16 @@ use photon_core::session_meta::SessionMetaFile;
 use photon_core::settings::FsStorage;
 use photon_core::settings::SettingsService;
 use photon_core::settings::sections::language::speak_as_chosen;
-use photon_native::obs::Obs;
-use photon_core::background::BackgroundFiles;
 use photon_native::background::NativeBackgroundFiles;
+use photon_native::obs::Obs;
 use photon_native::own_sounds::NativeSoundFiles;
+#[cfg(target_os = "linux")]
+use photon_native::stream_share::SpawnPump;
 use photon_native::wire::{Options, WireError, Wired};
+use photon_platform::BoxAny;
+use photon_platform::SecretStore;
+use photon_platform::loudness::EvenLoudness;
+use photon_platform::voice_places::VoicePlaces;
 
 use crate::alerts::Alerts;
 
@@ -117,19 +122,6 @@ fn options(alerts: &Alerts, secret_passphrase: Option<String>) -> Options {
     }
 }
 
-/// Offers what only some desktops have.
-fn use_what_the_desktop_has(core: &RealCore) {
-    if let Some(login) = photon_native::start_at_login::Autostart::new() {
-        core.use_start_at_login(Arc::new(login));
-    }
-    if let Some(links) = photon_native::matrix_links::LinkApps::new() {
-        core.use_matrix_links(Arc::new(links));
-    }
-    if let Some(overlay) = photon_native::overlay::LayerOverlay::new(crate::call_list::painter) {
-        core.use_overlay(Arc::new(overlay));
-    }
-}
-
 /// Recordings and clips go to Downloads, and speech is written down and
 /// messages are translated on this computer.
 fn use_recordings(core: &RealCore) {
@@ -184,7 +176,6 @@ fn assemble(
     let background_files: Arc<dyn BackgroundFiles> = Arc::new(NativeBackgroundFiles);
     core.use_background_files(&background_files);
     core.use_sound_files(Arc::new(sound_files));
-    core.use_settings_files(Arc::new(photon_native::settings_files::DesktopSettingsFiles));
     let core = Arc::new(core);
     core.network_page()
         .start(proxy, Arc::clone(&secrets), executor.spawner());
@@ -197,19 +188,10 @@ fn assemble(
     if let Some(watch) = photon_native::idle::os_idle_watch() {
         core.use_idle_watch(Arc::from(watch));
     }
-    core.offer_all_sound_echo();
     use_recordings(&core);
     if let Some(apps) = photon_native::other_apps::os_other_apps() {
         core.use_other_apps(apps);
     }
-    core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
-    core.use_speech(Arc::new(photon_native::speech::SpeechDispatcher::default()));
-    // Mute and deafen from a key the desktop binds, while another window has the keyboard.
-    let keyed_core = Arc::clone(&core);
-    executor.spawn(photon_native::outside_keys::serve(Arc::new(move |key| {
-        keyed_core.calls().press(key)
-    })));
-    core.use_do_not_disturb(Arc::new(photon_native::do_not_disturb::DesktopDoNotDisturb));
     let even_loudness = EvenLoudness::default();
     core.use_even_loudness(even_loudness.clone());
     let voice_places = VoicePlaces::default();
@@ -228,18 +210,22 @@ fn assemble(
     }
     core.offer_text_shortcuts();
     core.use_dictionaries(Arc::new(photon_native::dictionaries::Hunspell::new()));
-    use_desktop(&core, executor);
+    core.use_direct_links(Arc::new(photon_native::direct::DirectConnections::default()));
+    #[cfg(target_os = "linux")]
+    {
+        let spawner = executor.spawner();
+        let spawn: SpawnPump = Arc::new(move |task| spawner.spawn(task));
+        linux::use_desktop(&core, &spawn);
+    }
     // Who is in the open room's call, for its join button.
     core.calls().watch_presence(Arc::new(presence));
     let settled_core = Arc::clone(&core);
-    let network = photon_native::network::follow(
-        &*network,
-        Arc::new(move || settled_core.network_settled()),
-    )
-    .map(|following| {
-        executor.spawn(following.task);
-        following.guard
-    });
+    let network =
+        photon_native::network::follow(&*network, Arc::new(move || settled_core.network_settled()))
+            .map(|following| {
+                executor.spawn(following.task);
+                following.guard
+            });
     tracing::info!(
         network = network.is_some(),
         "the real account is wired; restoring its saved session"
@@ -250,20 +236,4 @@ fn assemble(
         alerts,
         network,
     }
-}
-
-/// Offer what only a desktop has: what some of them lack, games, the tray and music.
-fn use_desktop(core: &RealCore, executor: &Executor) {
-    use_what_the_desktop_has(core);
-    core.use_direct_links(Arc::new(photon_native::direct::DirectConnections::default()));
-    if let Some(games) = photon_native::games::SteamGames::new() {
-        let spawner = executor.spawner();
-        core.use_games(Arc::new(games), Arc::new(move |task| spawner.spawn(task)));
-    }
-    core.use_tray(Arc::new(photon_native::tray::DesktopTray::default()));
-    let spawner = executor.spawner();
-    core.use_music(
-        Arc::new(photon_native::music::DesktopMusic::new()),
-        Arc::new(move |task| spawner.spawn(task)),
-    );
 }

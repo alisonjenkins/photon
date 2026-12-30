@@ -167,7 +167,17 @@ impl ShareSession {
     ///
     /// Takes `self` so a closed session cannot be used afterwards. A no-op for a backend with
     /// no portal (X11): there is nothing there to close.
-    pub async fn close(mut self) {
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(clippy::unused_async, reason = "closing a portal waits")
+    )]
+    pub async fn close(
+        #[cfg_attr(
+            not(target_os = "linux"),
+            expect(unused_mut, reason = "only a portal is closed")
+        )]
+        mut self,
+    ) {
         #[cfg(target_os = "linux")]
         if let Some(portal) = self.portal.take() {
             match portal.session.close().await {
@@ -190,6 +200,10 @@ impl ShareSession {
     /// when `stop` fires or its sender is dropped, in which case the session is closed the
     /// usual way. A backend with no portal session just waits for `stop`.
     pub async fn watch_for_close(
+        #[cfg_attr(
+            not(target_os = "linux"),
+            expect(unused_mut, reason = "only a portal is watched")
+        )]
         mut self,
         closed: std::sync::Arc<std::sync::atomic::AtomicBool>,
         stop: tokio::sync::oneshot::Receiver<()>,
@@ -456,6 +470,7 @@ pub async fn start_share() -> Result<ShareSession, ShareError> {
 /// [`crate::x11::X11Capturer::start`] to reject with one of its four specific messages when
 /// the share is actually opened, rather than being checked twice against two copies of the
 /// same rule.
+#[cfg(target_os = "linux")]
 fn x11_source_kind(source_id: &str) -> Option<CaptureSourceKind> {
     if source_id.starts_with("monitor-") {
         Some(CaptureSourceKind::Monitor)
@@ -508,7 +523,7 @@ pub fn start_x11_share(source_id: Option<&str>) -> Result<ShareSession, ShareErr
 ///
 /// Always [`ShareError::NoBackend`].
 #[cfg(not(target_os = "linux"))]
-pub fn start_x11_share(_source_id: Option<&str>) -> Result<ShareSession, ShareError> {
+pub const fn start_x11_share(_source_id: Option<&str>) -> Result<ShareSession, ShareError> {
     Err(ShareError::NoBackend)
 }
 

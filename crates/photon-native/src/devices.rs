@@ -1,6 +1,6 @@
 //! The microphone and camera a call opens, and the way a test keeps them off real hardware.
 //!
-//! A real build opens the signed-in user's default microphone and the first `PipeWire` camera.
+//! A real build opens the signed-in user's default microphone and the first camera.
 //! A test must not: it sets `PHOTON_TEST_SYNTHETIC_MEDIA=1` on an app built with the
 //! `test-control` feature, and then the camera is a generated moving pattern, the microphone
 //! must be a file (`PHOTON_FAKE_MIC`, played by `photon-media`) and no device is
@@ -11,8 +11,11 @@
 //! uses the ones `build_backends` makes. A synthetic microphone with no `PHOTON_FAKE_MIC`
 //! fails the capture instead of falling back to the real one.
 
-use photon_media::camera::PipewireCameraBackend;
+#[cfg(target_os = "linux")]
+use photon_media::camera::PipewireCameraBackend as PlatformCamera;
 use photon_media::device_enumeration::CpalAudioDevices;
+#[cfg(not(target_os = "linux"))]
+use photon_media::nokhwa_camera::NokhwaCameraBackend as PlatformCamera;
 use photon_platform::BoxFuture;
 use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
 use photon_platform::devices::{
@@ -123,7 +126,7 @@ impl AudioDevices for CallAudio {
 /// The call's camera: the platform's, or a generated picture for a test.
 #[derive(Debug, Clone, Copy)]
 pub enum CallCamera {
-    Platform(PipewireCameraBackend),
+    Platform(PlatformCamera),
     #[cfg(feature = "test-control")]
     Synthetic,
 }
@@ -138,7 +141,7 @@ impl CallCamera {
         if synthetic_requested() {
             return Self::Synthetic;
         }
-        Self::Platform(PipewireCameraBackend)
+        Self::Platform(PlatformCamera)
     }
 }
 

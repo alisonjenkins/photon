@@ -1,0 +1,2 @@
+# Tests read source files and compare them, so Windows must not change their line ends.
+* text=auto eol=lf

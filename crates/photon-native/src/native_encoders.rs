@@ -98,7 +98,7 @@ impl CallEncoders for NativeCallEncoders {
     }
 
     fn decode_mjpeg(&self, jpeg: &MjpegFrame) -> Option<I420Frame> {
-        photon_media::pipewire_capture::decode_mjpeg_to_i420(jpeg.bytes())
+        photon_media::mjpeg::decode_to_i420(jpeg.bytes())
     }
 
     fn resample(&self, samples: &[f32], channels: u16, from_rate: u32, to_rate: u32) -> Vec<f32> {

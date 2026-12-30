@@ -127,7 +127,7 @@ subtle = "2.6"
 h264-reader = "0.10"
 
 # Audio
-cpal = { version = "0.18", features = ["pipewire"] }
+cpal = "0.18"
 opus = "0.4"
 # The sound of videos people send, decoded in the decoder child. Pure Rust.
 symphonia-bundle-flac = "0.6"

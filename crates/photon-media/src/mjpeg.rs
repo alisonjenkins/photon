@@ -99,6 +99,14 @@ fn with_ycbcr<T>(
 ///
 /// Returns `None` for a truncated or corrupt frame, which the caller drops. Half a frame
 /// over stale pixels looks like a decoder fault, not a dropped frame.
+///
+/// **The chroma subsampling is the JPEG's choice, not ours.** UVC cameras commonly emit
+/// 4:2:2 MJPEG, and some emit 4:4:4. Chroma is resampled to 4:2:0 when the source is not
+/// already there.
+///
+/// The geometry comes from the JPEG itself rather than from what the stream negotiated: the
+/// two are not guaranteed to agree, and a frame labelled with the wrong size is read at the
+/// wrong stride by everything downstream.
 #[must_use]
 pub fn decode_to_i420(jpeg: &[u8]) -> Option<I420Frame> {
     if let Some(bands) = restart_bands(jpeg) {
@@ -110,6 +118,17 @@ pub fn decode_to_i420(jpeg: &[u8]) -> Option<I420Frame> {
     }
     log_mode_once(false, 1);
     decode_whole_i420(jpeg)
+}
+
+/// Decode one MJPEG buffer to I420 at half size, for the self-view.
+///
+/// A full decode followed by a halving. The decoder used to do this in one step at half
+/// scale, but that path wrote past its buffer for any JPEG that wasn't 4:2:0 (see
+/// `every_chroma_subsampling_decodes_at_half_scale`), and the pure-Rust decoder has no
+/// scaled mode.
+#[must_use]
+pub fn decode_to_i420_half_scale(jpeg: &[u8]) -> Option<I420Frame> {
+    decode_to_i420(jpeg).map(|f| photon_codec::halve_i420(&f).unwrap_or(f))
 }
 
 /// Decode one MJPEG frame to RGBA, returning its width, height and pixels.
@@ -385,7 +404,14 @@ fn decode_whole_i420(jpeg: &[u8]) -> Option<I420Frame> {
         let (y, uv) = data.split_at_mut(luma);
         let (u, v) = uv.split_at_mut(chroma);
         pack_i420(pixels, w, y, u, v)?;
-        I420Frame::from_padded(u32::try_from(w).ok()?, u32::try_from(h).ok()?, data, w, cw, 0)
+        I420Frame::from_padded(
+            u32::try_from(w).ok()?,
+            u32::try_from(h).ok()?,
+            data,
+            w,
+            cw,
+            0,
+        )
     })
 }
 
@@ -412,7 +438,9 @@ fn decode_bands_i420(bands: &Bands<'_>, threads: usize) -> Option<I420Frame> {
             (y_rest, u_rest, v_rest) = (y_tail, u_tail, v_tail);
             workers.push(scope.spawn(move || -> Option<()> {
                 let jpeg = band_jpeg(bands, group, rows)?;
-                with_ycbcr(&jpeg, Some((w, rows)), |pixels, _, _| pack_i420(pixels, w, y, u, v))
+                with_ycbcr(&jpeg, Some((w, rows)), |pixels, _, _| {
+                    pack_i420(pixels, w, y, u, v)
+                })
             }));
         }
         workers
@@ -434,7 +462,9 @@ fn decode_bands_i420(bands: &Bands<'_>, threads: usize) -> Option<I420Frame> {
 /// A JPEG's brightness, 0 to 255, in the studio range of video, 16 to 235.
 fn studio_luma(full: u8) -> u8 {
     // At most 255 * 220 + 4224, so nothing here wraps.
-    let sum = u16::from(full).wrapping_mul(220).wrapping_add(16 * 256 + 128);
+    let sum = u16::from(full)
+        .wrapping_mul(220)
+        .wrapping_add(16 * 256 + 128);
     sum.to_be_bytes()[0]
 }
 
@@ -492,7 +522,9 @@ mod tests {
         clippy::arithmetic_side_effects
     )]
 
-    use super::{decode_to_i420, decode_to_rgba, decode_whole_i420, restart_bands};
+    use super::{
+        decode_to_i420, decode_to_i420_half_scale, decode_to_rgba, decode_whole_i420, restart_bands,
+    };
     use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 
     /// A photo-like picture: smooth gradients with texture, in every colour.
@@ -668,5 +700,131 @@ mod tests {
         }
         // A cut-off frame is dropped, not half-decoded.
         assert!(decode_to_i420(&j[..j.len() / 2]).is_none());
+    }
+
+    /// A JPEG the decoder cannot read must be refused, not turned into a partial image:
+    /// cameras do occasionally emit a truncated frame, and half an image followed by stale
+    /// pixels reads as a decoder bug rather than a dropped frame.
+    #[test]
+    fn refuses_a_malformed_mjpeg_frame() {
+        assert!(decode_to_i420(&[0xFF, 0xD8, 0x00, 0x01]).is_none());
+        assert!(decode_to_i420(&[]).is_none());
+    }
+
+    /// Encode a solid-colour JPEG, at a chosen chroma subsampling, to decode back.
+    fn jpeg_fixture(width: u16, height: u16, rgb: [u8; 3], sampling: SamplingFactor) -> Vec<u8> {
+        let pixels: Vec<u8> = rgb
+            .iter()
+            .copied()
+            .cycle()
+            .take(usize::from(width) * usize::from(height) * 3)
+            .collect();
+        let mut out = Vec::new();
+        let mut encoder = Encoder::new(&mut out, 90);
+        encoder.set_sampling_factor(sampling);
+        encoder
+            .encode(&pixels, width, height, ColorType::Rgb)
+            .expect("encode fixture");
+        out
+    }
+
+    /// A decoded frame's planes must match the geometry it reports.
+    ///
+    /// This is the invariant whose violation shears a picture into sliding horizontal
+    /// bands: everything downstream reads the planes using the frame's own width, so a
+    /// frame whose planes disagree with it is read at the wrong stride. It was previously
+    /// left as a documented gap because there was no way to make a JPEG here; there is
+    /// now.
+    #[test]
+    fn a_decoded_frame_is_self_consistent() {
+        let frame = decode_to_i420(&jpeg_fixture(64, 32, [200, 100, 50], SamplingFactor::F_2_2))
+            .expect("decodes");
+
+        assert_eq!((frame.width(), frame.height()), (64, 32));
+        assert_eq!(frame.y().len(), 64 * 32, "luma plane matches the geometry");
+        assert_eq!(frame.u().len(), 32 * 16, "chroma is half in each axis");
+        assert_eq!(frame.v().len(), 32 * 16);
+    }
+
+    /// The decode must produce the colour that went in, not a channel-swapped one.
+    ///
+    /// A YUV plane order or channel swap is invisible in the sizes and obvious on screen,
+    /// so the sizes alone are not enough of a check.
+    #[test]
+    fn a_decoded_frame_keeps_its_colour() {
+        let frame = decode_to_i420(&jpeg_fixture(64, 32, [200, 60, 60], SamplingFactor::F_2_2))
+            .expect("decodes");
+        let rgba = photon_codec::i420_to_rgba(&frame);
+
+        // JPEG is lossy and the conversion is approximate, so this asserts the character
+        // of the colour -- strongly red -- rather than exact values.
+        let (r, g, b) = (rgba.data[0], rgba.data[1], rgba.data[2]);
+        assert!(
+            r > 150 && g < 110 && b < 110,
+            "expected a red pixel, got r={r} g={g} b={b}"
+        );
+    }
+
+    /// The half-scale self-view decode must take every chroma subsampling a webcam sends.
+    ///
+    /// Kept from the libjpeg-turbo days, when this was a heap overflow: libjpeg-turbo writes a YUV decode in the *source's* subsampling, whatever the
+    /// destination image claims. The half-scale path sized its buffer for 4:2:0, so a
+    /// 4:2:2 or 4:4:4 JPEG, which is what most UVC webcams emit, made libjpeg-turbo write
+    /// past the end of the buffer: a heap overflow on every self-view frame. The
+    /// `turbojpeg` crate's safe API does not catch it. On main this test segfaults at
+    /// 4:2:2. At sizes small enough not to crash, it decodes the wrong colour, because
+    /// the 4:2:2 U plane spills into where V is read.
+    #[test]
+    fn every_chroma_subsampling_decodes_at_half_scale() {
+        for (name, sampling) in [
+            ("4:4:4", SamplingFactor::F_1_1),
+            ("4:2:2", SamplingFactor::F_2_1),
+            ("4:2:0", SamplingFactor::F_2_2),
+        ] {
+            let frame =
+                decode_to_i420_half_scale(&jpeg_fixture(1280, 720, [200, 60, 60], sampling))
+                    .unwrap_or_else(|| panic!("{name} must decode"));
+            assert_eq!(
+                (frame.width(), frame.height()),
+                (640, 360),
+                "{name}: half size"
+            );
+            assert_eq!(frame.u().len(), 320 * 180, "{name}: 4:2:0 chroma");
+            let rgba = photon_codec::i420_to_rgba(&frame);
+            let (r, g, b) = (rgba.data[0], rgba.data[1], rgba.data[2]);
+            assert!(
+                r > 150 && g < 110 && b < 110,
+                "{name}: expected a red pixel, got r={r} g={g} b={b}"
+            );
+        }
+    }
+
+    /// The chroma subsampling belongs to the JPEG, not to us.
+    ///
+    /// UVC webcams commonly emit 4:2:2 MJPEG and some emit 4:4:4, while I420 is 4:2:0.
+    /// Reading one as another puts chroma where luma is expected, which decoded a solid
+    /// red image to a murky green until this was handled -- a fault that is invisible in
+    /// the plane sizes and obvious on screen.
+    #[test]
+    fn every_chroma_subsampling_decodes_to_i420() {
+        for (name, sampling) in [
+            ("4:4:4", SamplingFactor::F_1_1),
+            ("4:2:2", SamplingFactor::F_2_1),
+            ("4:2:0", SamplingFactor::F_2_2),
+        ] {
+            let frame = decode_to_i420(&jpeg_fixture(64, 32, [200, 60, 60], sampling))
+                .unwrap_or_else(|| panic!("{name} must decode"));
+
+            assert_eq!(frame.y().len(), 64 * 32, "{name}: luma plane");
+            assert_eq!(frame.u().len(), 32 * 16, "{name}: chroma must end up 4:2:0");
+            assert_eq!(frame.v().len(), 32 * 16, "{name}: chroma must end up 4:2:0");
+
+            let rgba = photon_codec::i420_to_rgba(&frame);
+            let (r, g, b) = (rgba.data[0], rgba.data[1], rgba.data[2]);
+            assert!(
+                r > 150 && g < 110 && b < 110,
+                "{name}: expected red, got r={r} g={g} b={b}"
+            );
+        }
     }
 }

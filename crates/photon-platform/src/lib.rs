@@ -92,7 +92,7 @@ pub use secret::{
     SecretStoreKind, SecretValue,
 };
 pub use share_audio::{
-    AudioScope, ShareAudioBackend, ShareAudioCaps, ShareAudioError, StreamActivity,
+    AudioScope, NoShareAudio, ShareAudioBackend, ShareAudioCaps, ShareAudioError, StreamActivity,
 };
 pub use sound::{SoundClip, SoundError, SoundOutput};
 pub use speakers::{SpeakerOutput, SpeakersFound};

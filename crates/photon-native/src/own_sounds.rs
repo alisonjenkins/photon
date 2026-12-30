@@ -12,6 +12,7 @@ use photon_core::sounds::{SoundId, synth};
 use photon_media::audio_playback::resample_interleaved;
 use photon_platform::sound::SoundClip;
 use photon_platform::voice::STAGE_RATE;
+#[cfg(target_os = "linux")]
 use photon_text::tr;
 use symphonia::core::audio::GenericAudioBufferRef;
 use symphonia::core::codecs::audio::AudioDecoderOptions;

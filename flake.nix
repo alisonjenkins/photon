@@ -34,6 +34,13 @@
           extensions = [ "rust-src" "rust-analyzer" "clippy" "rustc-codegen-cranelift-preview" ];
         };
 
+        # Builds the Windows app from Linux, for the tests in scripts/windows-vm. Nothing from the
+        # default shell belongs here: a Linux library on the search path would be linked in.
+        windowsToolchain = stableRust.minimal.override {
+          extensions = [ "clippy" ];
+          targets = [ "x86_64-pc-windows-msvc" ];
+        };
+
         # Native libraries needed at build time
         nativeBuildInputsFor = toolchain: with pkgs; [
           toolchain
@@ -443,6 +450,27 @@
           extraHook = ''
             export PHOTON_ROOT="$PWD"
           '';
+        };
+
+        # `nix develop .#windows`, then scripts/windows-build.sh or scripts/windows-test.sh.
+        devShells.windows = pkgs.mkShellNoCC {
+          packages = with pkgs; [
+            windowsToolchain
+            stdenv.cc # build scripts run on this machine
+            cargo-xwin
+            llvmPackages.clang-unwrapped
+            llvmPackages.lld
+            llvmPackages.llvm
+            cmake
+            ninja
+            nasm
+            perl
+            pkg-config
+            jq
+            mtools
+          ];
+          LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+          LIBVPX_SRC = pkgs.libvpx.src;
         };
 
         # Run a snapshot of Photon: `nix run`

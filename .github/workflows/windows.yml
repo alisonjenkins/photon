@@ -9,20 +9,16 @@ on:
       - ".cargo/config.toml"
       - ".github/workflows/windows.yml"
       - "Cargo.lock"
-      - "crates/photon-codec/**"
-      - "crates/photon-decoder/**"
-      - "crates/photon-platform/**"
-      - "crates/photon-types/**"
+      - "Cargo.toml"
+      - "crates/**"
   push:
     branches: [main]
     paths:
       - ".cargo/config.toml"
       - ".github/workflows/windows.yml"
       - "Cargo.lock"
-      - "crates/photon-codec/**"
-      - "crates/photon-decoder/**"
-      - "crates/photon-platform/**"
-      - "crates/photon-types/**"
+      - "Cargo.toml"
+      - "crates/**"
   workflow_dispatch:
 
 permissions:
@@ -74,3 +70,104 @@ jobs:
       - name: Clippy
         if: ${{ !cancelled() }}
         run: cargo clippy --locked -p photon-codec --lib && cargo clippy --locked -p photon-decoder --all-targets
+
+  app:
+    name: whole app (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      VPX_LIB_DIR: C:\vcpkg\installed\x64-windows-static\lib
+      VPX_INCLUDE_DIR: C:\vcpkg\installed\x64-windows-static\include
+      VPX_VERSION: vcpkg
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      # Close to 200 test programs to link, which Microsoft's linker is slow at.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install the compiler
+        run: rustup toolchain install 1.101.0 --profile minimal && rustup default 1.101.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-directories: C:\vcpkg\installed
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install libvpx
+        run: vcpkg install libvpx:x64-windows-static
+
+      # The app starts it as a program of its own, which its tests do not build.
+      - name: Build the decoder
+        run: cargo build --locked -p photon-decoder --bin photon-decoder
+
+      - name: Test
+        run: cargo test --locked --no-fail-fast -p photon-iced --features bin
+
+      # A saved sign-in must come back out of the real Credential Manager.
+      - name: Test the keyring
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --no-fail-fast -p photon-keyring
+
+  lint:
+    name: whole app lint (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      VPX_LIB_DIR: C:\vcpkg\installed\x64-windows-static\lib
+      VPX_INCLUDE_DIR: C:\vcpkg\installed\x64-windows-static\include
+      VPX_VERSION: vcpkg
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install the compiler
+        run: rustup toolchain install 1.101.0 --profile minimal --component clippy && rustup default 1.101.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-directories: C:\vcpkg\installed
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install libvpx
+        run: vcpkg install libvpx:x64-windows-static
+
+      - name: Clippy
+        run: cargo clippy --locked -p photon-iced --features bin --lib --bins
+
+  # What users get: another profile, with link-time optimisation. Too slow for every pull request.
+  dist:
+    name: optimised app (Windows)
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      VPX_LIB_DIR: C:\vcpkg\installed\x64-windows-static\lib
+      VPX_INCLUDE_DIR: C:\vcpkg\installed\x64-windows-static\include
+      VPX_VERSION: vcpkg
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install the compiler
+        run: rustup toolchain install 1.101.0 --profile minimal && rustup default 1.101.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-directories: C:\vcpkg\installed
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install libvpx
+        run: vcpkg install libvpx:x64-windows-static
+
+      - name: Build the app
+        run: cargo build --locked --profile dist -p photon-iced --features bin --bin photon-iced
+
+      - name: Build its decoder
+        run: cargo build --locked --profile dist -p photon-decoder --bin photon-decoder

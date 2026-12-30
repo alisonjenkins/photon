@@ -85,38 +85,10 @@ pub fn require_device(index: u32) -> Result<(), FakeCameraError> {
     }
 }
 
-/// Keep only the named source.
-///
-/// # Errors
-///
-/// Returns [`FakeCameraError::MissingNode`] when no source has that name; the list is never
-/// widened to the sources that are there.
-pub fn only_named(
-    sources: Vec<crate::pipewire_nodes::PipewireVideoSource>,
-    name: &str,
-) -> Result<Vec<crate::pipewire_nodes::PipewireVideoSource>, FakeCameraError> {
-    let kept: Vec<_> = sources.into_iter().filter(|s| s.name == name).collect();
-    if kept.is_empty() {
-        Err(FakeCameraError::MissingNode(name.to_owned()))
-    } else {
-        Ok(kept)
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
-    use crate::pipewire_nodes::PipewireVideoSource;
-
-    fn source(name: &str) -> PipewireVideoSource {
-        PipewireVideoSource {
-            node_id: 1,
-            name: name.to_owned(),
-            description: String::new(),
-            device_path: None,
-        }
-    }
 
     #[test]
     fn a_device_path_selects_that_v4l2_node() {
@@ -148,22 +120,5 @@ mod tests {
             require_device(999_999),
             Err(FakeCameraError::MissingDevice(999_999))
         );
-    }
-
-    #[test]
-    fn a_missing_pipewire_name_never_widens_to_other_sources() {
-        let sources = vec![source("real-webcam")];
-        assert_eq!(
-            only_named(sources, "fake-cam"),
-            Err(FakeCameraError::MissingNode("fake-cam".to_owned()))
-        );
-    }
-
-    #[test]
-    fn the_named_pipewire_source_is_the_only_one_kept() {
-        let kept = only_named(vec![source("real-webcam"), source("fake-cam")], "fake-cam")
-            .expect("named source is present");
-        assert_eq!(kept.len(), 1);
-        assert_eq!(kept.first().map(|s| s.name.as_str()), Some("fake-cam"));
     }
 }

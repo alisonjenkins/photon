@@ -12,11 +12,21 @@ pub mod even_loudness;
 pub mod fake_camera;
 pub mod fake_mic;
 pub mod mjpeg;
+pub mod nokhwa_camera;
+#[cfg(target_os = "linux")]
 pub mod other_apps;
 pub mod panning;
+#[cfg(target_os = "linux")]
 pub mod pipewire_audio;
+#[cfg(target_os = "linux")]
+mod pipewire_camera;
+#[cfg(target_os = "linux")]
 pub mod pipewire_capture;
+#[cfg(target_os = "linux")]
 pub mod pipewire_nodes;
+#[cfg(target_os = "linux")]
+mod pipewire_source;
+#[cfg(target_os = "linux")]
 pub mod computer_sound;
 pub mod playback_tap;
 pub mod sound_effects;
@@ -24,6 +34,7 @@ pub mod speakers;
 pub mod stream_config;
 pub mod stretch;
 pub mod upright;
+#[cfg(target_os = "linux")]
 pub mod upstream;
 pub mod video_source;
 pub mod voice_tap;

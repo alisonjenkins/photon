@@ -28,7 +28,6 @@ use std::sync::Arc;
 
 use photon_core::call::video_quality::VideoQualityControl;
 use photon_platform::ScreenCaptureBackend;
-use photon_platform::call_media::TrackKind;
 use photon_types::CorrelationId;
 
 use crate::share::control::ScreenBackends;
@@ -46,15 +45,27 @@ pub fn backends(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> Screen
     platform(id, quality)
 }
 
-/// Captures the screen for a video that is sent to a chat. `None` on X11, which has nothing that
-/// lets the user pick a screen.
+/// Captures the screen for a video that is sent to a chat. `None` on X11 and off Linux, which
+/// have nothing that lets the user pick a screen.
 #[must_use]
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(clippy::needless_pass_by_value, reason = "Linux keeps it")
+)]
 pub fn for_recording(quality: Arc<VideoQualityControl>) -> Option<Arc<dyn ScreenCaptureBackend>> {
-    crate::wayland_session().then(|| backends(&CorrelationId::default(), quality).capture)
+    #[cfg(target_os = "linux")]
+    return crate::wayland_session().then(|| backends(&CorrelationId::default(), quality).capture);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = quality;
+        None
+    }
 }
 
+#[cfg(target_os = "linux")]
 fn platform(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> ScreenBackends {
     use photon_platform::Traced;
+    use photon_platform::call_media::TrackKind;
     use photon_screen::share::PipewireShareAudio;
     use photon_screen::wayland::WaylandScreenBackend;
     use photon_screen::window_owner::detect_window_owner;
@@ -82,6 +93,18 @@ fn platform(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> ScreenBack
             PipewireShareAudio::new().with_window_owner(detect_window_owner()),
             id.clone(),
         )),
+    }
+}
+
+/// Windows shares the picture without sound for now.
+#[cfg(target_os = "windows")]
+fn platform(id: &CorrelationId, _quality: Arc<VideoQualityControl>) -> ScreenBackends {
+    use photon_platform::{NoShareAudio, Traced};
+    use photon_screen::windows::WindowsScreenBackend;
+
+    ScreenBackends {
+        capture: Arc::new(Traced::new(WindowsScreenBackend, id.clone())),
+        audio: Arc::new(Traced::new(NoShareAudio, id.clone())),
     }
 }
 

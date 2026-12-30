@@ -311,6 +311,7 @@ fn set_owner_only(path: &Path) -> Result<()> {
 }
 
 #[cfg(not(unix))]
+#[expect(clippy::unnecessary_wraps, reason = "it can fail on Unix")]
 const fn set_owner_only(_path: &Path) -> Result<()> {
     Ok(())
 }
@@ -539,6 +540,8 @@ mod tests {
         );
     }
 
+    // Windows reports a path below a file as not found, which is a path that is safe to use.
+    #[cfg(unix)]
     #[test]
     fn a_path_under_a_regular_file_is_an_io_error_not_a_pass() {
         let dir = tempfile::tempdir().expect("tempdir");

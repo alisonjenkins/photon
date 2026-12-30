@@ -464,7 +464,7 @@ fn joined_with_obs() -> (
     (shell, core, port)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn share_obs_waits_for_the_stream_and_stops_on_a_second_press() {
     let (mut shell, _core, port) = joined_with_obs();
@@ -491,7 +491,7 @@ fn share_obs_waits_for_the_stream_and_stops_on_a_second_press() {
     assert!(shows(&shell, "Share screen"));
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_screen_share_puts_the_obs_button_aside() {
     let (mut shell, _core, _port) = joined_with_obs();
@@ -512,7 +512,7 @@ fn hover_shows(shell: &photon_iced::shell::Shell<photon_core::FakeCore>, label: 
     ui.find(tip).is_ok()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn the_obs_button_says_where_obs_streams_on_hover_without_a_line_of_its_own() {
     let (mut shell, core, _port) = joined_with_obs();
@@ -532,7 +532,7 @@ fn the_obs_button_says_where_obs_streams_on_hover_without_a_line_of_its_own() {
     ));
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn turning_obs_off_in_settings_takes_the_button_away() {
     let (mut shell, core, _port) = joined_with_obs();

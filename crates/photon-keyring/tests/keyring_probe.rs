@@ -9,12 +9,11 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Barrier, Mutex, Once, OnceLock};
-use std::thread;
 use std::time::Duration;
 
-use photon_keyring::keyring_backend::{KeyringBackend, OpenRetry};
 use keyring_core::api::{CredentialApi, CredentialStoreApi};
 use keyring_core::{Credential, CredentialStore, Entry};
+use photon_keyring::keyring_backend::{KeyringBackend, OpenRetry};
 
 type Slots = HashMap<(String, String), Vec<u8>>;
 
@@ -66,6 +65,7 @@ fn writes(service: &str) -> usize {
         .map_or(0, |p| p.writes)
 }
 
+#[cfg(not(windows))]
 fn slots_of(service: &str) -> Vec<String> {
     fake()
         .slots
@@ -202,6 +202,10 @@ const NO_WAIT: OpenRetry = OpenRetry {
 /// Two launches that open the keyring at the same moment must both get it. With one shared
 /// probe entry the second delete found nothing and that launch reported the keyring as broken,
 /// which the app showed as "The saved session could not be read from the system keyring."
+///
+/// Threads stand in for the launches. On Windows a process uses its keyring from one thread
+/// at a time, so they would never meet.
+#[cfg(not(windows))]
 #[test]
 fn launches_probing_at_the_same_moment_both_open_the_keyring() {
     const SERVICE: &str = "probe-lockstep";
@@ -216,7 +220,7 @@ fn launches_probing_at_the_same_moment_both_open_the_keyring() {
     );
 
     let openers: Vec<_> = (0..OPENERS)
-        .map(|_| thread::spawn(|| KeyringBackend::try_new_with_service(SERVICE).map(|_| ())))
+        .map(|_| std::thread::spawn(|| KeyringBackend::try_new_with_service(SERVICE).map(|_| ())))
         .collect();
     for opener in openers {
         opener

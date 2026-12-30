@@ -39,6 +39,10 @@ pub struct SocketReader<'a> {
 impl<'a> SocketReader<'a> {
     /// A reader of `socket`.
     #[must_use]
+    #[cfg_attr(
+        not(unix),
+        expect(clippy::missing_const_for_fn, reason = "it sets the socket up on Unix")
+    )]
     pub fn new(socket: &'a UdpSocket) -> Self {
         Self {
             socket,
