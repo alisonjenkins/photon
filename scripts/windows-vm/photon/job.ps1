@@ -116,5 +116,9 @@ foreach ($test in Get-ChildItem "$here\tests\*.exe" -ErrorAction SilentlyContinu
     Report $name ($run.ExitCode -eq 0) "exit=$($run.ExitCode) $summary"
 }
 
+# A machine that loses disk reads freezes programs, which looks like a fault of the app.
+Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'disk', 'stornvme' } -ErrorAction SilentlyContinue |
+    ForEach-Object { 'disk_trouble={0:o} {1}' -f $_.TimeCreated.ToUniversalTime(), $_.Message }
+
 Write-Output "failed=$($failed.Count) $($failed -join ',')"
 exit [int]($failed.Count -gt 0)
