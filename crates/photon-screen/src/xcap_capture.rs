@@ -398,6 +398,15 @@ fn find_window(target_id: u32) -> Result<xcap::Window, CaptureStartError> {
     })
 }
 
+/// The open window whose source id is `source_id`, `None` for one that is gone.
+#[cfg(target_os = "windows")]
+pub fn window_with_id(source_id: &str) -> Option<xcap::Window> {
+    let id = source_id.strip_prefix("window-")?.parse().ok()?;
+    find_window(id)
+        .inspect_err(|error| tracing::debug!(%error, source_id, "no such window"))
+        .ok()
+}
+
 /// The first item whose id is `target_id`. An item whose id cannot be read never matches.
 fn first_with_id<T, E>(
     items: impl IntoIterator<Item = T>,

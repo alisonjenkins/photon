@@ -20,6 +20,8 @@ pub mod x11;
 
 #[cfg(target_os = "windows")]
 pub mod windows;
+#[cfg(target_os = "windows")]
+pub mod windows_audio;
 
 pub use share::{ShareBackend, ShareError, ShareSession, ShareSource, start_share, start_x11_share};
 pub use traits::ScreenCapturer;
