@@ -21,6 +21,8 @@ use photon_api::settings::SettingsApi;
 use photon_api::sounds::SoundId;
 use photon_api::timeline::TimelineApi;
 use photon_client::AccountNews;
+use photon_client::ItemContent;
+use photon_client::NoticeSaid;
 use photon_client::NewsKind;
 use photon_core::FakeCore;
 use support::block_on;
@@ -59,11 +61,22 @@ impl World {
     }
 
     fn hear(&self, room: &str, kind: NewsKind, age_ms: Option<u64>) {
+        self.hear_said(room, kind, age_ms, None);
+    }
+
+    fn hear_said(
+        &self,
+        room: &str,
+        kind: NewsKind,
+        age_ms: Option<u64>,
+        said: Option<NoticeSaid>,
+    ) {
         let news = AccountNews {
             room_id: room.to_owned(),
             room_name: "Office".to_owned(),
             kind,
             age_ms,
+            said,
         };
         self.core.port().deliver_other_news(WORK, news);
         self.poll();
@@ -187,4 +200,28 @@ fn an_account_that_makes_way_leaves_no_open_room_behind() {
 
     assert_eq!(core.timeline().snapshot().room, None);
     assert!(core.timeline().snapshot().rows.is_empty());
+}
+
+#[test]
+fn a_message_says_who_wrote_what_and_to_which_account() {
+    let world = World::new();
+    let said = |by: &str| NoticeSaid {
+        by: by.to_owned(),
+        content: ItemContent::Text {
+            body: "Lunch?".to_owned(),
+        },
+        formatted: None,
+    };
+    let room = "!office:example.org";
+    world.hear_said(room, NewsKind::Message, Some(0), Some(said("Ana")));
+    // The chat with one person has their name.
+    world.hear_said("!dm:example.org", NewsKind::Message, Some(0), Some(said("Office")));
+
+    assert_eq!(
+        world.told(),
+        [
+            "Ana in Office (@work:example.org): Lunch?",
+            "Office (@work:example.org): Lunch?"
+        ]
+    );
 }

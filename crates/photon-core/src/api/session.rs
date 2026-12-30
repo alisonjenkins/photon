@@ -83,6 +83,7 @@ impl<P> Core<P> {
         self.forget_presence();
         // Signing out ends sync: the banner goes now, and a planned restart does nothing.
         self.sync.reset();
+        self.notice_words.clear();
         self.reacted.clear();
         self.removed.clear();
         self.direct_files.clear();

@@ -21,6 +21,7 @@ use crate::Core;
 use crate::client_port::SessionPort;
 use crate::runtime::unix_now_ms;
 use crate::settings::sections::calls::holds_call;
+use crate::notice_words;
 use crate::settings::sections::notifications::NotificationPrefs;
 
 impl<P: SessionPort + Clone + Send + Sync + 'static> AccountsApi for Core<P> {
@@ -45,10 +46,15 @@ impl<P: SessionPort + Clone + Send + Sync + 'static> AccountsApi for Core<P> {
 
     fn poll_other_accounts(&self, _: &Session<SignedIn>) -> Option<BoxFuture<()>> {
         let (mut heard, mut rung) = (false, false);
-        while let Some(news) = self.port.poll_other_account() {
+        while let Some(mut news) = self.port.poll_other_account() {
+            let said = news.news.said.take();
+            let room = news.news.room_name.clone();
             let account = news.account;
             let rings = matches!(news.news.kind, NewsKind::Call { ring: true });
-            if let Some(notice) = self.accounts.heard(news, unix_now_ms()) {
+            if let Some(mut notice) = self.accounts.heard(news, unix_now_ms()) {
+                if let Some(said) = said {
+                    notice_words::say(&self.settings, &mut notice, &said, &room);
+                }
                 tracing::debug!(account = account.get(), kind = ?notice.kind, "news for an account not in use");
                 heard |= self.events.is_heard(&notice);
                 // As in the account in use: the room's choice is about its messages.

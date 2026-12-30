@@ -17,6 +17,7 @@ use photon_client::Inviter;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
+use photon_client::NoticeWords;
 use photon_client::RoomGroups;
 use photon_client::Timeout;
 use photon_client::Moderation;
@@ -33,6 +34,14 @@ use super::*;
 use crate::client_port::RoomsPort;
 
 impl FakePort {
+    /// Have the next notification of `room_id` say `words`, or its next one of a mention.
+    pub fn set_notified_words(&self, room_id: &str, mention: bool, words: NoticeWords) {
+        self.notified_words
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert((room_id.to_owned(), mention), words);
+    }
+
     /// Deliver `reacted` with the next poll, as sync does when someone reacts.
     pub fn deliver_reacted(&self, reacted: Reacted) {
         self.reacted
@@ -497,6 +506,14 @@ impl RoomsPort for FakePort {
 
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         self.client.notified_message(room_id, mention)
+    }
+
+    fn notified_words(&self, room_id: &str, mention: bool) -> NoticeWords {
+        let mut kept = self.notified_words.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.get_mut(&(room_id.to_owned(), mention))
+            .map_or(NoticeWords::NotKept, |words| {
+                std::mem::replace(words, NoticeWords::NotYet)
+            })
     }
 
     fn poll_unread_threads(&self) -> Option<photon_client::UnreadThreads> {

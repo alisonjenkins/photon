@@ -125,11 +125,20 @@ pub fn words_unopened(row: &TimelineRow) -> String {
     said_of(row, Spoilers::Closed)
 }
 
+/// `blocks` as text to read before anyone has opened its spoilers, links as they stand.
+pub fn written_unopened(blocks: &[Block]) -> String {
+    let mut text = String::new();
+    say_blocks(blocks, Spoilers::ClosedInWriting, &mut text);
+    text
+}
+
 /// Whether what spoilers hide is said.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Spoilers {
     Open,
     Closed,
+    /// Hidden, in text that is not spoken: a link can stay as it is.
+    ClosedInWriting,
 }
 
 fn said_of(row: &TimelineRow, spoilers: Spoilers) -> String {
@@ -189,7 +198,7 @@ fn say_runs(runs: &[TextRun], spoilers: Spoilers, said: &mut String) {
     // The closed spoiler the last run was in, whose other runs add nothing.
     let mut closed = None;
     for run in runs {
-        if let Some(spoiler) = run.spoiler.as_ref().filter(|_| spoilers == Spoilers::Closed) {
+        if let Some(spoiler) = run.spoiler.as_ref().filter(|_| spoilers != Spoilers::Open) {
             if closed.replace(spoiler.index) != Some(spoiler.index) {
                 said.push_str(tr!("Spoiler"));
                 if let Some(reason) = &spoiler.reason {
@@ -201,8 +210,8 @@ fn say_runs(runs: &[TextRun], spoilers: Spoilers, said: &mut String) {
         }
         closed = None;
         said.push_str(match run.link {
-            Some(_) => link_words(&run.text),
-            None => &run.text,
+            Some(_) if spoilers != Spoilers::ClosedInWriting => link_words(&run.text),
+            _ => &run.text,
         });
     }
 }

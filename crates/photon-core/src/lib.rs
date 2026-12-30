@@ -170,6 +170,7 @@ pub mod share_clip;
 mod show_media;
 pub mod sign_out;
 pub mod notice_leave;
+mod notice_words;
 mod snooze;
 mod smaller;
 #[cfg_attr(target_arch = "wasm32", path = "smaller_video/in_browser.rs")]
@@ -248,6 +249,7 @@ fn register_core_pages(settings: &SettingsService) {
     settings.show(telemetry_page::page(None));
     settings.keep::<room_habits::RoomHabits>();
     settings.keep::<HiddenEmoji>();
+    settings.keep::<HiddenWords>();
 }
 
 /// Ask the UI for a frame. The `fn()` every `Observable` of the core is built with:
@@ -270,6 +272,7 @@ pub struct Core<P> {
     /// What was fetched for those and for captions.
     fetched_models: fetched_models::FetchedModels,
     notice_leave: notice_leave::LeaveRow,
+    notice_words: notice_words::NoticeWords,
     startup: settings::sections::startup::StartupPage,
     tray: Arc<tray::TrayShared>,
     session: Arc<SessionShared>,
@@ -482,6 +485,7 @@ impl<P> Core<P> {
             thread_list: Arc::new(thread_list::ThreadListShared::new()),
             media: media::MediaShared::default(),
             call_reactions: Arc::default(),
+            notice_words: notice_words::NoticeWords::default(),
             reacted: reacted::ReactedShared::default(),
             outgoing: Arc::new(call::outgoing::OutgoingCall::new(Arc::clone(&events))),
             call_trust: Arc::default(),
@@ -610,7 +614,6 @@ impl<P> Core<P> {
         self.appearance.publish(appearance_page::chosen(&settings));
         self.timeline.hide(appearance_page::hidden(&settings));
         self.kept_room.hide(appearance_page::hidden(&settings));
-        settings.keep::<HiddenWords>();
         self.hide_words(&settings.value().unwrap_or_default());
         self.events.use_settings(Arc::clone(&settings));
         self.account.use_settings(Arc::clone(&settings));

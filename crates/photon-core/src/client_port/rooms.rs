@@ -19,6 +19,7 @@ use photon_client::Inviter;
 use photon_client::ChatPart;
 use photon_client::Pins;
 use photon_client::MemberPowers;
+use photon_client::NoticeWords;
 use photon_client::RoomGroups;
 use photon_client::Timeout;
 use photon_client::Moderation;
@@ -485,6 +486,13 @@ pub trait RoomsPort {
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         let _ = (room_id, mention);
         None
+    }
+
+    /// Who wrote the message a notification about `room_id` is about, and what: the newest, or
+    /// the newest mention when `mention` is set. Each is given once.
+    fn notified_words(&self, room_id: &str, mention: bool) -> NoticeWords {
+        let _ = (room_id, mention);
+        NoticeWords::NotKept
     }
 
     /// The next reaction by someone else to a message of this account, in a room that is not
@@ -1080,6 +1088,10 @@ impl<T: RoomsPort + ?Sized> RoomsPort for std::sync::Arc<T> {
 
     fn notified_message(&self, room_id: &str, mention: bool) -> Option<String> {
         (**self).notified_message(room_id, mention)
+    }
+
+    fn notified_words(&self, room_id: &str, mention: bool) -> NoticeWords {
+        (**self).notified_words(room_id, mention)
     }
 
     fn poll_reacted(&self) -> Option<Reacted> {
