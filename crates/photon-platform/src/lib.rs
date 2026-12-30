@@ -40,6 +40,7 @@ pub mod screen_reader;
 pub mod secret;
 pub mod share_audio;
 pub mod sound;
+pub mod source_chooser;
 pub mod speakers;
 pub mod speech;
 pub mod start_at_login;
@@ -95,6 +96,7 @@ pub use share_audio::{
     AudioScope, NoShareAudio, ShareAudioBackend, ShareAudioCaps, ShareAudioError, StreamActivity,
 };
 pub use sound::{SoundClip, SoundError, SoundOutput};
+pub use source_chooser::{Choice, SourceChooser, SourcePrompt};
 pub use speakers::{SpeakerOutput, SpeakersFound};
 pub use traced::Traced;
 pub use upstream::{NoUpstreamProbe, ProbeError, UpstreamFound, UpstreamProbe, UpstreamProcessor};
