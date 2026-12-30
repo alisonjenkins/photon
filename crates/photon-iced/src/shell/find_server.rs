@@ -20,10 +20,9 @@ impl<C: PhotonCore> Shell<C> {
             }
             FindServerMsg::Answered => {
                 self.refresh();
-                self.gui
-                    .sign_in_area()
-                    .next_field()
-                    .map_or_else(Task::none, iced::widget::operation::focus)
+                let next = self.gui.sign_in_area().next_field();
+                tracing::info!(password_sign_in = next.is_some(), "homeserver answered");
+                next.map_or_else(Task::none, iced::widget::operation::focus)
             }
             FindServerMsg::Change => {
                 self.core.forget_server();
