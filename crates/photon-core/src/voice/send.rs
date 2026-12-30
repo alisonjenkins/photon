@@ -318,10 +318,7 @@ impl VoiceProcessor {
     /// The stages running on the first channel, for the Voice page.
     #[must_use]
     pub fn running(&self) -> Vec<StageKind> {
-        self.chains
-            .first()
-            .map(VoiceChain::running)
-            .unwrap_or_default()
+        self.chains.first().map_or_default(VoiceChain::running)
     }
 
     /// Run the chain over one frame of `channels` interleaved channels, in place, and silence

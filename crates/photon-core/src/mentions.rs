@@ -245,8 +245,7 @@ impl MentionsShared {
         self.state()
             .picks
             .get(id)
-            .map(|picked| mentions_in(body, picked))
-            .unwrap_or_default()
+            .map_or_default(|picked| mentions_in(body, picked))
     }
 
     /// The names picked into draft `id`, and whom they mean.
@@ -307,7 +306,7 @@ fn settle(state: &State) -> MentionsVm {
             let members = state.members.get(*room).map(|members| &**members);
             // A bare `@` offers only people, so that a quick pick notifies one of them at most.
             let groups = state.groups.get(*room).filter(|_| !query.text.is_empty());
-            let groups = groups.map(|groups| &**groups).unwrap_or_default();
+            let groups = groups.map_or_default(|groups| &**groups);
             let offered = members.unwrap_or_default().iter().chain(groups);
             let mut people = matching(offered, &query.text);
             if state.notify_room && offers_room(&query.text) {

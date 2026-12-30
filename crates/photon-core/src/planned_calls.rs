@@ -63,12 +63,11 @@ fn answers(reactions: &[Reaction], answer: Attendance) -> AttendanceRow {
     reactions
         .iter()
         .find(|reaction| reaction.key == answer.key())
-        .map(|given| AttendanceRow {
+        .map_or_default(|given| AttendanceRow {
             count: given.count,
             mine: given.mine,
             who: Some(people(given.mine, &given.others, given.count).into()),
         })
-        .unwrap_or_default()
 }
 
 /// Whether the reaction `key` is an answer to a planned call, which its card shows.

@@ -121,8 +121,7 @@ impl CallMemberSource for ScriptedRoom {
             .expect("lock")
             .iter()
             .find(|(room, _)| *room == self.room_id)
-            .map(|(_, events)| events.clone())
-            .unwrap_or_default();
+            .map_or_default(|(_, events)| events.clone());
         Box::pin(async move { Ok(events) })
     }
 

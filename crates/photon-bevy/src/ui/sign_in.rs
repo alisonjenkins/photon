@@ -270,8 +270,7 @@ fn submit_sso(
     let homeserver = fields
         .iter()
         .find(|(field, _)| **field == SignInField::Homeserver)
-        .map(|(_, input)| input.value().to_string())
-        .unwrap_or_default();
+        .map_or_default(|(_, input)| input.value().to_string());
     match validate_sso(&homeserver) {
         Ok(request) => {
             form_error.0 = None;

@@ -129,7 +129,9 @@ mod linux {
                     return VideoPicture::Mjpeg(MjpegFrame::new(width, height, bytes, 0));
                 }
                 let rgba: Vec<u8> = rgb
-                    .chunks_exact(3)
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
                     .flat_map(|p| [p[0], p[1], p[2], 255])
                     .collect();
                 VideoPicture::I420(photon_codec::rgba_to_i420(width, height, &rgba))

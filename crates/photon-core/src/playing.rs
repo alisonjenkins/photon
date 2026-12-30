@@ -254,8 +254,7 @@ impl State {
             .prefs()
             .sent
             .filter(|sent| sent.user == user.as_str())
-            .map(|sent| sent.texts)
-            .unwrap_or_default();
+            .map_or_default(|sent| sent.texts);
         let done = match &wanted {
             Some(_) => wanted == self.confirmed || wanted == self.given_way,
             None => sent.is_empty(),

@@ -145,8 +145,7 @@ fn sent_mentions(client: &ClientHandle, draft: &DraftId, text: &str) -> Vec<Ment
     }
     core.outgoing(draft)
         .and_then(|out| out.message)
-        .map(|message| message.mentions)
-        .unwrap_or_default()
+        .map_or_default(|message| message.mentions)
         .into_iter()
         .map(|span| Mention {
             target: match span.target {
@@ -176,11 +175,7 @@ pub fn composer_notice(outgoing: &OutgoingState) -> String {
     if outgoing.in_flight || outgoing.texts_pending > 0 {
         strings::text(MessageId::Sending).to_owned()
     } else {
-        outgoing
-            .error
-            .as_ref()
-            .map(ToString::to_string)
-            .unwrap_or_default()
+        outgoing.error.as_ref().map_or_default(ToString::to_string)
     }
 }
 

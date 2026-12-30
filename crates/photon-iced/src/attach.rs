@@ -167,7 +167,6 @@ impl Attachments {
     }
 
     /// Find the files copied in a file manager.
-    #[must_use]
     pub fn copied(&self) -> BoxFuture<Found> {
         (self.copied)()
     }

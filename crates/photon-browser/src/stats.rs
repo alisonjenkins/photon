@@ -248,7 +248,7 @@ fn rate(delta: Option<f64>, window_secs: Option<f64>) -> Option<f64> {
 
 /// `part` as a percentage of `whole`; `None` when there is nothing to measure against.
 fn percent(part: f64, whole: f64) -> Option<f64> {
-    (whole > 0.0).then(|| part * 100.0 / whole)
+    (whole > 0.0).then_some(part * 100.0 / whole)
 }
 
 /// Seconds (as the browser reports them) to milliseconds, rounded to hundredths.

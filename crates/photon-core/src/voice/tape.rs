@@ -136,7 +136,7 @@ impl RecordingSource for CallTape {
     fn next(&self, stereo: &mut [f32]) {
         for (index, side) in [&self.heard, &self.said].into_iter().enumerate() {
             let mut side = lock(side);
-            for frame in stereo.chunks_exact_mut(2) {
+            for frame in stereo.as_chunks_mut::<2>().0 {
                 for (sample, new) in frame.iter_mut().zip(side.next()) {
                     let so_far = if index == 0 { 0.0 } else { *sample };
                     *sample = (so_far + new).clamp(-1.0, 1.0);

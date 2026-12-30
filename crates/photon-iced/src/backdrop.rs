@@ -95,7 +95,7 @@ impl Primitive for SkyPrimitive {
 /// The uniform for a sky over `bounds` (logical pixels) at `scale` physical pixels each.
 fn uniform(bounds: Rectangle, scale: f32, srgb_target: bool) -> [u8; 32] {
     let mut bytes = [0; 32];
-    for (slot, word) in bytes.chunks_exact_mut(4).zip([
+    for (slot, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip([
         (bounds.x * scale).to_le_bytes(),
         (bounds.y * scale).to_le_bytes(),
         (bounds.width * scale).to_le_bytes(),
@@ -202,19 +202,20 @@ mod tests {
     /// The uniform's eight words as the shader reads them, each as a float.
     fn floats(bytes: &[u8; 32]) -> Vec<f32> {
         bytes
-            .chunks_exact(4)
-            .filter_map(|word| word.try_into().ok())
-            .map(f32::from_le_bytes)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|word| f32::from_le_bytes(*word))
             .collect()
     }
 
     /// The `srgb_target` word, which the shader reads as a `u32`.
     fn srgb_word(bytes: &[u8; 32]) -> Option<u32> {
         bytes
-            .chunks_exact(4)
-            .nth(4)
-            .and_then(|word| word.try_into().ok())
-            .map(u32::from_le_bytes)
+            .as_chunks::<4>()
+            .0
+            .get(4)
+            .map(|word| u32::from_le_bytes(*word))
     }
 
     #[test]

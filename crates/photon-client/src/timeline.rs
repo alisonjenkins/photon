@@ -803,14 +803,12 @@ fn map_voice(audio: &AudioMessageEventContent) -> ItemContent {
         length: details
             .map(|details| details.duration)
             .or_else(|| info.and_then(|info| info.duration)),
-        loudness: details
-            .map(|details| {
-                let steps = details.waveform.iter().take(MOST_LOUDNESS);
-                steps
-                    .map(|step| u16::try_from(u64::from(step.get())).unwrap_or(u16::MAX))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        loudness: details.map_or_default(|details| {
+            let steps = details.waveform.iter().take(MOST_LOUDNESS);
+            steps
+                .map(|step| u16::try_from(u64::from(step.get())).unwrap_or(u16::MAX))
+                .collect()
+        }),
     }
 }
 
@@ -1889,7 +1887,7 @@ impl TimelineSender {
                 room_id: self.room_id.clone(),
                 event_id: event_id.to_owned(),
                 key: key.to_owned(),
-                source,
+                source: Box::new(source),
             })?;
         tracing::debug!(added, "reaction toggled");
         Ok(())
@@ -2002,8 +2000,7 @@ impl TimelineSender {
         };
         let mentioned: Vec<_> = message
             .mentions()
-            .map(|mentions| mentions.user_ids.iter().cloned().collect())
-            .unwrap_or_default();
+            .map_or_default(|mentions| mentions.user_ids.iter().cloned().collect());
         let room = message.mentions().is_some_and(|mentions| mentions.room);
         let formatted = text
             .formatted

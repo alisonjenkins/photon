@@ -291,7 +291,9 @@ impl QuickKeys {
             .find_map(|(sender, known)| {
                 let way = &known.from_them;
                 let sealed = entries
-                    .chunks_exact(ENTRY_LEN)
+                    .as_chunks::<ENTRY_LEN>()
+                    .0
+                    .iter()
                     .find_map(|entry| entry.strip_prefix(&way.name))?;
                 let payload = Payload {
                     msg: sealed,

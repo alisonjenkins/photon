@@ -127,7 +127,7 @@ impl OwnCertificateSettings {
     /// [`OwnCertificateSettingsError`] when that cannot be kept.
     pub fn write(&self, own: Option<&OwnCertificate>) -> Result<(), OwnCertificateSettingsError> {
         let (storage, dir) = self.beside.place().ok_or(FileError::NoPlace)?;
-        let certificates = own.map(|own| own.chain().pem()).unwrap_or_default();
+        let certificates = own.map_or_default(|own| own.chain().pem());
         settings::write(&**storage, dir, &OwnCertificatePrefs { certificates })?;
         Ok(())
     }

@@ -391,8 +391,7 @@ impl AppShare {
                 // The stream may be gone: a browser replaces a tab's stream when it reloads.
                 self.share_audio_choices = share
                     .source()
-                    .map(|source| backends.audio.choices(source))
-                    .unwrap_or_default();
+                    .map_or_default(|source| backends.audio.choices(source));
                 return Err(ShareError::ShareAudio(error));
             }
         }

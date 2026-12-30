@@ -420,7 +420,12 @@ fn uniform(
         size.y.to_le_bytes(),
     ];
     let shape = shape.map(f32::to_le_bytes);
-    for (slot, word) in bytes.chunks_exact_mut(4).zip(words.into_iter().chain(shape)) {
+    for (slot, word) in bytes
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(words.into_iter().chain(shape))
+    {
         slot.copy_from_slice(&word);
     }
     bytes
@@ -723,11 +728,12 @@ mod tests {
     /// The view's left, top, width and height as the shader reads them.
     fn view_words(bytes: &[u8; 48]) -> Vec<f32> {
         bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .skip(4)
             .take(4)
-            .filter_map(|word| word.try_into().ok())
-            .map(f32::from_le_bytes)
+            .map(|word| f32::from_le_bytes(*word))
             .collect()
     }
 

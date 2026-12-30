@@ -192,6 +192,10 @@ async fn joined() -> Harness {
 }
 
 impl Harness {
+    #[allow(
+        clippy::result_large_err,
+        reason = "the error the call controls return"
+    )]
     async fn ask(&mut self, request: CallControlRequest) -> Result<(), ControlsError> {
         self.controls
             .apply(&mut self.session, request, Duration::ZERO)

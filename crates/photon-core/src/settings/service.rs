@@ -319,7 +319,7 @@ impl SettingsService {
         let before = more
             .iter()
             .position(|shown| shown.page == page && shown.from == from);
-        let before = before.map(|at| more.remove(at).rows).unwrap_or_default();
+        let before = before.map_or_default(|at| more.remove(at).rows);
         let moved = before != rows;
         if !rows.is_empty() {
             // By name, so the order does not hang on which feature was ready first.

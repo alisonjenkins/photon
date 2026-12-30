@@ -71,8 +71,7 @@ impl CallIcons {
         self.0
             .iter()
             .find(|(each, _)| *each == icon)
-            .map(|(_, handle)| handle.clone())
-            .unwrap_or_default()
+            .map_or_default(|(_, handle)| handle.clone())
     }
 }
 
@@ -391,10 +390,7 @@ fn show_lines(
     mut failed: Single<&mut Text, (With<NoticeText>, Without<IndicatorText>)>,
 ) {
     if indicator.is_changed() {
-        share.0 = indicator
-            .current()
-            .map(ShareIndicator::text)
-            .unwrap_or_default();
+        share.0 = indicator.current().map_or_default(ShareIndicator::text);
     }
     if notice.is_changed() {
         notice.text().unwrap_or_default().clone_into(&mut failed.0);

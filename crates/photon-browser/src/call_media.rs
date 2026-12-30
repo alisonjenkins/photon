@@ -514,8 +514,7 @@ impl Room {
             local_identity: join
                 .participant
                 .as_ref()
-                .map(|p| p.identity.clone())
-                .unwrap_or_default(),
+                .map_or_default(|p| p.identity.clone()),
             ..Self::default()
         };
         room.apply_participants(&join.other_participants);

@@ -200,8 +200,10 @@ mod tests {
         let mut aec = WebrtcEchoCanceller::default();
         let mut out = Vec::with_capacity(len);
         for (played, heard) in far
-            .chunks_exact(STAGE_FRAME)
-            .zip(mic.chunks_exact(STAGE_FRAME))
+            .as_chunks::<STAGE_FRAME>()
+            .0
+            .iter()
+            .zip(mic.as_chunks::<STAGE_FRAME>().0)
         {
             aec.played(played).unwrap();
             let mut frame = heard.to_vec();
@@ -225,10 +227,10 @@ mod tests {
         let mut aec = WebrtcEchoCanceller::default();
         let mut out = Vec::with_capacity(len);
         let mut told = 0;
-        for heard in mic.chunks_exact(STAGE_FRAME) {
+        for heard in mic.as_chunks::<STAGE_FRAME>().0 {
             let now = out.len() + STAGE_FRAME;
             let whole = (now / step * step) / STAGE_FRAME * STAGE_FRAME;
-            for played in far[told..whole].chunks_exact(STAGE_FRAME) {
+            for played in far[told..whole].as_chunks::<STAGE_FRAME>().0 {
                 aec.played(played).unwrap();
             }
             told = whole;
@@ -252,7 +254,7 @@ mod tests {
         let run = |signal: &[f32]| {
             let mut filter = WebrtcHighPass::default();
             let mut out = Vec::new();
-            for chunk in signal.chunks_exact(STAGE_FRAME) {
+            for chunk in signal.as_chunks::<STAGE_FRAME>().0 {
                 let mut frame = chunk.to_vec();
                 filter.filter(&mut frame).unwrap();
                 out.extend_from_slice(&frame);
@@ -273,7 +275,7 @@ mod tests {
         let quiet: Vec<f32> = vowels(frames).iter().map(|s| s * 0.03).collect();
         let mut gain = WebrtcGain::default();
         let mut out = Vec::new();
-        for chunk in quiet.chunks_exact(STAGE_FRAME) {
+        for chunk in quiet.as_chunks::<STAGE_FRAME>().0 {
             let mut frame = chunk.to_vec();
             gain.apply(&mut frame).unwrap();
             out.extend_from_slice(&frame);

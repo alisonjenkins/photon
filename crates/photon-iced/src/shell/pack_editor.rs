@@ -89,8 +89,7 @@ async fn read(paths: Vec<PathBuf>) -> Vec<PackFile> {
         let bytes = if small {
             photon_native::files::read_file(path)
                 .await
-                .map(|file| file.bytes)
-                .unwrap_or_default()
+                .map_or_default(|file| file.bytes)
         } else {
             Vec::new()
         };

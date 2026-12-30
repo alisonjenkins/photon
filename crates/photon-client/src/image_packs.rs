@@ -133,7 +133,7 @@ pub async fn image_packs(
         .map_err(ImagePacksError::Request)?;
     let packs = rooms.iter().flat_map(|room| {
         let state = answer.rooms.get(room).map(|room| &room.required_state);
-        packs_of(room, state.map(Vec::as_slice).unwrap_or_default())
+        packs_of(room, state.map_or_default(Vec::as_slice))
     });
     let packs: Vec<RawPack> = packs.collect();
     tracing::debug!(packs = packs.len(), "image packs read");
@@ -184,7 +184,7 @@ fn packs_of(room: &RoomId, state: &[Raw<AnySyncStateEvent>]) -> Vec<RawPack> {
 #[tracing::instrument(name = "image_packs.used", skip_all, fields(session_id = %signed_in.session_id))]
 pub async fn used_packs(signed_in: &SignedIn) -> Result<BTreeSet<PackId>, ImagePacksError> {
     let list = used_list(signed_in).await?;
-    Ok(list.as_deref().map(used_in).unwrap_or_default())
+    Ok(list.as_deref().map_or_default(used_in))
 }
 
 /// The list of packs the account uses in every room, as it is kept, by its new name or else by
@@ -244,9 +244,9 @@ fn with_used(list: Option<&str>, id: &PackId, on: bool) -> Option<Map<String, Va
         _ => Map::new(),
     };
     let mut list = list.and_then(|list| serde_json::from_str(list).ok());
-    let mut list = list.as_mut().map(object).unwrap_or_default();
-    let mut rooms = list.get_mut("rooms").map(object).unwrap_or_default();
-    let mut room = rooms.get_mut(&id.room_id).map(object).unwrap_or_default();
+    let mut list = list.as_mut().map_or_default(object);
+    let mut rooms = list.get_mut("rooms").map_or_default(object);
+    let mut room = rooms.get_mut(&id.room_id).map_or_default(object);
     if room.contains_key(&id.key) == on {
         return None;
     }

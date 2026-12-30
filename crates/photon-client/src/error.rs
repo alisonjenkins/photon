@@ -422,7 +422,7 @@ pub enum TimelineError {
         event_id: String,
         key: String,
         #[source]
-        source: matrix_sdk_ui::timeline::Error,
+        source: Box<matrix_sdk_ui::timeline::Error>,
     },
     #[error("sending a typing notice in {room_id}")]
     Typing {

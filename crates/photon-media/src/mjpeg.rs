@@ -458,10 +458,8 @@ fn pack_i420(ycbcr: &[u8], width: usize, y: &mut [u8], u: &mut [u8], v: &mut [u8
         return None;
     }
     for (src, dst) in ycbcr.chunks_exact(row_bytes).zip(y.chunks_exact_mut(width)) {
-        for (px, out) in src.chunks_exact(3).zip(dst) {
-            if let [luma, ..] = px {
-                *out = studio_luma(*luma);
-            }
+        for ([luma, ..], out) in src.as_chunks::<3>().0.iter().zip(dst) {
+            *out = studio_luma(*luma);
         }
     }
     let cw = width.div_ceil(2);

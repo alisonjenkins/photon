@@ -76,8 +76,7 @@ fn rows_of<C: SettingsApi>(core: &C) -> Vec<Row> {
         .pages
         .iter()
         .find(|page| page.info.id == "greeting")
-        .map(|page| page.rows.clone())
-        .unwrap_or_default()
+        .map_or_default(|page| page.rows.clone())
 }
 
 fn first_control<C: SettingsApi>(core: &C) -> Option<Control> {

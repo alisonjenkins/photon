@@ -846,7 +846,7 @@ fn io_loop(
         // Snapshot the E2EE policy for this iteration.
         // EncryptionPolicy::clone() is cheap (Arc::clone inside E2eeContext), and this
         // picks up contexts that were initialized after the I/O loop started.
-        let e2ee: EncryptionPolicy = e2ee_ctx.lock().map(|g| g.clone()).unwrap_or_default();
+        let e2ee: EncryptionPolicy = e2ee_ctx.lock().map_or_default(|g| g.clone());
 
         // Process any pending commands (non-blocking)
         if drain_io_commands(
@@ -1616,11 +1616,7 @@ impl LiveKitMediaSession {
 
     /// The participants some room identities name, through the membership aliases.
     fn participants_named(&self, identities: &[String]) -> Vec<platform::ParticipantId> {
-        let aliases = self
-            .state
-            .lock()
-            .map(|s| s.aliases.clone())
-            .unwrap_or_default();
+        let aliases = self.state.lock().map_or_default(|s| s.aliases.clone());
         identities
             .iter()
             .map(|identity| participant_named(&aliases, identity))
@@ -1958,13 +1954,11 @@ impl platform::MediaSession for LiveKitMediaSession {
             Some((room.publisher_connection(), room.subscriber_connection()))
         });
         // The state is let go first: no two of these locks are ever held together.
-        let (sent, links) = connections
-            .map(|(publisher, subscriber)| {
-                let sent = outbound_links(&lock_pc(&publisher));
-                let links = inbound_links(&lock_pc(&subscriber));
-                (sent, links)
-            })
-            .unwrap_or_default();
+        let (sent, links) = connections.map_or_default(|(publisher, subscriber)| {
+            let sent = outbound_links(&lock_pc(&publisher));
+            let links = inbound_links(&lock_pc(&subscriber));
+            (sent, links)
+        });
         let inbound = self
             .video
             .inbound_tracks()
@@ -2013,7 +2007,7 @@ fn inbound_stats(
     track: &crate::livekit::InboundTrack,
     link: Option<&TrackLink>,
 ) -> platform::InboundTrackStats {
-    let health = link.map(|link| link.health).unwrap_or_default();
+    let health = link.map_or_default(|link| link.health);
     let participant = track.identity.as_deref().map_or_else(
         || platform::ParticipantId {
             user_id: "unresolved".to_owned(),
@@ -2320,8 +2314,7 @@ mod outbound_video_counting_tests {
     fn snapshot(handle: &PeerConnectionHandle) -> crate::video_pipeline::OutboundVideoSnapshot {
         handle
             .lock()
-            .map(|pc| pc.diagnostics.outbound(MediaTrackKey::camera()).snapshot())
-            .unwrap_or_default()
+            .map_or_default(|pc| pc.diagnostics.outbound(MediaTrackKey::camera()).snapshot())
     }
 
     #[test]

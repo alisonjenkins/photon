@@ -168,7 +168,7 @@ fn plain(name: &str, messages: &[Exported], clock: &Clock) -> String {
         // A message of more than one line stays apart from the next.
         let text = message.text.replace('\n', "\n    ");
         let edited = if message.edited { tr!(" (edited)") } else { "" };
-        let doubt = message.doubt.map(|doubt| format!(" ({doubt})")).unwrap_or_default();
+        let doubt = message.doubt.map_or_default(|doubt| format!(" ({doubt})"));
         line(
             &mut page,
             format_args!("[{time}] {}: {text}{edited}{doubt}\n", message.name),
@@ -204,8 +204,7 @@ fn html(name: &str, messages: &[Exported], clock: &Clock) -> String {
         };
         let doubt = message
             .doubt
-            .map(|doubt| format!(" <small>({})</small>", escaped(doubt)))
-            .unwrap_or_default();
+            .map_or_default(|doubt| format!(" <small>({})</small>", escaped(doubt)));
         line(
             &mut page,
             format_args!(

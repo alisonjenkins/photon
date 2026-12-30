@@ -581,11 +581,10 @@ mod call_islands {
         const {
             assert!(
                 MIDDLING.x
-                    < ROOMS_MIN
-                        + CALL_CHAT_MIN
-                        + STAGE_MIN
-                        + 2.0 * ISLAND_GAP
-                        + 2.0 * ISLAND_MARGIN
+                    < 2.0f32.mul_add(
+                        ISLAND_GAP + ISLAND_MARGIN,
+                        ROOMS_MIN + CALL_CHAT_MIN + STAGE_MIN,
+                    )
             );
         };
         let rects = call_island_rects(MIDDLING);

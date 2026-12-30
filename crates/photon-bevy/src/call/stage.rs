@@ -1415,7 +1415,7 @@ mod tests {
             assert!(face.min.x >= -area.x / 2.0 - 1e-5, "on the stage: {face:?}");
         }
         let first_column = faces[0].center().x;
-        let last = faces.last().map(|face| face.center().x).unwrap_or_default();
+        let last = faces.last().map_or_default(|face| face.center().x);
         assert!(last < first_column, "{last} {first_column}");
     }
 

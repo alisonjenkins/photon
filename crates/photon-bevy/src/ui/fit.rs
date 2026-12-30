@@ -74,7 +74,7 @@ impl Plugin for FitPlugin {
 /// The window's width over height, or `None` while it has no area (minimised).
 #[must_use]
 pub fn aspect(width: f32, height: f32) -> Option<f32> {
-    (width > 0.0 && height > 0.0).then(|| width / height)
+    (width > 0.0 && height > 0.0).then_some(width / height)
 }
 
 fn window_aspect(window: Option<Single<&Window, With<PrimaryWindow>>>) -> Option<f32> {

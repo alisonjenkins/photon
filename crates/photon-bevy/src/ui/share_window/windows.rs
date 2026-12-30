@@ -121,8 +121,7 @@ fn open_windows(
         };
         let names = names.get_or_insert_with(|| {
             gui.as_deref()
-                .map(|gui| call_names(gui.shown_rooms().rows()))
-                .unwrap_or_default()
+                .map_or_default(|gui| call_names(gui.shown_rooms().rows()))
         });
         let name = tile
             .participant

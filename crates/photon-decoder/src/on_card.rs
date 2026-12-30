@@ -46,7 +46,7 @@ impl Card {
         };
         let before = self
             .strikes
-            .fetch_update(Relaxed, Relaxed, |now| Some(now.saturating_add(strikes)))
+            .try_update(Relaxed, Relaxed, |now| Some(now.saturating_add(strikes)))
             .unwrap_or_default();
         if before < STRIKES && self.is_off() {
             tracing::warn!("H.264 is decoded in software from now on, not on the graphics card");

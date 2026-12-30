@@ -69,9 +69,13 @@ pub fn server_page_of(action: &str) -> Option<ServerPage> {
 /// address is left out while `hidden`.
 #[must_use]
 pub fn rows(user: Option<&UserSummary>, status: Option<&EncryptionStatus>, hidden: bool) -> Vec<Row> {
-    let user = user
-        .map(|user| if hidden { tr(HIDDEN).to_owned() } else { user.user_id.to_string() })
-        .unwrap_or_default();
+    let user = user.map_or_default(|user| {
+        if hidden {
+            tr(HIDDEN).to_owned()
+        } else {
+            user.user_id.to_string()
+        }
+    });
     let recovery = match status.map(|status| status.recovery) {
         Some(RecoveryStatus::Enabled) => tr!("Set up"),
         Some(RecoveryStatus::Incomplete) => tr!("Incomplete"),

@@ -108,7 +108,7 @@ fn the_fake_core_passes_the_drafts_contract() {
     assert!(
         result.is_ok(),
         "{}",
-        result.err().map(|f| f.to_string()).unwrap_or_default()
+        result.err().map_or_default(|f| f.to_string())
     );
 }
 

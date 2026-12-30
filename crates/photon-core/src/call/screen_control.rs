@@ -71,7 +71,7 @@ impl Down {
         }
     }
 
-    fn any(&self) -> bool {
+    const fn any(&self) -> bool {
         !self.keys.is_empty() || !self.buttons.is_empty()
     }
 
@@ -564,9 +564,9 @@ impl ScreenControl {
             }
             ControlRequest::Ask(who) => self.guest.ask(who, now),
             ControlRequest::Stop => self.guest.stop(now),
-            ControlRequest::Allow(user_id) => input
-                .map(|input| self.host.allow(&user_id, &**input, grant, now))
-                .unwrap_or_default(),
+            ControlRequest::Allow(user_id) => {
+                input.map_or_default(|input| self.host.allow(&user_id, &**input, grant, now))
+            }
             ControlRequest::Refuse(user_id) => self.host.refuse(&user_id, now),
             ControlRequest::TakeBack => self.host.take_back(),
         };

@@ -24,7 +24,7 @@ impl Hunspell {
     #[must_use]
     pub fn new() -> Self {
         let split = |paths: OsString| env::split_paths(&paths).collect::<Vec<_>>();
-        let own = env::var_os("DICPATH").map(split).unwrap_or_default();
+        let own = env::var_os("DICPATH").map_or_default(split);
         let system = env::var_os("XDG_DATA_DIRS")
             .filter(|dirs| !dirs.is_empty())
             .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
@@ -105,8 +105,7 @@ fn encoding_of(affixes: &[u8]) -> String {
     affixes
         .split(|byte| *byte == b'\n')
         .find_map(|line| line.strip_prefix(b"SET "))
-        .map(|name| String::from_utf8_lossy(name).trim().to_uppercase())
-        .unwrap_or_default()
+        .map_or_default(|name| String::from_utf8_lossy(name).trim().to_uppercase())
 }
 
 /// `bytes` as text. Older dictionaries are not in UTF-8: Latin-1, where each byte is the

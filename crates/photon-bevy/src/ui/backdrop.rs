@@ -60,7 +60,7 @@ impl Photon {
     #[must_use]
     pub fn from_seed(seed: u32) -> Self {
         let size = VOLUME.size();
-        let x = (VOLUME.min.x + SWAY) + hash01(seed, 1) * 2.0f32.mul_add(-SWAY, size.x);
+        let x = hash01(seed, 1).mul_add(2.0f32.mul_add(-SWAY, size.x), VOLUME.min.x + SWAY);
         Self {
             origin: Vec3::new(
                 x,

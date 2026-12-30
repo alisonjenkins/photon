@@ -225,10 +225,7 @@ impl Gate {
 /// What to show for `gate`.
 #[must_use]
 pub fn view_model(gate: &Gate) -> PromptView {
-    let error = gate
-        .error()
-        .map(|error| error.to_string())
-        .unwrap_or_default();
+    let error = gate.error().map_or_default(|error| error.to_string());
     let base = PromptView {
         title: "",
         body: "",

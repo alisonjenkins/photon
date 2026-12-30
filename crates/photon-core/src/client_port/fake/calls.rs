@@ -925,7 +925,7 @@ async fn run_fake_call(
             Input::Request(CallControlRequest::MarkShare(mark)) => {
                 record(FakeCallCommand::MarkShare(mark.clone()));
                 let by = detail.members.own.as_ref();
-                let by = by.map(|own| own.user_id.clone()).unwrap_or_default();
+                let by = by.map_or_default(|own| own.user_id.clone());
                 detail.share_marks.push(ShownMark { by, mark });
                 status.publish_detail(detail.clone());
             }

@@ -433,7 +433,7 @@ impl<S: KeySource> CallKeyRing<S> {
 
     /// How many remote participants we hold keys for.
     #[must_use]
-    pub fn remote_participant_count(&self) -> usize {
+    pub const fn remote_participant_count(&self) -> usize {
         self.remote_keys.len()
     }
 
@@ -462,7 +462,7 @@ impl<S: KeySource> CallKeyRing<S> {
 
     /// How many key sends failed and still wait for a retry.
     #[must_use]
-    pub fn unsent_count(&self) -> usize {
+    pub const fn unsent_count(&self) -> usize {
         self.unsent.len()
     }
 
@@ -553,8 +553,7 @@ impl<S: KeySource> CallKeyRing<S> {
     /// current key is all there is to send.
     pub fn pending_for(&mut self, joiners: &[Recipient]) -> Vec<KeySend> {
         self.pending_index()
-            .map(|index| self.prepare(index, joiners))
-            .unwrap_or_default()
+            .map_or_default(|index| self.prepare(index, joiners))
     }
 
     /// A participant left: makes a new key for everyone who remains, and schedules the switch.

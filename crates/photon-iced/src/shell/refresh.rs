@@ -1162,7 +1162,7 @@ impl<C: PhotonCore> Shell<C> {
         let thread = thread.snapshot();
         let rows = self.core.room_list().snapshot();
         let row = rows.iter().find(|row| Some(&row.id) == thread.room.as_ref());
-        window.show(&thread, row.map(|row| row.name.to_string()).unwrap_or_default());
+        window.show(&thread, row.map_or_default(|row| row.name.to_string()));
         if let (Some(room), Some(root)) = (&thread.room, &thread.root) {
             let id = self.core.composer_draft_id(room.as_str(), Some(root.as_str()));
             window.composer.point_at(&id, &self.core.draft(&id));

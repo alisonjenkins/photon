@@ -159,6 +159,10 @@ impl Rig {
         rig
     }
 
+    #[allow(
+        clippy::result_large_err,
+        reason = "the error the call controls return"
+    )]
     async fn ask(&mut self, request: CallControlRequest) -> Result<(), ControlsError<ShareError>> {
         self.controls
             .apply(&mut self.session, request, Duration::ZERO)
