@@ -15,6 +15,7 @@ use photon_client::fake::Operation;
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
 use photon_iced::room_filter::FilterMsg;
+use photon_iced::room_info::RoomInfoMsg;
 use photon_iced::room_menu;
 use photon_iced::room_menu::RoomMenuMsg;
 use photon_iced::shell::Message;
@@ -135,6 +136,54 @@ fn a_room_muted_for_a_while_offers_to_end_it_early() {
     click(&mut shell, &room_menu::unsnooze(&until));
     right_click(&mut shell, "Games");
     assert!(shows(&shell, room_menu::SNOOZE_HOUR));
+}
+
+#[test]
+fn someone_is_invited_from_the_menu_of_a_room_that_is_not_open() {
+    let bob = photon_client::FoundUser {
+        user_id: "@bob:example.org".to_owned(),
+        display_name: Some("Bob".to_owned()),
+        avatar: None,
+    };
+    let client = client()
+        .with_directory(vec![bob])
+        .with_room(room(GENERAL, "General"), Vec::new())
+        .with_room(room(GAMES, "Games"), Vec::new());
+    let server = client.clone();
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "General");
+    // Twice: a search that is open is not closed by asking for it again.
+    for _ in 0..2 {
+        right_click(&mut shell, "Games");
+        click(&mut shell, room_menu::INVITE);
+        send(&mut shell, Message::CoreChanged);
+        assert!(!shows(&shell, room_menu::FAVOURITE), "the menu stayed open");
+        assert!(shows(&shell, "Done inviting"), "no search to invite with");
+    }
+    let typed = RoomInfoMsg::Person("bo".to_owned());
+    send(&mut shell, Message::RoomInfo(typed));
+    send(&mut shell, Message::CoreChanged);
+    click(&mut shell, "Bob");
+    let invited = [(GAMES.to_owned(), "@bob:example.org".to_owned())];
+    assert_eq!(server.invited(), invited);
+}
+
+#[test]
+fn a_room_one_may_not_invite_to_has_no_such_line() {
+    let client = client()
+        .without_inviting(GAMES)
+        .with_room(room(GENERAL, "General"), Vec::new())
+        .with_room(room(GAMES, "Games"), Vec::new());
+    let mut shell = shell(client);
+    support::sign_in(&mut shell);
+    send(&mut shell, Message::CoreChanged);
+    right_click(&mut shell, "Games");
+    assert!(shows(&shell, room_menu::COPY_LINK));
+    assert!(!shows(&shell, room_menu::INVITE));
+    right_click(&mut shell, "General");
+    assert!(shows(&shell, room_menu::INVITE));
 }
 
 #[test]

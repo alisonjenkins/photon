@@ -1,5 +1,6 @@
 //! The menu of a room in the list: mark it read or unread, keep it as a favourite or low
-//! priority, mute it, copy a link to it, or leave it (parity rows R5 and R7).
+//! priority, mute it, invite people to it, copy a link to it, or leave it (parity rows R5 and
+//! R7).
 //!
 //! A right click on the room's row opens it, and so does the Menu key or Shift+F10 while the
 //! row holds the keyboard focus. It floats under the row, so opening it moves nothing. What is
@@ -51,6 +52,8 @@ pub enum RoomMenuMsg {
     CopyLink(RoomId),
     /// Close its room, which is the open one.
     CloseRoom,
+    /// Open its room, with the search for someone to invite.
+    Invite(RoomId),
     /// Mark the open room read, whichever room the menu is for.
     MarkOpenRead,
     /// Mark its room read.
@@ -98,6 +101,7 @@ pub const SNOOZE_HOUR: &str = "Mute for 1 hour";
 pub const SNOOZE_EIGHT_HOURS: &str = "Mute for 8 hours";
 pub const MUTE: &str = "Mute room";
 pub const UNMUTE: &str = "Unmute room";
+pub const INVITE: &str = "Invite people";
 pub const COPY_LINK: &str = "Copy link to room";
 pub const SHOW_CODE: &str = "Show QR code of link";
 pub const CLOSE_ROOM: &str = "Close room";
@@ -218,10 +222,14 @@ fn card<'a>(menu: &RoomMenuVm, open: bool) -> Element<'a, Message> {
         }
     }
     notices.push(does(mute_icon, mute, RoomMenuMsg::Mute(!menu.muted)));
-    let links = vec![
+    let mut links = Vec::new();
+    if menu.may_invite {
+        links.push(does(Icon::Plus, tr(INVITE), RoomMenuMsg::Invite(menu.room.clone())));
+    }
+    links.extend([
         does(Icon::Link, tr(COPY_LINK), RoomMenuMsg::CopyLink(menu.room.clone())),
         does(Icon::QrCode, tr(SHOW_CODE), RoomMenuMsg::ShowCode(menu.room.clone())),
-    ];
+    ]);
     let mut ends = Vec::new();
     if open {
         ends.push(does(Icon::X, tr(CLOSE_ROOM), RoomMenuMsg::CloseRoom));
