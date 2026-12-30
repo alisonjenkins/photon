@@ -11,11 +11,15 @@
 # ROOMS=<n> (off by default) also tops tester1 up to n joined rooms, for the room-list
 # timing checks. It counts what tester1 has already joined and creates only the shortfall,
 # so a re-run adds nothing; the output then carries a "joined_rooms" count.
+#
+# ROOM_NAME=<name> names the call room, for a test that finds it by name. Letters, digits,
+# and spaces only: it goes into the request as it is.
 set -euo pipefail
 
 HS="${HS:-http://localhost:8008}"
 COUNT="${COUNT:-3}"
 ROOMS="${ROOMS:-0}"
+ROOM_NAME="${ROOM_NAME:-Photon call test}"
 ROOM_PARALLEL="${ROOM_PARALLEL:-8}"
 
 register() {
@@ -65,7 +69,7 @@ OWNER_TOKEN=$(token_of "${USERS[0]}")
 # that has nothing to do with what it claims to check.
 ROOM=$(curl -s -X POST "$HS/_matrix/client/v3/createRoom" \
   -H "Authorization: Bearer $OWNER_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"preset":"public_chat","name":"Photon call test",
+  -d '{"preset":"public_chat","name":"'"$ROOM_NAME"'",
        "initial_state":[{"type":"m.room.encryption","state_key":"",
                          "content":{"algorithm":"m.megolm.v1.aes-sha2"}}],
        "power_level_content_override":{"events":{
