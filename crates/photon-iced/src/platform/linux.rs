@@ -9,9 +9,6 @@ use super::RealCore;
 /// Offers `core` everything this desktop has. `spawn` runs what has to keep going.
 pub fn use_desktop(core: &Arc<RealCore>, spawn: &SpawnPump) {
     use_what_the_desktop_has(core);
-    core.use_settings_files(Arc::new(
-        photon_native::settings_files::DesktopSettingsFiles,
-    ));
     core.offer_all_sound_echo();
     core.use_stay_awake(Arc::new(photon_native::awake::DesktopAwake::default()));
     core.use_speech(Arc::new(photon_native::speech::SpeechDispatcher::default()));

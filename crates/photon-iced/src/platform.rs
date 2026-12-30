@@ -178,6 +178,9 @@ fn assemble(
     let background_files: Arc<dyn BackgroundFiles> = Arc::new(NativeBackgroundFiles);
     core.use_background_files(&background_files);
     core.use_sound_files(Arc::new(sound_files));
+    core.use_settings_files(Arc::new(
+        photon_native::settings_files::DesktopSettingsFiles,
+    ));
     let core = Arc::new(core);
     core.network_page()
         .start(proxy, Arc::clone(&secrets), executor.spawner());
