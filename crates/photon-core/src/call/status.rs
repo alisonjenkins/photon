@@ -83,6 +83,9 @@ pub struct CallDetail {
     pub unsupported: UnsupportedNotices,
     /// The others' tracks not received for now, because they kept crashing the decoder.
     pub paused: Vec<PausedMedia>,
+    /// Who has a membership in the call but is not in it on any device, sorted: they went away
+    /// without leaving, and it has not run out yet.
+    pub not_there: Vec<String>,
     /// The other homeservers' media servers the call should be on and is not.
     pub missing_sfus: Vec<MissingSfu>,
     /// Whole minutes the call has run; `None` until it is up.
