@@ -48,7 +48,7 @@ use crate::threads::last_read;
 use crate::threads::took_part;
 
 /// Where the marks are kept in the client's store.
-const KEPT: &[u8] = b"com.alisonjenkins.photon.unread_threads";
+const KEPT: &[u8] = photon_types::extension_name!("unread_threads").as_bytes();
 /// How many threads are remembered as this account's or not, before asking anew. Each costs a
 /// request once, and anyone in a room can start threads.
 const MOST_KNOWN: usize = 2_000;

@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use crate::SignedIn;
 
 /// The account data that holds the list.
-pub const FRIENDS: &str = "com.alisonjenkins.photon.friends";
+pub const FRIENDS: &str = photon_types::extension_name!("friends");
 
 /// Where in it the people are, by their ids.
 const PEOPLE: &str = "people";

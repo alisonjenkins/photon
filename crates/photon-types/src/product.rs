@@ -31,6 +31,17 @@ pub const SESSION_NAME: &str = if cfg!(target_arch = "wasm32") {
 /// Reverse-DNS application id.
 pub const APP_ID: &str = "com.alisonjenkins.photon";
 
+/// The name of something this client adds to Matrix, as a constant.
+///
+/// `extension_name!("x")` is `com.alisonjenkins.photon.x`. Names made at run time come from
+/// `photon_matrixrtc::namespace::extension_name`; nothing else spells the prefix.
+#[macro_export]
+macro_rules! extension_name {
+    ($suffix:literal) => {
+        concat!("com.alisonjenkins.photon.", $suffix)
+    };
+}
+
 /// Directory name under the platform's data directory.
 pub const DATA_DIR_NAME: &str = APP_ID;
 

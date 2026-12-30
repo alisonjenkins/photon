@@ -17,7 +17,7 @@ use crate::peer_connection::write_data_channel;
 /// The channel `LiveKit` reads data that must arrive from.
 const LABEL: &str = "_reliable";
 /// Tells our messages from those of other clients.
-const TOPIC: &str = "com.alisonjenkins.photon.words";
+const TOPIC: &str = photon_types::extension_name!("words");
 /// The longest message taken in, with room to spare over what `LiveKit` lets through.
 const LONGEST: usize = 64 * 1024;
 
