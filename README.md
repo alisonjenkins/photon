@@ -12,8 +12,8 @@ have; calls also need WebRTC encoded transforms.
 
 ## Downloads
 
-[Releases](https://github.com/alisonjenkins/photon/releases) has the desktop app for Linux as one
-AppImage file (`.github/workflows/release.yml`). `preview` is replaced by the newest build of
+[Releases](https://github.com/alisonjenkins/photon/releases) has the desktop app: one AppImage
+file for Linux, and a zip for Windows (`.github/workflows/release.yml`). `preview` is replaced by the newest build of
 `main`. A tag `v1.2.3`, with the same version in `Cargo.toml`, makes a release that stays.
 
 ## Running it
