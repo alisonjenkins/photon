@@ -19,17 +19,50 @@ const OPENABLE: &[&str] = &[
 ///
 /// Only its last path part is kept, without control characters and those that show nothing but
 /// change how the rest reads: a name must not look like another kind of file than it is.
-/// Empty, `.` and `..` become [`FALLBACK_NAME`].
+/// Empty, `.` and `..` become [`FALLBACK_NAME`]. On Windows it is also one that Windows keeps as
+/// it is.
 #[must_use]
 pub fn safe_name(remote: &str) -> String {
     let last = remote.rsplit(['/', '\\']).next().unwrap_or_default();
     let cleaned: String = last.chars().filter(|c| !c.is_control() && !is_unseen(*c)).collect();
+    let cleaned = if cfg!(windows) { kept_by_windows(&cleaned) } else { cleaned };
     let cleaned = cleaned.trim();
     if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
         FALLBACK_NAME.to_owned()
     } else {
         cleaned.to_owned()
     }
+}
+
+/// `name` as a file on Windows can be called.
+///
+/// Windows gives some characters a meaning of their own, drops dots and spaces at the end, and
+/// takes some names for devices whatever kind of file they end in.
+fn kept_by_windows(name: &str) -> String {
+    let plain: String = name
+        .chars()
+        .map(|c| if matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') { '_' } else { c })
+        .collect();
+    let plain = plain.trim_start().trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+    let stem = plain.split('.').next().unwrap_or_default().trim_end();
+    if is_windows_device(stem) {
+        format!("_{plain}")
+    } else {
+        plain.to_owned()
+    }
+}
+
+/// Whether Windows takes `stem` for a device, such as a printer.
+fn is_windows_device(stem: &str) -> bool {
+    let stem = stem.to_ascii_uppercase();
+    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
+        return true;
+    }
+    let number = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"));
+    number.is_some_and(|number| {
+        let mut digits = number.chars();
+        matches!(digits.next(), Some('0'..='9' | '¹' | '²' | '³')) && digits.next().is_none()
+    })
 }
 
 /// Whether `c` shows nothing itself: it turns the direction of the text around it, or is
@@ -91,6 +124,33 @@ mod tests {
         // Persian needs the non-joiner, and this emoji is two joined by a joiner.
         assert_eq!(safe_name("می\u{200c}روم.txt"), "می\u{200c}روم.txt");
         assert_eq!(safe_name("👩\u{200d}💻.png"), "👩\u{200d}💻.png");
+    }
+
+    #[test]
+    fn a_name_for_windows_is_one_it_keeps() {
+        assert_eq!(kept_by_windows("notes:today.pdf"), "notes_today.pdf");
+        assert_eq!(kept_by_windows("C:notes.pdf"), "C_notes.pdf");
+        assert_eq!(kept_by_windows("a<b>c\"d|e?f*.txt"), "a_b_c_d_e_f_.txt");
+        assert_eq!(kept_by_windows("notes.pdf. . "), "notes.pdf");
+        assert_eq!(kept_by_windows("..."), "");
+        assert_eq!(kept_by_windows("notes (1).pdf"), "notes (1).pdf");
+    }
+
+    #[test]
+    fn a_name_for_windows_is_not_one_of_a_device() {
+        for name in ["nul", "CON.txt", "Aux .tar.gz", "com1.pdf", "LPT².txt", "conout$", " nul"] {
+            assert_eq!(kept_by_windows(name), format!("_{}", name.trim()));
+        }
+        for name in ["console.txt", "com.pdf", "com12.pdf", "null", "lpt-notes.txt"] {
+            assert_eq!(kept_by_windows(name), name);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn safe_name_is_one_windows_keeps() {
+        assert_eq!(safe_name("notes:today.pdf"), "notes_today.pdf");
+        assert_eq!(safe_name("..."), FALLBACK_NAME);
     }
 
     #[test]
