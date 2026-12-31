@@ -3,15 +3,17 @@
 use std::num::ParseIntError;
 use std::time::Duration;
 
-pub const USAGE: &str = "usage: photon-headless [--fake] [--join <room-id>] [--exit-after <duration>]\n\
+pub const USAGE: &str = "usage: photon-headless [--fake] [--join <room-id>] [--watch-shares] [--exit-after <duration>]\n\
   --fake                 run over the in-memory client (needs a build with the `fake` feature)\n\
   --join <room-id>       join that room's call once signed in\n\
+  --watch-shares         receive every screen shared in the call (default: none)\n\
   --exit-after <dur>     exit 0 after this long, e.g. 2s, 500ms, 10m (default: run until killed)";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Options {
     pub fake: bool,
     pub join: Option<String>,
+    pub watch_shares: bool,
     pub exit_after: Option<Duration>,
 }
 
@@ -62,6 +64,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, Cli
             "--join" => {
                 options.join = Some(args.next().ok_or(CliError::MissingValue("--join"))?);
             }
+            "--watch-shares" => options.watch_shares = true,
             "--exit-after" => {
                 let value = args.next().ok_or(CliError::MissingValue("--exit-after"))?;
                 options.exit_after = Some(parse_duration(&value)?);
@@ -91,12 +94,20 @@ mod tests {
 
     #[test]
     fn flags_parse_and_unknown_ones_are_named() {
-        let parsed = parse_args(args(&["--fake", "--join", "!r:x", "--exit-after", "1s"]));
+        let parsed = parse_args(args(&[
+            "--fake",
+            "--join",
+            "!r:x",
+            "--watch-shares",
+            "--exit-after",
+            "1s",
+        ]));
         assert_eq!(
             parsed,
             Ok(Options {
                 fake: true,
                 join: Some("!r:x".to_owned()),
+                watch_shares: true,
                 exit_after: Some(Duration::from_secs(1)),
             })
         );

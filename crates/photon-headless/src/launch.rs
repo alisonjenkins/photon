@@ -40,6 +40,7 @@ pub fn launch(options: Options) -> Result<(), LaunchError> {
     let plan = Plan {
         sign_in: None,
         join: options.join,
+        watch_shares: options.watch_shares,
         exit_after: options.exit_after,
     };
     tracing::info!(fake = options.fake, "photon-headless running");

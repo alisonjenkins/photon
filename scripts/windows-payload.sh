@@ -49,7 +49,8 @@ copy bin "$payload" "$decoder"
 
 if [ "${2-}" = call ]; then
   copy bin "$payload" "$(programs build -p photon-headless --features test-control --bin photon-headless)"
-  cp "$here/../test-env/tone-440.wav" "$here/windows-vm/call/"{job.ps1,relay.cs} "$payload/"
+  copy bin "$payload" "$(programs build -p photon-iced --features bin --bin photon-iced)"
+  cp "$here/../test-env/tone-440.wav" "$here/windows-vm/call/"{job.ps1,app.ps1,desk.cs,relay.cs} "$payload/"
   exit 0
 fi
 

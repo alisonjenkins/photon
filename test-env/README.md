@@ -170,8 +170,13 @@ against this stack, and checks that each decodes the other's sound and picture. 
 UDP and checks that media stops while sign-in still works, so a pass cannot come from media
 taking some other route. The machine reaches only the ports of this stack, never the internet.
 
-The microphone is a file and the camera a generated pattern. It does not cover real devices,
-the app's window, or media over TCP.
+Last, it drives the app's own window with the keyboard: sign in, open a room, join its call,
+share the screen, leave and close. It checks that the other caller decodes the shared screen and
+one more sound track. It does not check that the shared sound is more than silence; the
+`windows_audio` test of `photon-screen` does.
+
+The headless callers' microphone is a file and their camera a generated pattern. The test does
+not cover real cameras and microphones, or media over TCP.
 
 ## Things that were not obvious, part two
 

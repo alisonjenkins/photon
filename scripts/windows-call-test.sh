@@ -39,9 +39,14 @@ docker compose -f "$test_env/docker-compose.yml" up -d --wait >&2
 # Two rooms, so that the check without media cannot meet anyone from the call before it.
 room=$(COUNT=2 "$test_env/provision.sh" | jq -er .room_id)
 silent_room=$(COUNT=2 "$test_env/provision.sh" | jq -er .room_id)
+# The app finds its room by name, among the rooms of every earlier run.
+app_room_name="app call $(date -u +%Y%m%dT%H%M%SZ)"
+app_room=$(ROOM_NAME=$app_room_name COUNT=2 "$test_env/provision.sh" | jq -er .room_id)
 jq -n --arg room "$room" --arg silent_room "$silent_room" \
+  --arg app_room "$app_room" --arg app_room_name "$app_room_name" \
   --argjson signalling "$signalling" --argjson udp "$udp" \
   '{homeserver: "http://localhost:8008", $room, $silent_room, $signalling, $udp,
+    app_room: {id: $app_room, name: $app_room_name},
     tcp: ($ARGS.positional | map(tonumber)),
     people: [1, 2 | {user: "tester\(.)", password: "test-password-\(.)"}]}' \
   --args "${tcp[@]}" >"$payload/call.json"

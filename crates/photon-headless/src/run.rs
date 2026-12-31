@@ -14,10 +14,13 @@ use photon_api::session::{
     PasswordSignIn, Session, SessionApi, SessionSlot, SignedIn, SignedOut,
 };
 use photon_core::Core;
+use photon_core::call::controls::CallControlRequest;
 use photon_core::client_port::ClientPort;
 use photon_core::network::{NetworkSettle, Settle};
 use tokio::sync::Notify;
 use tokio::time::Instant;
+
+use crate::watched_shares::WatchedShares;
 
 /// How long leaving the call at exit may take before the process goes anyway.
 const LEAVE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -29,6 +32,8 @@ pub struct Plan {
     pub sign_in: Option<PasswordSignIn>,
     /// The room whose call to join once signed in.
     pub join: Option<String>,
+    /// Receive every screen shared in the call, as somebody watching it does.
+    pub watch_shares: bool,
     /// Return after this long; `None` runs until the process is killed.
     pub exit_after: Option<Duration>,
 }
@@ -71,9 +76,11 @@ pub async fn run<P>(
         deadline
     });
     let mut reported = None;
+    let mut watched = plan.watch_shares.then(WatchedShares::default);
     let start = Instant::now();
     let mut settle = NetworkSettle::default();
     report_call(&core, &mut reported);
+    watch_shares(&core, watched.as_mut());
     loop {
         // Checked here so a settle that fell due while the loop was busy still runs.
         let settle_at = match settle.poll(start.elapsed()) {
@@ -92,6 +99,7 @@ pub async fn run<P>(
                     core.poll_room_list(session);
                 }
                 report_call(&core, &mut reported);
+                watch_shares(&core, watched.as_mut());
             }
             () = network_changed.notified() => settle.changed(start.elapsed()),
             () = until(settle_at) => {}
@@ -175,6 +183,18 @@ async fn leave<P: ClientPort + 'static>(core: &Core<P>) {
             ?LEAVE_TIMEOUT,
             "the call did not end in time; exiting anyway"
         );
+    }
+}
+
+/// Ask for the shares that started since the last look. Without `watched`, none is asked for.
+fn watch_shares<P: ClientPort + 'static>(core: &Core<P>, watched: Option<&mut WatchedShares>) {
+    let Some(watched) = watched else { return };
+    for user in watched.started(&core.calls().vm().snapshot().remote_shares) {
+        tracing::info!(%user, "watching the screen share");
+        core.calls().send(CallControlRequest::WatchShare {
+            user_id: user.as_str().to_owned(),
+            watched: true,
+        });
     }
 }
 
