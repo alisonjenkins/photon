@@ -8,9 +8,10 @@ mod cli;
 #[cfg(feature = "fake")]
 mod fake;
 mod launch;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod real;
 mod run;
+mod watched_shares;
 
 use std::process::ExitCode;
 

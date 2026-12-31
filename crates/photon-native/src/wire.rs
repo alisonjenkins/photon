@@ -28,6 +28,9 @@ use crate::sounds::SoundPlayer;
 pub struct Options {
     /// Opens the secrets' encrypted file instead of the system keyring. For the test harness.
     pub secret_passphrase: Option<String>,
+    /// Keeps the secrets in this encrypted file alone, never the keyring. Needs
+    /// `secret_passphrase`. For the test harness.
+    pub secrets_file: Option<PathBuf>,
     /// Called with the room id of a notification and what was pressed on it, from a background
     /// thread.
     pub on_notification_click: OnClick,
@@ -40,6 +43,7 @@ impl std::fmt::Debug for Options {
                 "secret_passphrase",
                 &self.secret_passphrase.as_ref().map(|_| "<redacted>"),
             )
+            .field("secrets_file", &self.secrets_file)
             .finish_non_exhaustive()
     }
 }
@@ -110,7 +114,10 @@ pub fn wire_at(
     settings_dir: Option<PathBuf>,
 ) -> Result<Wired, WireError> {
     let id = CorrelationId::default();
-    let secrets = secrets(options.secret_passphrase, &id);
+    let secrets: Arc<dyn SecretStore> = Arc::new(Traced::new(
+        LazySecretStore::new(options.secret_passphrase).kept_in(options.secrets_file),
+        id.clone(),
+    ));
     let proxy = ProxySettings::kept_in(Arc::new(FsStorage), settings_dir);
     let port = RealPort::new(RealPortConfig {
         secrets: Arc::clone(&secrets),
@@ -139,6 +146,7 @@ mod tests {
     fn options() -> Options {
         Options {
             secret_passphrase: Some("test-passphrase".to_owned()),
+            secrets_file: None,
             on_notification_click: Arc::new(|_, _| {}),
         }
     }

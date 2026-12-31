@@ -36,6 +36,7 @@ use photon_native::stream_share::SpawnPump;
 use photon_native::wire::{Options, WireError, Wired};
 use photon_platform::BoxAny;
 use photon_platform::SecretStore;
+use photon_platform::SourceChooser;
 use photon_platform::loudness::EvenLoudness;
 use photon_platform::voice_places::VoicePlaces;
 
@@ -117,6 +118,7 @@ pub fn open_at(
 fn options(alerts: &Alerts, secret_passphrase: Option<String>) -> Options {
     Options {
         secret_passphrase,
+        secrets_file: None,
         // A click opens the room on the shell's next wake.
         on_notification_click: alerts.on_click(),
     }
@@ -196,16 +198,21 @@ fn assemble(
     core.use_even_loudness(even_loudness.clone());
     let voice_places = VoicePlaces::default();
     core.use_voice_places(voice_places.clone());
+    let source_chooser = SourceChooser::default();
+    core.use_source_chooser(source_chooser.clone());
     let calls = calls
         .with_stream_provider(obs.provider())
         .with_even_loudness(even_loudness)
-        .with_voice_places(voice_places);
+        .with_voice_places(voice_places)
+        .with_source_chooser(source_chooser.clone());
     let spawner = executor.spawner();
     core.calls()
         .wire(Arc::new(calls), Arc::new(move |task| spawner.spawn(task)));
     core.device_checks()
         .use_devices(photon_native::device_check::devices(core.calls()));
-    if let Some(screen) = photon_native::screen::for_recording(core.calls().video_quality()) {
+    let recording_screen =
+        photon_native::screen::for_recording(core.calls().video_quality(), &source_chooser);
+    if let Some(screen) = recording_screen {
         core.use_screen_recording(screen);
     }
     core.offer_text_shortcuts();

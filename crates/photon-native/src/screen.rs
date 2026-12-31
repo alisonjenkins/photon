@@ -28,6 +28,7 @@ use std::sync::Arc;
 
 use photon_core::call::video_quality::VideoQualityControl;
 use photon_platform::ScreenCaptureBackend;
+use photon_platform::SourceChooser;
 use photon_types::CorrelationId;
 
 use crate::share::control::ScreenBackends;
@@ -35,35 +36,41 @@ use crate::share::control::ScreenBackends;
 /// The screen backends for one call: the synthetic ones when a test asked for them, else the
 /// platform's, wrapped so every call opens a span carrying `id`.
 ///
-/// A share is read no larger than `quality` has it sent.
+/// A share is read no larger than `quality` has it sent. `chooser` asks what to share where the
+/// system has no picker.
 #[must_use]
-pub fn backends(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> ScreenBackends {
+pub fn backends(
+    id: &CorrelationId,
+    quality: Arc<VideoQualityControl>,
+    chooser: &SourceChooser,
+) -> ScreenBackends {
     #[cfg(feature = "test-control")]
     if crate::devices::synthetic_requested() {
         return synthetic::backends();
     }
-    platform(id, quality)
+    platform(id, quality, chooser)
 }
 
-/// Captures the screen for a video that is sent to a chat. `None` on X11 and off Linux, which
-/// have nothing that lets the user pick a screen.
+/// Captures the screen for a video that is sent to a chat. `None` on X11, which has
+/// nothing that lets the user pick a screen.
 #[must_use]
-#[cfg_attr(
-    not(target_os = "linux"),
-    expect(clippy::needless_pass_by_value, reason = "Linux keeps it")
-)]
-pub fn for_recording(quality: Arc<VideoQualityControl>) -> Option<Arc<dyn ScreenCaptureBackend>> {
+pub fn for_recording(
+    quality: Arc<VideoQualityControl>,
+    chooser: &SourceChooser,
+) -> Option<Arc<dyn ScreenCaptureBackend>> {
     #[cfg(target_os = "linux")]
-    return crate::wayland_session().then(|| backends(&CorrelationId::default(), quality).capture);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = quality;
-        None
+    if !crate::wayland_session() {
+        return None;
     }
+    Some(backends(&CorrelationId::default(), quality, chooser).capture)
 }
 
 #[cfg(target_os = "linux")]
-fn platform(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> ScreenBackends {
+fn platform(
+    id: &CorrelationId,
+    quality: Arc<VideoQualityControl>,
+    _chooser: &SourceChooser,
+) -> ScreenBackends {
     use photon_platform::Traced;
     use photon_platform::call_media::TrackKind;
     use photon_screen::share::PipewireShareAudio;
@@ -96,15 +103,22 @@ fn platform(id: &CorrelationId, quality: Arc<VideoQualityControl>) -> ScreenBack
     }
 }
 
-/// Windows shares the picture without sound for now.
 #[cfg(target_os = "windows")]
-fn platform(id: &CorrelationId, _quality: Arc<VideoQualityControl>) -> ScreenBackends {
-    use photon_platform::{NoShareAudio, Traced};
+fn platform(
+    id: &CorrelationId,
+    _quality: Arc<VideoQualityControl>,
+    chooser: &SourceChooser,
+) -> ScreenBackends {
+    use photon_platform::Traced;
     use photon_screen::windows::WindowsScreenBackend;
+    use photon_screen::windows_audio::WindowsShareAudio;
 
     ScreenBackends {
-        capture: Arc::new(Traced::new(WindowsScreenBackend, id.clone())),
-        audio: Arc::new(Traced::new(NoShareAudio, id.clone())),
+        capture: Arc::new(Traced::new(
+            WindowsScreenBackend::new(chooser.clone()),
+            id.clone(),
+        )),
+        audio: Arc::new(Traced::new(WindowsShareAudio::new(), id.clone())),
     }
 }
 

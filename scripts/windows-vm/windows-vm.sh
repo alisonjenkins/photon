@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# A Windows 10 machine for testing Photon, with no window, no sound and no
-# network: `build` installs it once from a Windows disc image, `run` starts a
+# A Windows 10 machine for testing Photon, with no window, no sound and, unless
+# asked for, no network: `build` installs it once from a Windows disc image, `run` starts a
 # throwaway copy that does one job on its own desktop and turns itself off.
 #
 # Usage: windows-vm.sh build <windows.iso>
@@ -17,6 +17,9 @@
 #      WINDOWS_VM_TIMEOUT  seconds a run may take (default 900)
 #      WINDOWS_VM_RAM      memory in MiB (default 6144)
 #      WINDOWS_VM_CPUS     processors (default 8)
+#      WINDOWS_VM_NIC      QEMU's -nic argument for `run` (default none). A user
+#                          network reaches this whole machine and the internet, so
+#                          fence it in: see scripts/windows-call-test.sh
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -26,6 +29,7 @@ run_timeout=${WINDOWS_VM_TIMEOUT:-900}
 install_timeout=3600
 ram=${WINDOWS_VM_RAM:-6144}
 cpus=${WINDOWS_VM_CPUS:-8}
+nic=none
 # Room on the stick beyond the payload, for what the job writes back.
 results_mb=512
 
@@ -72,7 +76,7 @@ boot() {
     -device nvme,drive=disk,serial=photon,bootindex=1
     -drive "if=none,id=stick,format=raw,file=$stick"
     -audiodev none,id=silent -device ich9-intel-hda -device hda-duplex,audiodev=silent
-    -nic none -display none -device VGA,edid=on,xres=1280,yres=800
+    -nic "$nic" -display none -device VGA,edid=on,xres=1280,yres=800
     -monitor stdio
   )
   mkdir -p "$screens"
@@ -145,6 +149,7 @@ run() {
   local payload=$1 results=$2 work status=0 job
   [ -r "$payload/job.ps1" ] || die "no job.ps1 in $payload"
   [ -r "$vm_dir/base.qcow2" ] || die "no Windows machine in $vm_dir: run '$0 build <windows.iso>' first"
+  nic=${WINDOWS_VM_NIC:-none}
   mkdir -p "$results"
   work=$(mktemp -d "$vm_dir/run.XXXXXX")
   make_stick "$work/stick.img" "$payload"

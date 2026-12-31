@@ -77,6 +77,7 @@ use crate::share::control::{AppShare, CallControls, ShareControlsExt};
 use crate::stream_share::{SpawnPump, StreamShares};
 use crate::voice::NativeVoiceBackends;
 use photon_decoder::SandboxedDecoders;
+use photon_platform::SourceChooser;
 use photon_platform::VideoDecoderFactory;
 use photon_platform::encoded_share::EncodedShareProvider;
 use photon_platform::loudness::EvenLoudness;
@@ -92,6 +93,7 @@ pub struct RealCallBuilder {
     streams: Option<Arc<dyn EncodedShareProvider>>,
     even_loudness: EvenLoudness,
     voice_places: VoicePlaces,
+    source_chooser: SourceChooser,
     authorities: AuthoritySettings,
 }
 
@@ -109,6 +111,7 @@ impl RealCallBuilder {
             streams: None,
             even_loudness: EvenLoudness::default(),
             voice_places: VoicePlaces::default(),
+            source_chooser: SourceChooser::default(),
             authorities: AuthoritySettings::beside(ProxySettings::system()),
         }
     }
@@ -132,6 +135,13 @@ impl RealCallBuilder {
     #[must_use]
     pub fn with_voice_places(mut self, places: VoicePlaces) -> Self {
         self.voice_places = places;
+        self
+    }
+
+    /// Ask what to share with `chooser`, on a platform that has no picker of its own.
+    #[must_use]
+    pub fn with_source_chooser(mut self, chooser: SourceChooser) -> Self {
+        self.source_chooser = chooser;
         self
     }
 
@@ -395,7 +405,7 @@ fn assemble(
     let video_sink = pipeline.video_sink();
     let screen_sink = pipeline.screen_sink();
     let screen_audio_sink: AudioFrameSink = pipeline.screen_audio_sink();
-    let screen_backends = screen::backends(&id, quality);
+    let screen_backends = screen::backends(&id, quality, &builder.source_chooser);
     let mut controls = CallControls::new(
         Traced::new(CallAudio::from_env(), id.clone()),
         Traced::new(CallCamera::from_env(), id.clone()),

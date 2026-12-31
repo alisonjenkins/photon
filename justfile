@@ -125,6 +125,7 @@ check: check-release-static check-no-platform-cfg check-crate-boundaries check-v
 
 # Tests for the helper scripts in scripts/ (no cargo, a few seconds)
 test-scripts:
+    ./scripts/tests/cc-mold-test.sh
     ./scripts/tests/build-slot-test.sh
     ./scripts/tests/measure-call-load-test.sh
     ./scripts/tests/measure-footprint-test.sh

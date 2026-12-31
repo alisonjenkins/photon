@@ -163,6 +163,9 @@ working share or a specific, accurate failure message.
   for starting a capture within a single session.
 - **FR-004**: On Wayland, source selection MUST be delegated to the system picker; the
   application MUST NOT present its own list of windows.
+- **FR-004a**: On Windows, the application MUST ask with its own list of monitors and
+  windows. The Windows picker has no documented way to tell which window was picked, so a
+  share started from it could not be tied to that window's program for its sound.
 - **FR-005**: Users MUST be able to share either a whole monitor or a single window,
   where the platform picker offers both.
 - **FR-006**: Users MUST be able to choose, at the point of starting a share, whether
@@ -213,9 +216,9 @@ working share or a specific, accurate failure message.
 
 ## Assumptions
 
-- **Linux only for now.** macOS and Windows capture backends are explicitly out of
-  scope, as stated in the request. The abstraction should not be shaped so as to make
-  them impossible later, but no work is done toward them here.
+- **Linux first.** The request covered Linux only. Windows was added later, on the same
+  abstraction (FR-004a). A macOS capture backend is out of scope, and the abstraction
+  should not be shaped so as to make it impossible later.
 - **Audio does not come from the portal**, because the portal does not offer it. It is
   sourced from the audio graph directly. This is how other Linux applications solve
   the same problem, and is not a workaround around a facility we are ignoring.
@@ -238,7 +241,7 @@ working share or a specific, accurate failure message.
 
 ## Out of scope
 
-- macOS and Windows capture backends.
+- A macOS capture backend.
 - Remote control of a shared screen.
 - Sharing to a recording or to a file rather than to a call.
 - Multi-source simultaneous sharing.

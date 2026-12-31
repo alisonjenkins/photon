@@ -21,6 +21,10 @@
 //! application is playing, by swapping the capture under the published track; see
 //! [`super::follow`] for when it moves.
 //!
+//! The user may take their time over the picker, and the call must go on meanwhile: a pick that is
+//! not over at once is kept in [`AppShare`], and the share starts on the call's loop once it is
+//! ([`ShareControl::start_screen_if_picked`]). Stopping, or leaving the call, drops the pick.
+//!
 //! Decided, spec 012: a share can also come from a stream another app sends already encoded
 //! (OBS over WHIP), started when the controls hold a provider ([`AppShare::with_stream_shares`]).
 //! The indicator goes up at the ask; the tracks are published on the call's tick once the stream
@@ -29,9 +33,11 @@
 //! the provider listening on standby, so the stream can connect before or after the ask; nothing
 //! goes out until the ask.
 
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::future::{MaybeDone, maybe_done, poll_immediate};
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_platform::call_media::{CallMediaBackend, TrackKind};
 use photon_platform::capture::{AudioFrameSink, VideoFrameSink};
@@ -39,7 +45,9 @@ use photon_platform::devices::{AudioDevices, CameraBackend, CameraError};
 use photon_platform::encoded_share::EncodedShareOpenError;
 use photon_platform::ScreenInput;
 use photon_platform::StreamActivity;
-use photon_platform::{AudioScope, MaybeSend, ScreenCaptureBackend, ShareAudioBackend};
+use photon_platform::{
+    AudioScope, BoxFuture, MaybeSend, ScreenCaptureBackend, ShareAudioBackend, ShareSource,
+};
 use photon_core::call::controls::ControlsStatus;
 use photon_types::MediaDevice;
 use thiserror::Error;
@@ -98,11 +106,15 @@ impl std::fmt::Debug for ScreenBackends {
     }
 }
 
+/// The user choosing what to share, and then what they chose.
+type Picking = MaybeDone<BoxFuture<'static, Result<PickOutcome, SharePickError>>>;
+
 /// Everything the call controls hold for a screen share.
 #[derive(Default)]
 pub struct AppShare {
     screen_sinks: Option<(VideoFrameSink, AudioFrameSink)>,
     share: Option<ScreenShare>,
+    picking: Option<Picking>,
     /// Sound shared with no picture. Never beside `share`: one share at a time.
     sound: Option<SoundShare>,
     /// The sounds the user may share, as last looked up.
@@ -159,6 +171,7 @@ impl AppShare {
         G: SfuGrantProvider,
         S: MembershipPort,
     {
+        self.picking = None;
         self.indicator.clear();
         self.input = None;
         self.share_audio_choices.clear();
@@ -187,20 +200,55 @@ impl AppShare {
         S: MembershipPort,
     {
         // One share at a time: a stream waiting for its first picture counts.
-        if self.is_sharing() || self.streams.as_ref().is_some_and(StreamShares::waiting) {
+        if self.is_taken() {
             return Ok(());
         }
+        let (Some(backends), Some(_)) = (self.screen_backends.as_ref(), self.screen_sinks.as_ref())
+        else {
+            return Err(ShareError::ScreenUnavailable);
+        };
+        let capture = Arc::clone(&backends.capture);
+        self.picking = Some(maybe_done(Box::pin(
+            async move { pick_source(&*capture).await },
+        )));
+        // Asked at once: a browser only opens its picker during the user's own click.
+        poll_immediate(Box::pin(self.screen_picked())).await;
+        self.share_picked(session).await.unwrap_or(Ok(()))
+    }
+
+    /// Shares what the user chose. `None` while they are choosing, or were not asked.
+    async fn share_picked<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+    ) -> Option<Result<(), ShareError>>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
+        let picked = Pin::new(self.picking.as_mut()?).take_output()?;
+        self.picking = None;
+        Some(match picked {
+            Ok(PickOutcome::Chosen(source)) => self.share_source(session, source).await,
+            Ok(PickOutcome::Cancelled) => Err(ShareError::ScreenCancelled),
+            Err(error) => Err(ShareError::ScreenPick(error)),
+        })
+    }
+
+    async fn share_source<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        source: ShareSource,
+    ) -> Result<(), ShareError>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
         let (Some(backends), Some((video_sink, audio_sink))) =
             (self.screen_backends.clone(), self.screen_sinks())
         else {
             return Err(ShareError::ScreenUnavailable);
-        };
-        let source = match pick_source(&*backends.capture)
-            .await
-            .map_err(ShareError::ScreenPick)?
-        {
-            PickOutcome::Chosen(source) => source,
-            PickOutcome::Cancelled => return Err(ShareError::ScreenCancelled),
         };
         // Up before the first frame: the user is told what goes out before it does.
         let scope = backends.audio.scope_for(&source);
@@ -243,6 +291,13 @@ impl AppShare {
         self.share.is_some() || self.sound.is_some()
     }
 
+    /// Whether a share is live or on its way, so another cannot start.
+    fn is_taken(&self) -> bool {
+        self.is_sharing()
+            || self.picking.is_some()
+            || self.streams.as_ref().is_some_and(StreamShares::waiting)
+    }
+
     async fn start_camera_share<M, G, S>(
         &mut self,
         session: &mut CallSession<M, G, S>,
@@ -254,7 +309,7 @@ impl AppShare {
         G: SfuGrantProvider,
         S: MembershipPort,
     {
-        if self.is_sharing() || self.streams.as_ref().is_some_and(StreamShares::waiting) {
+        if self.is_taken() {
             return Ok(());
         }
         let Some((sink, _)) = self.screen_sinks() else {
@@ -291,7 +346,7 @@ impl AppShare {
         G: SfuGrantProvider,
         S: MembershipPort,
     {
-        if self.is_sharing() || self.streams.as_ref().is_some_and(StreamShares::waiting) {
+        if self.is_taken() {
             return Ok(());
         }
         let (Some(backends), Some((_, sink))) = (self.screen_backends.clone(), self.screen_sinks())
@@ -339,11 +394,11 @@ impl AppShare {
     }
 
     async fn start_stream_share(&mut self) -> Result<(), ShareError> {
-        let sharing = self.is_sharing();
+        let taken = self.is_taken();
         let Some(streams) = self.streams.as_mut() else {
             return Err(ShareError::StreamUnavailable);
         };
-        if sharing || streams.waiting() {
+        if taken {
             return Ok(());
         }
         streams.open().await.map_err(ShareError::StreamOpen)?;
@@ -404,6 +459,7 @@ impl ShareState for AppShare {
 
     fn fill_status(&self, status: &mut ControlsStatus) {
         status.screen_live = self.is_sharing();
+        status.screen_picking = self.picking.is_some();
         status.share_sounds = self
             .screen_backends
             .as_ref()
@@ -432,6 +488,13 @@ impl ShareState for AppShare {
 
     fn set_error(&mut self, error: Option<String>) {
         self.screen_error = error;
+    }
+
+    async fn screen_picked(&mut self) {
+        match self.picking.as_mut() {
+            Some(picking) => picking.await,
+            None => std::future::pending().await,
+        }
     }
 
     fn set_follow_active_tab(&mut self, on: bool) {
@@ -567,6 +630,13 @@ where
 
     async fn start_screen(&mut self, session: &mut CallSession<M, G, S>) -> Result<(), ShareError> {
         self.start_screen_share(session).await
+    }
+
+    async fn start_screen_if_picked(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+    ) -> Option<Result<(), ShareError>> {
+        self.share_picked(session).await
     }
 
     async fn start_camera<C: CameraBackend>(

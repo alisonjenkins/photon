@@ -212,6 +212,7 @@ mod watch_together;
 mod webm;
 
 use std::sync::Arc;
+use std::sync::OnceLock;
 
 pub use calls::{CallShared, CallSpawn, next_share_audio, vm_of};
 use drafts::DraftStore;
@@ -298,6 +299,8 @@ pub struct Core<P> {
     reacted: reacted::ReactedShared,
     outgoing: Arc<call::outgoing::OutgoingCall>,
     call_trust: Arc<call_trust::CallTrustShared>,
+    /// Set where no desktop asks which screen or window to share.
+    source_chooser: OnceLock<photon_platform::SourceChooser>,
     removed: removed::RemovedShared,
     ring_in: Arc<ring_in::RingInShared>,
     call_log: Arc<call_log::CallLog>,
@@ -448,6 +451,7 @@ impl<P> Core<P> {
             spelling: spelling::Spelling::default(),
             translations: Arc::default(),
             fetched_models: fetched_models::FetchedModels::default(),
+            source_chooser: OnceLock::new(),
             notice_leave: notice_leave::LeaveRow::default(),
             startup: settings::sections::startup::StartupPage::new(Arc::clone(&tray)),
             tray,
@@ -777,6 +781,13 @@ impl<P> Core<P> {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn use_screen_recording(&self, screen: Arc<dyn photon_platform::ScreenCaptureBackend>) {
         self.media.films.use_screen(screen);
+    }
+
+    /// Show the questions `chooser` is asked, for a screen capture with no picker of its own.
+    pub fn use_source_chooser(&self, chooser: photon_platform::SourceChooser) {
+        if self.source_chooser.set(chooser).is_err() {
+            tracing::warn!("a source chooser is already in use, so the new one is not shown");
+        }
     }
 
     /// Turn down what `apps` play while people in a call speak, and offer to.
