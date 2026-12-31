@@ -154,6 +154,12 @@ Why: winit's web back-end does nothing when it is told that. No keyboard came up
 nothing that takes more than one key press could be typed, such as Japanese. The page answers in
 `photon-browser/src/typing.rs`.
 
+Sixth change: on Windows, the window's icon is its big icon too (`src/conversion.rs`, marked
+`Photon change`).
+
+Why: winit has two icons there and iced sets the small one only, so the big one, which
+Alt+Tab asks for, stayed empty. iced has no setting for it.
+
 Drop it when iced has a clipboard on wasm, tells keys there as on a desktop, starts in Firefox,
-draws while redraws are asked for and takes text from every keyboard: delete `vendor/iced_winit`
-and its patch entry, and move `photon-iced` to that commit.
+draws while redraws are asked for, takes text from every keyboard and sets both icons on
+Windows: delete `vendor/iced_winit` and its patch entry, and move `photon-iced` to that commit.

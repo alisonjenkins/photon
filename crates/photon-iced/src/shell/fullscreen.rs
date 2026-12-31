@@ -12,6 +12,7 @@ use super::Message;
 use super::Shell;
 use crate::cards;
 use crate::panels::PanelMsg;
+use crate::window_icon;
 use crate::windows::CALM_CHECK;
 
 /// F11 and Escape, from the window they were pressed in, when no widget took them.
@@ -69,7 +70,7 @@ impl<C: PhotonCore> Shell<C> {
         let (id, open) = window::open(window::Settings {
             // The shell answers the close request: it ends the app.
             exit_on_close_request: false,
-            ..window::Settings::default()
+            ..window_icon::settings()
         });
         self.gui.call_area().set_main_window(id);
         Task::batch([

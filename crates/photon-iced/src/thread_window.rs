@@ -46,6 +46,7 @@ use crate::shell::Message;
 use crate::suggestions::SuggestionKey;
 use crate::timeline::TimelineArea;
 use crate::timeline::TimelineMsg;
+use crate::window_icon;
 
 /// Moves the open thread or room to a window of its own.
 pub const OPEN: &str = "Open in its own window";
@@ -123,7 +124,7 @@ pub fn settings() -> window::Settings {
         min_size: Some(LEAST),
         // The shell answers the close request: only this window goes.
         exit_on_close_request: false,
-        ..window::Settings::default()
+        ..window_icon::settings()
     }
 }
 
