@@ -11,6 +11,8 @@ use photon_core::settings::sections::backup::{OnRead, OnSaved, SettingsFileError
 use photon_core::settings::transfer::MAX_BYTES;
 use photon_text::tr;
 
+use crate::files::FileKinds;
+
 /// Names tried before giving up on a folder full of them.
 const MOST_NAMES: u32 = 1000;
 
@@ -69,11 +71,11 @@ fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
 }
 
 fn ask() -> Result<Option<PathBuf>, SettingsFileError> {
-    use ashpd::desktop::file_chooser::FileFilter;
-
-    let kinds = FileFilter::new(tr!("Settings files"))
-        .mimetype("application/json")
-        .glob("*.json");
+    let kinds = FileKinds {
+        name: tr!("Settings files"),
+        mime_types: &["application/json"],
+        extensions: &["json"],
+    };
     let file = crate::files::ask_for_file(tr!("Choose a settings file"), "Choose", Some(kinds));
     futures_lite::future::block_on(file).map_err(|error| {
         tracing::warn!(%error, "could not ask for a settings file");

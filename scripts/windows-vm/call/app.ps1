@@ -1,6 +1,7 @@
 # The app itself in a call, worked by its keyboard shortcuts: job.ps1 runs this and has the
-# functions. Signs in at the app's own screen, finds the room, joins its call, and shares the
-# screen with sound. A client in the same call must decode what the app sends.
+# functions. Signs in at the app's own screen, finds the room, sends a file to it,
+# joins its call, and shares the screen with sound. A client in the same call must decode what
+# the app sends.
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -TypeDefinition (Get-Content "$here\desk.cs" -Raw) -ReferencedAssemblies System.Windows.Forms, System.Drawing
 
@@ -46,6 +47,10 @@ function Test-App($person, $other, $room) {
     Get-ChildItem env: | Where-Object { $_.Name -like 'PHOTON_*' -and $_.Name -ne 'PHOTON_RESULTS' } | Remove-Item
     $env:NO_COLOR = '1'
     [Photon.Desk]::KeepMoving()
+    # A size no other file here has, so the log names this one.
+    $attachedBytes = 4321
+    $attached = Join-Path $env:TEMP 'photon attached file.bin'
+    [IO.File]::WriteAllBytes($attached, (New-Object byte[] $attachedBytes))
     $tone = New-Object System.Media.SoundPlayer "$here\tone-440.wav"
     $tone.PlayLooping()
     $script:app = Start-Process "$here\photon-iced.exe" -PassThru `
@@ -75,6 +80,25 @@ function Test-App($person, $other, $room) {
             [Photon.Desk]::Named('Return')
         } { (Get-Lines 'app' '*room switched*').Count -gt 0 }
         Start-Sleep 3
+        # The dialog is a window of its own, in front of the app's.
+        Step 'chooses_file' {
+            [Photon.Desk]::WithControlShift('U')
+            $script:dialog = Wait-Until { [Photon.Desk]::FrontTitle() -eq "'Attach files'" } 20
+            if ($dialog) {
+                Start-Sleep 1
+                [Photon.Desk]::Text($attached)
+                [Photon.Desk]::Named('Return')
+            }
+        } { $dialog -and [Photon.Desk]::FrontTitle() -eq "'Photon (iced)'" }
+        Start-Sleep 2
+        # No field of the card has the keyboard until Tab gives it to the file's name.
+        Step 'sends_file' {
+            [Photon.Desk]::Named('Tab')
+            [Photon.Desk]::Named('Return')
+        } {
+            (Get-Lines 'app' "*sending a file bytes=$attachedBytes*").Count -gt 0 -and (Get-Lines 'app' '*file sent*').Count -gt 0
+        }
+        Start-Sleep 2
         # The app shows the camera and the microphone before a call; this machine has no camera.
         Step 'checks_devices' { [Photon.Desk]::WithControlShift('H') } { (Get-Lines 'app' '*device check: the camera did not open*').Count -gt 0 }
         # Past its microphone and camera buttons, to the one that joins.

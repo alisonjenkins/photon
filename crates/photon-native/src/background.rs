@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use photon_core::background::read;
 use photon_core::background::{BackgroundError, BackgroundFiles, OnChosen, OnLoaded};
 use photon_core::picture::DynamicImage;
-#[cfg(target_os = "linux")]
 use photon_text::tr;
+
+use crate::files::FileKinds;
 
 /// The largest file read, in bytes.
 const MAX_FILE: u64 = 64 * 1024 * 1024;
@@ -36,26 +37,17 @@ fn on_a_thread(work: impl FnOnce() + Send + 'static) {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn ask() -> Result<Option<PathBuf>, BackgroundError> {
-    use ashpd::desktop::file_chooser::FileFilter;
-
-    let kinds = FileFilter::new("Pictures")
-        .mimetype("image/png")
-        .mimetype("image/jpeg")
-        .mimetype("image/webp")
-        .mimetype("image/gif");
+    let kinds = FileKinds {
+        name: "Pictures",
+        mime_types: &["image/png", "image/jpeg", "image/webp", "image/gif"],
+        extensions: &["png", "jpg", "jpeg", "webp", "gif"],
+    };
     let file = crate::files::ask_for_file(tr!("Choose a background"), "Choose", Some(kinds));
     futures_lite::future::block_on(file).map_err(|error| {
         tracing::warn!(%error, "could not ask for a background picture");
         BackgroundError::NoChooser
     })
-}
-
-/// This target has no file chooser.
-#[cfg(not(target_os = "linux"))]
-const fn ask() -> Result<Option<PathBuf>, BackgroundError> {
-    Err(BackgroundError::NoChooser)
 }
 
 fn load(file: &Path) -> Result<DynamicImage, BackgroundError> {

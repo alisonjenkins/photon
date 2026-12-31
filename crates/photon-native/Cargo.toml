@@ -119,6 +119,10 @@ accesskit_unix = "0.22"
 # Builds the JPEG the encoder test feeds in, and the PNG the clipboard tests paste.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+# The Windows file dialog (files.rs). Its defaults are the Linux portal, which ashpd is here.
+rfd = { version = "0.18", default-features = false }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # zbus 5, which accesskit_unix, atspi and mundy still use, needs 5.19.1 for RUSTSEC-2026-0724;
 # tests/zbus5_unknown_header.rs reads such a message through it.
