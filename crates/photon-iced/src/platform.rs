@@ -227,6 +227,8 @@ fn assemble(
         let spawn: SpawnPump = Arc::new(move |task| spawner.spawn(task));
         linux::use_desktop(&core, &spawn);
     }
+    #[cfg(windows)]
+    core.offer_all_sound_echo();
     // Who is in the open room's call, for its join button.
     core.calls().watch_presence(Arc::new(presence));
     let settled_core = Arc::clone(&core);

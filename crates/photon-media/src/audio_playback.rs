@@ -1111,7 +1111,7 @@ pub fn mix_tracks_into(output: &mut [f32], tracks: &mut TrackQueues, config: &Ji
 /// an underrun, a refused real-time promotion, a default-device change it followed by
 /// itself. Rebuilding on those would tear down a stream that works. An error cpal could
 /// not classify is left alone too: it is logged, and the next call asks again anyway.
-const fn stream_is_lost(kind: cpal::ErrorKind) -> bool {
+pub(crate) const fn stream_is_lost(kind: cpal::ErrorKind) -> bool {
     matches!(
         kind,
         cpal::ErrorKind::DeviceNotAvailable
