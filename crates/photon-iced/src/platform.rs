@@ -118,6 +118,7 @@ pub fn open_at(
 fn options(alerts: &Alerts, secret_passphrase: Option<String>) -> Options {
     Options {
         secret_passphrase,
+        secrets_file: None,
         // A click opens the room on the shell's next wake.
         on_notification_click: alerts.on_click(),
     }

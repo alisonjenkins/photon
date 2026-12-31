@@ -23,10 +23,10 @@ pub enum LaunchError {
     #[cfg(feature = "fake")]
     #[error("cannot sign in to the fake client")]
     FakeSignIn(#[source] photon_client::fake::FakeError),
-    #[cfg(not(target_os = "linux"))]
-    #[error("photon-headless runs the real client on Linux only; use --fake")]
-    NotLinux,
-    #[cfg(target_os = "linux")]
+    #[cfg(not(any(target_os = "linux", windows)))]
+    #[error("photon-headless runs the real client on Linux and Windows only; use --fake")]
+    NoRealClient,
+    #[cfg(any(target_os = "linux", windows))]
     #[error("the native back-end did not start")]
     Wire(#[from] photon_native::wire::WireError),
 }
@@ -86,12 +86,12 @@ fn fake(_: Plan, _: &Executor) -> Result<(), LaunchError> {
     Err(LaunchError::NoFake)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn real(plan: Plan, executor: &Executor) -> Result<(), LaunchError> {
     crate::real::launch(plan, executor)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn real(_: Plan, _: &Executor) -> Result<(), LaunchError> {
-    Err(LaunchError::NotLinux)
+    Err(LaunchError::NoRealClient)
 }

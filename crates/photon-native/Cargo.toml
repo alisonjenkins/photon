@@ -125,15 +125,16 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 zbus5 = { package = "zbus", version = "5.19.1", default-features = false, features = ["async-io", "blocking-api", "p2p"] }
 # Paused time for the network settle tests (network.rs).
 tokio = { workspace = true, features = ["test-util"] }
+# The in-memory secret store the OBS tests share (obs/mod.rs).
+photon-platform = { workspace = true, features = ["fake"] }
+# Folders of their own for the secrets and store tests (secrets.rs, wire.rs).
+tempfile = "3"
 # In-memory span, log and metric exporters, to read what the OTLP layer would send (otlp/).
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "logs", "metrics", "testing"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The test's own end of a desktop session (awake.rs).
 zbus = { version = "6", default-features = false, features = ["default-rt", "p2p", "service"] }
-# The in-memory secret store the OBS tests share (obs/mod.rs).
-photon-platform = { workspace = true, features = ["fake"] }
-tempfile = "3"
 
 [lints]
 workspace = true

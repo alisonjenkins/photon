@@ -468,6 +468,7 @@
             pkg-config
             jq
             mtools
+            passt # the call test's fenced-in network
           ];
           LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
           LIBVPX_SRC = pkgs.libvpx.src;

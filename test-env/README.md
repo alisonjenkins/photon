@@ -159,6 +159,20 @@ server and checks that only its person drops out.
 `lk-jwt-service` is pinned to 0.10.1: later releases run only as a homeserver's application
 service, and exit at once on the settings used here.
 
+## A call inside Windows
+
+```sh
+nix develop .#windows -c scripts/windows-call-test.sh <results-dir>
+```
+
+Runs two `photon-headless` in the Windows test machine (`scripts/windows-vm/windows-vm.sh`)
+against this stack, and checks that each decodes the other's sound and picture. Then it blocks
+UDP and checks that media stops while sign-in still works, so a pass cannot come from media
+taking some other route. The machine reaches only the ports of this stack, never the internet.
+
+The microphone is a file and the camera a generated pattern. It does not cover real devices,
+the app's window, or media over TCP.
+
 ## Things that were not obvious, part two
 
 Everything below stopped a call from happening at all, and none of it pointed at
