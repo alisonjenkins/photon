@@ -113,6 +113,12 @@ jobs:
       - name: Test
         run: cargo test --locked --no-fail-fast -p photon-iced --features bin
 
+      - name: Test saved files
+        if: ${{ !cancelled() }}
+        run: >-
+          cargo test --locked -p photon-core --features fake --test saved_file &&
+          cargo test --locked -p photon-core --features fake --lib download_name
+
       # A saved sign-in must come back out of the real Credential Manager.
       - name: Test the keyring
         if: ${{ !cancelled() }}
