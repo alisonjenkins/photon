@@ -5,12 +5,14 @@
 # Before taking a slot it waits for:
 #   - RAM: at least BUILD_MIN_RAM_GB available (a chosen margin, not a
 #     measured per-build peak);
-#   - disk: if /home has under BUILD_MIN_FREE_GB free it first empties idle
+#   - disk: if the drive that holds the target dirs has under
+#     BUILD_MIN_FREE_GB free it first empties idle
 #     pooled target dirs, then deletes merged worktrees (unless
 #     BUILD_CLEAN_WORKTREES=0), and it only waits if free space is still
 #     under BUILD_HARD_FREE_GB.
-# While the command runs, it kills the command's process group if /home free
-# space drops below BUILD_KILL_FREE_MB, so one build cannot fill the disk.
+# While the command runs, it kills the command's process group if free space on
+# that drive or on /home drops below BUILD_KILL_FREE_MB, so one build cannot
+# fill either.
 #
 # Each slot owns a pooled target dir, BUILD_TARGET_ROOT/slot-<n>, exported as
 # CARGO_TARGET_DIR for the command (unless the caller set one). Worktrees share
@@ -42,7 +44,11 @@ slot_dir=${BUILD_SLOT_DIR:-${XDG_RUNTIME_DIR:-/tmp}/photon-build-slots}
 mkdir -p "$slot_dir"
 
 note() { echo "build-slot: $* $(date -u +%FT%TZ)" >>"$log"; }
-free_gb() { df --output=avail -BG /home | tail -1 | tr -dc 0-9; }
+target_dir=${CARGO_TARGET_DIR:-$target_root}
+mkdir -p -- "$target_dir"
+drive=$(df --output=target -- "$target_dir" | tail -1)
+free_gb() { df --output=avail -BG -- "$drive" | tail -1 | tr -dc 0-9; }
+free_mb() { df --output=avail -BM -- "$1" | tail -1 | tr -dc 0-9; }
 dir_gb() { du -s --block-size=1G -- "$1" 2>/dev/null | cut -f1; }
 ram_gb() { awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo; }
 
@@ -61,7 +67,7 @@ if [ "$(free_gb)" -lt "$min_free_gb" ] && [ -d "$target_root" ]; then
     [ -n "$(ls -A -- "$dir" 2>/dev/null)" ] || continue
     exec {pfd}>"$slot_dir/slot-$n.lock"
     if flock -n "$pfd"; then
-      note "/home has $(free_gb)G free, under ${min_free_gb}G; emptying idle $dir ($(dir_gb "$dir")G)"
+      note "$drive has $(free_gb)G free, under ${min_free_gb}G; emptying idle $dir ($(dir_gb "$dir")G)"
       find "$dir" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
       flock -u "$pfd"
     fi
@@ -69,7 +75,7 @@ if [ "$(free_gb)" -lt "$min_free_gb" ] && [ -d "$target_root" ]; then
   done
 fi
 if [ "$(free_gb)" -lt "$min_free_gb" ] && [ "${BUILD_CLEAN_WORKTREES:-1}" = 1 ]; then
-  note "/home has $(free_gb)G free, under ${min_free_gb}G; cleaning merged worktrees"
+  note "$drive has $(free_gb)G free, under ${min_free_gb}G; cleaning merged worktrees"
   "$here/clean-merged-worktrees.sh" >>"$log" 2>&1 || note "cleanup failed, continuing"
 fi
 
@@ -77,14 +83,14 @@ waited=""
 while true; do
   free=$(free_gb) ram=$(ram_gb)
   if [ "$free" -lt "$hard_free_gb" ]; then
-    reason="/home ${free}G free < ${hard_free_gb}G"
+    reason="$drive ${free}G free < ${hard_free_gb}G"
   elif [ "$ram" -lt "$min_ram_gb" ]; then
     reason="RAM ${ram}G available < ${min_ram_gb}G"
   else
     for n in $(seq 1 "$slots"); do
       exec {fd}>"$slot_dir/slot-$n.lock"
       if flock -n "$fd"; then
-        note "slot $n/$slots acquired (/home ${free}G free, RAM ${ram}G available)"
+        note "slot $n/$slots acquired ($drive ${free}G free, RAM ${ram}G available)"
         if [ -z "${CARGO_TARGET_DIR:-}" ]; then
           target=$target_root/slot-$n
           mkdir -p -- "$target"
@@ -102,12 +108,14 @@ while true; do
         setsid bash -c '"$@" >>"$0" 2>&1; rc=$?; echo "EXIT $rc" >>"$0"; exit "$rc"' "$log" "$@" {fd}>&- &
         pid=$!
         while kill -0 "$pid" 2>/dev/null; do
-          mb=$(df --output=avail -BM /home | tail -1 | tr -dc 0-9)
-          if [ "$mb" -lt "$kill_free_mb" ]; then
-            kill -TERM -- "-$pid"
-            note "KILLED: /home ${mb}M free < ${kill_free_mb}M"
-            break
-          fi
+          for full in "$drive" /home; do
+            mb=$(free_mb "$full")
+            if [ "$mb" -lt "$kill_free_mb" ]; then
+              kill -TERM -- "-$pid"
+              note "KILLED: $full ${mb}M free < ${kill_free_mb}M"
+              break 2
+            fi
+          done
           sleep 5
         done
         wait "$pid"

@@ -66,5 +66,32 @@ grep -q "emptying idle $BUILD_TARGET_ROOT/slot-2" "$tmp/log" \
   || fail "log does not report emptying slot-2: $(cat "$tmp/log")"
 exec {h3}>&-
 
+# The floors look at the drive that holds the target dirs, and the kill floor at
+# /home too. This df gives /home and the targets a drive each.
+mkdir -p "$tmp/bin"
+cat >"$tmp/bin/df" <<'EOF'
+#!/usr/bin/env bash
+path=${*: -1}
+case "$*" in
+  *--output=target*) echo Mounted; echo /targets ;;
+  *-BG*) echo Avail; [ "$path" = /home ] && echo "${FAKE_HOME_GB}G" || echo "${FAKE_TARGETS_GB}G" ;;
+  *-BM*) echo Avail; [ "$path" = /home ] && echo "$((FAKE_HOME_GB * 1024))M" || echo "$((FAKE_TARGETS_GB * 1024))M" ;;
+esac
+EOF
+chmod +x "$tmp/bin/df"
+with_drives() {
+  FAKE_HOME_GB=$1 FAKE_TARGETS_GB=$2 PATH=$tmp/bin:$PATH BUILD_HARD_FREE_GB=10 BUILD_KILL_FREE_MB=1536 \
+    timeout 20 "$here/build-slot.sh" "$tmp/log" "${@:3}"
+}
+with_drives 5 50 true || fail "a full-ish /home held up a build on a roomy drive: $(cat "$tmp/log")"
+rc=0
+with_drives 50 5 true || rc=$?
+[ "$rc" -eq 124 ] || fail "a build started on a drive under the floor: exit $rc"
+grep -q "waiting: /targets 5G free < 10G" "$tmp/log" || fail "log does not name the full drive: $(cat "$tmp/log")"
+rc=0
+with_drives 1 50 sleep 15 || rc=$?
+[ "$rc" -eq 143 ] || fail "/home under the kill floor: want 143, got $rc"
+grep -q "KILLED: /home 1024M" "$tmp/log" || fail "log does not say /home stopped the build: $(cat "$tmp/log")"
+
 [ "$failures" -eq 0 ] && echo "build-slot tests: all passed"
 exit "$failures"
