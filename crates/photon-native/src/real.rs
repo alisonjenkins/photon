@@ -237,7 +237,7 @@ impl CallBuilder for RealCallBuilder {
                 played.tape().offer_heard(samples, rate, channels);
             })));
             let voice = Arc::clone(status.voice());
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             crate::computer_sound::follow(&voice);
             run_call(parts, room_id, requests, status).await;
             voice.played().follow_all(None);

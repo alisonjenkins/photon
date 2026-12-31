@@ -14,7 +14,7 @@ pub mod camera_effects;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod captions;
 pub mod clipboard;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod computer_sound;
 #[cfg(target_os = "linux")]
 mod desktop_entry;
