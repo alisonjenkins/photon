@@ -73,6 +73,13 @@ jobs:
 
   app:
     name: whole app (Windows)
+    # Not on the merge train's PR: it takes about 80 minutes and every train
+    # waited for it, so one PR landed every 80 minutes. Each PR has already
+    # passed it on its own, and the push to main runs it again, so a break that
+    # shows only when PRs combine is caught there (Alison chose this, 2026-12-31).
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.ref != 'queue/train'
     runs-on: windows-2025
     timeout-minutes: 120
     env:
