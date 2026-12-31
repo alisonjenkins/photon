@@ -18,6 +18,7 @@ use crate::media::off_thread;
 use crate::photo_details::Blanks;
 use crate::saved_file::create_new;
 use crate::saved_file::create_private;
+use crate::saved_file::mark_from_others;
 
 /// How much is read or written at once, and how often the one who gets the file says how much
 /// they have.
@@ -153,6 +154,7 @@ fn finish(file: &File, mut part: Part, dir: &Path, name: &str) -> std::io::Resul
         return Err(error);
     }
     part.whole = true;
+    mark_from_others(&path);
     let saved = path
         .file_name()
         .map_or_else(|| name.to_owned(), |name| name.to_string_lossy().into_owned());

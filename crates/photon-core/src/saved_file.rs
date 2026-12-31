@@ -52,6 +52,33 @@ pub fn create_new(dir: &Path, name: &str) -> io::Result<(File, PathBuf)> {
     create_as(dir, name, 0o644)
 }
 
+/// [`write_new`], for a file somebody else sent. See [`mark_from_others`].
+///
+/// # Errors
+/// As [`write_new`].
+pub fn write_received(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    let path = write_new(dir, name, bytes)?;
+    mark_from_others(&path);
+    Ok(path)
+}
+
+/// Tell the system that the file at `path` came from somebody else.
+///
+/// Windows and its apps treat such a file with more care, as they do one a browser saved. Other
+/// systems have no such mark. A disk that cannot keep it still keeps the file.
+#[cfg_attr(not(windows), allow(clippy::missing_const_for_fn, unused_variables))]
+pub fn mark_from_others(path: &Path) {
+    #[cfg(windows)]
+    {
+        let mut mark = path.as_os_str().to_owned();
+        mark.push(":Zone.Identifier");
+        // Three is the internet.
+        if let Err(error) = std::fs::write(&mark, "[ZoneTransfer]\r\nZoneId=3\r\n") {
+            tracing::warn!(%error, "a saved file is not marked as one from somebody else");
+        }
+    }
+}
+
 fn write_as(dir: &Path, name: &str, bytes: &[u8], mode: u32) -> io::Result<PathBuf> {
     let (mut file, path) = create_as(dir, name, mode)?;
     file.write_all(bytes)?;
@@ -164,7 +191,7 @@ pub fn finish<E: std::fmt::Display>(
             };
         }
     };
-    match write_new(dir, &name, &bytes) {
+    match write_received(dir, &name, &bytes) {
         Ok(path) => Finished {
             text: saved_line(&name, &path, open, opener),
             failed: false,

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use photon_api::media::SavedFile;
 
-use crate::saved_file::write_new;
 use crate::saved_file::write_private;
+use crate::saved_file::write_received;
 
 /// Hands a file with this name and these bytes to the browser, which saves it.
 pub type HandOver = dyn Fn(&str, &[u8]) -> io::Result<()> + Send + Sync;
@@ -20,13 +20,13 @@ pub enum SaveTo {
 }
 
 impl SaveTo {
-    /// Save `bytes` as `name`, which must be a safe one, or a free name like it.
+    /// Save `bytes`, which somebody sent, as `name`, which must be a safe one, or a free name like it.
     ///
     /// # Errors
     /// The file cannot be written, or the browser does not take it.
     pub fn save(&self, name: &str, bytes: &[u8]) -> io::Result<SavedFile> {
         match self {
-            Self::Folder(folder) => write_new(folder, name, bytes).map(|path| kept(name, path)),
+            Self::Folder(folder) => write_received(folder, name, bytes).map(|path| kept(name, path)),
             Self::Browser(take) => take(name, bytes).map(|()| SavedFile::handed_over(name)),
         }
     }

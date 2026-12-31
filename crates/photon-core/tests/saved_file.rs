@@ -42,6 +42,22 @@ fn a_saved_file_cannot_be_run() {
     assert_eq!(mode & 0o111, 0);
 }
 
+#[cfg(windows)]
+#[test]
+fn a_file_from_somebody_else_is_marked_as_one() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let done = finish(dir.path(), "a.txt", Ok::<_, io::Error>(b"x".to_vec()), false, &|_| Ok(()));
+    assert!(!done.failed);
+    let mark = std::fs::read_to_string(dir.path().join("a.txt:Zone.Identifier")).expect("marked");
+    assert!(mark.contains("ZoneId=3"));
+    assert_eq!(std::fs::read(dir.path().join("a.txt")).expect("read"), b"x");
+
+    let own = write_new(dir.path(), "own.txt", b"x").expect("written");
+    let mut mark = own.into_os_string();
+    mark.push(":Zone.Identifier");
+    assert!(std::fs::metadata(mark).is_err());
+}
+
 #[test]
 fn every_variant_taken_is_an_error_naming_the_file() {
     let dir = tempfile::tempdir().expect("temp dir");
