@@ -25,8 +25,11 @@ use crate::e2ee_io::EncryptionPolicy;
 
 use crate::engine::IceServerConfig;
 use crate::livekit::media_silence::{Listening, MediaSilence};
+use crate::livekit::upload;
+use crate::livekit::upload::Upload;
 use crate::livekit::video_router::RemoteVideoRouter;
 use crate::livekit::write_wake::{WakeReceipt, WriteWake};
+use crate::peer_connection::create_sending_connection;
 use crate::peer_connection::{
     self, PcEvent, PeerConnectionHandle, WirePcEvent, discover_and_add_srflx, lock_pc,
 };
@@ -86,6 +89,8 @@ pub struct Transport {
     pub keyframe_needs: Arc<crate::keyframe_needs::KeyframeNeeds>,
     /// How long nothing has come on each of the two connections.
     silences: [MediaSilence; 2],
+    /// What the publisher's connection carries.
+    pub upload: Arc<Upload>,
 }
 
 impl Transport {
@@ -102,9 +107,10 @@ impl Transport {
         ice_servers: Option<&[IceServerConfig]>,
         senders: Arc<RemoteVideoRouter>,
     ) -> Result<Self, crate::error::WebRtcError> {
+        let upload = Arc::new(Upload::default());
         // Create Publisher PC
         let pub_id = format!("{room_id}-pub");
-        let mut pub_inner = peer_connection::create_peer_connection(pub_id);
+        let mut pub_inner = create_sending_connection(pub_id, Arc::clone(&upload));
         let (pub_socket, pub_addr) =
             crate::engine::bind_socket("0.0.0.0:0", crate::error::SocketRole::Publisher)
                 .inspect_err(|e| tracing::error!(reason = %e, "transport connect failed"))?;
@@ -202,14 +208,8 @@ impl Transport {
 
         // Spawn dispatcher: routes TransportCommands to Publisher
         tokio::spawn(
-            transport_dispatch(
-                cmd_rx,
-                pub_cmd_tx,
-                wake,
-                pub_ended,
-                sub_ended,
-            )
-            .instrument(Span::current()),
+            transport_dispatch(cmd_rx, pub_cmd_tx, wake, pub_ended, sub_ended)
+                .instrument(Span::current()),
         );
 
         Ok(Self {
@@ -224,6 +224,7 @@ impl Transport {
             keyframes,
             keyframe_needs,
             silences,
+            upload,
         })
     }
 
@@ -617,6 +618,7 @@ fn pc_io_loop(
         let deadline = {
             let mut pc = lock_pc(&handle);
             listening.look(Instant::now(), pc.recv_log_count);
+            upload::follow_wish(&mut pc, Instant::now());
             match peer_connection::poll_once(&mut pc, &socket, &mut recv_buf) {
                 Ok((produced, deadline)) => {
                     for event in produced {
@@ -648,8 +650,7 @@ fn pc_io_loop(
 
         let wait = deadline
             .saturating_duration_since(Instant::now())
-            .max(Duration::from_millis(1));
-        let wait = wait.min(Duration::from_millis(20));
+            .clamp(Duration::from_millis(1), Duration::from_millis(20));
 
         if !receive_phase(&handle, &mut reader, &mut recv_buf, wait, gather) {
             return;

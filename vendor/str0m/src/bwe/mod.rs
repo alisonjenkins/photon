@@ -132,6 +132,11 @@ impl Bwe {
     pub fn minimum_bitrate(&self) -> Bitrate {
         self.minimum_bitrate
     }
+
+    /// Photon change: read by `Session::configure_pacer`.
+    pub fn desired_bitrate(&self) -> Bitrate {
+        self.desired_bitrate
+    }
 }
 
 struct SendSideBandwidthEstimator {

@@ -105,6 +105,12 @@ pub trait CallVideoEncoder: Send {
     /// Make the next picture a keyframe.
     fn request_keyframe(&mut self);
 
+    /// Send `kbps` from the next picture on, without a keyframe. `false` from an encoder that
+    /// keeps the bitrate it was made with: to change that, make another.
+    fn set_bitrate(&mut self, _kbps: u32) -> bool {
+        false
+    }
+
     /// Encode one picture at the configured size. Usually one packet; an encoder may hold a
     /// picture back and return none, or catch up with several.
     ///

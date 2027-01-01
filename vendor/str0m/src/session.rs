@@ -1447,7 +1447,9 @@ impl Session {
         let is_overuse = bwe.is_overusing();
         let minimum = bwe.minimum_bitrate();
 
-        let has_active_media = self.has_active_outgoing_media();
+        // Photon change: no padding while the app asks for no bitrate at all.
+        let wanted = !bwe.desired_bitrate().is_zero();
+        let has_active_media = wanted && self.has_active_outgoing_media();
 
         // Calculate pacing and padding rates
         let result =

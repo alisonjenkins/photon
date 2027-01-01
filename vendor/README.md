@@ -30,8 +30,17 @@ one. A keyframe request is addressed to "the receive stream of the mid", which
 was whichever of the two a `HashMap` yielded first, so the PLI for a rejoined
 participant could go to the SSRC nobody sends on any more and be ignored.
 
+Third change (2027-01-01): no padding while the desired bitrate is zero
+(`Session::configure_pacer`, marked `Photon change`).
+
+Why: with bandwidth estimation on, str0m fills every pause of a connection that
+may send media up to 50 kbit/s. A call with the microphone silent and the camera
+off sends almost nothing, and should stay that way: measured 177 kbit/s on the
+wire instead of 10.
+
 Drop it when a str0m release resets the buffers for an `a=ssrc` swap too, and
-leaves one receive stream on the mid: delete `vendor/str0m` and the patch
+leaves one receive stream on the mid, and sends no padding at a desired bitrate
+of zero: delete `vendor/str0m` and the patch
 entry, then run `cargo update -p str0m`.
 
 ## bevy_winit 0.20.1

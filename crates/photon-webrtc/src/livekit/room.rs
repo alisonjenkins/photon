@@ -951,6 +951,12 @@ impl LiveKitRoom {
         Arc::clone(&self.wanted)
     }
 
+    /// What the connection our tracks are sent on carries.
+    #[must_use]
+    pub fn upload(&self) -> Arc<crate::livekit::Upload> {
+        Arc::clone(&self.transport.upload)
+    }
+
     /// The video codecs the SFU lets us publish. Empty when it did not say, which means any.
     #[must_use]
     pub fn publish_codecs(&self) -> &[photon_codec::VideoCodec] {

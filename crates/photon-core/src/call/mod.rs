@@ -49,6 +49,7 @@ pub mod tiles;
 pub mod topic;
 pub mod stage;
 pub mod unsupported;
+mod upload_fit;
 pub mod video_quality;
 mod waiting;
 pub mod watch_together;
