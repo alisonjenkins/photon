@@ -22,7 +22,7 @@
         android:allowNativeHeapPointerTagging="false"
         android:extractNativeLibs="false"
         android:hasCode="false"
-        android:icon="@drawable/icon"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <!-- configChanges names every change: one left out destroys the activity and makes a

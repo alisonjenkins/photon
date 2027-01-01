@@ -63,10 +63,10 @@ done
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/apk/lib/$abi" "$work/res/drawable-xhdpi" "$work/res/values"
+mkdir -p "$work/apk/lib/$abi"
 "$ndk_bin/llvm-strip" --strip-unneeded -o "$work/apk/lib/$abi/libmain.so" "$library"
 "$ndk_bin/llvm-strip" --strip-unneeded -o "$work/apk/lib/$abi/$cxx_library" "$sysroot/$cxx_library"
-cp crates/photon-iced/assets/icon.png "$work/res/drawable-xhdpi/icon.png"
+cp -r crates/photon-android/android/res/. "$work/res/"
 cat >"$work/res/values/strings.xml" <<XML
 <resources><string name="app_name">$label</string></resources>
 XML
