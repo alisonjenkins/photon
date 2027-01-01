@@ -165,7 +165,8 @@ Seventh change: it runs on Android (`src/android.rs`, and places marked `Photon 
 activity with `android::set_app` first. A window waits to be made until Android says the app may
 draw, and its surface is dropped and made again each time the app leaves the screen and returns.
 Enter, Tab and Space are told by name, as on a desktop. A change of what the system's bars and the
-keyboard cover is told as a new window size. The run ends when the system ends the activity. Text
+keyboard cover is told as a new window size. The run ends when the system ends the activity. In the
+background it reads what arrived once a second, because winit ignores the proxy there. Text
 is copied to and read from Android's ClipboardManager over JNI (`src/clipboard.rs`, the `android`
 module), on a thread given a Looper first. Android lets an app read the clipboard only while it
 has the focus.

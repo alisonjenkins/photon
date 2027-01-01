@@ -325,6 +325,15 @@ where
                 event_loop,
                 Event::EventLoopAwakened(winit::event::Event::AboutToWait),
             );
+
+            // Photon change: winit ignores the proxy while the app is in the background, so
+            // what arrives there is only read when a timeout runs out.
+            #[cfg(target_os = "android")]
+            if !self.can_draw {
+                event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+                    Instant::now() + android::BACKGROUND_WAIT,
+                ));
+            }
         }
     }
 

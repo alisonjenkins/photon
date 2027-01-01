@@ -3,8 +3,13 @@
 //! Android hands the app object to `android_main`, and winit cannot make an event loop without
 //! it. iced builds its event loop itself, so the app is left here first.
 use std::sync::OnceLock;
+use std::time::Duration;
 
 pub use winit::platform::android::activity::AndroidApp;
+
+/// How long an app in the background goes between reading what arrived. Short enough for a notice
+/// to feel prompt, long enough not to keep the phone busy.
+pub(crate) const BACKGROUND_WAIT: Duration = Duration::from_secs(1);
 
 static APP: OnceLock<(AndroidApp, fn() -> bool)> = OnceLock::new();
 
