@@ -24,6 +24,31 @@ use photon_platform::devices::{
 };
 use photon_types::MediaDevice;
 
+/// Whether the microphone may open, given whether the person allows it. When they do not,
+/// `ask` puts the question to them and this refuses, so that trying again after they allow it
+/// opens the microphone.
+#[cfg(any(target_os = "android", test))]
+fn microphone_gate<E>(
+    allowed: Result<bool, E>,
+    ask: impl FnOnce() -> Result<(), E>,
+) -> Result<(), AudioDeviceError>
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    match allowed {
+        Ok(true) => Ok(()),
+        Ok(false) => {
+            if let Err(error) = ask() {
+                tracing::warn!(%error, "could not ask to use the microphone");
+            }
+            Err(AudioDeviceError::PermissionDenied)
+        }
+        Err(error) => Err(AudioDeviceError::Backend {
+            source: Box::new(error),
+        }),
+    }
+}
+
 /// The environment variable that turns synthetic media on in a `test-control` build.
 pub const SYNTHETIC_MEDIA_ENV: &str = "PHOTON_TEST_SYNTHETIC_MEDIA";
 
@@ -105,7 +130,14 @@ impl AudioDevices for CallAudio {
                 })
             });
         }
-        self.platform.start_capture(device_id, sink)
+        Box::pin(async move {
+            #[cfg(target_os = "android")]
+            microphone_gate(
+                crate::phone::is_allowed(crate::phone::Permission::Microphone),
+                || crate::phone::ask_for(crate::phone::Permission::Microphone),
+            )?;
+            self.platform.start_capture(device_id, sink).await
+        })
     }
 
     fn start_playback(
@@ -276,6 +308,49 @@ mod tests {
         assert!(!is_on(Some("")));
         assert!(!is_on(Some("0")));
         assert!(!is_on(Some("true")));
+    }
+
+    #[test]
+    fn an_allowed_microphone_opens_without_asking() {
+        let mut asked = 0;
+        let gate = microphone_gate::<std::io::Error>(Ok(true), || {
+            asked += 1;
+            Ok(())
+        });
+        assert!(gate.is_ok(), "{gate:?}");
+        assert_eq!(asked, 0);
+    }
+
+    #[test]
+    fn a_microphone_not_yet_allowed_is_asked_for_once_and_refused() {
+        let mut asked = 0;
+        let gate = microphone_gate::<std::io::Error>(Ok(false), || {
+            asked += 1;
+            Ok(())
+        });
+        assert!(
+            matches!(gate, Err(AudioDeviceError::PermissionDenied)),
+            "{gate:?}"
+        );
+        assert_eq!(asked, 1);
+    }
+
+    #[test]
+    fn a_question_that_cannot_be_put_still_says_not_allowed() {
+        let gate = microphone_gate(Ok(false), || Err(std::io::Error::other("no activity")));
+        assert!(
+            matches!(gate, Err(AudioDeviceError::PermissionDenied)),
+            "{gate:?}"
+        );
+    }
+
+    #[test]
+    fn a_check_that_fails_is_not_reported_as_a_refusal() {
+        let gate = microphone_gate(Err(std::io::Error::other("no activity")), || Ok(()));
+        assert!(
+            matches!(gate, Err(AudioDeviceError::Backend { .. })),
+            "{gate:?}"
+        );
     }
 
     #[test]
