@@ -550,6 +550,20 @@ pub fn touch_event(touch: winit::event::Touch, scale_factor: f32) -> touch::Even
     }
 }
 
+/// Photon change: the key that types `text`, for the ones a desktop tells by name. Android's key
+/// map has a letter for them, and winit tells the letter.
+#[cfg(any(target_os = "android", test))]
+fn named_by_text(text: &str) -> Option<keyboard::key::Named> {
+    use keyboard::key::Named;
+
+    match text {
+        "\n" | "\r" => Some(Named::Enter),
+        "\t" => Some(Named::Tab),
+        " " => Some(Named::Space),
+        _ => None,
+    }
+}
+
 /// Converts a `Key` from [`winit`] to an [`iced`] key.
 ///
 /// [`winit`]: https://github.com/rust-windowing/winit
@@ -559,6 +573,12 @@ pub fn key(key: winit::keyboard::Key) -> keyboard::Key {
     use winit::keyboard::NamedKey;
 
     match key {
+        // Photon change: see `named_by_text`.
+        #[cfg(target_os = "android")]
+        winit::keyboard::Key::Character(c) => {
+            named_by_text(&c).map_or(keyboard::Key::Character(c), keyboard::Key::Named)
+        }
+        #[cfg(not(target_os = "android"))]
         winit::keyboard::Key::Character(c) => keyboard::Key::Character(c),
         winit::keyboard::Key::Named(named_key) => keyboard::Key::Named(match named_key {
             NamedKey::Alt => Named::Alt,
@@ -1159,4 +1179,21 @@ pub fn ime_purpose(purpose: input_method::Purpose) -> winit::window::ImePurpose 
 // See: https://en.wikipedia.org/wiki/Private_Use_Areas
 fn is_private_use(c: char) -> bool {
     ('\u{E000}'..='\u{F8FF}').contains(&c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_that_type_a_control_letter_are_told_by_name() {
+        use keyboard::key::Named;
+
+        assert_eq!(named_by_text("\n"), Some(Named::Enter));
+        assert_eq!(named_by_text("\r"), Some(Named::Enter));
+        assert_eq!(named_by_text("\t"), Some(Named::Tab));
+        assert_eq!(named_by_text(" "), Some(Named::Space));
+        assert_eq!(named_by_text("a"), None);
+        assert_eq!(named_by_text(""), None);
+    }
 }

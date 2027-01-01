@@ -164,7 +164,7 @@ Seventh change: it runs on Android (`src/android.rs`, and places marked `Photon 
 `src/lib.rs`, `src/window.rs`, `src/conversion.rs` and `src/clipboard.rs`). The app hands over its
 activity with `android::set_app` first. A window waits to be made until Android says the app may
 draw, and its surface is dropped and made again each time the app leaves the screen and returns.
-There is no clipboard yet.
+Enter, Tab and Space are told by name, as on a desktop. There is no clipboard yet.
 
 Why: winit cannot build its event loop without the activity, and Android takes the native window
 away whenever the app is not on the screen; iced makes its surface at once and keeps it.
