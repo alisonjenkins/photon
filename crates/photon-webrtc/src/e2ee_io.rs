@@ -345,7 +345,7 @@ pub(crate) fn decrypt_event_from(
             PcEvent::AudioData {
                 mid,
                 data,
-                contiguous,
+                arrival,
             } => {
                 static WARNED: std::sync::Once = std::sync::Once::new();
                 WARNED.call_once(|| {
@@ -358,7 +358,7 @@ pub(crate) fn decrypt_event_from(
                 Some(PcEvent::AudioData {
                     mid,
                     data: PlaintextMedia::assume_peer_sends_unencrypted(data),
-                    contiguous,
+                    arrival,
                 })
             }
             PcEvent::VideoData { mid, data, codec, contiguous } => {
@@ -380,13 +380,13 @@ pub(crate) fn decrypt_event_from(
         PcEvent::AudioData {
             mid,
             data,
-            contiguous,
+            arrival,
         } => {
             match open_frame(ctx, &data, E2eeMediaKind::Audio, &mid, senders, diagnostics) {
                 Ok(Some(decrypted)) => Some(PcEvent::AudioData {
                     mid,
                     data: decrypted,
-                    contiguous,
+                    arrival,
                 }),
                 Ok(None) => None,
                 Err(e) => {
@@ -641,7 +641,7 @@ mod tests {
                 PcEvent::AudioData {
                     mid: "1".to_string(),
                     data: WireMedia::from_network(b"ciphertext-looking-bytes".to_vec()),
-                    contiguous: true,
+                    arrival: crate::voice_arrivals::Arrival::default(),
                 },
                 Some(&ctx),
                 &PcDiagnostics::default(),
@@ -675,7 +675,7 @@ mod tests {
             PcEvent::AudioData {
                 mid: "1".to_string(),
                 data: encrypted,
-                contiguous: true,
+                arrival: crate::voice_arrivals::Arrival::default(),
             },
             Some(&receiver),
             &PcDiagnostics::default(),
@@ -696,7 +696,7 @@ mod tests {
         let event = PcEvent::AudioData {
             mid: "1".to_string(),
             data: WireMedia::from_network(b"raw-unencrypted-opus".to_vec()),
-            contiguous: true,
+            arrival: crate::voice_arrivals::Arrival::default(),
         };
         let result = maybe_decrypt_event(event, None, &PcDiagnostics::default());
         let PcEvent::AudioData { data, .. } = result.expect("no-op passthrough should return Some")
@@ -735,7 +735,7 @@ mod tests {
         let event = PcEvent::AudioData {
             mid: "1".to_owned(),
             data,
-            contiguous: true,
+            arrival: crate::voice_arrivals::Arrival::default(),
         };
         decrypt_event_from(event, Some(&receiver), &PcDiagnostics::default(), Some(&senders))
             .is_some()
@@ -881,7 +881,7 @@ mod tests {
                         photon_e2ee::MediaKind::Audio,
                     )
                     .expect("encrypt"),
-                contiguous: true,
+                arrival: crate::voice_arrivals::Arrival::default(),
             };
             let picture = sender
                 .encrypt_frame(&vp8_plaintext(), photon_e2ee::MediaKind::VideoVp8)
@@ -936,7 +936,7 @@ mod tests {
         let audio = WirePcEvent::AudioData {
             mid: "1".to_string(),
             data: WireMedia::from_network(b"raw".to_vec()),
-            contiguous: true,
+            arrival: crate::voice_arrivals::Arrival::default(),
         };
         let _ = maybe_decrypt_event(audio, None, &diagnostics);
         assert!(diagnostics.inbound_snapshots().is_empty());

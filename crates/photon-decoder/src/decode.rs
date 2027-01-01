@@ -61,11 +61,12 @@ impl SoftwareDecoder {
         Self::Song(Box::new(SongDecoder::new(format)))
     }
 
-    pub fn decode(&mut self, packet: &PlaintextMedia) -> Result<Decoded, Refusal> {
+    /// Decode `packet`, before which `lost` others never came. Only Opus fills in for those.
+    pub fn decode(&mut self, packet: &PlaintextMedia, lost: u8) -> Result<Decoded, Refusal> {
         let pictures = match self {
             Self::Opus(decoder) => {
                 return decoder
-                    .decode(packet, 960)
+                    .decode_after_loss(packet, lost)
                     .map(|frame| Decoded::Samples(frame.data))
                     .map_err(|_| Refusal::Packet);
             }
