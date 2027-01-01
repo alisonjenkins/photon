@@ -23,6 +23,7 @@ use crate::session::{BoxFuture, Session, SignedIn};
 use crate::share::{ObsEndpointVm, RemoteShareVm, SharePromptVm, ShareSoundVm, ShareVm};
 use crate::{Millis, Observable, RoomId, UserId, Volume};
 use crate::sounds::OwnSoundVm;
+use crate::strings::MessageId;
 
 /// How a call tile shows that its person is speaking. Chosen on the calls settings page.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -293,6 +294,10 @@ pub struct CallVm {
     pub mute: MuteVm,
     /// What is wrong with the sound of the microphone, while it is on.
     pub microphone_trouble: Option<MicrophoneTrouble>,
+    /// Why the microphone did not start, until it starts, is muted or deafened, or the call is left.
+    pub microphone_failure: Option<MessageId>,
+    /// Why the camera did not start or change, until it starts or is turned off.
+    pub camera_failure: Option<MessageId>,
     pub devices: DevicesVm,
     /// The screen share this device sends; `None` while nothing is shared.
     pub local_share: Option<ShareVm>,
