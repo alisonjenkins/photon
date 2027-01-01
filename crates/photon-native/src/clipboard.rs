@@ -223,14 +223,20 @@ fn write_system_secret(secret: &RecoveryKey) -> Result<(), ClientPortError> {
     Ok(())
 }
 
-/// Android's clipboard is not read yet, so it holds no picture.
+/// Android's clipboard: a picture the system hands out as a `content` URI is read, up to
+/// `limit`. Other clips hold no picture.
 ///
 /// # Errors
-/// None; the same shape as on a desktop.
+/// [`ClientPortError::Failed`] when the system does not answer or the stream cannot be read.
 #[cfg(target_os = "android")]
-#[allow(clippy::unused_async, reason = "same shape as on a desktop")]
-pub async fn read_clipboard(_limit: u64) -> Result<Option<DraftAttachment>, ClientPortError> {
-    Ok(None)
+pub async fn read_clipboard(limit: u64) -> Result<Option<DraftAttachment>, ClientPortError> {
+    let picture = tokio::task::spawn_blocking(move || android::read_picture(limit))
+        .await
+        .map_err(failed)?
+        .map_err(failed)?;
+    picture
+        .map(|(name, bytes)| from_file(&name, bytes, limit))
+        .transpose()
 }
 
 /// Android has no way yet to hand another app a picture: that needs a content provider, which
@@ -342,7 +348,7 @@ pub async fn read_clipboard_files() -> Result<Vec<PathBuf>, ClientPortError> {
     .map_err(failed)?
 }
 
-/// A page is not told where copied files are, and Android's clipboard is not read yet.
+/// A page is not told where copied files are, and Android does not read copied files yet.
 ///
 /// # Errors
 /// None; the same shape as on a desktop.
