@@ -8,6 +8,8 @@ use photon_types::AudioFrame;
 use thiserror::Error;
 
 use crate::audio_events::EventCounter;
+#[cfg(target_os = "linux")]
+use crate::audio_thread::RealTimeOnce;
 use crate::playout_depth::{DepthKeeper, Shape};
 
 /// What the producer side hands the output callback: the track, one decoded frame, and what
@@ -1229,11 +1231,15 @@ fn build_output_stream(
     let mut tracks: TrackQueues = TrackQueues::new();
     let jitter = JitterConfig::for_stream(config.sample_rate, config.channels);
     let (rate, channels) = (config.sample_rate, config.channels);
+    #[cfg(target_os = "linux")]
+    let mut real_time = RealTimeOnce::default();
 
     let stream = device
         .build_output_stream(
             *config,
             move |output: &mut [f32], _info: &cpal::OutputCallbackInfo| {
+                #[cfg(target_os = "linux")]
+                real_time.ask("speaker");
                 // Append everything that arrived since the last callback to its own
                 // track's queue, preserving arrival order within each track.
                 while let Ok((track_id, frame, notes)) = rx.try_recv() {
