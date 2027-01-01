@@ -397,7 +397,7 @@ const ALL: [Network; 9] = [
 fn a_bad_network_is_hardly_heard() {
     for network in ALL {
         let heard = listen(network, Receiver::Photon);
-        assert!(heard.silence < 1.0, "{}: {heard:?}", network.name);
+        assert!(heard.silence < 0.7, "{}: {heard:?}", network.name);
         assert!(heard.made_up < 0.5, "{}: {heard:?}", network.name);
         assert!(heard.waits < 250.0, "{}: {heard:?}", network.name);
     }

@@ -994,7 +994,8 @@ impl TrackBuffer {
     pub fn push(&mut self, samples: impl IntoIterator<Item = f32>, config: &JitterConfig) {
         self.samples.extend(samples);
         let spare = config.max_samples.saturating_sub(config.prefill_samples);
-        let most = self.prefill(config).saturating_add(spare);
+        let depth = self.depth.unwrap_or(config.prefill_samples);
+        let most = depth.saturating_add(spare);
         if self.samples.len() > most {
             let excess = self.samples.len().saturating_sub(most);
             drop(self.samples.drain(..excess));
@@ -1002,16 +1003,22 @@ impl TrackBuffer {
         self.keeper.arrived(self.samples.len());
     }
 
+    /// Buffer `frame`, and do what `notes` say with the track.
+    fn take(&mut self, frame: AudioFrame, notes: PlayoutNotes, config: &JitterConfig) {
+        if let Some(counter) = notes.underruns {
+            self.observe_underruns(counter);
+        }
+        if let Some(depth) = notes.depth {
+            self.set_depth(depth, config);
+        }
+        self.push(frame.data, config);
+    }
+
     /// Let `depth` of this track wait from now on, though never less than any track waits for.
     pub fn set_depth(&mut self, depth: Duration, config: &JitterConfig) {
         let ms = usize::try_from(depth.as_millis()).unwrap_or(usize::MAX);
         let depth = config.shape.per_ms.saturating_mul(ms);
         self.depth = Some(depth.max(config.prefill_samples));
-    }
-
-    /// The samples this track waits for before it plays.
-    fn prefill(&self, config: &JitterConfig) -> usize {
-        self.depth.unwrap_or(config.prefill_samples)
     }
 
     /// Bring what waits closer to what should, before `next` samples are played.
@@ -1028,8 +1035,11 @@ impl TrackBuffer {
     }
 
     /// Whether this track should contribute audio to the next callback.
+    ///
+    /// It plays as soon as any track would, and gets to its own depth while it plays: a deeper
+    /// one is for packets that may come late, and waiting for it now would be silence for sure.
     fn ready(&mut self, config: &JitterConfig) -> bool {
-        if !self.playing && self.samples.len() >= self.prefill(config) {
+        if !self.playing && self.samples.len() >= config.prefill_samples {
             self.playing = true;
             self.keeper.reset();
         }
@@ -1223,13 +1233,7 @@ fn build_output_stream(
                 // track's queue, preserving arrival order within each track.
                 while let Ok((track_id, frame, notes)) = rx.try_recv() {
                     let track = tracks.entry(track_id).or_default();
-                    if let Some(counter) = notes.underruns {
-                        track.observe_underruns(counter);
-                    }
-                    if let Some(depth) = notes.depth {
-                        track.set_depth(depth, &jitter);
-                    }
-                    track.push(frame.data, &jitter);
+                    track.take(frame, notes, &jitter);
                 }
                 mix_tracks_into(output, &mut tracks, &jitter);
                 crate::playback_tap::offer(output, rate, channels);
