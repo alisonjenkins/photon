@@ -36,10 +36,20 @@ pub fn retry_delay(attempt: u32) -> Duration {
         .map_or(MAX_RETRY_DELAY, |delay| delay.min(MAX_RETRY_DELAY))
 }
 
+/// Sync as it is while it works.
+fn connected(returns: u32) -> SyncVm {
+    SyncVm {
+        returns,
+        ..SyncVm::default()
+    }
+}
+
 /// What the sync service keeps between polls.
 #[derive(Debug, Default)]
 struct State {
     vm: SyncVm,
+    /// Sync has run since sign-in, so running again means it was away in between.
+    has_run: bool,
     /// A restart future is out: no second one is handed out until it ends.
     retrying: bool,
     /// Moves on each sign-out, so a restart planned before it does nothing after it.
@@ -113,7 +123,14 @@ impl SyncShared {
         tracing::info!(?status, "sync status changed");
         let mut state = self.state();
         match status {
-            SyncStatus::Idle | SyncStatus::Running => state.vm = SyncVm::default(),
+            SyncStatus::Idle => state.vm = connected(state.vm.returns),
+            SyncStatus::Running => {
+                // Only the newest status is kept for us, so a short break may show as nothing
+                // but a second `Running`.
+                let was_away = state.has_run || state.vm.connection != SyncConnection::Connected;
+                state.has_run = true;
+                state.vm = connected(state.vm.returns.wrapping_add(u32::from(was_away)));
+            }
             SyncStatus::Offline => state.vm.connection = SyncConnection::Offline,
             SyncStatus::Error { message } => {
                 state.vm.connection = SyncConnection::Failed { message };
@@ -127,6 +144,7 @@ impl SyncShared {
     pub fn reset(&self) {
         let mut state = self.state();
         state.vm = SyncVm::default();
+        state.has_run = false;
         state.epoch = state.epoch.wrapping_add(1);
         self.publish(&state);
         drop(state);
@@ -265,10 +283,10 @@ mod tests {
         let planned = shared.plan().expect("a restart");
         assert_eq!(shared.restart_due(planned.epoch), Some(0));
         shared.take(SyncStatus::Running);
-        assert_eq!(*shared.vm().snapshot(), SyncVm::default());
+        assert_eq!(*shared.vm().snapshot(), connected(1));
         shared.take(failed("again"));
         shared.take(SyncStatus::Idle);
-        assert_eq!(*shared.vm().snapshot(), SyncVm::default());
+        assert_eq!(*shared.vm().snapshot(), connected(1));
     }
 
     #[test]

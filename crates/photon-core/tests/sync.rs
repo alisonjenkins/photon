@@ -124,7 +124,33 @@ fn a_failed_sync_is_restarted_after_the_first_delay_and_the_banner_goes() {
 
     // The fake reports sync running again once restarted.
     assert!(world.core.poll_sync(&world.session).is_none());
-    assert_eq!(world.vm(), SyncVm::default());
+    assert_eq!(
+        world.vm(),
+        SyncVm {
+            returns: 1,
+            ..SyncVm::default()
+        }
+    );
+}
+
+#[test]
+fn only_sync_that_was_away_counts_as_a_return() {
+    let world = World::new();
+    let returns_after = |status| {
+        world.client.set_sync_status(status);
+        assert!(world.core.poll_sync(&world.session).is_none());
+        world.vm().returns
+    };
+    assert_eq!(returns_after(SyncStatus::Running), 0, "the first start");
+    assert_eq!(returns_after(SyncStatus::Offline), 0, "still away");
+    assert_eq!(returns_after(SyncStatus::Running), 1);
+    assert_eq!(
+        returns_after(SyncStatus::Running),
+        2,
+        "a break too short to be seen"
+    );
+    assert!(world.core.poll_sync(&world.session).is_none());
+    assert_eq!(world.vm().returns, 2, "nothing new was reported");
 }
 
 #[test]
