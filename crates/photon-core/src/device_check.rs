@@ -29,7 +29,7 @@ mod devices;
 
 pub use devices::CheckDevices;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use devices::{Meter, camera_picture, microphone_error_message};
+pub(crate) use devices::{Meter, camera_picture};
 
 /// What a call starts with.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -191,6 +191,9 @@ pub struct ControlsStatus {
     pub microphone_silent: bool,
     /// The live microphone sends steady noise; see [`NoisyMic`].
     pub microphone_noisy: bool,
+    /// Why the microphone last failed to start or change, until it next starts, is muted or
+    /// deafened, or the call is left.
+    pub microphone_failure: Option<DeviceFailure>,
     pub camera_live: bool,
     /// Why the camera last failed to start or change, until it next starts or is turned off.
     pub camera_failure: Option<DeviceFailure>,
@@ -413,6 +416,17 @@ pub fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
     text
 }
 
+/// What to tell the person about a microphone that did not start.
+const fn microphone_failure_message<E>(error: &ControlsError<E>) -> MessageId
+where
+    E: std::error::Error + 'static,
+{
+    let ControlsError::Microphone { source, .. } = error else {
+        return MessageId::MicrophoneDidNotStart;
+    };
+    microphone_error_message(source)
+}
+
 /// What to tell the person about a camera that did not start.
 const fn camera_failure_message<E>(error: &ControlsError<E>) -> MessageId
 where
@@ -422,6 +436,17 @@ where
         return MessageId::CameraNotSent;
     };
     camera_error_message(source)
+}
+
+/// What to tell the person about a microphone that did not open.
+pub(crate) const fn microphone_error_message(error: &AudioDeviceError) -> MessageId {
+    match error {
+        AudioDeviceError::PermissionDenied => MessageId::MicrophoneNotAllowed,
+        AudioDeviceError::NotFound { .. } => MessageId::MicrophoneNotFound,
+        AudioDeviceError::Busy { .. } => MessageId::MicrophoneInUse,
+        AudioDeviceError::Unsupported { .. } => MessageId::MicrophoneUnsupported,
+        AudioDeviceError::Backend { .. } => MessageId::MicrophoneDidNotStart,
+    }
 }
 
 /// What to tell the person about a camera that did not open.
@@ -495,6 +520,8 @@ pub struct CallControls<A, C, X> {
     audio_sink: AudioFrameSink,
     video_sink: VideoFrameSink,
     microphone: Source,
+    microphone_failure: Option<DeviceFailure>,
+    microphone_failures: u32,
     overhearing: Overhearing,
     /// While deafened, whether the microphone was live before.
     deafened: Option<bool>,
@@ -541,6 +568,8 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             audio_sink: silent_mic.listening(audio_sink),
             video_sink,
             microphone: Source::default(),
+            microphone_failure: None,
+            microphone_failures: 0,
             overhearing: Overhearing::Closed,
             silent_mic,
             noisy_mic: NoisyMic::default(),
@@ -615,6 +644,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             microphone_silent: self.microphone.live()
                 && self.silent_mic.is_silent(self.microphone.device.as_ref()),
             microphone_noisy: self.microphone.live() && self.noisy_mic.is_noisy(),
+            microphone_failure: self.microphone_failure.clone(),
             camera_live: self.camera_source.live(),
             camera_failure: self.camera_failure.clone(),
             microphone_device: self.microphone.device.clone(),
@@ -936,12 +966,16 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         S: MembershipPort,
     {
         let started = self.start_microphone(session).await;
-        if let Err(error @ ControlsError::Microphone { .. }) = &started
+        if let Err(error @ ControlsError::Microphone { source, .. }) = &started
+            && !matches!(source, AudioDeviceError::PermissionDenied)
             && self.microphone.device.take().is_some()
         {
             tracing::warn!(error = %error_chain(error), "using the default microphone instead");
-            return self.start_microphone(session).await;
+            let retried = self.start_microphone(session).await;
+            self.note_microphone(&retried);
+            return retried;
         }
+        self.note_microphone(&started);
         started
     }
 
@@ -986,12 +1020,15 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         S: MembershipPort,
     {
         if muted {
+            self.microphone_failure = None;
             return self.stop_microphone(session).await;
         }
         if self.deafened.take().is_some() {
             session.set_deafened(false);
         }
-        self.start_microphone(session).await
+        let started = self.start_microphone(session).await;
+        self.note_microphone(&started);
+        started
     }
 
     /// Deafens: plays nobody and mutes the microphone. Undoing it plays everybody again and
@@ -1015,10 +1052,13 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         session.set_deafened(deafened);
         if deafened {
             self.deafened = Some(self.microphone.live());
+            self.microphone_failure = None;
             return self.stop_microphone(session).await;
         }
         if self.deafened.take() == Some(true) {
-            return self.start_microphone(session).await;
+            let started = self.start_microphone(session).await;
+            self.note_microphone(&started);
+            return started;
         }
         Ok(())
     }
@@ -1063,9 +1103,25 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         S: MembershipPort,
     {
         if !self.microphone.live() {
+            // Nothing opens, so nothing is told: the failure stands until the microphone starts.
             self.microphone.device = device;
             return Ok(());
         }
+        let changed = self.switch_microphone(session, device).await;
+        self.note_microphone(&changed);
+        changed
+    }
+
+    async fn switch_microphone<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+        device: Option<String>,
+    ) -> Result<(), ControlsError<X::Error>>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
         let capture = open_microphone(&self.audio, &self.audio_sink, device.clone()).await?;
         // Unpublish first so a failed switch does not leave two tracks sending.
         unpublish(session, TrackKind::Microphone).await?;
@@ -1118,6 +1174,17 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         self.publish_or_stop_camera(session).await
     }
 
+    /// Keeps why the microphone failed for [`ControlsStatus::microphone_failure`], or forgets it.
+    fn note_microphone(&mut self, outcome: &Result<(), ControlsError<X::Error>>) {
+        self.microphone_failure = outcome.as_ref().err().map(|error| {
+            self.microphone_failures = self.microphone_failures.wrapping_add(1);
+            DeviceFailure {
+                message: microphone_failure_message(error),
+                number: self.microphone_failures,
+            }
+        });
+    }
+
     /// Keeps why the camera failed for [`ControlsStatus::camera_failure`], or forgets it.
     fn note_camera(&mut self, outcome: &Result<(), ControlsError<X::Error>>) {
         self.camera_failure = outcome.as_ref().err().map(|error| {
@@ -1149,6 +1216,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         self.overhearing = Overhearing::Closed;
         self.camera_source.capture = None;
         self.camera_failure = None;
+        self.microphone_failure = None;
         self.share.leave(session).await;
         self.share_ended(session);
         session.leave(now).await.map_err(ControlsError::Leave)
