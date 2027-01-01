@@ -85,6 +85,23 @@ fn dm_error(error: &StartDmError) -> ClientPortError {
     }
 }
 
+/// Build the live timeline of `room_id`, which may not have synced yet.
+async fn open_live(
+    signed_in: &SignedIn,
+    room_id: &str,
+    replies: photon_client::Replies,
+) -> Result<TimelineHandle, ClientPortError> {
+    let session_id = &signed_in.session_id;
+    #[cfg(not(target_arch = "wasm32"))]
+    let opened =
+        TimelineHandle::open_by_id_within(signed_in, room_id, session_id, replies, ROOM_SYNC_WAIT)
+            .await;
+    // The browser build has no timer here to bound a wait with, so it looks once.
+    #[cfg(target_arch = "wasm32")]
+    let opened = TimelineHandle::open_by_id(signed_in, room_id, session_id, replies).await;
+    opened.map_err(|error| map_timeline("Opening the room", room_id, &error))
+}
+
 impl RoomsPort for RealPort {
     fn start_room_list(&self) -> BoxFuture<'static, Result<(), ClientPortError>> {
         let inner = Arc::clone(&self.inner);
@@ -176,22 +193,16 @@ impl RoomsPort for RealPort {
                     source: cause(&error),
                 })?;
             let replies = inner.replies_in_rooms.load(Ordering::Relaxed).into();
-            // The browser build has no timer here to bound a wait with, so it looks once.
-            #[cfg(not(target_arch = "wasm32"))]
-            let opened = TimelineHandle::open_by_id_within(
-                &signed_in,
-                &room_id,
-                &signed_in.session_id,
-                replies,
-                ROOM_SYNC_WAIT,
-            )
-            .await;
-            #[cfg(target_arch = "wasm32")]
-            let opened =
-                TimelineHandle::open_by_id(&signed_in, &room_id, &signed_in.session_id, replies)
-                    .await;
-            let handle =
-                opened.map_err(|error| map_timeline("Opening the room", &room_id, &error))?;
+            let open_already = inner
+                .live()
+                .as_ref()
+                .and_then(|live| live.timeline.as_ref())
+                .filter(|open| open.room_id == room_id)
+                .and_then(|open| open.handle.reopen(replies, &signed_in.missed_keys));
+            let handle = match open_already {
+                Some(reopened) => reopened.await,
+                None => open_live(&signed_in, &room_id, replies).await?,
+            };
             let sender = handle.sender();
             let typing = handle.typing();
             let identities = handle.identity_changes();

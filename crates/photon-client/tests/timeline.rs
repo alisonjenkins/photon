@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use common::{event, next_batch, text_item};
 use photon_client::MediaDetails;
+use photon_client::MissedKeys;
 use photon_client::Poster;
+use photon_client::Replies;
 use photon_client::{
     AccountSession, AuthKind, CallIntent, CorrelationId, Decryption, EventRef, HistoryVisibility,
     ItemBody, ItemContent, JoinRule, ListDiff, ListDiffError, ListMirror, MemberChange, Mention,
@@ -2689,4 +2691,87 @@ async fn a_file_cannot_answer_something_that_is_no_event() {
         matches!(sent, Err(TimelineError::InvalidEventId { .. })),
         "{sent:?}"
     );
+}
+
+#[tokio::test]
+async fn reopening_a_held_timeline_starts_it_again_and_follows_the_room() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:example.org");
+    let f = EventFactory::new()
+        .room(room_id)
+        .sender(user_id!("@alice:example.org"));
+    let room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_timeline_event(f.text_msg("before").event_id(event_id!("$1"))),
+        )
+        .await;
+    let first = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+
+    let mut again = first
+        .reopen(Replies::InTheirThreads, &MissedKeys::default())
+        .expect("the same live timeline")
+        .await;
+    drop(first);
+
+    let batch = next_batch(&mut again.updates).await;
+    assert!(
+        matches!(batch.first(), Some(ListDiff::Reset { .. })),
+        "a view that forgot the room needs all of it: {batch:?}"
+    );
+    let mut items = Vec::new();
+    apply_diffs(&mut items, batch).expect("fits");
+    assert_eq!(texts(&items), ["before"]);
+
+    server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_timeline_event(f.text_msg("after").event_id(event_id!("$2"))),
+        )
+        .await;
+    for _ in 0..500 {
+        if texts(&items) == ["before", "after"] {
+            break;
+        }
+        apply_diffs(&mut items, next_batch(&mut again.updates).await).expect("fits");
+    }
+    assert_eq!(texts(&items), ["before", "after"]);
+    assert!(
+        again
+            .reopen(Replies::InTheirThreads, &MissedKeys::default())
+            .is_some(),
+        "a reopened timeline can be reopened"
+    );
+}
+
+#[tokio::test]
+async fn only_a_live_timeline_with_the_same_replies_is_reopened() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:example.org");
+    let f = EventFactory::new()
+        .room(room_id)
+        .sender(user_id!("@alice:example.org"));
+    let room = server
+        .sync_room(
+            &client,
+            JoinedRoomBuilder::new(room_id)
+                .add_timeline_event(f.text_msg("root").event_id(event_id!("$1"))),
+        )
+        .await;
+    let keys = MissedKeys::default();
+    let live = TimelineHandle::open(&room, &CorrelationId::new())
+        .await
+        .expect("opens");
+    assert!(live.reopen(Replies::InTheRoomToo, &keys).is_none());
+
+    let thread = TimelineHandle::open_thread(&room, "$1", &CorrelationId::new())
+        .await
+        .expect("opens");
+    assert!(thread.reopen(Replies::InTheirThreads, &keys).is_none());
 }

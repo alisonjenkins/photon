@@ -31,6 +31,7 @@ use photon_api::polls::PollsApi;
 use photon_api::reminders::RemindersApi;
 use photon_api::room_menu::RoomMenuApi;
 use photon_api::rooms::RoomPrivacy;
+use photon_api::rooms::RoomsApi;
 use photon_api::saved::SavedApi;
 use photon_api::scheduled::SendAt;
 use photon_api::search::SearchApi;
@@ -151,6 +152,25 @@ async fn an_edit_a_reaction_and_a_deletion_reach_the_other_person() {
             .then_some(())
     })
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the homeserver of test-env"]
+async fn a_room_opened_again_shows_its_messages_and_hears_new_ones() {
+    let (ana, bo, room) = talking().await;
+    ana.says("before").await;
+    bo.reads("before").await;
+
+    bo.core.show_room(Some(room.as_str()));
+    bo.core
+        .open_room(&bo.session, room.clone())
+        .await
+        .expect("the room opens again");
+
+    bo.reads("before").await;
+    ana.says("after").await;
+    bo.reads("after").await;
+    bo.says("an answer").await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
