@@ -584,6 +584,7 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
                 ),
                 menu,
                 &KeymapVm::default(),
+                |_| "",
             ),
         ]
         .boxed();
@@ -608,6 +609,50 @@ fn an_open_menu_floats_above_its_caret_and_moves_nothing_under_it() {
         caret.zip(blur).is_some_and(|(caret, blur)| blur.y < caret.y
             && (caret.x - blur.x).abs() < 260.0),
         "the menu is not right above its caret: {blur:?} vs {caret:?}"
+    );
+}
+
+#[test]
+fn the_bar_says_why_the_microphone_and_the_camera_did_not_start() {
+    use photon_api::calls::{CallStatus, CallVm};
+    use photon_api::keymap::KeymapVm;
+    use photon_api::strings::MessageId;
+    use photon_iced::call_bar;
+
+    let shown = |microphone_failure, camera_failure| {
+        let call = CallVm {
+            status: CallStatus::Connected,
+            microphone_failure,
+            camera_failure,
+            ..CallVm::default()
+        };
+        let bar = call_bar::view(
+            &call,
+            None,
+            None,
+            None,
+            &CallReactionsVm::default(),
+            (
+                &photon_api::recording::RecordingVm::default(),
+                &photon_api::captions::CaptionsVm::default(),
+                &photon_api::share_clip::ClipVm::default(),
+            ),
+            None,
+            &KeymapVm::default(),
+            |id| match id {
+                MessageId::MicrophoneNotAllowed => "no microphone",
+                MessageId::CameraNotFound => "no camera",
+                _ => "something else",
+            },
+        );
+        let mut ui = iced_test::simulator(bar);
+        (ui.find("no microphone").is_ok(), ui.find("no camera").is_ok())
+    };
+    assert_eq!(shown(None, None), (false, false));
+    assert_eq!(shown(Some(MessageId::MicrophoneNotAllowed), None), (true, false));
+    assert_eq!(
+        shown(Some(MessageId::MicrophoneNotAllowed), Some(MessageId::CameraNotFound)),
+        (true, true)
     );
 }
 

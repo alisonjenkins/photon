@@ -562,6 +562,7 @@ impl IcedFrontend {
                         ),
                         self.call.bar_menu(),
                         keys,
+                        self.say,
                     ),
                 ]
                 .spacing(8);

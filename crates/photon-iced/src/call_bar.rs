@@ -26,6 +26,7 @@ use photon_text::tr;
 use photon_text::trn;
 
 use crate::device_picker::DevicePickerMsg;
+use crate::encryption::Words;
 use crate::focusable_button::focusable_button;
 use crate::icons;
 use crate::icons::Icon;
@@ -415,7 +416,7 @@ fn way_in<'a>(room: &RoomRow) -> Option<Element<'a, Message>> {
 ///
 /// `open` is the room on screen, for its presence line and Join button. The microphone menu
 /// comes once the core has shown `voice`, the background menu once it has shown `camera`;
-/// `menu` is the one open above the bar, if any.
+/// `menu` is the one open above the bar, if any. `say` words why a device did not start.
 #[must_use]
 #[allow(
     clippy::too_many_arguments,
@@ -430,6 +431,7 @@ pub fn view<'a>(
     (recording, captions, clip): (&RecordingVm, &CaptionsVm, &ClipVm),
     menu: Option<BarMenu>,
     keys: &KeymapVm,
+    say: Words,
 ) -> Element<'a, Message> {
     let mut bar = Column::<Element<'a, Message>>::new()
         .spacing(6)
@@ -513,7 +515,9 @@ pub fn view<'a>(
         ))
         .extend(way_back(call, open))
         .push(leave(keys));
-    bar = bar.extend(reactions.failure.as_ref().map(why_not));
+    bar = bar
+        .extend(reactions.failure.as_ref().map(why_not))
+        .extend(device_failures(call, say));
     // The controls float as one card, centred at the foot of the stage. Where the stage is too
     // narrow for them they go on in a second line, so that none, Leave above all, is cut off.
     bar.push(
@@ -529,12 +533,21 @@ pub fn view<'a>(
     .boxed()
 }
 
-/// Why a hand or an emoji did not reach the others.
+/// Why something the person did in the call came to nothing.
 fn why_not<'a>(failure: &impl ToString) -> Element<'a, Message> {
     text(failure.to_string())
         .size(look::size::SMALL)
         .style(look::alarm_text)
         .boxed()
+}
+
+/// Why the microphone or the camera did not start, as words on the bar.
+fn device_failures<'a>(call: &CallVm, say: Words) -> Vec<Element<'a, Message>> {
+    [call.microphone_failure, call.camera_failure]
+        .into_iter()
+        .flatten()
+        .map(|id| why_not(&say(id)))
+        .collect()
 }
 
 /// The controls the small call window keeps: the microphone, the camera and Leave.
