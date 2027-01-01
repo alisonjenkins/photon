@@ -51,6 +51,8 @@ wasm-bindgen-futures = "0.4"
 
 # Photon change: see src/android.rs.
 [target.'cfg(target_os = "android")'.dependencies]
+# Photon change: the text clipboard calls Android's ClipboardManager (src/clipboard.rs).
+jni = "0.22.4"
 winit = { git = "https://github.com/iced-rs/winit.git", rev = "48116469f15d3bc52b5e56bb516694be8882870d", default-features = false, features = ["rwh_06", "android-native-activity"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
