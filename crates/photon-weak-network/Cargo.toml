@@ -1,0 +1,39 @@
+[package]
+name = "photon-weak-network"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Runs a call between two Photon clients over a simulated weak network, and measures it"
+
+[dependencies]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+photon-api = { workspace = true }
+# `fake` for its call parts with no screen share.
+photon-core = { workspace = true, features = ["fake"] }
+photon-matrixrtc = { workspace = true }
+# `test-support` for the output that plays nothing and says what it would have played.
+photon-media = { workspace = true, features = ["test-support"] }
+photon-native = { workspace = true }
+photon-network = { workspace = true }
+photon-platform = { workspace = true }
+photon-types = { workspace = true }
+photon-webrtc = { workspace = true }
+# The confined decoder child this binary also is, as the app's are.
+photon-decoder = { workspace = true }
+futures-channel = "0.3"
+jsonwebtoken = { workspace = true }
+nix = { version = "0.32", default-features = false, features = ["sched"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = "3"
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+# The simulated link: packets leave one network namespace here and enter the other. Without its
+# default features it only opens the device; `ip` gives it its address.
+tun-rs = { version = "2.8", default-features = false }
+
+[lints]
+workspace = true

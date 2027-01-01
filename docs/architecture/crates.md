@@ -24,6 +24,7 @@ It matches the path dependencies in `cargo metadata`.
 | `photon-webrtc` | WebRTC engine (str0m, sans I/O) and LiveKit SFU client. | `photon-codec`, `photon-e2ee`, `photon-media`, `photon-platform`, `photon-types` |
 | `photon-e2ee` | LiveKit-compatible E2EE frame encryption for MatrixRTC calls. | `photon-types` |
 | `photon-network` | Watches the host network for changes that break open connections. | `photon-platform` |
+| `photon-weak-network` | The tool behind `just test-weak-network`: two headless clients call each other, one over a simulated weak network. Linux only, ships in nothing. | `photon-api`, `photon-core`, `photon-decoder`, `photon-matrixrtc`, `photon-media`, `photon-native`, `photon-network`, `photon-platform`, `photon-types`, `photon-webrtc` |
 | `photon-keyring` | Secret storage: OS keyring with an encrypted-file fallback. | `photon-platform`, `photon-types` |
 | `photon-browser` | Browser implementations of the platform traits, for wasm32. | `photon-e2ee`, `photon-platform`, `photon-types` |
 | `photon-observability-test` | In-memory `tracing` capture fixture. Dev-only. | none |
@@ -82,7 +83,7 @@ The script reads `cargo metadata`, so it sees normal, dev and build dependencies
 - `photon-bevy` reaches `matrix-sdk` only through `photon-client`.
 - `photon-api`, `photon-core`, `photon-native` and `photon-headless` name no GUI toolkit.
 - Those four crates may not depend on `bevy`, `winit`, `iced` or `wgpu`.
-- Only the GUI binaries, `photon-headless` and `photon-native` may depend on `photon-core`.
+- Only the GUI binaries, `photon-headless`, `photon-native` and `photon-weak-network` may depend on `photon-core`.
 - `photon-core` may not depend on `photon-webrtc`, `photon-media` or `photon-codec`.
 - Each binary injects those back-ends through the `photon-platform` traits.
 - Only `photon-core` may enable the `implementor` feature of `photon-api`.
