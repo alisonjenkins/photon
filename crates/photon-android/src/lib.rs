@@ -110,7 +110,11 @@ fn show(opening: Opening) {
 
 /// End the process: the system would otherwise keep it and start the next activity in it, where
 /// winit refuses to make a second event loop.
-#[allow(clippy::exit)]
+///
+/// Not `std::process::exit`: that tears down the C++ libraries' globals while other threads still
+/// use them, which aborts.
+#[allow(unsafe_code)]
 fn leave() -> ! {
-    std::process::exit(0)
+    // SAFETY: takes no pointer and is allowed from any thread.
+    unsafe { libc::_exit(0) }
 }

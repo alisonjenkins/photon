@@ -25,6 +25,8 @@ photon-client = { path = "../photon-client", optional = true }
 iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734" }
 # Takes the activity the system hands over; patched in vendor/ (see vendor/README.md).
 iced_winit = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734" }
+# Ends the process (`leave`).
+libc = "0.2"
 tracing = { workspace = true }
 
 [lints]
