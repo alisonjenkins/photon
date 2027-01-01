@@ -1518,6 +1518,20 @@ impl Rtc {
         self.session.media_by_mid(mid)
     }
 
+    /// Photon change: wait this long for a missing audio packet of `mid`, in place of what
+    /// [`RtcConfig::set_reordering_timeout_audio`] says. `None` goes back to that.
+    ///
+    /// How long a wait pays differs from sender to sender, and while the call lasts.
+    pub fn set_reordering_timeout(&mut self, mid: Mid, timeout: Option<std::time::Duration>) {
+        let changed = self
+            .session
+            .media_by_mid_mut(mid)
+            .is_some_and(|media| media.set_reordering_timeout(timeout));
+        if changed {
+            drop(self.readiness.wake());
+        }
+    }
+
     fn init_dtls(&mut self, active: bool) -> Result<(), RtcError> {
         if self.dtls.is_inited() {
             return Ok(());

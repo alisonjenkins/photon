@@ -238,7 +238,7 @@ impl InboundAudio {
             track.shape(&mut frame, heard);
             // One id per track of any connection, so the mixer plays this track's frames one
             // after another while summing it with the others' -- see `AudioSink::play`.
-            player.play(&format!("{}-{mid}", self.connection), frame);
+            player.play_at_depth(&format!("{}-{mid}", self.connection), frame, arrival.depth);
         }
         true
     }
@@ -753,7 +753,10 @@ mod tests {
     /// As the second byte: decoded without waiting to be allowed.
     const AT_ONCE: u8 = 5;
 
-    const IN_A_ROW: Arrival = Arrival { lost: 0 };
+    const IN_A_ROW: Arrival = Arrival {
+        lost: 0,
+        depth: Duration::ZERO,
+    };
 
     const AS_SENT: Heard = Heard {
         even: false,
@@ -971,7 +974,7 @@ mod tests {
         let (decoders, seen) = watched(None);
         let mut audio = InboundAudio::new(decoders, subscriptions());
         for lost in [0, 2] {
-            assert!(audio.play("3", || None, (&packet(&[0]), Arrival { lost }), None, AS_SENT, || None));
+            assert!(audio.play("3", || None, (&packet(&[0]), Arrival { lost, ..IN_A_ROW }), None, AS_SENT, || None));
         }
         let packets: Vec<_> = seen.try_iter().map(|(_, packet)| packet).collect();
         assert_eq!(packets, [vec![0], vec![LOST, 0], vec![LOST, 1], vec![0]]);
