@@ -3,6 +3,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod camera_sizes;
 pub mod connection;
+pub mod camera_relief;
 pub mod controls;
 pub mod cut_off;
 pub mod delayed_leave;

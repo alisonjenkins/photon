@@ -78,6 +78,7 @@ const WITHOUT_VIDEO: &str = "show-without-video";
 const CAMERA_QUALITY: &str = "camera-quality";
 const SHARE_QUALITY: &str = "share-quality";
 const LOW_BANDWIDTH: &str = "low-bandwidth";
+const ADAPT_CAMERAS: &str = "adapt-cameras";
 
 /// Whether Photon encodes the video it sends. In a browser, the browser does.
 const SENDS_VIDEO_ITSELF: bool = cfg!(not(target_arch = "wasm32"));
@@ -387,21 +388,43 @@ impl Setting for KeptQuality {
 }
 
 /// Whether calls use as little data as they can.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 struct KeptLowBandwidth {
     on: bool,
+    /// Other people's cameras get smaller while the connection cannot take them.
+    adapts: bool,
+}
+
+impl Default for KeptLowBandwidth {
+    fn default() -> Self {
+        Self {
+            on: false,
+            adapts: true,
+        }
+    }
 }
 
 impl Setting for KeptLowBandwidth {
     const KEY: &'static str = "call_low_bandwidth";
 }
 
-fn low_bandwidth_row(on: bool) -> Row {
-    Row::toggle(LOW_BANDWIDTH, "Low bandwidth", on).hint(
-        "For a slow or metered connection. Other people's cameras stop, yours is sent very \
-         small and your screen share at 720p. Sound and the shares you watch go on.",
-    )
+fn low_bandwidth_rows(kept: KeptLowBandwidth) -> [Row; 2] {
+    [
+        Row::toggle(LOW_BANDWIDTH, "Low bandwidth", kept.on).hint(
+            "For a slow or metered connection. Other people's cameras stop, yours is sent very \
+             small and your screen share at 720p. Sound and the shares you watch go on.",
+        ),
+        Row::toggle(
+            ADAPT_CAMERAS,
+            "Put sound first on a weak connection",
+            kept.adapts,
+        )
+        .hint(
+            "When too much of a call gets lost on its way to you, other people's cameras get \
+             smaller, and stop if that is not enough. They come back once it is better.",
+        ),
+    ]
 }
 
 /// The choices of how the camera and a shared screen are sent.
@@ -854,7 +877,16 @@ impl CallsPage {
                 })
             }
             (LOW_BANDWIDTH, Edit::Toggle(on)) if SENDS_VIDEO_ITSELF => {
-                settings.set(&KeptLowBandwidth { on: *on })
+                settings.set(&KeptLowBandwidth {
+                    on: *on,
+                    ..settings.value().unwrap_or_default()
+                })
+            }
+            (ADAPT_CAMERAS, Edit::Toggle(on)) if SENDS_VIDEO_ITSELF => {
+                settings.set(&KeptLowBandwidth {
+                    adapts: *on,
+                    ..settings.value().unwrap_or_default()
+                })
             }
             (CAMERA_QUALITY | SHARE_QUALITY, Edit::Choose(index)) if SENDS_VIDEO_ITSELF => {
                 let mut kept = settings.value::<KeptQuality>().unwrap_or_default();
@@ -928,9 +960,10 @@ impl CallsPage {
         if SENDS_VIDEO_ITSELF {
             let kept = settings.value::<KeptQuality>().unwrap_or_default();
             self.quality.set(kept.camera, kept.share);
-            let low = settings.value::<KeptLowBandwidth>().unwrap_or_default().on;
-            self.quality.set_low_bandwidth(low);
-            rows.push(low_bandwidth_row(low));
+            let low = settings.value::<KeptLowBandwidth>().unwrap_or_default();
+            self.quality.set_low_bandwidth(low.on);
+            self.quality.set_adapts_cameras(low.adapts);
+            rows.extend(low_bandwidth_rows(low));
             let (row, codec) = video_format::shown(&settings);
             self.quality.set_codec(codec);
             rows.push(row);

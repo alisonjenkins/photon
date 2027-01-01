@@ -10,6 +10,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use photon_api::calls::CamerasHeld;
 use photon_matrixrtc::http::HttpPort;
 use photon_matrixrtc::membership_send::{self, JoinParams, SendError};
 use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantProvider};
@@ -39,6 +40,7 @@ use super::state::{
 };
 use super::topic::TopicControl;
 use crate::share_clip::Clips;
+use super::camera_relief::CameraLimit;
 use super::video_quality::VideoQualityControl;
 
 /// Sends and removes our call membership event.
@@ -403,7 +405,9 @@ pub struct CallSession<M, G, S> {
     /// What is needed of each remote camera, kept across media sessions like `playback`.
     camera_views: Vec<(ParticipantId, CameraView)>,
     /// Whether every remote camera is held back, whatever `camera_views` says.
-    cameras_held: bool,
+    cameras_held: CamerasHeld,
+    /// How much of any remote camera is received at most.
+    camera_limit: CameraLimit,
     /// What the media was last told of the cameras.
     told_views: Vec<(ParticipantId, CameraView)>,
     /// Our membership's renewal while it is live: when it lapses and when to try next.
@@ -459,7 +463,8 @@ where
             identities: Vec::new(),
             sfus: Vec::new(),
             camera_views: Vec::new(),
-            cameras_held: false,
+            cameras_held: CamerasHeld::No,
+            camera_limit: CameraLimit::AsShown,
             told_views: Vec::new(),
             renewal: None,
             share_pause: SharePause::default(),
@@ -802,32 +807,44 @@ where
         self.tell_camera_views();
     }
 
-    /// Holds back every remote camera while `held`, also of people who join later, or goes
-    /// back to receiving what the views say. Called often: it tells the media only what
-    /// changed. Returns whether `held` is new.
-    pub fn hold_cameras(&mut self, held: bool) -> bool {
+    /// Holds back every remote camera in `low_bandwidth` mode, also of people who join later, and
+    /// otherwise receives what the views say, but of no camera more than `limit`. Called often:
+    /// it tells the media only what changed. Returns whether [`Self::cameras_held`] changed.
+    pub fn limit_cameras(&mut self, low_bandwidth: bool, limit: CameraLimit) -> bool {
+        let held = if low_bandwidth {
+            CamerasHeld::LowBandwidth
+        } else if limit == CameraLimit::Off {
+            CamerasHeld::WeakConnection
+        } else {
+            CamerasHeld::No
+        };
         let changed = self.cameras_held != held;
         if changed {
-            tracing::info!(call_id = %self.call_id, held, "holding back remote cameras");
+            tracing::info!(call_id = %self.call_id, ?held, "holding back remote cameras");
             self.cameras_held = held;
         }
-        if changed || held {
+        if changed || self.camera_limit != limit || self.limits_cameras() {
+            self.camera_limit = limit;
             self.tell_camera_views();
         }
         changed
     }
 
-    /// Whether every remote camera is held back.
+    fn limits_cameras(&self) -> bool {
+        self.cameras_held != CamerasHeld::No || self.camera_limit != CameraLimit::AsShown
+    }
+
+    /// Whether every remote camera is held back, and why.
     #[must_use]
-    pub const fn cameras_held(&self) -> bool {
+    pub const fn cameras_held(&self) -> CamerasHeld {
         self.cameras_held
     }
 
     /// Gives the media what is needed of each camera now, if it was told otherwise.
     fn tell_camera_views(&mut self) {
-        let views = if self.cameras_held {
+        let views = if self.limits_cameras() {
             let cameras = self.subscribed.iter().filter(|(_, kind, _)| *kind == TrackKind::Camera);
-            cameras.map(|(who, _, _)| (who.clone(), CameraView::Hidden)).collect()
+            cameras.map(|(who, _, _)| (who.clone(), self.limited_view(who))).collect()
         } else {
             self.camera_views.clone()
         };
@@ -837,6 +854,33 @@ where
         self.told_views = views;
         if let Some(media) = self.media.as_ref() {
             media.set_camera_views(self.told_views.clone());
+        }
+    }
+
+    /// What is received of the camera of `who` while there is a limit.
+    fn limited_view(&self, who: &ParticipantId) -> CameraView {
+        let shown = self
+            .camera_views
+            .iter()
+            .find(|(of, _)| of == who)
+            .map_or(CameraView::Full, |(_, view)| *view);
+        let most = match self.camera_limit {
+            _ if self.cameras_held != CamerasHeld::No => return CameraView::Hidden,
+            CameraLimit::Off => return CameraView::Hidden,
+            CameraLimit::AsShown => return shown,
+            CameraLimit::Half => (640, 360),
+            CameraLimit::Smallest => (320, 180),
+        };
+        match shown {
+            CameraView::Hidden => CameraView::Hidden,
+            CameraView::Full => CameraView::Within {
+                width: most.0,
+                height: most.1,
+            },
+            CameraView::Within { width, height } => CameraView::Within {
+                width: width.min(most.0),
+                height: height.min(most.1),
+            },
         }
     }
 

@@ -5,6 +5,7 @@ use photon_platform::call_media::{
     CallMediaBackend, FrameSlot, ParticipantId, TrackId, TrackKind,
 };
 
+use photon_api::calls::CamerasHeld;
 use photon_api::frames::FrameTarget;
 
 use super::frames::target_of;
@@ -48,7 +49,7 @@ where
         .iter()
         .filter(|(who, kind, _)| {
             *kind != TrackKind::Camera
-                || (!session.cameras_held()
+                || (session.cameras_held() == CamerasHeld::No
                     && cameras_on.as_ref().is_none_or(|on| on.contains(who)))
         })
         .map(|(who, kind, id)| (Some(who.clone()), *kind, id));

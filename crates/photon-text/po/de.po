@@ -717,6 +717,12 @@ msgstr "Geringe Bandbreite"
 msgid "For a slow or metered connection. Other people's cameras stop, yours is sent very small and your screen share at 720p. Sound and the shares you watch go on."
 msgstr "Für eine langsame oder begrenzte Verbindung. Die Kameras der anderen halten an, deine wird sehr klein gesendet und dein Bildschirm mit 720p. Ton und die Bildschirme, die du ansiehst, laufen weiter."
 
+msgid "Put sound first on a weak connection"
+msgstr "Ton zuerst bei schwacher Verbindung"
+
+msgid "When too much of a call gets lost on its way to you, other people's cameras get smaller, and stop if that is not enough. They come back once it is better."
+msgstr "Wenn von einem Anruf zu viel auf dem Weg zu dir verloren geht, werden die Kameras der anderen kleiner und halten an, wenn das nicht reicht. Sie kommen zurück, sobald es besser ist."
+
 msgid "Your camera's quality"
 msgstr "Qualität deiner Kamera"
 
@@ -4764,6 +4770,9 @@ msgstr "Angefragt. Die Person geht, wenn sie Photon benutzt und du sie entfernen
 
 msgid "{status} Low bandwidth is on, so other people's cameras are off."
 msgstr "{status} Geringe Bandbreite ist an, deshalb sind die Kameras der anderen aus."
+
+msgid "{status} Your connection is weak, so other people's cameras are off until it gets better."
+msgstr "{status} Deine Verbindung ist schwach, deshalb sind die Kameras der anderen aus, bis sie besser wird."
 
 msgid "{line} {rest} min"
 msgstr "{line} {rest} Min."

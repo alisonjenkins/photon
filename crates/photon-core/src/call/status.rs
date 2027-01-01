@@ -1,5 +1,6 @@
 //! What a running call reports to a front end, beyond the contract's `CallVm`.
 
+use photon_api::calls::CamerasHeld;
 use photon_platform::call_media::MissingSfu;
 use photon_platform::call_media::PausedMedia;
 
@@ -57,8 +58,8 @@ pub struct CallDetail {
     /// What the call is about, as its people say.
     pub topic: Option<String>,
     pub remote: RemoteMedia,
-    /// Low bandwidth mode holds back the others' cameras.
-    pub cameras_held: bool,
+    /// Whether low bandwidth mode holds back the others' cameras.
+    pub cameras_held: CamerasHeld,
     /// Who watches this device's own share, by their own word: user ids, sorted. Empty
     /// while nothing is shared.
     pub share_watchers: Vec<String>,

@@ -10,6 +10,7 @@ use photon_platform::call_media::{FrameSlot, SlotFrame};
 #[cfg(unix)]
 use photon_types::dmabuf::{DmaBufLayout, DmaBufLease, DmaBufPlane, LeaseKey, LeaseReturns};
 use photon_types::{I420Frame, VideoFrame, VideoPicture};
+use photon_api::calls::CamerasHeld;
 use photon_api::calls::{CallFailure, CallStatus, CallVm, MissingServerVm, ParticipantRow};
 #[cfg(unix)]
 use photon_api::frames::GpuRefusal;
@@ -54,15 +55,24 @@ fn planes(picture: &Picture) -> Vec<(Vec<u8>, usize)> {
 
 #[test]
 fn low_bandwidth_says_why_nobodys_camera_shows() {
-    let mut area = CallArea::default();
-    area.show_call(&CallVm {
-        cameras_held: true,
-        ..call(CallStatus::Connected)
-    });
-    assert!(shows(
-        &area,
-        "In the call. Low bandwidth is on, so other people's cameras are off."
-    ));
+    for (cameras_held, line) in [
+        (
+            CamerasHeld::LowBandwidth,
+            "In the call. Low bandwidth is on, so other people's cameras are off.",
+        ),
+        (
+            CamerasHeld::WeakConnection,
+            "In the call. Your connection is weak, so other people's cameras are off until it \
+             gets better.",
+        ),
+    ] {
+        let mut area = CallArea::default();
+        area.show_call(&CallVm {
+            cameras_held,
+            ..call(CallStatus::Connected)
+        });
+        assert!(shows(&area, line), "{cameras_held:?} does not show {line:?}");
+    }
 }
 
 #[test]

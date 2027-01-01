@@ -127,6 +127,8 @@ pub struct VideoQualityControl {
     camera: AtomicU8,
     screen: AtomicU8,
     low_bandwidth: AtomicBool,
+    /// Other people's cameras stay as they are shown, also on a connection that cannot take them.
+    keeps_cameras: AtomicBool,
     /// Pictures a second the running share is captured at; 0 before the first.
     share_rate: AtomicU32,
 }
@@ -170,6 +172,18 @@ impl VideoQualityControl {
     #[must_use]
     pub fn low_bandwidth(&self) -> bool {
         self.low_bandwidth.load(Ordering::Relaxed)
+    }
+
+    /// Whether other people's cameras may get smaller, and stop, while the connection cannot
+    /// take them.
+    pub fn set_adapts_cameras(&self, adapts: bool) {
+        self.keeps_cameras.store(!adapts, Ordering::Relaxed);
+    }
+
+    /// As last set; they may until then.
+    #[must_use]
+    pub fn adapts_cameras(&self) -> bool {
+        !self.keeps_cameras.load(Ordering::Relaxed)
     }
 
     /// A share starts to be captured now. Returns how many pictures a second it is to give, at
