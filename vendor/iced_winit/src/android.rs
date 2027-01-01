@@ -18,3 +18,23 @@ pub fn set_app(app: AndroidApp) {
 pub fn app() -> Option<&'static AndroidApp> {
     APP.get()
 }
+
+/// The part of the native window that the system's bars and the keyboard leave clear, and the
+/// size of that window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Clear {
+    edges: [i32; 4],
+    window: [i32; 2],
+}
+
+/// [`Clear`] as it is now, or nothing while the app has no native window.
+pub(crate) fn clear() -> Option<Clear> {
+    let app = app()?;
+    let window = app.native_window()?;
+    let rect = app.content_rect();
+
+    Some(Clear {
+        edges: [rect.left, rect.top, rect.right, rect.bottom],
+        window: [window.width(), window.height()],
+    })
+}

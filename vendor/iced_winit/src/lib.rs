@@ -178,6 +178,9 @@ where
         can_draw: bool,
         #[cfg(target_os = "android")]
         waiting_windows: Vec<Control>,
+        // Photon change: what the system's bars and the keyboard last left clear.
+        #[cfg(target_os = "android")]
+        clear: Option<android::Clear>,
 
         #[cfg(target_arch = "wasm32")]
         canvas: Option<web_sys::HtmlCanvasElement>,
@@ -196,6 +199,8 @@ where
         can_draw: false,
         #[cfg(target_os = "android")]
         waiting_windows: Vec::new(),
+        #[cfg(target_os = "android")]
+        clear: None,
 
         #[cfg(target_arch = "wasm32")]
         canvas: None,
@@ -299,6 +304,16 @@ where
         }
 
         fn about_to_wait(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+            // Photon change: winit wakes for a change of these and tells nobody.
+            #[cfg(target_os = "android")]
+            {
+                let clear = android::clear();
+                if clear != self.clear {
+                    self.clear = clear;
+                    self.process_event(event_loop, Event::ClearChanged);
+                }
+            }
+
             self.process_event(
                 event_loop,
                 Event::EventLoopAwakened(winit::event::Event::AboutToWait),
@@ -522,6 +537,8 @@ enum Event<Message: 'static> {
     SurfacesTaken,
     #[cfg(target_os = "android")]
     SurfacesReturned,
+    #[cfg(target_os = "android")]
+    ClearChanged,
     Exit,
 }
 
@@ -774,6 +791,17 @@ async fn run_instance<P>(
                         window.configure_surface(compositor);
                         crate::redraw::request(&window.raw);
                     }
+                }
+            }
+            // The page is laid out around the bars, so it is told as if the window had a new size.
+            #[cfg(target_os = "android")]
+            Event::ClearChanged => {
+                for (id, window) in window_manager.iter_mut() {
+                    events.push((
+                        id,
+                        core::Event::Window(window::Event::Resized(window.state.logical_size())),
+                    ));
+                    crate::redraw::request(&window.raw);
                 }
             }
             Event::EventLoopAwakened(event) => {
