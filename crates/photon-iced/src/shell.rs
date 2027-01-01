@@ -68,6 +68,7 @@ use crate::accounts::AccountsMsg;
 use crate::alerts::Alerts;
 use crate::app_lock::AppLockMsg;
 use crate::attach::Attachments;
+use crate::call_bar::BarMenu;
 use crate::call_bar::CallBarMsg;
 use crate::breakout::BreakoutMsg;
 use crate::call_lock::CallLockMsg;
@@ -1304,6 +1305,7 @@ impl<C: PhotonCore> Shell<C> {
     /// A room picked in the list: the drawer closes on a narrow window, and the room opens.
     fn pick_room(&mut self, room: RoomId) -> Task<Message> {
         self.gui.panels_update(PanelMsg::RoomPicked);
+        self.gui.call_area().close_bar_menu();
         self.raise_room(&room).unwrap_or_else(|| self.open_room(room))
     }
 
@@ -1474,6 +1476,10 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Do what a press in the call bar asks of the core.
     fn call_bar(&mut self, message: CallBarMsg) -> Task<Message> {
+        let sheet_open = self.gui.call_area().bar_menu() == Some(BarMenu::More);
+        if sheet_open && !matches!(message, CallBarMsg::Menu(_)) {
+            self.gui.call_area().close_bar_menu();
+        }
         match message {
             CallBarMsg::Join => return self.join_call(None),
             CallBarMsg::Start(kind) => return self.join_call(Some(kind)),
@@ -1651,6 +1657,7 @@ impl<C: PhotonCore> Shell<C> {
             return;
         };
         self.core.list_devices(call);
+        self.gui.call_area().close_bar_menu();
         self.gui.device_picker_area().set_open(true);
     }
 
@@ -1889,6 +1896,8 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.emoji.close();
         } else if self.dismiss_menu() {
             // That closed it.
+        } else if self.gui.call_area().bar_menu().is_some() {
+            self.gui.call_area().close_bar_menu();
         } else if self.gui.room_list.is_picking_filter() {
             return self.dismiss_room_filter();
         } else if self.gui.room_list.menu().is_some() {

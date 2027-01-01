@@ -34,6 +34,10 @@ use crate::look;
 use crate::shell::Message;
 use crate::tile_chrome::fallback_name;
 
+mod phone;
+
+pub use phone::view as on_phone;
+
 /// What the user pressed in the bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallBarMsg {
@@ -112,6 +116,8 @@ pub enum BarMenu {
     Captions,
     /// What recording the call does, and the button that starts it.
     Recording,
+    /// Everything without a control of its own in a phone's bar.
+    More,
 }
 
 /// The ▾ beside the microphone, which opens its profiles.
@@ -704,7 +710,8 @@ fn open_card<'a>(
         (true, BarMenu::Background) => camera.map(backgrounds),
         // Each opens from its own control; see `call_reactions`, `recording`, `second_device`,
         // `share_part` and `soundboard`.
-        (_, BarMenu::Captions | BarMenu::Reactions | BarMenu::Recording | BarMenu::SecondDevice | BarMenu::Share | BarMenu::Soundboard) | (false, _) => None,
+        (_, BarMenu::Captions
+            | BarMenu::More | BarMenu::Reactions | BarMenu::Recording | BarMenu::SecondDevice | BarMenu::Share | BarMenu::Soundboard) | (false, _) => None,
     }
 }
 

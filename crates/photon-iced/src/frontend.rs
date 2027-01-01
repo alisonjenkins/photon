@@ -35,6 +35,7 @@ use photon_api::frontend::SignInView;
 use photon_api::frontend::TimelineView;
 use photon_api::frontend::VoiceView;
 use photon_api::keymap::Action as KeyAction;
+use photon_api::keymap::KeymapVm;
 use photon_api::media::MediaKey;
 use photon_api::media::PictureSize;
 use photon_api::navigation::NavVm;
@@ -549,21 +550,7 @@ impl IcedFrontend {
                         } else {
                             iced::Length::Shrink
                         }),
-                    call_bar::view(
-                        self.call.vm(),
-                        self.call_room(),
-                        self.voice.shown(),
-                        self.camera_effects.shown(),
-                        self.call.reactions(),
-                        (
-                            self.call.recording(),
-                            self.call.captions(),
-                            self.call.clip(),
-                        ),
-                        self.call.bar_menu(),
-                        keys,
-                        self.say,
-                    ),
+                    self.bar_of_the_call(keys),
                 ]
                 .spacing(8);
                 stage.boxed()
@@ -582,6 +569,29 @@ impl IcedFrontend {
             ),
         });
         self.ringing.over(cards::layer(base, card, self.panels.is_phone(), beside), &self.pictures)
+    }
+
+    fn bar_of_the_call<'a>(&'a self, keys: &KeymapVm) -> Element<'a, Message> {
+        let bar = if self.panels.is_phone() {
+            call_bar::on_phone
+        } else {
+            call_bar::view
+        };
+        bar(
+            self.call.vm(),
+            self.call_room(),
+            self.voice.shown(),
+            self.camera_effects.shown(),
+            self.call.reactions(),
+            (
+                self.call.recording(),
+                self.call.captions(),
+                self.call.clip(),
+            ),
+            self.call.bar_menu(),
+            keys,
+            self.say,
+        )
     }
 
     /// The open room's messages, over the command, emoji or mention list that fills the composer.

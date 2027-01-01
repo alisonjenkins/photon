@@ -5839,6 +5839,9 @@ msgstr "Rauschen"
 msgid "Mic"
 msgstr "Mikrofon"
 
+msgid "The others hear steady noise from your microphone."
+msgstr "Die anderen hören ein gleichmäßiges Geräusch aus deinem Mikrofon."
+
 msgid "The others hear steady noise from your microphone. Pick Voice in the menu beside this button to take it out. Press to mute."
 msgstr "Die anderen hören ein gleichmäßiges Geräusch aus deinem Mikrofon. Wähle „Stimme“ im Menü neben diesem Knopf, um es zu entfernen. Drücken schaltet stumm."
 
@@ -8482,6 +8485,9 @@ msgstr "Vergrößern"
 
 msgid "Zoom out"
 msgstr "Verkleinern"
+
+msgid "More in this call"
+msgstr "Mehr in diesem Anruf"
 
 msgid "More"
 msgstr "Mehr"
