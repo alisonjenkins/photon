@@ -105,6 +105,10 @@ pub enum CardClock {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CallChat {
     NoCall,
+    /// The user has not chosen yet, so the width of the window does.
+    Unchosen {
+        phone: bool,
+    },
     Shown,
     /// The user gave the call the whole window.
     Folded,
@@ -158,15 +162,20 @@ impl WatchArea {
         if self.watching {
             self.folded
         } else {
-            matches!(self.call_chat, CallChat::Folded)
+            self.call_folded()
         }
     }
 
-    /// Note whether a call is held. The next one starts with the chat shown.
-    pub fn set_in_call(&mut self, in_call: bool) {
+    const fn call_folded(&self) -> bool {
+        matches!(self.call_chat, CallChat::Folded | CallChat::Unchosen { phone: true })
+    }
+
+    /// Note whether a call is held. Until the user chooses, its chat is shown, or folded away on a
+    /// `phone`, which has no room for both.
+    pub fn set_in_call(&mut self, in_call: bool, phone: bool) {
         self.call_chat = match (in_call, self.call_chat) {
             (false, _) => CallChat::NoCall,
-            (true, CallChat::NoCall) => CallChat::Shown,
+            (true, CallChat::NoCall | CallChat::Unchosen { .. }) => CallChat::Unchosen { phone },
             (true, kept) => kept,
         };
         if !self.chat_folded() {
@@ -179,7 +188,7 @@ impl WatchArea {
     #[must_use]
     pub fn chat_button<'a>(&self, keys: &KeymapVm) -> Option<Element<'a, Message>> {
         (self.call_chat != CallChat::NoCall && !self.watching).then(|| {
-            let label = pill_label(self.call_chat == CallChat::Folded);
+            let label = pill_label(self.call_folded());
             let button = tool::tool(Icon::MessageSquare, label, Message::Watch(WatchMsg::ToggleChat));
             let words = keys.with_keys(label, Action::ToggleWatchChat);
             tool::tip(button, words, Position::Bottom)
@@ -209,10 +218,10 @@ impl WatchArea {
             WatchMsg::Frame(now) => self.expire(now),
             WatchMsg::ShowChat if self.watching => self.folded = false,
             WatchMsg::ToggleChat if self.watching => self.folded = !self.folded,
-            WatchMsg::ShowChat | WatchMsg::ToggleChat if self.call_chat == CallChat::Folded => {
+            WatchMsg::ShowChat | WatchMsg::ToggleChat if self.call_folded() => {
                 self.call_chat = CallChat::Shown;
             }
-            WatchMsg::ToggleChat if self.call_chat == CallChat::Shown => {
+            WatchMsg::ToggleChat if self.call_chat != CallChat::NoCall => {
                 self.call_chat = CallChat::Folded;
             }
             WatchMsg::Due | WatchMsg::Input(_) | WatchMsg::ShowChat | WatchMsg::ToggleChat => {}
@@ -467,7 +476,7 @@ mod tests {
     fn a_call_fills_the_window_until_the_chat_is_shown_or_the_call_ends() {
         let now = Instant::now();
         let mut area = WatchArea::default();
-        area.set_in_call(true);
+        area.set_in_call(true, false);
         assert!(!area.chat_folded(), "a call starts with the chat");
         area.update(WatchMsg::ToggleChat);
         assert!(area.chat_folded());
@@ -479,16 +488,32 @@ mod tests {
         assert!(area.cards.is_empty());
 
         area.update(WatchMsg::ToggleChat);
-        area.set_in_call(false);
+        area.set_in_call(false, false);
         assert!(!area.chat_folded());
-        area.set_in_call(true);
+        area.set_in_call(true, false);
         assert!(!area.chat_folded(), "the next call starts with it too");
+    }
+
+    #[test]
+    fn on_a_phone_a_call_starts_without_the_chat() {
+        let mut area = WatchArea::default();
+        area.set_in_call(true, true);
+        assert!(area.chat_folded());
+        area.set_in_call(true, false);
+        assert!(!area.chat_folded(), "a wider window has room for both");
+        area.set_in_call(true, true);
+        area.update(WatchMsg::ToggleChat);
+        area.set_in_call(true, true);
+        assert!(!area.chat_folded(), "the user's choice holds for the call");
+        area.set_in_call(false, true);
+        area.set_in_call(true, true);
+        assert!(area.chat_folded());
     }
 
     #[test]
     fn a_call_and_its_watch_party_each_keep_their_own_choice() {
         let mut area = WatchArea::default();
-        area.set_in_call(true);
+        area.set_in_call(true, false);
         assert!(area.chat_button(&KeymapVm::default()).is_some());
         area.set_watching(true);
         assert!(area.chat_folded());

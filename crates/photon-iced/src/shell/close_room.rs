@@ -29,6 +29,6 @@ impl<C: PhotonCore> Shell<C> {
     pub(super) fn take_room_away(&mut self) -> Task<Message> {
         self.gui.open_room = None;
         self.gui.composer.close();
-        self.close_side()
+        self.close_side().unwrap_or_else(Task::none)
     }
 }

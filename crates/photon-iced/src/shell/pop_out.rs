@@ -18,7 +18,8 @@ impl<C: PhotonCore> Shell<C> {
     /// the main window.
     #[must_use]
     pub fn view_of(&self, id: window::Id) -> Element<'_, Message> {
-        let shown = long_press(self.named_window(id, self.shown_in(id)));
+        let shown = self.clear_of_bars(self.shown_in(id));
+        let shown = long_press(self.named_window(id, shown));
         picture_wakes(shown, || self.woken_in_place(), || Message::CoreChanged)
     }
 

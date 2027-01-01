@@ -32,6 +32,7 @@ pub trait ScreenCapturer: Send {
 
 /// Hand each captured frame to a platform sink as the I420 it was captured in: the encoder
 /// takes it as is, and the self-view converts it on the GPU.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn video_callback(
     sink: photon_platform::VideoFrameSink,
 ) -> Box<dyn Fn(I420Frame) + Send> {

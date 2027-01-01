@@ -18,6 +18,7 @@ fn label(words: &str) -> Element<'_, Message> {
 
 fn drawn(panels: &PanelsArea) -> impl Fn(&str) -> bool + use<> {
     let placed = panels.place_folded(true, true);
+    let phone = panels.is_phone();
     let keys = KeymapVm::default();
     move |words: &str| {
         let areas = || Areas {
@@ -32,6 +33,7 @@ fn drawn(panels: &PanelsArea) -> impl Fn(&str) -> bool + use<> {
             settings: label(""),
             chat_button: Some(label("Show chat")),
             keys: &keys,
+            phone,
             title: None,
             openers: None,
             placed,
@@ -68,4 +70,16 @@ fn the_button_opens_the_room_list_over_the_stream_and_a_pick_folds_it_again() {
     panels.update_folded(PanelMsg::RoomPicked, true, true);
     let shows = drawn(&panels);
     assert!(!shows("the room list") && shows("Open rooms"));
+}
+
+#[test]
+fn on_a_phone_the_buttons_leave_the_call_the_whole_width() {
+    let mut panels = PanelsArea::default();
+    panels.update(PanelMsg::Resized(Size::new(400.0, 850.0)), true);
+    let shows = drawn(&panels);
+    assert!(shows("the shared screen") && shows("Open rooms") && shows("Show chat"));
+    assert!(!shows("the spaces rail"), "a column stands beside the call");
+    panels.update_folded(PanelMsg::ToggleRooms, true, true);
+    let shows = drawn(&panels);
+    assert!(shows("the room list") && shows("the spaces rail") && shows("Close rooms"));
 }

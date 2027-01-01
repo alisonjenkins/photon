@@ -25,7 +25,7 @@ fn outcome(result: &io::Result<()>) -> ExitCode {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "android", target_os = "linux"))]
 mod system {
     use std::fs::File;
     use std::io;
@@ -47,8 +47,13 @@ mod system {
     }
 
     /// Before a hostile child greets.
+    #[cfg_attr(
+        target_os = "android",
+        allow(unused_variables, reason = "only a card's child reports")
+    )]
     pub fn prepare(how: &str, kind: MediaKind, channel: &Channel) -> io::Result<()> {
         if how == "forbidden-ioctl" {
+            #[cfg(target_os = "linux")]
             channel.report_forbidden_calls()?;
             confine_calls(kind).map_err(io::Error::other)?;
         }
@@ -98,17 +103,23 @@ mod system {
         }
     }
 
+    /// A file, a folder and a program that are there for anyone to use.
+    #[cfg(target_os = "linux")]
+    const THERE: [&str; 3] = ["/etc/passwd", "/", "/bin/true"];
+    #[cfg(target_os = "android")]
+    const THERE: [&str; 3] = ["/system/etc/hosts", "/system", "/system/bin/true"];
+
     /// One thing a decoder has no business doing.
     pub fn attempt(what: &str) -> io::Result<()> {
         match what {
             "nothing" => Ok(()),
-            "read-a-file" => File::open("/etc/passwd").map(drop),
+            "read-a-file" => File::open(THERE[0]).map(drop),
             "write-a-file" => {
                 let path = std::env::temp_dir().join(format!("probe-{}", std::process::id()));
                 File::create(&path)?;
                 std::fs::remove_file(path)
             }
-            "list-a-folder" => std::fs::read_dir("/").map(drop),
+            "list-a-folder" => std::fs::read_dir(THERE[1]).map(drop),
             "udp-socket" => UdpSocket::bind("127.0.0.1:0").map(drop),
             // Refused by whoever is not listening, which already took a socket.
             "tcp-connect" => match TcpStream::connect("127.0.0.1:9") {
@@ -116,7 +127,7 @@ mod system {
                 _ => Ok(()),
             },
             "unix-socket" => UnixStream::pair().map(drop),
-            "run-a-program" => Command::new("/bin/true").status().map(drop),
+            "run-a-program" => Command::new(THERE[2]).status().map(drop),
             "start-a-thread" => std::thread::Builder::new()
                 .spawn(|| {})?
                 .join()
@@ -139,6 +150,26 @@ mod system {
                 hoard
                     .try_reserve_exact(2 * 1024 * 1024 * 1024)
                     .map_err(io::Error::other)
+            }
+            // The same, as a decoder gone wrong would more likely ask: in pieces, each one
+            // written to.
+            "too-much-memory-in-pieces" => {
+                let mut hoard: Vec<Vec<u8>> = Vec::new();
+                // Half as much again as the largest budget, and not so much as to empty a phone.
+                for _ in 0..24 * 1024 {
+                    let mut piece = Vec::new();
+                    let refused = piece
+                        .try_reserve_exact(64 * 1024)
+                        .and_then(|()| hoard.try_reserve(1));
+                    if let Err(error) = refused {
+                        // Saying why takes memory, which there is none of until this goes.
+                        drop(hoard);
+                        return Err(io::Error::other(error));
+                    }
+                    piece.resize(64 * 1024, 1);
+                    hoard.push(piece);
+                }
+                Ok(())
             }
             _ => Err(io::ErrorKind::InvalidInput.into()),
         }
@@ -598,6 +629,7 @@ mod system {
 }
 
 #[cfg(not(any(
+    target_os = "android",
     target_os = "freebsd",
     target_os = "linux",
     target_os = "macos",
@@ -612,6 +644,7 @@ mod probe {
 
 /// What does not depend on the system.
 #[cfg(any(
+    target_os = "android",
     target_os = "freebsd",
     target_os = "linux",
     target_os = "macos",

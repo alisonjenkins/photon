@@ -23,9 +23,9 @@ use photon_types::AudioFrame;
 use super::Recorded;
 use super::VoiceRecorder;
 use crate::call::controls::error_chain;
+use crate::call::controls::microphone_error_message;
 use crate::device_check::CheckDevices;
 use crate::device_check::Meter;
-use crate::device_check::microphone_error_message;
 use crate::ogg_opus;
 
 /// Opus's own rate.

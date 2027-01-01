@@ -1,0 +1,34 @@
+[package]
+name = "photon-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Photon's Android app: the library its activity loads, over photon-iced"
+
+# `libmain.so`, the name the manifest gives. Empty for every other system.
+[lib]
+name = "main"
+crate-type = ["cdylib"]
+# Nothing in it runs off a phone.
+test = false
+doctest = false
+
+[features]
+# The app over made-up chats, with no account.
+fake = ["photon-iced/fake", "photon-core/fake", "dep:photon-client", "photon-client/fake"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+photon-iced = { path = "../photon-iced", features = ["bin"] }
+photon-core = { workspace = true }
+photon-native = { workspace = true }
+photon-platform = { workspace = true }
+photon-client = { path = "../photon-client", optional = true }
+iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734" }
+# Takes the activity the system hands over; patched in vendor/ (see vendor/README.md).
+iced_winit = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734" }
+# Ends the process (`leave`).
+libc = "0.2"
+tracing = { workspace = true }
+
+[lints]
+workspace = true

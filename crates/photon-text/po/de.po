@@ -5839,6 +5839,9 @@ msgstr "Rauschen"
 msgid "Mic"
 msgstr "Mikrofon"
 
+msgid "The others hear steady noise from your microphone."
+msgstr "Die anderen hören ein gleichmäßiges Geräusch aus deinem Mikrofon."
+
 msgid "The others hear steady noise from your microphone. Pick Voice in the menu beside this button to take it out. Press to mute."
 msgstr "Die anderen hören ein gleichmäßiges Geräusch aus deinem Mikrofon. Wähle „Stimme“ im Menü neben diesem Knopf, um es zu entfernen. Drücken schaltet stumm."
 
@@ -6956,6 +6959,9 @@ msgid "This picture can't be edited. It may be too large, or of a kind Photon ca
 msgstr "Dieses Bild kann nicht bearbeitet werden. Vielleicht ist es zu groß oder von einer Art, die Photon nicht lesen kann."
 
 # ---- Notifications ----
+
+msgid "Other notices"
+msgstr "Andere Hinweise"
 
 msgid "Every notification"
 msgstr "Jede Benachrichtigung"
@@ -8480,6 +8486,9 @@ msgstr "Vergrößern"
 msgid "Zoom out"
 msgstr "Verkleinern"
 
+msgid "More in this call"
+msgstr "Mehr in diesem Anruf"
+
 msgid "More"
 msgstr "Mehr"
 
@@ -8491,3 +8500,14 @@ msgstr "Bildschirme"
 
 msgid "Windows"
 msgstr "Fenster"
+
+# ---- The phone's cameras (photon-media/src/android_camera) ----
+
+msgid "Front camera"
+msgstr "Frontkamera"
+
+msgid "Back camera"
+msgstr "Rückkamera"
+
+msgid "External camera"
+msgstr "Externe Kamera"

@@ -41,6 +41,12 @@
           targets = [ "x86_64-pc-windows-msvc" ];
         };
 
+        # Builds the Android app from Linux. As for Windows, nothing from the default shell here.
+        androidToolchain = stableRust.minimal.override {
+          extensions = [ "clippy" ];
+          targets = [ "aarch64-linux-android" ];
+        };
+
         # Native libraries needed at build time
         nativeBuildInputsFor = toolchain: with pkgs; [
           toolchain
@@ -473,6 +479,53 @@
           LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
           LIBVPX_SRC = pkgs.libvpx.src;
         };
+
+        # `nix develop .#android`, then scripts/android-build.sh. Under legacyPackages and not
+        # devShells: `nix flake check` builds every devShell, and this one pulls the unfree
+        # Android SDK and NDK. `nix develop` looks here too.
+        legacyPackages.android =
+          let
+            androidPkgs = import nixpkgs {
+              inherit system;
+              config = {
+                allowUnfree = true;
+                android_sdk.accept_license = true;
+              };
+            };
+            sdk = (androidPkgs.androidenv.composeAndroidPackages {
+              platformVersions = [ "35" ];
+              buildToolsVersions = [ "35.0.0" ];
+              includeNDK = true;
+              includeEmulator = false;
+              includeSystemImages = false;
+            }).androidsdk;
+          in
+          pkgs.mkShellNoCC {
+            packages = with pkgs; [
+              androidToolchain
+              stdenv.cc # build scripts run on this machine
+              sdk
+              jdk17_headless # apksigner
+              cmake
+              ninja
+              perl
+              pkg-config
+              yasm
+              zip
+            ];
+            LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+            LIBVPX_SRC = pkgs.libvpx.src;
+            ANDROID_HOME = "${sdk}/libexec/android-sdk";
+            JAVA_HOME = "${pkgs.jdk17_headless.home}";
+            # Bitmaps: since Android 13 the phone's own font has outlines Photon cannot draw.
+            PHOTON_EMOJI_FONT = "${pkgs.noto-fonts-color-emoji}/share/fonts/noto/NotoColorEmoji.ttf";
+            shellHook = ''
+              export ANDROID_SDK_ROOT="$ANDROID_HOME"
+              ANDROID_NDK_HOME="$(ls -d "$ANDROID_HOME"/ndk/* | head -n 1)"
+              export ANDROID_NDK_HOME
+              export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+            '';
+          };
 
         # Run a snapshot of Photon: `nix run`
         #

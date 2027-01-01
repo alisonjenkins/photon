@@ -11,11 +11,11 @@ use photon_api::strings::MessageId;
 use photon_platform::FrameSlot;
 use photon_platform::call_encode::CallEncoders;
 use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
-use photon_platform::devices::{AudioDeviceError, AudioDevices, CameraBackend};
+use photon_platform::devices::{AudioDevices, CameraBackend};
 use photon_types::{AudioFrame, MediaDevice, VideoPicture};
 
 use super::{Ask, DeviceCheck, Pick};
-use crate::call::controls::{camera_error_message, error_chain};
+use crate::call::controls::{camera_error_message, error_chain, microphone_error_message};
 use crate::call::media_pipeline::DropOldest;
 use crate::camera_effect::{CameraEffectControl, CameraEffectRunner};
 
@@ -163,17 +163,6 @@ async fn open_microphone(
         check.update(|vm| settle(&mut vm.microphone_state, problem));
     }
     opened.ok()
-}
-
-/// What to tell the person about a microphone that did not start.
-pub const fn microphone_error_message(error: &AudioDeviceError) -> MessageId {
-    match error {
-        AudioDeviceError::PermissionDenied => MessageId::MicrophoneNotAllowed,
-        AudioDeviceError::NotFound { .. } => MessageId::MicrophoneNotFound,
-        AudioDeviceError::Busy { .. } => MessageId::MicrophoneInUse,
-        AudioDeviceError::Unsupported { .. } => MessageId::MicrophoneUnsupported,
-        AudioDeviceError::Backend { .. } => MessageId::MicrophoneDidNotStart,
-    }
 }
 
 async fn open_camera(

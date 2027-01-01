@@ -10,9 +10,13 @@
 use photon_text::tr;
 use std::sync::Arc;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), any(target_os = "android", test)))]
+mod android;
+#[cfg(target_os = "android")]
+pub use android::AndroidNotifier;
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 mod desktop;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 pub use desktop::DesktopNotifier;
 
 /// One notification to show.
@@ -59,3 +63,20 @@ pub trait Notifier: Send + Sync {
 /// Called with the room id of a notification and what the user pressed on it, from a background
 /// thread.
 pub type OnClick = Arc<dyn Fn(String, Pressed) + Send + Sync>;
+
+/// The notifier of this platform. `on_click` gets the room of a clicked notice; Android does not
+/// say which room was tapped, so it is never called there.
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+#[cfg_attr(target_os = "android", allow(clippy::needless_pass_by_value))]
+pub fn platform_notifier(on_click: OnClick) -> Arc<dyn Notifier> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = on_click;
+        Arc::new(AndroidNotifier)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Arc::new(DesktopNotifier::new(on_click))
+    }
+}

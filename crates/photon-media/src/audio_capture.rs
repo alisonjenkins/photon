@@ -168,7 +168,12 @@ impl AudioCapturer {
         // Ask the device for exactly one Opus frame per callback, rather than accepting
         // whatever it defaults to. See `opus_frame_buffer_size` for why this is not
         // cosmetic.
-        let buffer_size = opus_frame_buffer_size(config.buffer_size(), sample_rate);
+        let buffer_size = opus_frame_buffer_size(
+            config.buffer_size(),
+            sample_rate,
+            // AAudio reports no range but takes any callback size.
+            cfg!(target_os = "android"),
+        );
         let mut stream_config: cpal::StreamConfig = config.into();
         stream_config.buffer_size = buffer_size;
         tracing::info!(
@@ -311,10 +316,12 @@ impl AudioCapturer {
 /// diagnostic stays clean -- RTCP reports 0% loss, because nothing is actually lost.
 ///
 /// Falls back to the device default when the device cannot honour the request; a device
-/// that dictates its own buffer size is better than a failed stream.
+/// that dictates its own buffer size is better than a failed stream. A device that reports
+/// no range gets the request only when `fixed_without_range` says the host takes it.
 fn opus_frame_buffer_size(
     supported: &cpal::SupportedBufferSize,
     sample_rate: u32,
+    fixed_without_range: bool,
 ) -> cpal::BufferSize {
     // 20ms, the frame size everything downstream (encoder, RTP timestamps) assumes.
     let desired = sample_rate / 50;
@@ -322,17 +329,31 @@ fn opus_frame_buffer_size(
         cpal::SupportedBufferSize::Range { min, max } if (*min..=*max).contains(&desired) => {
             cpal::BufferSize::Fixed(desired)
         }
+        cpal::SupportedBufferSize::Unknown if fixed_without_range => {
+            cpal::BufferSize::Fixed(desired)
+        }
         _ => cpal::BufferSize::Default,
     }
 }
 
-fn build_stream<T: cpal::Sample + cpal::SizedSample + Into<f32>>(
+/// Captured samples as `f32` between -1 and 1, whatever the device delivers.
+fn to_f32<T: cpal::Sample>(data: &[T]) -> Vec<f32>
+where
+    f32: cpal::FromSample<T>,
+{
+    data.iter().map(|&s| s.to_sample::<f32>()).collect()
+}
+
+fn build_stream<T: cpal::SizedSample>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
     tx: mpsc::Sender<AudioFrame>,
     sample_rate: u32,
     channels: u16,
-) -> Result<Stream, CaptureError> {
+) -> Result<Stream, CaptureError>
+where
+    f32: cpal::FromSample<T>,
+{
     let device_id =
         crate::device_enumeration::device_label(device).unwrap_or_else(|| "unknown".to_string());
     let device_id_for_zero_check = device_id.clone();
@@ -359,7 +380,7 @@ fn build_stream<T: cpal::Sample + cpal::SizedSample + Into<f32>>(
         .build_input_stream(
             *config,
             move |data: &[T], _info: &cpal::InputCallbackInfo| {
-                let samples: Vec<f32> = data.iter().map(|&s| s.into()).collect();
+                let samples = to_f32(data);
                 if let Some(silence) = zero_streak.note(&samples, std::time::Instant::now()) {
                     silence.log(&device_id_for_zero_check);
                 }
@@ -758,12 +779,12 @@ mod buffer_size_tests {
     fn requests_exactly_one_opus_frame_when_the_device_allows_it() {
         let supported = cpal::SupportedBufferSize::Range { min: 64, max: 4096 };
         assert_eq!(
-            opus_frame_buffer_size(&supported, 48_000),
+            opus_frame_buffer_size(&supported, 48_000, false),
             cpal::BufferSize::Fixed(960),
             "48kHz: 20ms is 960 frames"
         );
         assert_eq!(
-            opus_frame_buffer_size(&supported, 24_000),
+            opus_frame_buffer_size(&supported, 24_000, false),
             cpal::BufferSize::Fixed(480),
             "the frame size must follow the sample rate, not be hardcoded"
         );
@@ -778,14 +799,28 @@ mod buffer_size_tests {
             max: 4096,
         };
         assert_eq!(
-            opus_frame_buffer_size(&too_coarse, 48_000),
+            opus_frame_buffer_size(&too_coarse, 48_000, false),
             cpal::BufferSize::Default
         );
 
         let too_fine = cpal::SupportedBufferSize::Range { min: 16, max: 128 };
         assert_eq!(
-            opus_frame_buffer_size(&too_fine, 48_000),
+            opus_frame_buffer_size(&too_fine, 48_000, false),
             cpal::BufferSize::Default
+        );
+    }
+
+    #[test]
+    fn integer_samples_are_scaled_to_the_float_range() {
+        assert_eq!(to_f32(&[i16::MIN, 0, 16_384]), [-1.0, 0.0, 0.5]);
+        assert_eq!(to_f32(&[u16::MIN, 32_768, 49_152]), [-1.0, 0.0, 0.5]);
+    }
+
+    #[test]
+    fn a_host_that_takes_any_size_is_asked_for_one_opus_frame_without_a_range() {
+        assert_eq!(
+            opus_frame_buffer_size(&cpal::SupportedBufferSize::Unknown, 48_000, true),
+            cpal::BufferSize::Fixed(960)
         );
     }
 
@@ -793,7 +828,7 @@ mod buffer_size_tests {
     #[test]
     fn falls_back_when_the_device_reports_no_range() {
         assert_eq!(
-            opus_frame_buffer_size(&cpal::SupportedBufferSize::Unknown, 48_000),
+            opus_frame_buffer_size(&cpal::SupportedBufferSize::Unknown, 48_000, false),
             cpal::BufferSize::Default
         );
     }
@@ -807,14 +842,16 @@ mod buffer_size_tests {
                     min: 960,
                     max: 4096
                 },
-                48_000
+                48_000,
+                false
             ),
             cpal::BufferSize::Fixed(960)
         );
         assert_eq!(
             opus_frame_buffer_size(
                 &cpal::SupportedBufferSize::Range { min: 64, max: 960 },
-                48_000
+                48_000,
+                false
             ),
             cpal::BufferSize::Fixed(960)
         );

@@ -68,6 +68,7 @@ use crate::accounts::AccountsMsg;
 use crate::alerts::Alerts;
 use crate::app_lock::AppLockMsg;
 use crate::attach::Attachments;
+use crate::call_bar::BarMenu;
 use crate::call_bar::CallBarMsg;
 use crate::breakout::BreakoutMsg;
 use crate::call_lock::CallLockMsg;
@@ -232,6 +233,7 @@ mod members;
 mod menu;
 mod message_keys;
 mod moderation;
+mod on_phone;
 mod own_picture;
 mod pack_editor;
 mod past_calls;
@@ -802,6 +804,8 @@ pub struct Shell<C> {
     kept_receipt_due: Option<Millis>,
     /// The desktop's idle news, where the platform has it; see [`Shell::with_idle`].
     desktop_idle: Option<IdleNews>,
+    /// The phone the app runs on; `None` on a desktop and in a page.
+    phone: Option<crate::phone::Phone>,
     /// The way to the desktop's screen reader.
     reader: spoken::Reader,
     /// A line telling the user why the last thing they asked for did nothing.
@@ -949,6 +953,7 @@ impl<C: PhotonCore> Shell<C> {
             thread_to_open: None,
             kept_receipt_due: None,
             desktop_idle: None,
+            phone: None,
             reader: spoken::Reader::default(),
             notice: None,
             file_notice: None,
@@ -1297,14 +1302,20 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch([self.load_pictures(), going])
     }
 
-    /// A room picked in the list: the drawer closes on a narrow window, and the room opens.
+    /// A room picked in the list: the drawer closes on a narrow window, and the room opens. On a
+    /// phone a call may have folded the chat away, which the pick asks for again.
     fn pick_room(&mut self, room: RoomId) -> Task<Message> {
         self.gui.panels_update(PanelMsg::RoomPicked);
+        self.gui.call_area().close_bar_menu();
+        if self.one_at_a_time() {
+            self.gui.watch.update(WatchMsg::ShowChat);
+        }
         self.raise_room(&room).unwrap_or_else(|| self.open_room(room))
     }
 
     fn panels(&mut self, message: PanelMsg) -> Task<Message> {
         self.gui.panels_update(message);
+        self.sync_watching();
         Task::none()
     }
 
@@ -1470,6 +1481,10 @@ impl<C: PhotonCore> Shell<C> {
 
     /// Do what a press in the call bar asks of the core.
     fn call_bar(&mut self, message: CallBarMsg) -> Task<Message> {
+        let sheet_open = self.gui.call_area().bar_menu() == Some(BarMenu::More);
+        if sheet_open && !matches!(message, CallBarMsg::Menu(_)) {
+            self.gui.call_area().close_bar_menu();
+        }
         match message {
             CallBarMsg::Join => return self.join_call(None),
             CallBarMsg::Start(kind) => return self.join_call(Some(kind)),
@@ -1647,6 +1662,7 @@ impl<C: PhotonCore> Shell<C> {
             return;
         };
         self.core.list_devices(call);
+        self.gui.call_area().close_bar_menu();
         self.gui.device_picker_area().set_open(true);
     }
 
@@ -1885,11 +1901,16 @@ impl<C: PhotonCore> Shell<C> {
             self.gui.emoji.close();
         } else if self.dismiss_menu() {
             // That closed it.
+        } else if self.gui.call_area().bar_menu().is_some() {
+            self.gui.call_area().close_bar_menu();
         } else if self.gui.room_list.is_picking_filter() {
             return self.dismiss_room_filter();
         } else if self.gui.room_list.menu().is_some() {
             return self.dismiss_room_menu();
         } else if self.gui.panels().drawer_open() {
+            if self.list_is_the_page() {
+                return self.back_out();
+            }
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else if self.gui.timeline_area().delete_card().is_some() {
             let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
@@ -1898,7 +1919,7 @@ impl<C: PhotonCore> Shell<C> {
         } else if self.gui.timeline_area().selection.is_on() {
             return self.selection(SelectionMsg::Stop);
         } else {
-            return self.close_side();
+            return self.close_side().unwrap_or_else(|| self.back_out());
         }
         Task::none()
     }
@@ -1968,6 +1989,7 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Attach => self.choose_file(At::Main),
             ComposerMsg::Emoji => self.open_emoji_card(At::Main),
             ComposerMsg::Paste => self.paste(At::Main),
+            ComposerMsg::PasteAny => self.paste_any(),
             ComposerMsg::Pasted(pasted) => self.pasted(At::Main, pasted),
             ComposerMsg::EditPicture(message) => self.edit_picture(message),
             ComposerMsg::Screenshot => self.take_screenshot(),
@@ -2375,18 +2397,11 @@ impl<C: PhotonCore> Shell<C> {
         self.refresh();
         Task::batch([
             Task::perform(start, Message::RoomListStarted),
-            self.encryption_call(Some(EncryptionRequest::Refresh)),
+            self.read_account(),
             self.index_messages(),
             self.read_kept_drafts(),
-            self.read_me(),
             self.read_scheduled(),
-            self.read_ignored(),
-            self.read_reminders(),
-            self.read_timeouts(),
-            self.read_saved(),
-            self.read_invite_block(),
             self.wait_status_end(),
-            self.read_show_media(false),
         ])
     }
 
@@ -2783,6 +2798,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::system::theme_changes().map(Message::SystemTheme),
             iced::keyboard::listen().filter_map(tab_key),
             iced::event::listen_with(window_key),
+            self.back_subscription(),
             iced::event::listen_with(visits::mouse_button),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             iced::keyboard::listen().filter_map(crate::shortcuts::shift_change),

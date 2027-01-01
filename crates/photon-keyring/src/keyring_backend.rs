@@ -59,8 +59,19 @@ fn platform_store() -> keyring_core::Result<Arc<CredentialStore>> {
     Ok(windows_native_keyring_store::Store::new()?)
 }
 
+/// Encrypted by a key the system's own key store holds, in the app's private files.
+#[cfg(target_os = "android")]
+fn platform_store() -> keyring_core::Result<Arc<CredentialStore>> {
+    Ok(android_native_keyring_store::Store::new()?)
+}
+
 /// No OS keyring here yet, so the caller falls back to the encrypted file.
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(
+    target_os = "android",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "windows"
+)))]
 fn platform_store() -> keyring_core::Result<Arc<CredentialStore>> {
     Err(keyring_core::Error::NoDefaultStore)
 }

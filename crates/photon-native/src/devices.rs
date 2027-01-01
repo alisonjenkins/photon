@@ -11,10 +11,12 @@
 //! uses the ones `build_backends` makes. A synthetic microphone with no `PHOTON_FAKE_MIC`
 //! fails the capture instead of falling back to the real one.
 
+#[cfg(target_os = "android")]
+use phone_camera::PhoneCamera as PlatformCamera;
 #[cfg(target_os = "linux")]
 use photon_media::camera::PipewireCameraBackend as PlatformCamera;
 use photon_media::device_enumeration::CpalAudioDevices;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 use photon_media::nokhwa_camera::NokhwaCameraBackend as PlatformCamera;
 use photon_platform::BoxFuture;
 use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
@@ -23,6 +25,66 @@ use photon_platform::devices::{
     CameraError,
 };
 use photon_types::MediaDevice;
+
+/// An error unless the person allows the microphone, asking them first when they have not said.
+#[cfg(target_os = "android")]
+async fn microphone_allowed() -> Result<(), AudioDeviceError> {
+    match crate::phone::allow(crate::phone::Permission::Microphone).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(AudioDeviceError::PermissionDenied),
+        Err(error) => Err(AudioDeviceError::Backend {
+            source: error.into(),
+        }),
+    }
+}
+
+/// The phone's cameras, asking the person to allow them first. Asking is JNI, which stays in
+/// this crate.
+#[cfg(target_os = "android")]
+mod phone_camera {
+    use photon_media::android_camera::AndroidCameraBackend;
+    use photon_platform::BoxFuture;
+    use photon_platform::capture::{CaptureHandle, VideoFrameSink};
+    use photon_platform::devices::{CameraBackend, CameraCaps, CameraError};
+    use photon_types::MediaDevice;
+
+    use crate::phone::{Permission, allow};
+
+    #[derive(Debug, Clone, Copy)]
+    pub struct PhoneCamera;
+
+    /// An error unless the person allows the camera, asking them first when they have not said.
+    async fn allowed() -> Result<(), CameraError> {
+        match allow(Permission::Camera).await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(CameraError::PermissionDenied),
+            Err(error) => Err(CameraError::Backend {
+                source: error.into(),
+            }),
+        }
+    }
+
+    impl CameraBackend for PhoneCamera {
+        fn capabilities(&self) -> CameraCaps {
+            AndroidCameraBackend.capabilities()
+        }
+
+        fn list(&self) -> BoxFuture<'_, Result<Vec<MediaDevice>, CameraError>> {
+            Box::pin(async { AndroidCameraBackend.list().await })
+        }
+
+        fn start(
+            &self,
+            device_id: Option<String>,
+            sink: VideoFrameSink,
+        ) -> BoxFuture<'_, Result<CaptureHandle, CameraError>> {
+            Box::pin(async move {
+                allowed().await?;
+                AndroidCameraBackend.start(device_id, sink).await
+            })
+        }
+    }
+}
 
 /// The environment variable that turns synthetic media on in a `test-control` build.
 pub const SYNTHETIC_MEDIA_ENV: &str = "PHOTON_TEST_SYNTHETIC_MEDIA";
@@ -105,7 +167,11 @@ impl AudioDevices for CallAudio {
                 })
             });
         }
-        self.platform.start_capture(device_id, sink)
+        Box::pin(async move {
+            #[cfg(target_os = "android")]
+            microphone_allowed().await?;
+            self.platform.start_capture(device_id, sink).await
+        })
     }
 
     fn start_playback(

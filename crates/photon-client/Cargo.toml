@@ -61,6 +61,10 @@ webpki = { package = "rustls-webpki", version = "0.103", default-features = fals
 # Native adds the runtime pieces the loopback listener and bounded logout need.
 tokio = { workspace = true }
 
+[target.'cfg(target_os = "android")'.dependencies]
+# The system's certificate authorities. What `reqwest` does by itself needs a Kotlin class in the app.
+rustls-native-certs = "0.8"
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.4", features = ["wasm_js"] }
 # Deletes the IndexedDB databases of a store nobody can open any more.

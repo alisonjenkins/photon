@@ -19,7 +19,8 @@ use photon_core::session_meta::SessionMetaFile;
 use photon_core::settings::FsStorage;
 use photon_core::store_lock::StoreLockError;
 
-use crate::notify::{DesktopNotifier, Notifier, OnClick};
+use crate::notify::platform_notifier;
+use crate::notify::{Notifier, OnClick};
 use crate::real::RealCallBuilder;
 use crate::secrets::LazySecretStore;
 use crate::sounds::SoundPlayer;
@@ -132,7 +133,7 @@ pub fn wire_at(
         port,
         secrets,
         sounds: sound_player(&id),
-        notifier: Arc::new(DesktopNotifier::new(options.on_notification_click)),
+        notifier: platform_notifier(options.on_notification_click),
         network: Box::new(photon_network::OsNetworkWatch),
         calls,
     })

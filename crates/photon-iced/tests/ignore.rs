@@ -7,6 +7,7 @@ mod support;
 use photon_api::UserId;
 use photon_api::ignore::IgnoreApi;
 use photon_api::settings::Edit;
+use photon_client::SyncStatus;
 use photon_client::fake::{FakeClient, Operation};
 use photon_core::FakeCore;
 use photon_iced::cards::CardsMsg;
@@ -81,4 +82,20 @@ fn settings_list_who_is_ignored_and_undo_it() {
     assert!(shows(&shell, "You are not ignoring anyone."));
     send(&mut shell, Message::Cards(CardsMsg::Dismiss));
     assert!(!shows(&shell, "You are not ignoring anyone."));
+}
+
+#[test]
+fn a_list_not_read_at_sign_in_is_read_when_the_homeserver_is_back() {
+    let client = client().with_ignored(BOB);
+    client.fail_next(Operation::Ignored, "no network yet");
+    let mut shell = signed_in(client.clone());
+    assert_eq!(ignored(&shell), 0);
+
+    client.set_sync_status(SyncStatus::Offline);
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(ignored(&shell), 0, "still away");
+
+    client.set_sync_status(SyncStatus::Running);
+    send(&mut shell, Message::CoreChanged);
+    assert_eq!(ignored(&shell), 1);
 }

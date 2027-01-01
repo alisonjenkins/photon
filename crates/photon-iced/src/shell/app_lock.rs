@@ -101,6 +101,7 @@ impl<C: PhotonCore> Shell<C> {
             Subscription::run(super::core_wakes),
             iced::keyboard::listen().filter_map(super::tab_key),
             iced::event::listen_with(super::window_key),
+            self.back_subscription(),
             // Enter on the sign-out card.
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             crate::sign_out::deadline(self.sign_out.wait),
@@ -126,7 +127,7 @@ impl<C: PhotonCore> Shell<C> {
         if self.gui.sign_out.is_open() {
             self.sign_out(SignOutMsg::Keep)
         } else {
-            Task::none()
+            self.back_out()
         }
     }
 }

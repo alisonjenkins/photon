@@ -10,6 +10,7 @@ use super::Handoff;
 use super::Held;
 use super::Message;
 use super::Shell;
+use crate::encryption::EncryptionRequest;
 
 impl<C: PhotonCore> Shell<C> {
     /// Go to the sign-in form, which says why, when the homeserver has ended the session. A call
@@ -40,13 +41,35 @@ impl<C: PhotonCore> Shell<C> {
     }
 
     /// Have the core read what sync reported, and run the restart it hands back for a failed
-    /// one. The core wakes the shell when that ends.
+    /// one. The core wakes the shell when that ends. When sync is back after a break, ask again
+    /// for what may have failed meanwhile.
     pub(super) fn poll_sync(&self) -> Task<Message> {
         let Held::SignedIn(session) = &self.session else {
             return Task::none();
         };
-        self.core
+        let returns = self.core.sync().snapshot().returns;
+        let restart = self
+            .core
             .poll_sync(session)
-            .map_or_else(Task::none, |restart| Task::perform(restart, |()| Message::Done))
+            .map_or_else(Task::none, |restart| Task::perform(restart, |()| Message::Done));
+        if self.core.sync().snapshot().returns == returns {
+            return restart;
+        }
+        tracing::info!("sync is back: reading the account again");
+        Task::batch([restart, self.read_account()])
+    }
+
+    /// Read what the homeserver keeps for the account.
+    pub(super) fn read_account(&self) -> Task<Message> {
+        Task::batch([
+            self.encryption_call(Some(EncryptionRequest::Refresh)),
+            self.read_me(),
+            self.read_ignored(),
+            self.read_reminders(),
+            self.read_timeouts(),
+            self.read_saved(),
+            self.read_invite_block(),
+            self.read_show_media(false),
+        ])
     }
 }

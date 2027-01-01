@@ -951,6 +951,16 @@ pub fn vm_of(detail: &CallDetail) -> CallVm {
             deafened: detail.controls.deafened,
         },
         microphone_trouble: microphone_trouble_of(&detail.controls),
+        microphone_failure: detail
+            .controls
+            .microphone_failure
+            .as_ref()
+            .map(|failure| failure.message),
+        camera_failure: detail
+            .controls
+            .camera_failure
+            .as_ref()
+            .map(|failure| failure.message),
         devices: devices_of(&detail.controls),
         local_share: share_of(&detail.controls),
         share_cameras: share_cameras::shown(&detail.controls),
@@ -1200,6 +1210,7 @@ fn participants_of(detail: &CallDetail) -> Arc<[ParticipantRow]> {
 mod tests {
     use super::*;
     use photon_api::share_cut::ShareCut;
+    use crate::call::controls::DeviceFailure;
     use crate::call::indicator::ShareIndicator;
     use crate::call::members::{CallMembers, Speaking};
     use crate::call::mic_muted::MicMuted;
@@ -1358,6 +1369,24 @@ mod tests {
                 deafened: false
             }
         );
+    }
+
+    #[test]
+    fn a_device_that_did_not_start_is_told_by_its_message() {
+        let mut detail = in_state(CallState::Connected);
+        detail.controls.microphone_failure = Some(DeviceFailure {
+            message: MessageId::MicrophoneNotAllowed,
+            number: 1,
+        });
+        detail.controls.camera_failure = Some(DeviceFailure {
+            message: MessageId::CameraNotFound,
+            number: 2,
+        });
+        let vm = vm_of(&detail);
+        assert_eq!(vm.microphone_failure, Some(MessageId::MicrophoneNotAllowed));
+        assert_eq!(vm.camera_failure, Some(MessageId::CameraNotFound));
+        let none = vm_of(&CallDetail::default());
+        assert_eq!((none.microphone_failure, none.camera_failure), (None, None));
     }
 
     #[test]

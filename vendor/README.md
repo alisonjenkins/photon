@@ -160,6 +160,28 @@ Sixth change: on Windows, the window's icon is its big icon too (`src/conversion
 Why: winit has two icons there and iced sets the small one only, so the big one, which
 Alt+Tab asks for, stayed empty. iced has no setting for it.
 
+Seventh change: it runs on Android (`src/android.rs`, and places marked `Photon change` in
+`src/lib.rs`, `src/window.rs`, `src/conversion.rs` and `src/clipboard.rs`). The app hands over its
+activity with `android::set_app` first. A window waits to be made until Android says the app may
+draw, and its surface is dropped and made again each time the app leaves the screen and returns.
+Enter, Tab and Space are told by name, as on a desktop. A change of what the system's bars and the
+keyboard cover is told as a new window size. The app is told when it gets or
+loses the screen (`android::on_front`). The run ends when the system ends the activity. In the
+background it reads what arrived once a second, because winit ignores the proxy there. Text
+is copied to and read from Android's ClipboardManager over JNI (`src/clipboard.rs`, the `android`
+module), on a thread given a Looper first. Android lets an app read the clipboard only while it
+has the focus.
+
+Why: winit cannot build its event loop without the activity, and Android takes the native window
+away whenever the app is not on the screen; iced makes its surface at once and keeps it. arboard
+has no Android back end, and photon-native cannot be a dependency of iced, so the calls are here.
+
+Eighth change: where a finger was is forgotten once its lift has been handled
+(`src/window/state.rs` and one call in `src/lib.rs`, marked `Photon change`).
+
+Why: iced keeps the place of the last touch as if a mouse rested there. The hint of a tapped
+button stayed up and covered what was above it.
+
 Drop it when iced has a clipboard on wasm, tells keys there as on a desktop, starts in Firefox,
-draws while redraws are asked for, takes text from every keyboard and sets both icons on
-Windows: delete `vendor/iced_winit` and its patch entry, and move `photon-iced` to that commit.
+draws while redraws are asked for, takes text from every keyboard, sets both icons on Windows,
+forgets a lifted finger, and runs on Android with a clipboard of its own: delete `vendor/iced_winit` and its patch entry, and move `photon-iced` to that commit.

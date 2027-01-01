@@ -43,7 +43,7 @@ metadata="$(cargo metadata --format-version 1 --no-deps --manifest-path "$manife
 
 # The crates that may name photon-core: each GUI binary and the headless bin is a wiring
 # point, and photon-native is the back-end the wiring points share.
-gui_crates='["photon-bevy", "photon-iced", "photon-headless", "photon-native", "photon-web"]'
+gui_crates='["photon-bevy", "photon-iced", "photon-android", "photon-headless", "photon-native", "photon-web"]'
 
 violations="$(
     jq -r --argjson gui "$gui_crates" '

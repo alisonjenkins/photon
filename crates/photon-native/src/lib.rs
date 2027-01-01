@@ -9,6 +9,8 @@
 pub mod allocator;
 #[cfg(target_os = "linux")]
 pub mod awake;
+#[cfg(target_os = "android")]
+pub mod call_service;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod camera_effects;
 #[cfg(not(target_arch = "wasm32"))]
@@ -16,6 +18,8 @@ pub mod captions;
 pub mod clipboard;
 #[cfg(any(target_os = "linux", windows))]
 mod computer_sound;
+#[cfg(target_os = "android")]
+mod decoder_program;
 #[cfg(target_os = "linux")]
 mod desktop_entry;
 #[cfg(not(target_arch = "wasm32"))]
@@ -35,6 +39,8 @@ pub mod files;
 pub mod games;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod idle;
+#[cfg(target_os = "android")]
+mod java;
 pub mod links;
 pub mod logging;
 #[cfg(target_os = "linux")]
@@ -61,6 +67,10 @@ pub mod other_apps;
 pub mod outside_keys;
 #[cfg(target_os = "linux")]
 pub mod overlay;
+#[cfg(any(target_os = "android", test))]
+mod permission_question;
+#[cfg(target_os = "android")]
+pub mod phone;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod real;
 #[cfg(not(target_arch = "wasm32"))]

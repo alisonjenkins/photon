@@ -40,13 +40,13 @@ use photon_types::audio_mix::downmix_to_stereo;
 use super::VideoRecorder;
 use crate::call::controls::camera_error_message;
 use crate::call::controls::error_chain;
+use crate::call::controls::microphone_error_message;
 use crate::call::media_pipeline::fit;
 use crate::camera_effect::CameraEffectControl;
 use crate::camera_effect::CameraEffectRunner;
 use crate::device_check::CallStart;
 use crate::device_check::CheckDevices;
 use crate::device_check::camera_picture;
-use crate::device_check::microphone_error_message;
 use crate::share_clip::moments::Moments;
 use crate::share_clip::video_file;
 

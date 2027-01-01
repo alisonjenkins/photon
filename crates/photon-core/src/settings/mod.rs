@@ -9,6 +9,8 @@ pub mod transfer;
 
 pub use left_out::IN_A_BROWSER;
 pub use left_out::LeftOut;
+#[cfg(not(target_arch = "wasm32"))]
+pub use left_out::ON_A_PHONE;
 pub use service::{Applied, SettingsPage, SettingsService};
 
 pub use store::{

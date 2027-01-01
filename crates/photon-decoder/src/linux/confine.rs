@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
+#[cfg(target_os = "linux")]
 use landlock::{
     ABI, Access as _, AccessFs, AccessNet, CompatLevel, Compatible as _, LandlockStatus, Ruleset,
     RulesetAttr as _, RulesetStatus, Scope,
@@ -15,6 +16,10 @@ use seccompiler::{
 use thiserror::Error;
 
 use super::descriptors::close_inherited;
+#[cfg(target_os = "android")]
+use crate::decode::SoftwareDecoder;
+#[cfg(target_os = "android")]
+use crate::wire::TrackCodec;
 use crate::wire::{Layers, MediaKind, SetupStep};
 
 /// Why the child is not confined. It must exit without reading a packet.
@@ -67,6 +72,7 @@ pub fn drop_inherited() -> Result<(), ConfineError> {
 /// # Errors
 ///
 /// [`ConfineError`] naming the step. Steps already taken are not undone.
+#[cfg(target_os = "linux")]
 pub fn confine(kind: MediaKind) -> Result<Layers, ConfineError> {
     // Landlock and seccomp bind the calling thread; another thread would stay free. A graphics
     // driver has threads of its own: they are in the first Landlock domain (see `card`), and
@@ -80,19 +86,96 @@ pub fn confine(kind: MediaKind) -> Result<Layers, ConfineError> {
     }
     let landlock = deny_files_and_network()?;
     limit_resources(kind, &process)?;
+    filter_calls(kind)?;
+    Ok(landlock.with(Layers::LIMITS).with(Layers::SYSCALLS))
+}
+
+/// As on Linux, without Landlock: an app may not make its calls, and trying ends the process.
+/// The child keeps the app's user, so the system call list is what stands between a decoder
+/// and the app's files.
+///
+/// # Errors
+///
+/// [`ConfineError`] naming the step. Steps already taken are not undone.
+#[cfg(target_os = "android")]
+pub fn confine(kind: MediaKind) -> Result<Layers, ConfineError> {
+    if kind == MediaKind::VideoOnCard {
+        return Err(ConfineError {
+            step: SetupStep::Syscalls,
+            source: io::ErrorKind::Unsupported.into(),
+        });
+    }
+    warm_up(kind);
+    default_crash_signals().map_err(ConfineError::at(SetupStep::Syscalls))?;
+    let process = ProcessFacts::read().map_err(ConfineError::at(SetupStep::SingleThread))?;
+    if process.threads != 1 {
+        return Err(ConfineError {
+            step: SetupStep::SingleThread,
+            source: io::Error::other(format!("{} threads are running", process.threads)),
+        });
+    }
+    limit_resources(kind, &process)?;
+    filter_calls(kind)?;
+    Ok(Layers::default()
+        .with(Layers::LIMITS)
+        .with(Layers::SYSCALLS))
+}
+
+/// The codec libraries ask the system once what the processor can do, which they cannot later.
+/// None of them has seen a byte of anyone's.
+#[cfg(target_os = "android")]
+fn warm_up(kind: MediaKind) {
+    let codecs: &[TrackCodec] = if kind.is_video() {
+        &[TrackCodec::Vp8, TrackCodec::Vp9, TrackCodec::H264]
+    } else {
+        &[TrackCodec::Opus]
+    };
+    for codec in codecs {
+        // One that does not start here will not later, and says so then.
+        drop(SoftwareDecoder::new(*codec));
+    }
+}
+
+/// Let a crash simply end the process. Android gives every program a handler that starts a
+/// helper to write a report, which the system call list would stop: the crash would then be
+/// reported as a forbidden call.
+#[cfg(target_os = "android")]
+#[allow(unsafe_code, reason = "setting a signal's action has no safe wrapper")]
+fn default_crash_signals() -> io::Result<()> {
+    for signal in [
+        libc::SIGABRT,
+        libc::SIGBUS,
+        libc::SIGFPE,
+        libc::SIGILL,
+        libc::SIGSEGV,
+        libc::SIGTRAP,
+    ] {
+        // SAFETY: the default action runs no code of this process, and no other thread exists
+        // that could be relying on the old one.
+        if unsafe { libc::signal(signal, libc::SIG_DFL) } == libc::SIG_ERR {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+fn filter_calls(kind: MediaKind) -> Result<(), ConfineError> {
     let filters = [refused_calls(kind), allowed_calls(kind)];
     for filter in filters {
         let filter = filter.map_err(ConfineError::library(SetupStep::Syscalls))?;
         seccompiler::apply_filter_all_threads(&filter)
             .map_err(ConfineError::library(SetupStep::Syscalls))?;
     }
-    Ok(landlock.with(Layers::LIMITS).with(Layers::SYSCALLS))
+    Ok(())
 }
 
 /// What `/proc` says about this process, read while it can still be opened.
 struct ProcessFacts {
     threads: u64,
     address_space: u64,
+    /// Memory it can write to that is its own.
+    #[cfg(target_os = "android")]
+    data: u64,
 }
 
 impl ProcessFacts {
@@ -110,6 +193,8 @@ impl ProcessFacts {
         Ok(Self {
             threads: field("Threads:")?,
             address_space: field("VmSize:")?.saturating_mul(1024),
+            #[cfg(target_os = "android")]
+            data: field("VmData:")?.saturating_mul(1024),
         })
     }
 }
@@ -118,6 +203,7 @@ impl ProcessFacts {
 ///
 /// A kernel without Landlock, or with an older one, is reported in the layers rather than
 /// refused: seccomp already denies the calls that open files and sockets.
+#[cfg(target_os = "linux")]
 fn deny_files_and_network() -> Result<Layers, ConfineError> {
     const NEWEST: ABI = ABI::V6;
     let failed = ConfineError::library(SetupStep::Landlock);
@@ -169,6 +255,18 @@ fn limit_resources(kind: MediaKind, process: &ProcessFacts) -> Result<(), Confin
         };
         rustix::process::setrlimit(resource, limit).map_err(ConfineError::at(SetupStep::Limits))?;
     }
+    // Android's allocator sets aside far more address space at the start than it uses, and
+    // can fill it without coming near the limit above. This one counts what is written to.
+    #[cfg(target_os = "android")]
+    {
+        let limit = process.data.saturating_add(kind.memory_budget());
+        let limit = Rlimit {
+            current: Some(limit),
+            maximum: Some(limit),
+        };
+        rustix::process::setrlimit(Resource::Data, limit)
+            .map_err(ConfineError::at(SetupStep::Limits))?;
+    }
     Ok(())
 }
 
@@ -190,13 +288,49 @@ fn refused_calls(kind: MediaKind) -> Result<BpfProgram, seccompiler::BackendErro
             libc::SYS_setpriority,
         ],
     };
+    #[cfg_attr(
+        not(target_os = "android"),
+        allow(unused_mut, reason = "Android adds one")
+    )]
+    let mut rules: BTreeMap<i64, Vec<SeccompRule>> =
+        calls.iter().map(|&call| (call, Vec::new())).collect();
+    // Bionic's allocator names its memory for the report of who uses how much. It does
+    // without the name when refused.
+    #[cfg(target_os = "android")]
+    rules.insert(libc::SYS_prctl, vec![naming_memory()?]);
+    // No socket is ever made: see `reaching_the_log`.
+    #[cfg(target_os = "android")]
+    rules.insert(libc::SYS_socket, vec![reaching_the_log()?]);
     SeccompFilter::new(
-        calls.iter().map(|&call| (call, Vec::new())).collect(),
+        rules,
         SeccompAction::Allow,
         SeccompAction::Errno(refused),
         TargetArch::try_from(std::env::consts::ARCH)?,
     )?
     .try_into()
+}
+
+/// `prctl(PR_SET_VMA, ...)` and no other `prctl`.
+#[cfg(target_os = "android")]
+fn naming_memory() -> Result<SeccompRule, seccompiler::BackendError> {
+    let name = u64::from(libc::PR_SET_VMA.unsigned_abs());
+    let naming = SeccompCondition::new(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, name)?;
+    SeccompRule::new(vec![naming])
+}
+
+/// `socket(AF_UNIX, SOCK_DGRAM, ...)`: how bionic reaches the system's log, which it does to
+/// say that an allocation failed. Refused like opening a file, it says nothing and carries on;
+/// left to the list, running out of memory would look like a forbidden call.
+#[cfg(target_os = "android")]
+fn reaching_the_log() -> Result<SeccompRule, seccompiler::BackendError> {
+    // The low bits say what sort of socket; the rest are flags.
+    const SORT: u64 = 0xf;
+    let family = u64::from(libc::AF_UNIX.unsigned_abs());
+    let sort = u64::from(libc::SOCK_DGRAM.unsigned_abs());
+    SeccompRule::new(vec![
+        SeccompCondition::new(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, family)?,
+        SeccompCondition::new(1, SeccompCmpArgLen::Dword, SeccompCmpOp::MaskedEq(SORT), sort)?,
+    ])
 }
 
 /// The system calls decoding makes. Any other ends the process.
@@ -248,10 +382,33 @@ fn allowed_calls(kind: MediaKind) -> Result<BpfProgram, seccompiler::BackendErro
     // `abort` signals its own thread. Nobody else's.
     let own = u64::from(std::process::id());
     let to_itself = SeccompCondition::new(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, own)?;
+    // Bionic's `abort`, which a failed allocation ends in, signals its own thread this way.
+    #[cfg(target_os = "android")]
+    rules.insert(
+        libc::SYS_rt_tgsigqueueinfo,
+        vec![SeccompRule::new(vec![to_itself.clone()])?],
+    );
     rules.insert(libc::SYS_tgkill, vec![SeccompRule::new(vec![to_itself])?]);
+
+    // How bionic writes what went wrong with an allocation. `write` in several pieces, which
+    // reaches nothing `write` does not.
+    #[cfg(target_os = "android")]
+    rules.insert(libc::SYS_writev, Vec::new());
+    // Asked while bionic reports the same. It answers only who this process already is.
+    #[cfg(target_os = "android")]
+    rules.insert(libc::SYS_getuid, Vec::new());
+    // Always refused; see `refused_calls`.
+    #[cfg(target_os = "android")]
+    rules.insert(libc::SYS_prctl, vec![naming_memory()?]);
+    #[cfg(target_os = "android")]
+    rules.insert(libc::SYS_socket, vec![reaching_the_log()?]);
 
     let otherwise = match kind {
         MediaKind::Audio | MediaKind::Video => SeccompAction::KillProcess,
+        // Never started; see `confine`.
+        #[cfg(target_os = "android")]
+        MediaKind::VideoOnCard => SeccompAction::KillProcess,
+        #[cfg(target_os = "linux")]
         MediaKind::VideoOnCard => {
             rules.extend(driver_calls()?);
             // The call is not made either way; this way the child can say which it was.
@@ -269,6 +426,7 @@ fn allowed_calls(kind: MediaKind) -> Result<BpfProgram, seccompiler::BackendErro
 
 /// What a graphics driver needs on top, once it is loaded, as `just vaapi-syscall-trace`
 /// showed for Mesa's radeonsi.
+#[cfg(target_os = "linux")]
 fn driver_calls() -> Result<BTreeMap<i64, Vec<SeccompRule>>, seccompiler::BackendError> {
     /// Requests to the card (`d`) and to a buffer it shares (`b`), as `type << 8 | number`.
     /// The size and direction in the other half vary with the version of the driver, and the

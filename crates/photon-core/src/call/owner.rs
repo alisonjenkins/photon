@@ -630,6 +630,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         .await;
                     let upstream = status.voice().upstream().is_some();
                     changed |= controls.check_microphone(upstream, keys.now());
+                    changed |= controls.reopen_lost_camera(&mut session).await;
                     changed |= controls.check_noise(status.voice());
                     changed |= sharers_changed(&mut session, &own, &mut sharing);
                     changed |= cameras_changed(&session, &shown_cameras);

@@ -262,9 +262,18 @@ pub const fn downloads_dir() -> Option<std::path::PathBuf> {
 ///
 /// # Errors
 /// The desktop's error when it could not start an app; always an error in a browser.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 pub fn open_with_desktop(path: &std::path::Path) -> std::io::Result<()> {
     open::that_detached(path)
+}
+
+/// Another app cannot read this app's files, so there is nothing to open one with yet.
+///
+/// # Errors
+/// Always.
+#[cfg(target_os = "android")]
+pub fn open_with_desktop(_path: &std::path::Path) -> std::io::Result<()> {
+    Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
 }
 
 /// Show the file at `path` in the desktop's file manager, without waiting for it.

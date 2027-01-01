@@ -1,3 +1,5 @@
+#[cfg(any(target_os = "android", test))]
+pub mod android_camera;
 pub mod audio_capture;
 pub mod audio_debug_dump;
 pub mod audio_events;

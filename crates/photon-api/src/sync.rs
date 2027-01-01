@@ -28,6 +28,9 @@ pub struct SyncVm {
     pub connection: SyncConnection,
     /// Restarts of a failed sync since it last worked.
     pub attempt: u32,
+    /// Times sync has worked again after a break since sign-in. What was asked of the homeserver
+    /// before may have failed, and is worth asking again when this moves.
+    pub returns: u32,
 }
 
 impl SyncVm {
@@ -68,7 +71,7 @@ mod tests {
     fn vm(connection: SyncConnection) -> SyncVm {
         SyncVm {
             connection,
-            attempt: 0,
+            ..SyncVm::default()
         }
     }
 

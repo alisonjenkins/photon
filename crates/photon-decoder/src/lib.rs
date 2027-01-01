@@ -21,6 +21,7 @@
 //! There is no fallback to decoding in Photon's own process, on any system.
 
 #[cfg(any(
+    target_os = "android",
     target_os = "freebsd",
     target_os = "linux",
     target_os = "macos",
@@ -31,7 +32,7 @@ mod decode;
 pub mod decoders;
 pub mod host;
 pub mod link;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "android", target_os = "linux"))]
 pub mod linux;
 mod on_card;
 #[cfg(any(
@@ -81,7 +82,7 @@ pub fn run_as_decoder_child(arguments: impl IntoIterator<Item = OsString>) -> Op
     Some(run_child(kind, arguments))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "android", target_os = "linux"))]
 fn run_child(kind: Option<wire::MediaKind>, _: impl Iterator<Item = OsString>) -> ExitCode {
     kind.map_or_else(|| ExitCode::from(2), linux::child::run)
 }
@@ -98,6 +99,7 @@ fn run_child(kind: Option<wire::MediaKind>, rest: impl Iterator<Item = OsString>
 
 /// No sandbox here yet, so no decoder child either.
 #[cfg(not(any(
+    target_os = "android",
     target_os = "freebsd",
     target_os = "linux",
     target_os = "macos",

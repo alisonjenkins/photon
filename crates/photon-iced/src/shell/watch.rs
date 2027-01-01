@@ -7,6 +7,7 @@ use photon_api::PhotonCore;
 
 use super::Message;
 use super::Shell;
+use crate::phone::IS_PHONE;
 use crate::watch;
 use crate::watch::CardClock;
 use crate::watch::WatchMsg;
@@ -28,11 +29,18 @@ impl<C: PhotonCore> Shell<C> {
     /// tell the core when that changed.
     pub(super) fn sync_watching(&mut self) {
         let (watching, in_call) = (self.gui.call.watching(), self.gui.call.held());
-        self.gui.watch.set_in_call(in_call);
+        let one_at_a_time = self.one_at_a_time();
+        self.gui.watch.set_in_call(in_call, one_at_a_time);
         if self.gui.watch.set_watching(watching) {
             tracing::debug!(watching, "watch party");
             self.tell_watch(false, Instant::now());
         }
+    }
+
+    /// Whether the call and its chat take turns on the window. A phone on its side is wider than
+    /// `is_phone` allows, and too low for both all the same.
+    pub(super) fn one_at_a_time(&self) -> bool {
+        IS_PHONE || self.gui.panels().is_phone()
     }
 
     /// Tell the core whether a screen is watched and whether input came, and show its answer.

@@ -27,6 +27,13 @@ zune-core = "0.5.4"
 # Who runs Photon, to tell their own debug marker file from another user's.
 rustix = { version = "1", features = ["process"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+# The camera: `AImageReader` from `ndk`, the camera calls from `ndk-sys`.
+ndk = { version = "0.9", features = ["api-level-26", "media"] }
+ndk-sys = "0.6"
+# The names the cameras are listed by.
+photon-text = { workspace = true }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 cpal = { workspace = true, features = ["pipewire"] }
 pipewire = "0.10.0"

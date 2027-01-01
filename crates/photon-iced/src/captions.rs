@@ -39,23 +39,11 @@ const EXPLAINED: &str = "Shows what the others say, in English. This computer wr
 /// The control: it turns captions on or off, or opens the card that fetches the model right
 /// above itself. `None` where there can be none.
 pub fn button<'a>(captions: &CaptionsVm, open: bool) -> Option<Element<'a, Message>> {
-    if !captions.offered {
-        return None;
-    }
-    let press = CallBarMsg::Captions(!captions.wanted());
+    let (label, press, style) = face(captions)?;
     Some(match &captions.captions {
-        Captions::On => control(Icon::Captions, tr!("Captions"), press, Style::On),
-        Captions::Starting => worded(Icon::Captions, tr!("Starting\u{2026}"), press, Style::On),
-        Captions::Fetching { percent } => worded(
-            Icon::Captions,
-            tr!("Fetching {percent} %", percent = percent),
-            press,
-            Style::On,
-        ),
-        Captions::Off if captions.to_fetch == 0 => {
-            control(Icon::Captions, tr!("Captions"), press, Style::Quiet)
-        }
-        Captions::Off | Captions::Failed { .. } => {
+        Captions::Starting | Captions::Fetching { .. } => worded(Icon::Captions, label, press, style),
+        _ if matches!(press, CallBarMsg::Captions(_)) => control(Icon::Captions, label, press, style),
+        Captions::On | Captions::Off | Captions::Failed { .. } => {
             let toggle = if open {
                 // The click also counts as outside the card, so both close it.
                 CallBarMsg::CloseMenu
@@ -74,7 +62,29 @@ pub fn button<'a>(captions: &CaptionsVm, open: bool) -> Option<Element<'a, Messa
     })
 }
 
-fn card<'a>(captions: &CaptionsVm) -> Element<'a, Message> {
+/// What the control says, does when pressed, and looks like. It opens [`card`] while something
+/// is to be told first. `None` where there are no captions.
+pub fn face(captions: &CaptionsVm) -> Option<(String, CallBarMsg, Style)> {
+    if !captions.offered {
+        return None;
+    }
+    let press = CallBarMsg::Captions(!captions.wanted());
+    let captions_word = || tr!("Captions").to_owned();
+    Some(match &captions.captions {
+        Captions::On => (captions_word(), press, Style::On),
+        Captions::Starting => (tr!("Starting\u{2026}").to_owned(), press, Style::On),
+        Captions::Fetching { percent } => {
+            (tr!("Fetching {percent} %", percent = percent), press, Style::On)
+        }
+        Captions::Off if captions.to_fetch == 0 => (captions_word(), press, Style::Quiet),
+        Captions::Off | Captions::Failed { .. } => {
+            (captions_word(), CallBarMsg::Menu(BarMenu::Captions), Style::Quiet)
+        }
+    })
+}
+
+/// What captions need, and the button that fetches it.
+pub fn card<'a>(captions: &CaptionsVm) -> Element<'a, Message> {
     let mut card = Column::<Element<'a, Message>>::new().spacing(8);
     if let Captions::Failed { reason } = &captions.captions {
         let words = tr!("The captions stopped: {reason}.", reason = reason);

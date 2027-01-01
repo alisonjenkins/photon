@@ -7,7 +7,8 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use iced::{Subscription, Task};
+#[cfg(feature = "fake")]
+use iced::Task;
 use photon_api::PhotonCore;
 use photon_api::session::{Session, SignedOut};
 use photon_core::store_lock::StoreLockError;
@@ -15,7 +16,8 @@ use photon_iced::alerts::Alerts;
 use photon_iced::asked::{Ask, Asks};
 use photon_iced::diagnostics::Diagnostics;
 use photon_iced::launch::{Backend, Launch};
-use photon_iced::shell::{Handoff, Message, Shell};
+use photon_iced::shell::Shell;
+use photon_iced::start;
 use photon_native::running;
 use photon_native::wire::WireError;
 
@@ -172,86 +174,28 @@ fn test_account(_: &Launch) -> ExitCode {
     ExitCode::from(2)
 }
 
-/// Builds the first shell, and the task it starts with, from the signed-out session.
-type FirstShell<C> = fn(Arc<C>, Session<SignedOut>) -> (Shell<C>, Task<Message>);
-
-/// `shell` telling the desktop's screen reader what the windows show, while one runs.
-#[cfg(target_os = "linux")]
-fn with_screen_reader<C: PhotonCore>(shell: Shell<C>) -> Shell<C> {
-    let asks = photon_iced::spoken::ReaderAsks::default();
-    let heard = asks.clone();
-    let way = photon_native::screen_reader::connect(Arc::new(move |asked| heard.ask(asked)));
-    shell.with_screen_reader(way, asks)
-}
-
-/// Open the window over `core`; `first` builds the first shell from the signed-out session,
-/// and it shows notices and plays sounds through `alerts`, and does what `asks` gets.
+/// Open the window over `core`, for what this start was asked to do; see [`start::run`].
 fn run<C>(
     launch: &Launch,
     core: Arc<C>,
     signed_out: Session<SignedOut>,
     alerts: Alerts,
     asks: Asks,
-    first: FirstShell<C>,
+    first: start::FirstShell<C>,
 ) -> ExitCode
 where
     C: PhotonCore + 'static,
 {
-    // The telemetry settings page says where this run sends telemetry, or how to send it.
-    core.show_telemetry(TELEMETRY.get().and_then(Option::as_deref));
-    // iced boots the app once; the session goes to that first shell.
-    let signed_out = Handoff::new(signed_out);
-    let alerts = Handoff::new(alerts);
-    // The desktop says when the person goes idle; the first shell tells the core.
-    let idle = Handoff::new(
-        photon_native::idle::os_idle_watch().and_then(|watch| photon_native::idle::follow(&*watch)),
-    );
-    let exit_after = launch.exit_after;
     if let Some(link) = &launch.link {
         asks.ask(Ask::Open(link.clone()));
     }
-    photon_iced::fonts::set_up();
-    let result = iced::daemon(
-        move || {
-            let (shell, task) = signed_out.take().map_or_else(
-                || (Shell::without_session(Arc::clone(&core)), Task::none()),
-                |session| first(Arc::clone(&core), session),
-            );
-            let mut shell = photon_iced::assembly::with_saved_panels(shell)
-                .with_asks(asks.clone())
-                .with_diagnostics(DIAGNOSTICS.get().cloned().unwrap_or_default());
-            if let Some(idle) = idle.take().flatten() {
-                shell = shell.with_idle(move || idle.take());
-            }
-            #[cfg(target_os = "linux")]
-            let mut shell = with_screen_reader(shell);
-            // A daemon opens no window of its own.
-            let open = shell.open_main();
-            let task = Task::batch([task, open]);
-            match alerts.take() {
-                Some(alerts) => (shell.with_alerts(alerts), task),
-                None => (shell, task),
-            }
-        },
-        Shell::update,
-        Shell::view_of,
-    )
-    .title(Shell::title)
-    .scale_factor(|shell, _| shell.scale_factor())
-    .theme(|shell: &Shell<_>, _| shell.theme())
-    .style(|_, theme| photon_iced::look::window(theme))
-    .subscription(move |shell| {
-        let wakes = shell.subscription();
-        match exit_after {
-            Some(after) => {
-                Subscription::batch([wakes, iced::time::every(after).map(|_| Message::Quit)])
-            }
-            None => wakes,
-        }
-    })
-    .run();
-
-    match result {
+    let opening = start::Opening {
+        exit_after: launch.exit_after,
+        telemetry: TELEMETRY.get().cloned().flatten(),
+        diagnostics: DIAGNOSTICS.get().cloned().unwrap_or_default(),
+        phone: None,
+    };
+    match start::run(opening, core, signed_out, alerts, asks, first) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("photon-iced: the window failed: {error}");

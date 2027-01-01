@@ -36,15 +36,19 @@ impl<C: PhotonCore> Shell<C> {
                 if !self.can_type(window) {
                     return Task::none();
                 }
-                // As the field's own Ctrl+V: its text, and a picture or files on the clipboard.
-                let text = iced::clipboard::read_text().map(|read| {
-                    read.map_or(Message::Done, |text| {
-                        Message::Composer(ComposerMsg::Edit(Action::Edit(Edit::Paste(text))))
-                    })
-                });
-                Task::batch([focus(), text, self.paste(At::Main)])
+                self.paste_any()
             }
         }
+    }
+
+    /// As the field's own Ctrl+V: the clipboard's text, and a picture or files on it.
+    pub(super) fn paste_any(&mut self) -> Task<Message> {
+        let text = iced::clipboard::read_text().map(|read| {
+            read.map_or(Message::Done, |text| {
+                Message::Composer(ComposerMsg::Edit(Action::Edit(Edit::Paste(text))))
+            })
+        });
+        Task::batch([focus(), text, self.paste(At::Main)])
     }
 
     /// One character, as the field itself would write it.

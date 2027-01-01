@@ -48,6 +48,8 @@ pub struct Areas<'a> {
     pub chat_button: Option<Element<'a, Message>>,
     /// The shortcuts in force, for the tips of the buttons that have one.
     pub keys: &'a KeymapVm,
+    /// The window is a phone's, too narrow for a column of buttons beside a call.
+    pub phone: bool,
     /// Where the panels go in this window.
     pub placed: Placed,
 }
@@ -188,7 +190,8 @@ fn rooms_alone(areas: Areas<'_>) -> Element<'_, Message> {
 }
 
 /// A watch party: the stage fills the window beside the spaces rail, under the button that
-/// opens the room list as a drawer over the stage's left side.
+/// opens the room list as a drawer over the stage's left side. On a phone the buttons are a row
+/// over the stage, which keeps the whole width, and the drawer covers it all.
 fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a, Message> {
     let Areas {
         banner,
@@ -198,6 +201,7 @@ fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a
         settings,
         placed,
         chat_button,
+        phone,
         ..
     } = areas;
     let stage = island(stage);
@@ -207,8 +211,14 @@ fn watch_party<'a>(areas: Areas<'a>, toggle: Element<'a, Message>) -> Element<'a
             row![].extend(rail).push(island(rooms)).spacing(GAP)
         ]
         .spacing(8);
-        let side = container(drawer(over.boxed())).width(WATCH_DRAWER);
+        let side = container(drawer(over.boxed())).width(if phone { Fill } else { WATCH_DRAWER.into() });
         stack![stage, row![side, Space::new().width(Fill)]].boxed()
+    } else if phone {
+        let buttons = row![toggle].extend(chat_button).spacing(4).boxed();
+        column![heading(buttons, None, None, settings), stage]
+            .spacing(8)
+            .height(Fill)
+            .boxed()
     } else {
         // The rail column is narrow, so here the Settings button sits at its foot.
         row![

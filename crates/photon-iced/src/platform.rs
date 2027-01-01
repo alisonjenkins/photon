@@ -41,6 +41,7 @@ use photon_platform::loudness::EvenLoudness;
 use photon_platform::voice_places::VoicePlaces;
 
 use crate::alerts::Alerts;
+use crate::phone::IS_PHONE;
 
 /// The core over the real client.
 pub type RealCore = Core<RealPort>;
@@ -142,6 +143,15 @@ fn use_recordings(core: &RealCore) {
     }
 }
 
+fn settings_in(kept: Option<PathBuf>) -> SettingsService {
+    let settings = SettingsService::new(Arc::new(FsStorage), kept, photon_core::request_ui_wake);
+    if IS_PHONE {
+        settings.without(photon_core::settings::ON_A_PHONE)
+    } else {
+        settings
+    }
+}
+
 fn assemble(
     wired: Wired,
     alerts: Alerts,
@@ -164,7 +174,7 @@ fn assemble(
     let recent_emoji = kept.as_ref().map(|dir| dir.join("recent_emoji.json"));
     // The page writes the choice where the port reads it.
     let proxy = ProxySettings::kept_in(Arc::new(FsStorage), kept.clone());
-    let settings = SettingsService::new(Arc::new(FsStorage), kept, photon_core::request_ui_wake);
+    let settings = settings_in(kept);
     let locale = photon_native::dictionaries::desktop_language();
     // Before the core is made, which writes the names of the keys as it starts.
     speak_as_chosen(&settings, locale.as_deref());
@@ -186,7 +196,12 @@ fn assemble(
         .start(proxy, Arc::clone(&secrets), executor.spawner());
     // The OBS page reads or makes its stream key now; a call opens what the page chose.
     let obs = Obs::new(Arc::clone(core.obs()), obs_secrets);
-    obs.start(Some(executor.spawner()));
+    if IS_PHONE {
+        // A phone has no screen to capture and no OBS beside it.
+        core.calls().show_no_screens();
+    } else {
+        obs.start(Some(executor.spawner()));
+    }
     core.speakers()
         .use_output(Arc::new(photon_native::speakers::NativeSpeakers));
     core.use_lock_store(secrets);

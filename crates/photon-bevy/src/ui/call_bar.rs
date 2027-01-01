@@ -55,7 +55,7 @@ use crate::frontend::{BevyFrontend, ShownCall};
 use crate::share::indicator::{AudioIndicator, ShareIndicatorState, VideoIndicator};
 use crate::ui::focus::{FocusSet, FocusStop, OpenPanels, UiFocus};
 use crate::ui::keymap::{Keymap, Shortcut};
-use photon_core::call::controls::CameraFailure;
+use photon_core::call::controls::DeviceFailure;
 
 pub use view::CallBarViewPlugin;
 
@@ -649,7 +649,7 @@ fn update_notice(
     time: Res<Time>,
     mut notice: ResMut<CallBarNotice>,
     mut seen: Local<Option<String>>,
-    mut seen_camera: Local<Option<CameraFailure>>,
+    mut seen_camera: Local<Option<DeviceFailure>>,
     next: Option<ResMut<crate::redraw::NextFrame>>,
 ) {
     let share_changed = *seen != controls.screen_error;

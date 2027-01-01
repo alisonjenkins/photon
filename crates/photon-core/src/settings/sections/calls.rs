@@ -19,6 +19,7 @@ use photon_api::settings::PageInfo;
 use photon_api::settings::Row;
 use photon_api::settings::SettingsEditError;
 use photon_platform::awake::StayAwake;
+use photon_platform::call_hold::HoldCall;
 use photon_platform::overlay::Overlay;
 use photon_platform::loudness::EvenLoudness;
 use photon_platform::voice_places::VoicePlaces;
@@ -31,6 +32,7 @@ use crate::call::remote::FULL_VOLUME_PERCENT;
 use crate::call::video_quality::{VideoQuality, VideoQualityControl};
 use crate::device_check::CallStart;
 use crate::call_overlay::CallOverlay;
+use crate::call_hold::CallHold;
 use crate::keep_awake::KeepAwake;
 use crate::request_ui_wake;
 use crate::settings::sections::call_overlay;
@@ -529,6 +531,8 @@ pub struct CallsPage {
     pub(super) lower_others: LowerOthers,
     /// Keeps the screen on through a call.
     awake: KeepAwake,
+    /// Lets a call go on while the phone is locked.
+    hold: CallHold,
     /// Tell the user when they talk while muted.
     talking_muted: OverhearChoice,
     /// Lists the people in the call over other windows.
@@ -558,6 +562,7 @@ impl CallsPage {
             offers_check: AtomicBool::new(false),
             lower_others: LowerOthers::default(),
             awake: KeepAwake::default(),
+            hold: CallHold::default(),
             talking_muted: OverhearChoice::default(),
             overlay: CallOverlay::default(),
             even_loudness: Mutex::default(),
@@ -786,6 +791,11 @@ impl CallsPage {
         self.show_again();
     }
 
+    /// Tell `system` from now on whether a call goes on.
+    pub(crate) fn use_call_hold(&self, system: Arc<dyn HoldCall>) {
+        self.hold.use_system(system);
+    }
+
     /// List the people in the call over other windows with `desktop`, and offer to.
     pub(crate) fn use_overlay(&self, desktop: Arc<dyn Overlay>) {
         self.overlay.use_desktop(desktop);
@@ -815,6 +825,7 @@ impl CallsPage {
         // A call that failed waits to be left, perhaps all night.
         let failed = matches!(call.status, CallStatus::Failed(_));
         self.awake.set_in_call(now && !failed);
+        self.hold.set_in_call(now && !failed);
         self.overlay.follow(call, now && !failed);
         if *held != now {
             *held = now;

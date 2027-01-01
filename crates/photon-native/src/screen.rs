@@ -122,6 +122,18 @@ fn platform(
     }
 }
 
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn platform(
+    _id: &CorrelationId,
+    _quality: Arc<VideoQualityControl>,
+    _chooser: &SourceChooser,
+) -> ScreenBackends {
+    ScreenBackends {
+        capture: Arc::new(photon_platform::NoScreenCapture),
+        audio: Arc::new(photon_platform::NoShareAudio),
+    }
+}
+
 #[cfg(feature = "test-control")]
 mod synthetic {
     use std::sync::Arc;

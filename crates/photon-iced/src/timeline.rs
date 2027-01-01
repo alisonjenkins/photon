@@ -63,6 +63,7 @@ use crate::arrival;
 use crate::arrival::Arrival;
 use crate::encryption::Words;
 use crate::field::text_input;
+use crate::finger_tap::finger_tap;
 use crate::focusable_button::focusable_button;
 use crate::emoticon;
 use crate::formatted;
@@ -2992,12 +2993,14 @@ impl RowParts for RowLines<'_> {
             .collect();
         self.push_words(
             body,
-            rich_text(spans)
-                .size(look::size::MESSAGE * self.look.scale())
-                .style(look::main_text)
-                .selectable(true)
-                .on_link_click(|href| Message::Timeline(TimelineMsg::OpenLink(href)))
-                .boxed(),
+            finger_tap(
+                rich_text(spans)
+                    .size(look::size::MESSAGE * self.look.scale())
+                    .style(look::main_text)
+                    .selectable(true)
+                    .on_link_click(|href| Message::Timeline(TimelineMsg::OpenLink(href)))
+                    .boxed(),
+            ),
         );
         self.push_preview();
     }

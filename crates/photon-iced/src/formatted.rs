@@ -28,6 +28,7 @@ use photon_api::formatted::Table;
 use photon_api::formatted::TextRun;
 use photon_text::tr;
 
+use crate::finger_tap::finger_tap;
 use crate::focusable_button::focusable_button;
 use crate::emoticon;
 use crate::link_warning::LinkWarningMsg;
@@ -284,6 +285,7 @@ fn words<'a>(
             })
         })
         .boxed();
+    let rich = finger_tap(rich);
     match pictures {
         Some(pictures) => pictures.over(rich),
         None => rich,

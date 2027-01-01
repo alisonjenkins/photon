@@ -41,12 +41,19 @@ winit = { git = "https://github.com/iced-rs/winit.git", rev = "48116469f15d3bc52
 
 sysinfo = { version = "0.33", optional = true }
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Photon change: arboard has no Android back end and does not compile there.
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
 arboard = { version = "3.6", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-sys = { version = "0.3.104", features = ["Clipboard", "Document", "Event", "HtmlCanvasElement", "Navigator", "Window"] }
 wasm-bindgen-futures = "0.4"
+
+# Photon change: see src/android.rs.
+[target.'cfg(target_os = "android")'.dependencies]
+# Photon change: the text clipboard calls Android's ClipboardManager (src/clipboard.rs).
+jni = "0.22.4"
+winit = { git = "https://github.com/iced-rs/winit.git", rev = "48116469f15d3bc52b5e56bb516694be8882870d", default-features = false, features = ["rwh_06", "android-native-activity"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 mundy = { version = "0.2", default-features = false, optional = true }
