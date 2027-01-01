@@ -38,11 +38,12 @@ pub fn serve(kind: MediaKind, line: &impl Line) -> io::Result<()> {
                 codec,
                 len,
                 lend: _,
+                lost,
             } => {
                 // Photon decrypts before it sends; see `SandboxedDecoders`.
                 let packet = PlaintextMedia::from_decrypted(line.packet(len)?);
                 let decoded = decoder(&mut decoders, track, codec)
-                    .and_then(|decoder| decoder.decode(&packet));
+                    .and_then(|decoder| decoder.decode(&packet, lost));
                 let reply = answer(kind, seq, decoded, |bytes| line.write_output(kind, bytes))?;
                 line.reply(reply)?;
             }

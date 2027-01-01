@@ -94,6 +94,24 @@ pub trait RemoteAudioDecoder: Send {
     /// [`RemoteDecodeError`] when the packet was refused.
     fn decode(&mut self, packet: &PlaintextMedia) -> Result<AudioFrame, RemoteDecodeError>;
 
+    /// As [`Self::decode`], where the `lost` packets right before this one never came. The
+    /// sound that fills in for them comes first, as far as there is a use in any.
+    ///
+    /// Only for packets that are known to be lost: filling in for one that is not spoils the
+    /// sound of those that follow.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::decode`].
+    fn decode_after_loss(
+        &mut self,
+        packet: &PlaintextMedia,
+        lost: u8,
+    ) -> Result<AudioFrame, RemoteDecodeError> {
+        let _ = lost;
+        self.decode(packet)
+    }
+
     /// Whether the track is paused.
     fn paused(&self) -> Option<Pause> {
         None
