@@ -37,10 +37,16 @@ const HAND: &str = "\u{270b}";
 
 /// The hand: lit while this user's is up.
 pub(crate) fn hand<'a>(reactions: &CallReactionsVm) -> Element<'a, Message> {
+    let (label, style) = hand_face(reactions);
+    control(Icon::Hand, label, CallBarMsg::RaiseHand(!reactions.own_hand), style)
+}
+
+/// What the hand's control says and looks like.
+pub(crate) fn hand_face(reactions: &CallReactionsVm) -> (&'static str, Style) {
     if reactions.own_hand {
-        control(Icon::Hand, tr!("Lower hand"), CallBarMsg::RaiseHand(false), Style::On)
+        (tr!("Lower hand"), Style::On)
     } else {
-        control(Icon::Hand, tr!("Raise hand"), CallBarMsg::RaiseHand(true), Style::Quiet)
+        (tr!("Raise hand"), Style::Quiet)
     }
 }
 
@@ -62,7 +68,8 @@ pub(crate) fn react<'a>(open: bool) -> Element<'a, Message> {
     .boxed()
 }
 
-fn emoji<'a>() -> Element<'a, Message> {
+/// The emoji to react with.
+pub(crate) fn emoji<'a>() -> Element<'a, Message> {
     let rows = CALL_EMOJI.chunks(PER_ROW).map(|chunk| {
         row(chunk.iter().map(|emoji| {
             focusable_button(

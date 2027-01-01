@@ -32,13 +32,10 @@ const EXPLAINED: &str = "Everyone in the room is told in the chat. What you hear
 /// The control: it opens the card that starts a recording right above itself, or stops the
 /// one that runs. `None` where nothing can be recorded.
 pub fn record<'a>(recording: &RecordingVm, open: bool) -> Option<Element<'a, Message>> {
-    if !recording.offered {
-        return None;
-    }
-    let stop = CallBarMsg::Record(false);
+    let (label, press, style) = face(recording)?;
     Some(match recording.recording {
-        Recording::On => control(Icon::Record, tr!("Stop recording"), stop, Style::Off),
-        Recording::Starting => worded(Icon::Record, tr!("Starting\u{2026}"), stop, Style::Quiet),
+        Recording::On => control(Icon::Record, label, press, style),
+        Recording::Starting => worded(Icon::Record, label, press, style),
         Recording::Off | Recording::Saved { .. } | Recording::Failed(_) => {
             let toggle = if open {
                 // The click also counts as outside the card, so both close it.
@@ -47,7 +44,7 @@ pub fn record<'a>(recording: &RecordingVm, open: bool) -> Option<Element<'a, Mes
                 CallBarMsg::Menu(BarMenu::Recording)
             };
             popover(
-                opener(Icon::Record, tr!("Record"), toggle, open),
+                opener(Icon::Record, label, toggle, open),
                 open.then(card),
             )
             .position(iced::widget::popover::Position::Top)
@@ -58,7 +55,20 @@ pub fn record<'a>(recording: &RecordingVm, open: bool) -> Option<Element<'a, Mes
     })
 }
 
-fn card<'a>() -> Element<'a, Message> {
+/// What the control says, does when pressed, and looks like. `None` where nothing can be recorded.
+pub fn face(recording: &RecordingVm) -> Option<(&'static str, CallBarMsg, Style)> {
+    let stop = CallBarMsg::Record(false);
+    recording.offered.then(|| match recording.recording {
+        Recording::On => (tr!("Stop recording"), stop, Style::Off),
+        Recording::Starting => (tr!("Starting\u{2026}"), stop, Style::Quiet),
+        Recording::Off | Recording::Saved { .. } | Recording::Failed(_) => {
+            (tr!("Record"), CallBarMsg::Menu(BarMenu::Recording), Style::Quiet)
+        }
+    })
+}
+
+/// What recording does, and the button that starts it.
+pub fn card<'a>() -> Element<'a, Message> {
     let start = focusable_button(
         text(tr!("Start recording")).size(look::size::BODY),
         Message::CallBar(CallBarMsg::Record(true)),

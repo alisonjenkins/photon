@@ -20,18 +20,15 @@ use crate::shell::Message;
 /// The control, while the share is kept.
 pub fn button<'a>(clip: &ClipVm) -> Option<Element<'a, Message>> {
     let keeps = clip.keeps?;
-    let (label, style, words) = match &clip.last {
-        ClipState::Idle => (
-            tr!("Save clip"),
-            Style::Quiet,
-            tr!(
-                "Save the last {length} of your share to Downloads",
-                length = spoken(keeps)
-            ),
+    let (label, style) = face(clip)?;
+    let words = match &clip.last {
+        ClipState::Idle => tr!(
+            "Save the last {length} of your share to Downloads",
+            length = spoken(keeps)
         ),
-        ClipState::Saving => (tr!("Saving\u{2026}"), Style::Quiet, "Writing the clip".to_owned()),
-        ClipState::Saved { file } => (tr!("Clip saved"), Style::On, tr!("In Downloads: {file}", file = file)),
-        ClipState::Failed(why) => (tr!("Not saved"), Style::Off, why.to_string()),
+        ClipState::Saving => "Writing the clip".to_owned(),
+        ClipState::Saved { file } => tr!("In Downloads: {file}", file = file),
+        ClipState::Failed(why) => why.to_string(),
     };
     let button = if matches!(clip.last, ClipState::Idle) {
         bare(Icon::Scissors, label, CallBarMsg::SaveClip, style)
@@ -39,6 +36,17 @@ pub fn button<'a>(clip: &ClipVm) -> Option<Element<'a, Message>> {
         worded(Icon::Scissors, label, CallBarMsg::SaveClip, style)
     };
     Some(tip(button, words))
+}
+
+/// What the control says and looks like. `None` while no share keeps its last moments.
+pub fn face(clip: &ClipVm) -> Option<(&'static str, Style)> {
+    clip.keeps?;
+    Some(match &clip.last {
+        ClipState::Idle => (tr!("Save clip"), Style::Quiet),
+        ClipState::Saving => (tr!("Saving\u{2026}"), Style::Quiet),
+        ClipState::Saved { .. } => (tr!("Clip saved"), Style::On),
+        ClipState::Failed(_) => (tr!("Not saved"), Style::Off),
+    })
 }
 
 /// `length` in words.

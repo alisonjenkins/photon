@@ -40,12 +40,17 @@ pub fn board<'a>(open: bool, muted: bool, own: &[OwnSoundVm]) -> Option<Element<
     };
     let board = popover(
         opener(Icon::Music, tr!("Soundboard"), toggle, open),
-        open.then(|| if muted { unmute_first() } else { sounds(own) }),
+        open.then(|| card(muted, own)),
     )
     .position(popover::Position::Top)
     .gap(MENU_GAP)
     .on_close(Message::CallBar(CallBarMsg::CloseMenu));
     Some(board.boxed())
+}
+
+/// The sounds to pick from, unless nobody would hear them.
+pub fn card<'a>(muted: bool, own: &[OwnSoundVm]) -> Element<'a, Message> {
+    if muted { unmute_first() } else { sounds(own) }
 }
 
 fn sounds<'a>(own: &[OwnSoundVm]) -> Element<'a, Message> {

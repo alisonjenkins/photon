@@ -470,20 +470,14 @@ pub fn view<'a>(
         open_card(BarMenu::Background),
     ));
     // One share at a time: each share button steps aside while the other is in use.
-    let nothing_to_share = call.cannot_share_screen && call.local_share.is_none();
-    if !stream && !nothing_to_share {
-        let (icon, words, style) = if call.local_share.is_some() {
-            (Icon::MonitorX, tr!("Stop sharing"), Style::On)
-        } else {
-            (Icon::MonitorUp, tr!("Share screen"), Style::Quiet)
-        };
+    if offers_share(call) {
+        let (icon, words, style) = share_face(call);
         let share = tip(
             bare(icon, words, CallBarMsg::ToggleShare, style),
             keys.with_keys(words, Action::ToggleScreenShare),
         );
         let card = (menu == Some(BarMenu::Share))
-            .then(|| menu_card(tr!("Share"), crate::share_part::menu(call)))
-            .map(|card| crate::share_sound::menu(call, crate::share_camera::menu(call, card)));
+            .then(|| share_card(call));
         let caret = has_share_menu(call).then_some((BarMenu::Share, SHARE_MENU, tr!("Share options")));
         let share = crate::screen_control::over(share, &call.control);
         controls = controls.push(with_menu(share, caret, card));
@@ -581,12 +575,34 @@ fn way_back<'a>(call: &CallVm, open: Option<&RoomRow>) -> Option<Element<'a, Mes
     Some(tip(button, tr!("Go to the room this call is in")))
 }
 
+/// Whether the share button shows: while a stream is shared it steps aside, and where no screen
+/// can be shared there is only a share to stop.
+fn offers_share(call: &CallVm) -> bool {
+    !sharing_stream(call) && (call.local_share.is_some() || !call.cannot_share_screen)
+}
+
+fn share_face(call: &CallVm) -> (Icon, &'static str, Style) {
+    if call.local_share.is_some() {
+        (Icon::MonitorX, tr!("Stop sharing"), Style::On)
+    } else {
+        (Icon::MonitorUp, tr!("Share screen"), Style::Quiet)
+    }
+}
+
+/// What the share button's menu holds.
+fn share_card<'a>(call: &CallVm) -> Element<'a, Message> {
+    let card = menu_card(tr!("Share"), crate::share_part::menu(call));
+    crate::share_sound::menu(call, crate::share_camera::menu(call, card))
+}
+
+/// Whether the control that shares from OBS shows.
+fn offers_obs(call: &CallVm) -> bool {
+    call.obs_endpoint.is_some() && (sharing_stream(call) || call.local_share.is_none())
+}
+
 /// The control that shares from OBS, once that is set up and unless a screen is shared.
 fn obs_share<'a>(call: &CallVm, stream: bool) -> Option<Element<'a, Message>> {
-    let endpoint = call.obs_endpoint.as_ref()?;
-    if !stream && call.local_share.is_some() {
-        return None;
-    }
+    let endpoint = call.obs_endpoint.as_ref().filter(|_| offers_obs(call))?;
     let toggle = CallBarMsg::ToggleObsShare;
     let button = if stream {
         worded(Icon::Radio, obs_label(call), toggle, Style::On)
@@ -611,6 +627,26 @@ fn has_share_menu(call: &CallVm) -> bool {
     can_change && !(crate::share_sound::is_live(call) || crate::share_camera::is_live(call))
 }
 
+fn pause_face(share: &ShareVm) -> (Icon, &'static str, Style) {
+    if share.flow == ShareFlow::Paused {
+        (Icon::Play, tr!("Resume share"), Style::On)
+    } else {
+        (Icon::Pause, tr!("Pause share"), Style::Quiet)
+    }
+}
+
+/// How the control that follows the tab looks, where the share has a picture of one.
+fn follow_face(share: &ShareVm) -> Option<(Icon, &'static str, Style)> {
+    let filmed = matches!(share.video, SharedVideo::Camera { .. } | SharedVideo::SoundOnly);
+    (!filmed && !IN_A_PAGE).then(|| {
+        if share.follow_active_tab {
+            (Icon::MonitorUp, tr!("Stop following tab"), Style::On)
+        } else {
+            (Icon::MonitorUp, tr!("Follow active tab"), Style::Quiet)
+        }
+    })
+}
+
 /// The controls of a live share: pausing it, a clip of its last moments, its audio, when there is a choice, and following
 /// the tab where there is a picture of one.
 fn share_controls<'a>(share: &ShareVm, clip: &ClipVm) -> Vec<Element<'a, Message>> {
@@ -622,20 +658,11 @@ fn share_controls<'a>(share: &ShareVm, clip: &ClipVm) -> Vec<Element<'a, Message
             Style::Quiet,
         )
     });
-    let (words, style) = if share.follow_active_tab {
-        (tr!("Stop following tab"), Style::On)
-    } else {
-        (tr!("Follow active tab"), Style::Quiet)
-    };
     // In words, as it has the icon of the share button.
-    let follow = worded(Icon::MonitorUp, words, CallBarMsg::ToggleFollowTab, style);
-    let filmed = matches!(share.video, SharedVideo::Camera { .. } | SharedVideo::SoundOnly);
-    let follow = (!filmed && !IN_A_PAGE).then_some(follow);
-    let pause = if share.flow == ShareFlow::Paused {
-        control(Icon::Play, tr!("Resume share"), CallBarMsg::TogglePauseShare, Style::On)
-    } else {
-        control(Icon::Pause, tr!("Pause share"), CallBarMsg::TogglePauseShare, Style::Quiet)
-    };
+    let follow = follow_face(share)
+        .map(|(icon, words, style)| worded(icon, words, CallBarMsg::ToggleFollowTab, style));
+    let (icon, words, style) = pause_face(share);
+    let pause = control(icon, words, CallBarMsg::TogglePauseShare, style);
     let clip = crate::share_clip::button(clip);
     std::iter::once(pause).chain(clip).chain(audio).chain(follow).collect()
 }
@@ -689,44 +716,85 @@ fn quiet<'a>(line: String) -> Element<'a, Message> {
         .boxed()
 }
 
+/// What the microphone control tells: the first of these that holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MicState {
+    /// Muted, while the user talks.
+    TalkingMuted,
+    Muted,
+    /// On, but it gives only silence.
+    Silent,
+    /// Push to talk is on, with its key held.
+    Talking,
+    /// Push to talk is on, with its key up.
+    PushToTalk,
+    /// On, with steady noise.
+    Noisy,
+    On,
+}
+
+impl MicState {
+    fn of(call: &CallVm, voice: Option<&VoiceVm>) -> Self {
+        let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
+        if call.mute.talking_muted {
+            Self::TalkingMuted
+        } else if call.mute.microphone_muted {
+            Self::Muted
+        } else if call.microphone_trouble == Some(MicrophoneTrouble::Silent) {
+            Self::Silent
+        } else if let Some(voice) = talk {
+            if voice.talking { Self::Talking } else { Self::PushToTalk }
+        } else if call.microphone_trouble == Some(MicrophoneTrouble::Noisy) {
+            Self::Noisy
+        } else {
+            Self::On
+        }
+    }
+
+    fn face(self) -> (Icon, &'static str, Style) {
+        match self {
+            Self::TalkingMuted => (Icon::MicOff, tr!("Muted!"), Style::End),
+            Self::Muted => (Icon::MicOff, tr!("Muted"), Style::Off),
+            Self::Silent => (Icon::Mic, tr!("No sound"), Style::End),
+            Self::Talking => (Icon::Mic, tr!("Talking"), Style::On),
+            Self::PushToTalk => (Icon::MicOff, tr!("Push to talk"), Style::Quiet),
+            Self::Noisy => (Icon::Mic, tr!("Noisy"), Style::Quiet),
+            Self::On => (Icon::Mic, tr!("Mic"), Style::Quiet),
+        }
+    }
+}
+
+/// What to do about a microphone that gives only silence.
+const SILENT: &str = "Your microphone gives only silence. It may be switched off, or the wrong one: \
+     pick another under Devices.";
+
 /// The microphone control, named for the device and its state, so the ▾ beside it reads as
 /// the microphone's settings: struck through and tinted while muted. What a press does is
 /// its tooltip. With push to talk on it says whether the key is held, and names the key.
 fn mic<'a>(call: &CallVm, voice: Option<&VoiceVm>, keys: &KeymapVm) -> Element<'a, Message> {
+    let state = MicState::of(call, voice);
+    let (icon, label, style) = state.face();
     let toggle = CallBarMsg::ToggleMicrophone;
     let says = |words| keys.with_keys(words, Action::ToggleMicrophone);
-    let talk = voice.filter(|voice| voice.prefs.push_to_talk.on);
-    if call.mute.talking_muted {
-        tip(
-            bare(Icon::MicOff, tr!("Muted!"), toggle, Style::End),
-            says(tr!("You are talking, but nobody hears you. Unmute")),
-        )
-    } else if call.mute.microphone_muted {
-        tip(bare(Icon::MicOff, tr!("Muted"), toggle, Style::Off), says("Unmute"))
-    } else if call.microphone_trouble == Some(MicrophoneTrouble::Silent) {
-        tip(
-            worded(Icon::Mic, tr!("No sound"), toggle, Style::End),
-            tr!("Your microphone gives only silence. It may be switched off, or the wrong one: \
-             pick another under Devices."),
-        )
-    } else if let Some(voice) = talk {
-        let words = tr!(
-            "Hold {key} to talk. Press to mute.",
-            key = voice.prefs.push_to_talk.key.label()
-        );
-        tip(
-            if voice.talking {
-                bare(Icon::Mic, tr!("Talking"), toggle, Style::On)
-            } else {
-                bare(Icon::MicOff, tr!("Push to talk"), toggle, Style::Quiet)
-            },
-            words,
-        )
-    } else if call.microphone_trouble == Some(MicrophoneTrouble::Noisy) {
-        tip(worded(Icon::Mic, tr!("Noisy"), toggle, Style::Quiet), noisy(voice))
+    let words = match state {
+        MicState::TalkingMuted => says(tr!("You are talking, but nobody hears you. Unmute")),
+        MicState::Muted => says("Unmute"),
+        MicState::Silent => tr(SILENT).to_owned(),
+        MicState::Talking | MicState::PushToTalk => voice.map_or_else(String::new, |voice| {
+            tr!(
+                "Hold {key} to talk. Press to mute.",
+                key = voice.prefs.push_to_talk.key.label()
+            )
+        }),
+        MicState::Noisy => noisy(voice).to_owned(),
+        MicState::On => says(tr!("Mute")),
+    };
+    let button = if matches!(state, MicState::Silent | MicState::Noisy) {
+        worded(icon, label, toggle, style)
     } else {
-        tip(bare(Icon::Mic, tr!("Mic"), toggle, Style::Quiet), says(tr!("Mute")))
-    }
+        bare(icon, label, toggle, style)
+    };
+    tip(button, words)
 }
 
 /// What to do about steady noise from the microphone, given how much of it is removed now.
@@ -748,34 +816,52 @@ fn noisy(voice: Option<&VoiceVm>) -> &'static str {
     }
 }
 
-/// The control that silences everybody and the microphone at once, named for its state like
-/// [`mic`]: struck through and tinted while nobody is heard.
-fn deafen<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
-    let toggle = CallBarMsg::ToggleDeafen;
-    let says = |words| keys.with_keys(words, Action::ToggleDeafen);
+/// How the control that silences everybody looks, named for its state like [`mic`]: struck
+/// through and tinted while nobody is heard.
+fn deafen_face(call: &CallVm) -> (Icon, &'static str, Style) {
     if call.mute.deafened {
-        tip(
-            bare(Icon::HeadphonesOff, tr!("Deafened"), toggle, Style::Off),
-            says(tr!("Hear everyone again")),
-        )
+        (Icon::HeadphonesOff, tr!("Deafened"), Style::Off)
     } else {
-        tip(
-            bare(Icon::Headphones, tr!("Sound"), toggle, Style::Quiet),
-            says(tr!("Deafen: mute everyone and your microphone")),
-        )
+        (Icon::Headphones, tr!("Sound"), Style::Quiet)
     }
 }
 
-/// The camera control, named for the device and its state like [`mic`]: struck through
-/// while off.
-fn camera_control<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
-    let toggle = CallBarMsg::ToggleCamera;
-    let says = |words| keys.with_keys(words, Action::ToggleCamera);
-    if call.mute.camera_on {
-        tip(bare(Icon::Video, tr!("Camera"), toggle, Style::Quiet), says("Turn camera off"))
+/// The control that silences everybody and the microphone at once.
+fn deafen<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
+    let (icon, label, style) = deafen_face(call);
+    let words = if call.mute.deafened {
+        tr!("Hear everyone again")
     } else {
-        tip(bare(Icon::VideoOff, tr!("Camera off"), toggle, Style::Quiet), says(tr!("Turn camera on")))
+        tr!("Deafen: mute everyone and your microphone")
+    };
+    tip(
+        bare(icon, label, CallBarMsg::ToggleDeafen, style),
+        keys.with_keys(words, Action::ToggleDeafen),
+    )
+}
+
+/// How the camera control looks, named for the device and its state like [`mic`]: struck
+/// through while off.
+fn camera_face(call: &CallVm) -> (Icon, &'static str, Style) {
+    if call.mute.camera_on {
+        (Icon::Video, tr!("Camera"), Style::Quiet)
+    } else {
+        (Icon::VideoOff, tr!("Camera off"), Style::Quiet)
     }
+}
+
+/// The camera control.
+fn camera_control<'a>(call: &CallVm, keys: &KeymapVm) -> Element<'a, Message> {
+    let (icon, label, style) = camera_face(call);
+    let words = if call.mute.camera_on {
+        "Turn camera off"
+    } else {
+        tr!("Turn camera on")
+    };
+    tip(
+        bare(icon, label, CallBarMsg::ToggleCamera, style),
+        keys.with_keys(words, Action::ToggleCamera),
+    )
 }
 
 /// The control that leaves the call: red, and the widest.
