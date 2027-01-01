@@ -11,10 +11,12 @@
 //! uses the ones `build_backends` makes. A synthetic microphone with no `PHOTON_FAKE_MIC`
 //! fails the capture instead of falling back to the real one.
 
+#[cfg(target_os = "android")]
+use phone_camera::PhoneCamera as PlatformCamera;
 #[cfg(target_os = "linux")]
 use photon_media::camera::PipewireCameraBackend as PlatformCamera;
 use photon_media::device_enumeration::CpalAudioDevices;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 use photon_media::nokhwa_camera::NokhwaCameraBackend as PlatformCamera;
 use photon_platform::BoxFuture;
 use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
@@ -46,6 +48,56 @@ where
         Err(error) => Err(AudioDeviceError::Backend {
             source: Box::new(error),
         }),
+    }
+}
+
+/// The phone's cameras, asking the person to allow them first. Asking is JNI, which stays in
+/// this crate.
+#[cfg(target_os = "android")]
+mod phone_camera {
+    use photon_media::android_camera::AndroidCameraBackend;
+    use photon_platform::BoxFuture;
+    use photon_platform::capture::{CaptureHandle, VideoFrameSink};
+    use photon_platform::devices::{CameraBackend, CameraCaps, CameraError};
+    use photon_types::MediaDevice;
+
+    use crate::phone::{Permission, ask_for, is_allowed};
+
+    #[derive(Debug, Clone, Copy)]
+    pub struct PhoneCamera;
+
+    /// An error until the person has allowed the camera; asking them does not wait for the
+    /// answer, so they turn the camera on again after it.
+    fn allowed() -> Result<(), CameraError> {
+        let failed = |error: jni::errors::Error| CameraError::Backend {
+            source: error.into(),
+        };
+        if is_allowed(Permission::Camera).map_err(failed)? {
+            return Ok(());
+        }
+        ask_for(Permission::Camera).map_err(failed)?;
+        Err(CameraError::PermissionDenied)
+    }
+
+    impl CameraBackend for PhoneCamera {
+        fn capabilities(&self) -> CameraCaps {
+            AndroidCameraBackend.capabilities()
+        }
+
+        fn list(&self) -> BoxFuture<'_, Result<Vec<MediaDevice>, CameraError>> {
+            Box::pin(async { AndroidCameraBackend.list().await })
+        }
+
+        fn start(
+            &self,
+            device_id: Option<String>,
+            sink: VideoFrameSink,
+        ) -> BoxFuture<'_, Result<CaptureHandle, CameraError>> {
+            Box::pin(async move {
+                allowed()?;
+                AndroidCameraBackend.start(device_id, sink).await
+            })
+        }
     }
 }
 
