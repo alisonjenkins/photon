@@ -5,6 +5,8 @@ use photon_api::settings::Page;
 use super::sections::calls;
 use super::sections::camera;
 use super::sections::notifications;
+#[cfg(not(target_arch = "wasm32"))]
+use super::sections::obs;
 use super::sections::search;
 use super::sections::shortcuts;
 use super::sections::sounds;
@@ -42,6 +44,13 @@ pub const IN_A_BROWSER: &[LeftOut] = &[
         ],
     ),
     LeftOut::Rows(sounds::PAGE.id, &["board-volume"]),
+];
+
+/// What does nothing on a phone, which has no OBS beside it to take a picture from.
+#[cfg(not(target_arch = "wasm32"))]
+pub const ON_A_PHONE: &[LeftOut] = &[
+    LeftOut::Page(obs::PAGE.id),
+    LeftOut::Rows(shortcuts::PAGE.id, &["Share from OBS, or stop"]),
 ];
 
 /// `page` without what `left_out` names; `None` when that is all of it.
