@@ -232,6 +232,7 @@ mod members;
 mod menu;
 mod message_keys;
 mod moderation;
+mod on_phone;
 mod own_picture;
 mod pack_editor;
 mod past_calls;
@@ -802,6 +803,8 @@ pub struct Shell<C> {
     kept_receipt_due: Option<Millis>,
     /// The desktop's idle news, where the platform has it; see [`Shell::with_idle`].
     desktop_idle: Option<IdleNews>,
+    /// The phone the app runs on; `None` on a desktop and in a page.
+    phone: Option<crate::phone::Phone>,
     /// The way to the desktop's screen reader.
     reader: spoken::Reader,
     /// A line telling the user why the last thing they asked for did nothing.
@@ -949,6 +952,7 @@ impl<C: PhotonCore> Shell<C> {
             thread_to_open: None,
             kept_receipt_due: None,
             desktop_idle: None,
+            phone: None,
             reader: spoken::Reader::default(),
             notice: None,
             file_notice: None,
@@ -1890,6 +1894,9 @@ impl<C: PhotonCore> Shell<C> {
         } else if self.gui.room_list.menu().is_some() {
             return self.dismiss_room_menu();
         } else if self.gui.panels().drawer_open() {
+            if self.list_is_the_page() {
+                return self.back_out();
+            }
             self.gui.panels_update(PanelMsg::CloseDrawer);
         } else if self.gui.timeline_area().delete_card().is_some() {
             let _ = self.gui.timeline_area().update(TimelineMsg::CancelDelete);
@@ -1898,7 +1905,7 @@ impl<C: PhotonCore> Shell<C> {
         } else if self.gui.timeline_area().selection.is_on() {
             return self.selection(SelectionMsg::Stop);
         } else {
-            return self.close_side();
+            return self.close_side().unwrap_or_else(|| self.back_out());
         }
         Task::none()
     }
@@ -2783,6 +2790,7 @@ impl<C: PhotonCore> Shell<C> {
             iced::system::theme_changes().map(Message::SystemTheme),
             iced::keyboard::listen().filter_map(tab_key),
             iced::event::listen_with(window_key),
+            self.back_subscription(),
             iced::event::listen_with(visits::mouse_button),
             iced::keyboard::listen().filter_map(crate::shortcuts::key_press),
             iced::keyboard::listen().filter_map(crate::shortcuts::shift_change),

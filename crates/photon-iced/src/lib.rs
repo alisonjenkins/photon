@@ -103,6 +103,7 @@ pub mod passing_day;
 pub mod past_calls;
 pub mod people;
 pub mod picture_edit;
+pub mod phone;
 pub mod phone_sign_in;
 pub mod picture_menu;
 pub mod picture_pane;

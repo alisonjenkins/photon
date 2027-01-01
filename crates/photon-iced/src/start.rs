@@ -11,6 +11,7 @@ use photon_api::session::{Session, SignedOut};
 use crate::alerts::Alerts;
 use crate::asked::Asks;
 use crate::diagnostics::Diagnostics;
+use crate::phone::Phone;
 use crate::shell::{Handoff, Message, Shell};
 
 /// Builds the first shell, and the task it starts with, from the signed-out session.
@@ -34,6 +35,8 @@ pub struct Opening {
     pub telemetry: Option<String>,
     /// What "Save diagnostics" writes.
     pub diagnostics: Diagnostics,
+    /// The phone the app runs on; `None` on a desktop.
+    pub phone: Option<Phone>,
 }
 
 /// Open the window over `core` and stay until it closes.
@@ -67,6 +70,7 @@ where
     let Opening {
         exit_after,
         diagnostics,
+        phone,
         ..
     } = opening;
     crate::fonts::set_up();
@@ -81,6 +85,9 @@ where
                 .with_diagnostics(diagnostics.clone());
             if let Some(idle) = idle.take().flatten() {
                 shell = shell.with_idle(move || idle.take());
+            }
+            if let Some(phone) = phone.clone() {
+                shell = shell.with_phone(phone);
             }
             #[cfg(target_os = "linux")]
             let mut shell = with_screen_reader(shell);

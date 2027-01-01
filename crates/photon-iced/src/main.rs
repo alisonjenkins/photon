@@ -193,6 +193,7 @@ where
         exit_after: launch.exit_after,
         telemetry: TELEMETRY.get().cloned().flatten(),
         diagnostics: DIAGNOSTICS.get().cloned().unwrap_or_default(),
+        phone: None,
     };
     match start::run(opening, core, signed_out, alerts, asks, first) {
         Ok(()) => ExitCode::SUCCESS,

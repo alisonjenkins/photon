@@ -497,6 +497,12 @@ impl PanelsArea {
         self.place(in_call).with_chat_folded(folded, self.drawer)
     }
 
+    /// The size of the main window.
+    #[must_use]
+    pub const fn size(&self) -> Size {
+        self.size
+    }
+
     /// Whether the window is too low for more than what it is for.
     #[must_use]
     pub fn is_low(&self) -> bool {
