@@ -180,6 +180,9 @@ fn ask_and_wait(permission: Permission) -> Result<bool, Error> {
         let focused = with_activity(|env, activity| activity.has_window_focus(env))?;
         let allowed = is_allowed(permission)?;
         if let Some(answer) = question.answer(allowed, focused, asked.elapsed()) {
+            if answer && permission == Permission::Microphone {
+                crate::call_service::renew();
+            }
             return Ok(answer);
         }
     }

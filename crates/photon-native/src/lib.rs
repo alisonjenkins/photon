@@ -9,6 +9,8 @@
 pub mod allocator;
 #[cfg(target_os = "linux")]
 pub mod awake;
+#[cfg(target_os = "android")]
+pub mod call_service;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod camera_effects;
 #[cfg(not(target_arch = "wasm32"))]
