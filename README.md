@@ -52,6 +52,7 @@ binds {
 | `crates/photon-client` | The Matrix client, over matrix-rust-sdk |
 | `crates/photon-webrtc`, `-media`, `-codec`, `-e2ee`, `-screen` | The native media and WebRTC back-ends |
 | `crates/photon-matrixrtc` | MatrixRTC membership and SFU authorisation |
+| `crates/photon-weak-network` | `just test-weak-network`: [calls on a simulated weak network](crates/photon-weak-network/README.md) |
 | `frontend/tests`, `test-env` | The call harness: a local homeserver and SFU, with Element Web and Element Call participants as the far end |
 | `specs/` | Specs, plans and task lists |
 | `docs/` | Notes on observability and past investigations; [crate map](docs/architecture/crates.md) |

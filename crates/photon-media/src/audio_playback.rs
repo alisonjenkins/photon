@@ -244,6 +244,11 @@ pub fn test_sink(sample_rate: u32, channels: u16) -> (AudioSink, mpsc::Receiver<
     (sink, receiver)
 }
 
+#[cfg(feature = "test-support")]
+mod listened;
+#[cfg(feature = "test-support")]
+pub use listened::install_listened_shared_sink;
+
 /// Get the single, process-wide shared audio output stream, starting it on first call.
 ///
 /// A genuine process-wide singleton (not per-caller-site caching): every call site

@@ -28,6 +28,7 @@ members = [
     "crates/photon-voice",
     "crates/photon-camera-effects",
     "crates/photon-decoder",
+    "crates/photon-weak-network",
 ]
 # Patched third-party crates (see vendor/README.md), built as dependencies, not members.
 exclude = ["fuzz", "vendor"]
@@ -274,6 +275,10 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.photon-webrtc]
+opt-level = 3
+
+# Makes its voice and pictures in real time beside two calls.
+[profile.dev.package.photon-weak-network]
 opt-level = 3
 
 # Dependencies: libvpx, opus, the SIMD colour converters, str0m's crypto.

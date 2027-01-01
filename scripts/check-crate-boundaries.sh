@@ -11,8 +11,9 @@
 #    bevy, winit, iced or wgpu.
 #  - photon-headless, the bin that measures the core with no renderer (R18), names no GUI
 #    toolkit either: no bevy, winit, iced or wgpu.
-#  - Only GUI binaries, photon-headless, photon-native and photon-web (gui_crates below) may depend on
-#    photon-core; a GUI otherwise reaches the core through photon-api's traits.
+#  - Only GUI binaries, photon-headless, photon-native, photon-weak-network and photon-web
+#    (gui_crates below) may depend on photon-core; a GUI otherwise reaches the core through
+#    photon-api's traits.
 #  - photon-core may depend on photon-matrixrtc and photon-platform, but not on the
 #    concrete call back-ends photon-webrtc, photon-media or photon-codec: each
 #    binary's wiring point injects those through the photon-platform traits (R17).
@@ -43,7 +44,7 @@ metadata="$(cargo metadata --format-version 1 --no-deps --manifest-path "$manife
 
 # The crates that may name photon-core: each GUI binary and the headless bin is a wiring
 # point, and photon-native is the back-end the wiring points share.
-gui_crates='["photon-bevy", "photon-iced", "photon-headless", "photon-native", "photon-web"]'
+gui_crates='["photon-bevy", "photon-iced", "photon-headless", "photon-native", "photon-weak-network", "photon-web"]'
 
 violations="$(
     jq -r --argjson gui "$gui_crates" '
@@ -95,7 +96,7 @@ violations="$(
           (
             $pkg.dependencies[]
             | select(.name == "photon-core" and ($pkg.name | IN($gui[]) | not) and $pkg.name != "photon-core")
-            | "\($pkg.name) depends on photon-core; only GUI binaries, photon-headless, photon-native and photon-web (\($gui | join(", "))) may"
+            | "\($pkg.name) depends on photon-core; only GUI binaries, photon-headless, photon-native, photon-weak-network and photon-web (\($gui | join(", "))) may"
           ),
           (
             $pkg.dependencies[]

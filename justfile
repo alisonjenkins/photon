@@ -82,6 +82,11 @@ test-big-call people="50" talk="10":
     PHOTON_TEST_CALL_SIZE={{people}} PHOTON_TEST_CALL_SENDERS={{talk}} cargo test -p photon-core --features fake \
         --test big_call_on_homeserver -- --ignored --nocapture
 
+# Calls between two clients on a simulated weak network: what they heard and saw of each other.
+# `just test-weak-network --list` names the networks; see crates/photon-weak-network/README.md.
+test-weak-network *args:
+    ./scripts/weak-network.sh {{args}}
+
 # SC-005 against the new app: set PHOTON_KEYFRAME_WATCH_MS=600000 for the full ten minutes.
 test-native-keyframe-rate:
     cargo build -p photon-bevy --features test-control
