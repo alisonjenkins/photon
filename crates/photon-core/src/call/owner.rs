@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use photon_api::calls::CamerasHeld;
 use photon_matrixrtc::quick_keys;
 use photon_matrixrtc::sfu_grant::SfuGrantProvider;
 use photon_matrixrtc::peer_word::PeerWord;
@@ -44,6 +45,8 @@ use futures_channel::mpsc::{Receiver, UnboundedReceiver, UnboundedSender, channe
 use futures_util::StreamExt as _;
 use futures_util::future::{Either, join5, select};
 
+use super::camera_relief::CameraLimit;
+use super::camera_relief::CameraRelief;
 use super::connection::ConnectionReader;
 use super::connection::Reading;
 use super::controls::{
@@ -330,6 +333,8 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
     let mut speakers = Speakers::default();
     let mut speaking = Speaking::default();
     let mut weak_links = WeakLinks::default();
+    let mut camera_relief = CameraRelief::default();
+    let mut camera_limit = CameraLimit::AsShown;
     let mut microphones = None;
     let mut sharing = OthersSharing::default();
     let mut missing = Vec::new();
@@ -359,7 +364,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             let _ = ask.unbounded_send(message);
         }
         retry_resubscribes(&mut session, &known, &mut waiting, keys.now());
-        if session.hold_cameras(quality.low_bandwidth()) {
+        if session.limit_cameras(quality.low_bandwidth(), camera_limit) {
             report(&session, &controls);
         }
         if connected {
@@ -619,6 +624,17 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     session.hear_first(&status.heard_first(), &speakers, &known, keys.now());
                     let mut changed = speakers_changed(&session, &mut speaking);
                     changed |= weak_links.follow(&session);
+                    camera_limit = if quality.adapts_cameras() {
+                        let others = distinct_participants(&session);
+                        camera_relief.follow(
+                            &session.transport_stats().inbound,
+                            others,
+                            keys.now(),
+                        )
+                    } else {
+                        camera_relief = CameraRelief::default();
+                        CameraLimit::AsShown
+                    };
                     changed |= microphones_changed(&session, &mut microphones);
                     changed |= drop_left_sfu(&mut session, &known, &mut waiting, keys.now());
                     changed |= retry_waiting(&mut session, &mut waiting, keys.now()).await;
@@ -1303,7 +1319,7 @@ pub fn joining(room_id: &str) -> CallDetail {
         control: ControlStatus::default(),
         topic: None,
         remote: RemoteMedia::default(),
-        cameras_held: false,
+        cameras_held: CamerasHeld::No,
         share_watchers: Vec::new(),
         share_marks: Vec::new(),
         deafened: Vec::new(),
@@ -1660,7 +1676,7 @@ pub async fn fail_until_left(
         control: ControlStatus::default(),
         topic: None,
         remote: RemoteMedia::default(),
-        cameras_held: false,
+        cameras_held: CamerasHeld::No,
         share_watchers: Vec::new(),
         share_marks: Vec::new(),
         deafened: Vec::new(),
@@ -1695,7 +1711,7 @@ pub async fn fail_until_left(
         control: ControlStatus::default(),
         topic: None,
         remote: RemoteMedia::default(),
-        cameras_held: false,
+        cameras_held: CamerasHeld::No,
         share_watchers: Vec::new(),
         share_marks: Vec::new(),
         deafened: Vec::new(),
