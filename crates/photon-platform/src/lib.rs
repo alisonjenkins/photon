@@ -84,7 +84,8 @@ pub use idle::{IdleGuard, IdleSink, IdleWatch, IdleWatchError};
 pub use maybe_send::{BoxAny, BoxFnOnce, BoxFuture, MaybeSend, MaybeSync, Sink};
 pub use network::{NetworkChangeSink, NetworkWatch, NetworkWatchError};
 pub use screen::{
-    CaptureStartError, PickError, PickRequest, ScreenCaptureBackend, ScreenCaptureCaps, ShareSource,
+    CaptureStartError, NoScreenCapture, PickError, PickRequest, ScreenCaptureBackend,
+    ScreenCaptureCaps, ShareSource,
 };
 pub use screen_input::HeldInput;
 pub use screen_input::ScreenInput;

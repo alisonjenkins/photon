@@ -96,3 +96,25 @@ pub trait ScreenCaptureBackend: MaybeSend + MaybeSync {
         None
     }
 }
+
+/// A platform with no screen capture: there is nothing to pick and nothing starts.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoScreenCapture;
+
+impl ScreenCaptureBackend for NoScreenCapture {
+    fn capabilities(&self) -> ScreenCaptureCaps {
+        ScreenCaptureCaps::default()
+    }
+
+    fn pick(&self, _request: PickRequest) -> BoxFuture<'_, Result<ShareSource, PickError>> {
+        Box::pin(async { Err(PickError::Unsupported) })
+    }
+
+    fn start(
+        &self,
+        _source: ShareSource,
+        _sink: VideoFrameSink,
+    ) -> BoxFuture<'_, Result<CaptureHandle, CaptureStartError>> {
+        Box::pin(async { Err(CaptureStartError::Unsupported) })
+    }
+}
