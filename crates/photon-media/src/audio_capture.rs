@@ -326,13 +326,24 @@ fn opus_frame_buffer_size(
     }
 }
 
-fn build_stream<T: cpal::Sample + cpal::SizedSample + Into<f32>>(
+/// Captured samples as `f32` between -1 and 1, whatever the device delivers.
+fn to_f32<T: cpal::Sample>(data: &[T]) -> Vec<f32>
+where
+    f32: cpal::FromSample<T>,
+{
+    data.iter().map(|&s| s.to_sample::<f32>()).collect()
+}
+
+fn build_stream<T: cpal::SizedSample>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
     tx: mpsc::Sender<AudioFrame>,
     sample_rate: u32,
     channels: u16,
-) -> Result<Stream, CaptureError> {
+) -> Result<Stream, CaptureError>
+where
+    f32: cpal::FromSample<T>,
+{
     let device_id =
         crate::device_enumeration::device_label(device).unwrap_or_else(|| "unknown".to_string());
     let device_id_for_zero_check = device_id.clone();
@@ -359,7 +370,7 @@ fn build_stream<T: cpal::Sample + cpal::SizedSample + Into<f32>>(
         .build_input_stream(
             *config,
             move |data: &[T], _info: &cpal::InputCallbackInfo| {
-                let samples: Vec<f32> = data.iter().map(|&s| s.into()).collect();
+                let samples = to_f32(data);
                 if let Some(silence) = zero_streak.note(&samples, std::time::Instant::now()) {
                     silence.log(&device_id_for_zero_check);
                 }
@@ -787,6 +798,12 @@ mod buffer_size_tests {
             opus_frame_buffer_size(&too_fine, 48_000),
             cpal::BufferSize::Default
         );
+    }
+
+    #[test]
+    fn integer_samples_are_scaled_to_the_float_range() {
+        assert_eq!(to_f32(&[i16::MIN, 0, 16_384]), [-1.0, 0.0, 0.5]);
+        assert_eq!(to_f32(&[u16::MIN, 32_768, 49_152]), [-1.0, 0.0, 0.5]);
     }
 
     /// Some backends do not report a range at all.
