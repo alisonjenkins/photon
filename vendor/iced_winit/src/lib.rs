@@ -224,6 +224,7 @@ where
             {
                 self.can_draw = true;
                 self.process_event(event_loop, Event::SurfacesReturned);
+                android::in_front(true);
             }
         }
 
@@ -233,6 +234,7 @@ where
         fn suspended(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
             self.can_draw = false;
             self.process_event(event_loop, Event::SurfacesTaken);
+            android::in_front(false);
         }
 
         fn new_events(

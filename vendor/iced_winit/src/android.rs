@@ -24,6 +24,21 @@ pub fn app() -> Option<&'static AndroidApp> {
     APP.get().map(|(app, _)| app)
 }
 
+static FRONT: OnceLock<Box<dyn Fn(bool) + Send + Sync>> = OnceLock::new();
+
+/// Calls `told` on the event loop's thread with whether the app is in front, each time the system
+/// gives it the screen or takes it away. Call it once; later calls are ignored.
+pub fn on_front(told: impl Fn(bool) + Send + Sync + 'static) {
+    let _ = FRONT.set(Box::new(told));
+}
+
+/// Passes on that the system gave the app the screen, or took it away.
+pub(crate) fn in_front(in_front: bool) {
+    if let Some(told) = FRONT.get() {
+        told(in_front);
+    }
+}
+
 /// Whether the system has ended the activity. It waits for the app to stop then, and blocks its
 /// own thread until it does.
 pub(crate) fn is_over() -> bool {
