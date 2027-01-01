@@ -26,27 +26,14 @@ use photon_platform::devices::{
 };
 use photon_types::MediaDevice;
 
-/// Whether the microphone may open, given whether the person allows it. When they do not,
-/// `ask` puts the question to them and this refuses, so that trying again after they allow it
-/// opens the microphone.
-#[cfg(any(target_os = "android", test))]
-fn microphone_gate<E>(
-    allowed: Result<bool, E>,
-    ask: impl FnOnce() -> Result<(), E>,
-) -> Result<(), AudioDeviceError>
-where
-    E: std::error::Error + Send + Sync + 'static,
-{
-    match allowed {
+/// An error unless the person allows the microphone, asking them first when they have not said.
+#[cfg(target_os = "android")]
+async fn microphone_allowed() -> Result<(), AudioDeviceError> {
+    match crate::phone::allow(crate::phone::Permission::Microphone).await {
         Ok(true) => Ok(()),
-        Ok(false) => {
-            if let Err(error) = ask() {
-                tracing::warn!(%error, "could not ask to use the microphone");
-            }
-            Err(AudioDeviceError::PermissionDenied)
-        }
+        Ok(false) => Err(AudioDeviceError::PermissionDenied),
         Err(error) => Err(AudioDeviceError::Backend {
-            source: Box::new(error),
+            source: error.into(),
         }),
     }
 }
@@ -61,22 +48,20 @@ mod phone_camera {
     use photon_platform::devices::{CameraBackend, CameraCaps, CameraError};
     use photon_types::MediaDevice;
 
-    use crate::phone::{Permission, ask_for, is_allowed};
+    use crate::phone::{Permission, allow};
 
     #[derive(Debug, Clone, Copy)]
     pub struct PhoneCamera;
 
-    /// An error until the person has allowed the camera; asking them does not wait for the
-    /// answer, so they turn the camera on again after it.
-    fn allowed() -> Result<(), CameraError> {
-        let failed = |error: jni::errors::Error| CameraError::Backend {
-            source: error.into(),
-        };
-        if is_allowed(Permission::Camera).map_err(failed)? {
-            return Ok(());
+    /// An error unless the person allows the camera, asking them first when they have not said.
+    async fn allowed() -> Result<(), CameraError> {
+        match allow(Permission::Camera).await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(CameraError::PermissionDenied),
+            Err(error) => Err(CameraError::Backend {
+                source: error.into(),
+            }),
         }
-        ask_for(Permission::Camera).map_err(failed)?;
-        Err(CameraError::PermissionDenied)
     }
 
     impl CameraBackend for PhoneCamera {
@@ -94,7 +79,7 @@ mod phone_camera {
             sink: VideoFrameSink,
         ) -> BoxFuture<'_, Result<CaptureHandle, CameraError>> {
             Box::pin(async move {
-                allowed()?;
+                allowed().await?;
                 AndroidCameraBackend.start(device_id, sink).await
             })
         }
@@ -184,10 +169,7 @@ impl AudioDevices for CallAudio {
         }
         Box::pin(async move {
             #[cfg(target_os = "android")]
-            microphone_gate(
-                crate::phone::is_allowed(crate::phone::Permission::Microphone),
-                || crate::phone::ask_for(crate::phone::Permission::Microphone),
-            )?;
+            microphone_allowed().await?;
             self.platform.start_capture(device_id, sink).await
         })
     }
@@ -360,49 +342,6 @@ mod tests {
         assert!(!is_on(Some("")));
         assert!(!is_on(Some("0")));
         assert!(!is_on(Some("true")));
-    }
-
-    #[test]
-    fn an_allowed_microphone_opens_without_asking() {
-        let mut asked = 0;
-        let gate = microphone_gate::<std::io::Error>(Ok(true), || {
-            asked += 1;
-            Ok(())
-        });
-        assert!(gate.is_ok(), "{gate:?}");
-        assert_eq!(asked, 0);
-    }
-
-    #[test]
-    fn a_microphone_not_yet_allowed_is_asked_for_once_and_refused() {
-        let mut asked = 0;
-        let gate = microphone_gate::<std::io::Error>(Ok(false), || {
-            asked += 1;
-            Ok(())
-        });
-        assert!(
-            matches!(gate, Err(AudioDeviceError::PermissionDenied)),
-            "{gate:?}"
-        );
-        assert_eq!(asked, 1);
-    }
-
-    #[test]
-    fn a_question_that_cannot_be_put_still_says_not_allowed() {
-        let gate = microphone_gate(Ok(false), || Err(std::io::Error::other("no activity")));
-        assert!(
-            matches!(gate, Err(AudioDeviceError::PermissionDenied)),
-            "{gate:?}"
-        );
-    }
-
-    #[test]
-    fn a_check_that_fails_is_not_reported_as_a_refusal() {
-        let gate = microphone_gate(Err(std::io::Error::other("no activity")), || Ok(()));
-        assert!(
-            matches!(gate, Err(AudioDeviceError::Backend { .. })),
-            "{gate:?}"
-        );
     }
 
     #[test]

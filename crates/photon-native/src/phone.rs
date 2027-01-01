@@ -3,12 +3,16 @@
 //! The binary hands it over once at the start; everything else goes through [`with_activity`].
 
 use std::ffi::c_void;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use jni::errors::Error;
 use jni::objects::JString;
 use jni::refs::Global;
 use jni::{Env, JavaVM};
+use tokio::sync::oneshot;
+
+use crate::permission_question::Question;
 
 jni::bind_java_type! {
     ApplicationInfo => "android.content.pm.ApplicationInfo",
@@ -25,6 +29,7 @@ jni::bind_java_type! {
     methods {
         fn check_self_permission(permission: JString) -> jint,
         fn get_application_info() -> ApplicationInfo,
+        fn has_window_focus() -> jboolean,
         fn is_destroyed() -> jboolean,
         fn move_task_to_back(non_root: jboolean) -> jboolean,
         fn request_permissions(permissions: JString[], request_code: jint),
@@ -117,8 +122,8 @@ pub fn is_allowed(permission: Permission) -> Result<bool, Error> {
     })
 }
 
-/// Have the system ask the person for `permission`. It returns before they answer: the app loses
-/// the focus while the question is up, so look at [`is_allowed`] again once it is back.
+/// Have the system ask the person for `permission`, without waiting for the answer. [`allow`]
+/// waits.
 ///
 /// # Errors
 /// When the system does not take the question.
@@ -128,6 +133,56 @@ pub fn ask_for(permission: Permission) -> Result<(), Error> {
         let names = env.new_object_type_array::<JString>(1, &name)?;
         activity.request_permissions(env, &names, 0)
     })
+}
+
+/// Whether the person allows `permission`, asking them and waiting for the answer when they have
+/// not said yet.
+///
+/// # Errors
+/// When the system does not answer, or does not take the question.
+pub(crate) async fn allow(permission: Permission) -> Result<bool, Error> {
+    if is_allowed(permission)? {
+        return Ok(true);
+    }
+    let (answered, answer) = oneshot::channel();
+    // A thread of its own: the wait is as long as the person takes.
+    std::thread::Builder::new()
+        .name("photon-permission".to_owned())
+        .spawn(move || {
+            // Nobody waits for the answer once what asked is gone.
+            let _ = answered.send(ask_and_wait(permission));
+        })
+        .map_err(|error| {
+            tracing::warn!(%error, "no thread to wait for the person's answer on");
+            Error::NullPtr("no thread to ask on")
+        })?;
+    answer
+        .await
+        .unwrap_or(Err(Error::NullPtr("the question was dropped")))
+}
+
+/// [`allow`], on the thread that called.
+fn ask_and_wait(permission: Permission) -> Result<bool, Error> {
+    /// How often to look for the answer, only while the question is up.
+    const LOOK_EVERY: Duration = Duration::from_millis(200);
+    /// The system refuses a second question while one is up.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    if is_allowed(permission)? {
+        return Ok(true);
+    }
+    ask_for(permission)?;
+    let (asked, mut question) = (Instant::now(), Question::default());
+    loop {
+        std::thread::sleep(LOOK_EVERY);
+        // The focus first: a yes given between the two looks is then not taken for a no.
+        let focused = with_activity(|env, activity| activity.has_window_focus(env))?;
+        let allowed = is_allowed(permission)?;
+        if let Some(answer) = question.answer(allowed, focused, asked.elapsed()) {
+            return Ok(answer);
+        }
+    }
 }
 
 /// Put the app behind the home screen without ending it.

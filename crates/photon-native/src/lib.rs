@@ -63,6 +63,8 @@ pub mod other_apps;
 pub mod outside_keys;
 #[cfg(target_os = "linux")]
 pub mod overlay;
+#[cfg(any(target_os = "android", test))]
+mod permission_question;
 #[cfg(target_os = "android")]
 pub mod phone;
 #[cfg(not(target_arch = "wasm32"))]
