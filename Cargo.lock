@@ -9409,6 +9409,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "photon-android"
+version = "0.1.0"
+dependencies = [
+ "iced",
+ "iced_winit",
+ "photon-client",
+ "photon-core",
+ "photon-iced",
+ "photon-native",
+ "tracing",
+]
+
+[[package]]
 name = "photon-api"
 version = "0.1.0"
 dependencies = [
