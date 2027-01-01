@@ -7,6 +7,8 @@ use std::mem::MaybeUninit;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileExt as _;
 use std::os::unix::process::ExitStatusExt as _;
+#[cfg(target_os = "android")]
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
@@ -35,7 +37,26 @@ const EXIT_PATIENCE: Duration = Duration::from_millis(100);
 /// Freed memory a child keeps for the next picture, in bytes: 32 MiB, the most glibc takes.
 const KEPT_MEMORY: &str = "33554432";
 
+/// The decoder child's program as the Android package carries it: with a library's name, or
+/// the installer would not unpack it.
+#[cfg(target_os = "android")]
+const PACKAGED: &str = "libphoton_decoder.so";
+
+/// Where the package's native code was unpacked to.
+#[cfg(target_os = "android")]
+static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
+
+/// Say where the decoder child's program is, before the first decoder is made. Only the first
+/// answer counts. Until there is one, nothing is decoded.
+#[cfg(target_os = "android")]
+pub fn set_program_directory(directory: &Path) {
+    // A second one would be the same: the package does not move while it runs.
+    let _ = DIRECTORY.set(directory.to_path_buf());
+}
+
 /// Starts this executable again as a decoder child confined by seccomp and Landlock.
+///
+/// On Android the child is a program in the package, and there is no Landlock.
 #[derive(Debug, Clone)]
 pub struct LinuxSandbox {
     program: PathBuf,
@@ -51,11 +72,23 @@ impl Default for LinuxSandbox {
 impl LinuxSandbox {
     /// Children run this very executable, whose `main` must call
     /// [`crate::run_as_decoder_child`].
+    #[cfg(target_os = "linux")]
     #[must_use]
     pub fn new() -> Self {
         // Not the path: an update may have replaced or removed the file, and the child has to
         // be the same build as this process.
         Self::with_program("/proc/self/exe", [DECODER_ARGUMENT])
+    }
+
+    /// Children run the program in the directory given to [`set_program_directory`]. Without
+    /// one there is no child, and so no decoding.
+    #[cfg(target_os = "android")]
+    #[must_use]
+    pub fn new() -> Self {
+        // An app's process is Java's, so it cannot be run again; and of the files an app may
+        // run, only those the installer unpacked.
+        let program = DIRECTORY.get().map(|directory| directory.join(PACKAGED));
+        Self::with_program(program.unwrap_or_default(), [DECODER_ARGUMENT])
     }
 
     /// Children run `program arguments... <kind>`.
@@ -84,6 +117,12 @@ impl LinuxSandbox {
             .env("MALLOC_MMAP_THRESHOLD_", KEPT_MEMORY)
             .current_dir("/")
             .stderr(Stdio::null());
+        // The C++ library the codecs need lies next to the program.
+        #[cfg(target_os = "android")]
+        if let Some(directory) = self.program.parent() {
+            command.env("LD_LIBRARY_PATH", directory);
+        }
+        #[cfg(target_os = "linux")]
         if let Some(path) = std::env::var_os("LD_LIBRARY_PATH") {
             command.env("LD_LIBRARY_PATH", path);
         }
@@ -97,6 +136,11 @@ impl LinuxSandbox {
 
 impl DecoderSandbox for LinuxSandbox {
     fn spawn(&self, kind: MediaKind) -> Result<Started, SpawnError> {
+        // No program yet, and no graphics card's decoder on Android at all.
+        #[cfg(target_os = "android")]
+        if self.program.as_os_str().is_empty() || kind == MediaKind::VideoOnCard {
+            return Err(SpawnError::Unsupported);
+        }
         let (socket, buffer, stdin, stdout) = channel(kind).map_err(SpawnError::Channel)?;
         let mut command = self.command(kind);
         command.stdin(stdin).stdout(stdout);
@@ -287,6 +331,14 @@ impl DecoderLink for LinuxLink {
         Ok(Reply::from_bytes(&bytes)?)
     }
 
+    /// No child on Android has a graphics card to lend from.
+    #[cfg(target_os = "android")]
+    fn lent(&mut self, _: &LentPicture, _: &LeaseReturns) -> Result<DmaBufLease, LentError> {
+        self.attached.clear();
+        Err(LentError::NotABuffer)
+    }
+
+    #[cfg(target_os = "linux")]
     fn lent(
         &mut self,
         picture: &LentPicture,
@@ -334,9 +386,9 @@ impl DecoderLink for LinuxLink {
         }
         match child.wait() {
             Ok(status) => match (status.signal(), status.code()) {
-                (Some(libc::SIGSYS), _) | (None, Some(super::trap::EXIT_CODE)) => {
-                    ChildEnd::ForbiddenCall
-                }
+                (Some(libc::SIGSYS), _) => ChildEnd::ForbiddenCall,
+                #[cfg(target_os = "linux")]
+                (None, Some(super::trap::EXIT_CODE)) => ChildEnd::ForbiddenCall,
                 (Some(signal), _) => ChildEnd::Signalled { signal },
                 (None, Some(code)) => ChildEnd::Exited { code },
                 (None, None) => ChildEnd::Unknown,

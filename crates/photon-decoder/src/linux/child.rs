@@ -4,6 +4,8 @@
 //! named on the command line and no descriptor number has to be trusted.
 
 use std::collections::HashMap;
+#[cfg(target_os = "android")]
+use std::convert::Infallible;
 use std::fs::File;
 use std::io::{self, IoSlice};
 use std::mem::MaybeUninit;
@@ -12,23 +14,39 @@ use std::os::unix::fs::FileExt as _;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+#[cfg(target_os = "linux")]
 use photon_codec::VideoDecoder;
+#[cfg(target_os = "linux")]
 use photon_codec::vaapi::Display;
+#[cfg(target_os = "linux")]
 use photon_codec::vaapi::h264_decode::H264Decoder as CardDecoder;
+#[cfg(target_os = "linux")]
 use photon_codec::vaapi::status::Status;
 use photon_types::PlaintextMedia;
-use photon_types::dmabuf::{DmaBufLease, DmaBufPlane, LeaseKey, MAX_PLANES};
+#[cfg(target_os = "linux")]
+use photon_types::dmabuf::{DmaBufLease, DmaBufPlane, LeaseKey};
+use photon_types::dmabuf::MAX_PLANES;
 use rustix::net::{RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags};
 
+#[cfg(target_os = "linux")]
 use super::card;
 use super::confine::{ConfineError, confine, drop_inherited};
+#[cfg(target_os = "linux")]
 use super::lent::is_plain;
+#[cfg(target_os = "linux")]
 use super::trap;
-use crate::decode::{Decoded, SoftwareDecoder, answer, newest};
+#[cfg(target_os = "linux")]
+use crate::decode::newest;
+use crate::decode::{Decoded, SoftwareDecoder, answer};
+#[cfg(target_os = "linux")]
+use crate::wire::LentPlane;
 use crate::wire::{
-    LentPicture, LentPlane, MediaKind, REQUEST_BYTES, Refusal, Reply, Request, SetupStep,
-    TrackCodec,
+    LentPicture, MediaKind, REQUEST_BYTES, Refusal, Reply, Request, SetupStep, TrackCodec,
 };
+
+/// There is no graphics card's decoder on Android, so nothing is ever one of these.
+#[cfg(target_os = "android")]
+type Display = Infallible;
 
 /// Run as a decoder child until Photon closes the socket.
 pub fn run(kind: MediaKind) -> ExitCode {
@@ -91,6 +109,7 @@ impl Channel {
     /// # Errors
     ///
     /// The system's error if the signal handler cannot be installed.
+    #[cfg(target_os = "linux")]
     pub fn report_forbidden_calls(&self) -> io::Result<()> {
         trap::report_on(self.socket.as_fd())
     }
@@ -183,6 +202,13 @@ fn set_up(kind: MediaKind) -> SetUp {
     });
     let card = match kind {
         MediaKind::Audio | MediaKind::Video => None,
+        #[cfg(target_os = "android")]
+        MediaKind::VideoOnCard => {
+            let step = SetupStep::Syscalls;
+            let source = io::ErrorKind::Unsupported.into();
+            return Err((ConfineError { step, source }, Some(channel)));
+        }
+        #[cfg(target_os = "linux")]
         MediaKind::VideoOnCard => match open_card(&channel) {
             Ok(card) => Some(card),
             Err(error) => return Err((error, Some(channel))),
@@ -194,6 +220,7 @@ fn set_up(kind: MediaKind) -> SetUp {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn open_card(channel: &Channel) -> Result<Arc<Display>, ConfineError> {
     channel
         .report_forbidden_calls()
@@ -207,12 +234,14 @@ fn open_card(channel: &Channel) -> Result<Arc<Display>, ConfineError> {
 /// One track's decoder.
 enum Decoder {
     Software(SoftwareDecoder),
+    #[cfg(target_os = "linux")]
     OnCard(Box<CardDecoder>),
 }
 
 /// What one packet decoded to.
 enum Outcome {
     Copied(Decoded),
+    #[cfg(target_os = "linux")]
     Lent(DmaBufLease),
 }
 
@@ -222,20 +251,30 @@ impl Decoder {
         let Some(card) = card else {
             return SoftwareDecoder::new(codec).map(Self::Software);
         };
+        #[cfg(target_os = "android")]
+        match Arc::unwrap_or_clone(Arc::clone(card)) {}
+        #[cfg(target_os = "linux")]
         if codec != TrackCodec::H264 {
             return Err(Refusal::Start);
         }
+        #[cfg(target_os = "linux")]
         CardDecoder::on(Arc::clone(card))
             .map(|decoder| Self::OnCard(Box::new(decoder)))
             .map_err(|_| Refusal::Start)
     }
 
+    #[cfg_attr(
+        target_os = "android",
+        allow(unused_variables, reason = "only a card lends")
+    )]
     fn decode(&mut self, packet: &PlaintextMedia, lend: bool) -> Result<Outcome, Refusal> {
         match self {
             Self::Software(decoder) => decoder.decode(packet).map(Outcome::Copied),
+            #[cfg(target_os = "linux")]
             Self::OnCard(decoder) if lend => {
                 decode_to_lend(decoder, packet).map_err(|_| Refusal::Packet)
             }
+            #[cfg(target_os = "linux")]
             Self::OnCard(decoder) => {
                 newest(VideoDecoder::decode(decoder.as_mut(), packet)).map(Outcome::Copied)
             }
@@ -245,6 +284,7 @@ impl Decoder {
 
 /// Lend the newest picture, or copy it out when Photon would not take it or still has as many
 /// as the decoder can spare.
+#[cfg(target_os = "linux")]
 fn decode_to_lend(decoder: &mut CardDecoder, packet: &PlaintextMedia) -> Result<Outcome, Status> {
     let mut pictures = decoder.decode_packet_on_gpu(packet.as_bytes())?;
     let Some(newest) = pictures.len().checked_sub(1) else {
@@ -261,13 +301,19 @@ fn decode_to_lend(decoder: &mut CardDecoder, packet: &PlaintextMedia) -> Result<
 fn serve(kind: MediaKind, channel: &Channel, card: Option<&Arc<Display>>) -> io::Result<()> {
     let mut decoders: HashMap<u32, (TrackCodec, Decoder)> = HashMap::new();
     // Pictures Photon has, by track. Dropping one frees its surface for the next.
+    #[cfg(target_os = "linux")]
     let mut lent: HashMap<u32, Vec<DmaBufLease>> = HashMap::new();
     while let Some(request) = channel.next()? {
         match request {
             Request::Forget { track } => {
                 decoders.remove(&track);
+                #[cfg(target_os = "linux")]
                 lent.remove(&track);
             }
+            // Nothing was lent, so nothing comes back.
+            #[cfg(target_os = "android")]
+            Request::Return { .. } => {}
+            #[cfg(target_os = "linux")]
             Request::Return {
                 track,
                 generation,
@@ -295,6 +341,7 @@ fn serve(kind: MediaKind, channel: &Channel, card: Option<&Arc<Display>>) -> io:
                 };
                 let decoded = decode(&mut decoders, card, (track, codec), (&packet, lend));
                 match decoded {
+                    #[cfg(target_os = "linux")]
                     Ok(Outcome::Lent(lease)) => {
                         let Some(picture) = description(&lease) else {
                             let refusal = Refusal::Packet;
@@ -333,6 +380,7 @@ fn decode(
 }
 
 /// What Photon needs to know of a picture it is lent, or `None` if it cannot be said.
+#[cfg(target_os = "linux")]
 fn description(lease: &DmaBufLease) -> Option<LentPicture> {
     let layout = lease.layout();
     let &[y, uv] = lease.planes() else {

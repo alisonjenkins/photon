@@ -1,6 +1,7 @@
 //! The real child: what it is stopped from doing, that it decodes exactly as the
 //! decoders do outside it, and that Photon stands up to one that has been taken over.
 #![cfg(any(
+    target_os = "android",
     target_os = "freebsd",
     target_os = "linux",
     target_os = "macos",
@@ -17,7 +18,7 @@
 #[cfg(unix)]
 use std::os::unix::process::ExitStatusExt as _;
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use photon_codec::h264_codec::{H264Decoder, H264Encoder};
@@ -26,7 +27,7 @@ use photon_decoder::host::{CrashCause, DecoderHost, MalformedAnswer, Output, San
 #[cfg(target_os = "linux")]
 use photon_decoder::link::LentError;
 use photon_decoder::link::{ChildEnd, DecoderSandbox as _, SpawnError};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "android", target_os = "linux"))]
 use photon_decoder::linux::LinuxSandbox as Sandbox;
 #[cfg(any(target_os = "freebsd", target_os = "macos", target_os = "openbsd"))]
 use photon_decoder::unix::UnixSandbox as Sandbox;
@@ -35,14 +36,18 @@ use photon_decoder::windows::WindowsSandbox as Sandbox;
 use photon_decoder::wire::{Layers, MediaKind, Refusal, TrackCodec};
 use photon_types::{AudioFrame, I420Frame, PlaintextMedia};
 
-const PROBE: &str = env!("CARGO_BIN_EXE_decoder-probe");
+/// Where the probe was built, unless the test was taken to another machine, a phone for one.
+static PROBE: LazyLock<String> = LazyLock::new(|| {
+    std::env::var("PHOTON_DECODER_PROBE")
+        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_decoder-probe").to_owned())
+});
 
 fn real() -> Sandbox {
-    Sandbox::with_program(PROBE, [photon_decoder::DECODER_ARGUMENT])
+    Sandbox::with_program(&*PROBE, [photon_decoder::DECODER_ARGUMENT])
 }
 
 fn hostile(how: &str) -> Sandbox {
-    Sandbox::with_program(PROBE, ["--hostile", how])
+    Sandbox::with_program(&*PROBE, ["--hostile", how])
 }
 
 fn host(sandbox: Sandbox, kind: MediaKind) -> DecoderHost {
@@ -51,7 +56,7 @@ fn host(sandbox: Sandbox, kind: MediaKind) -> DecoderHost {
 
 /// `confinement` is a kind of media, or `free` for none.
 fn attempt(what: &str, confinement: &str) -> ExitStatus {
-    Command::new(PROBE)
+    Command::new(&*PROBE)
         .args(["--try", what, confinement])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -188,15 +193,34 @@ fn a_signed_child_starts() {
 /// How a child ends that tries `what` once it is confined.
 #[cfg(windows)]
 fn confined(what: &str, kind: MediaKind) -> ChildEnd {
-    match Sandbox::with_program(PROBE, ["--try", what]).spawn(kind) {
+    match Sandbox::with_program(&*PROBE, ["--try", what]).spawn(kind) {
         Err(SpawnError::NotReady { end, .. }) => end,
         Err(error) => panic!("{what} in the {kind:?} child: {error:?}"),
         Ok(_) => panic!("{what} in the {kind:?} child: it greeted"),
     }
 }
 
-/// Each is tried unconfined first: a probe that cannot do it anyway would prove nothing.
+/// The kinds of child there are here.
 #[cfg(target_os = "linux")]
+const KINDS: [&str; 3] = ["audio", "video", "video-on-card"];
+#[cfg(target_os = "android")]
+const KINDS: [&str; 2] = ["audio", "video"];
+
+/// The probe was told there is no more memory.
+#[cfg(target_os = "linux")]
+fn ran_out(ended: ExitStatus) -> bool {
+    ended.code() == Some(10)
+}
+
+/// As on Linux, or Android's allocator gave up on it, which it may rather than say no. Not a
+/// forbidden call, which is what giving up would look like with too short a list.
+#[cfg(target_os = "android")]
+fn ran_out(ended: ExitStatus) -> bool {
+    ended.code() == Some(10) || ended.signal() == Some(libc::SIGABRT)
+}
+
+/// Each is tried unconfined first: a probe that cannot do it anyway would prove nothing.
+#[cfg(any(target_os = "android", target_os = "linux"))]
 #[test]
 fn a_confined_child_cannot_touch_anything() {
     let refused = ["read-a-file", "write-a-file", "list-a-folder"];
@@ -217,7 +241,7 @@ fn a_confined_child_cannot_touch_anything() {
     for what in refused.into_iter().chain(forbidden) {
         let free = attempt(what, "free");
         assert!(free.success(), "{what} should work unconfined: {free}");
-        for kind in ["audio", "video", "video-on-card"] {
+        for kind in KINDS {
             let confined = attempt(what, kind);
             // The card's driver asks for these two, and takes no for an answer.
             let asked =
@@ -236,12 +260,15 @@ fn a_confined_child_cannot_touch_anything() {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "android", target_os = "linux"))]
 #[test]
 fn a_confined_child_has_a_memory_limit() {
     assert!(attempt("too-much-memory", "free").success());
-    for kind in ["audio", "video", "video-on-card"] {
+    assert!(attempt("too-much-memory-in-pieces", "free").success());
+    for kind in KINDS {
         assert_eq!(attempt("too-much-memory", kind).code(), Some(10), "{kind}");
+        let pieces = attempt("too-much-memory-in-pieces", kind);
+        assert!(ran_out(pieces), "{kind}: {pieces}");
         assert!(attempt("nothing", kind).success(), "{kind}");
     }
 }
@@ -449,7 +476,7 @@ fn a_hostile_child_is_caught() {
         // On a line that does not keep messages whole, the rest of it is waited for.
         ("short-message", MediaKind::Video, |cause| {
             malformed(cause)
-                || (cfg!(not(any(target_os = "linux", windows)))
+                || (cfg!(not(any(target_os = "android", target_os = "linux", windows)))
                     && matches!(cause, CrashCause::Stuck))
         }),
         ("long-message", MediaKind::Video, malformed),

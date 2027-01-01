@@ -21,8 +21,11 @@ criterion = { version = "0.8", default-features = false, features = ["cargo_benc
 [lints]
 workspace = true
 
+# Android's sandbox is the Linux one without Landlock, whose calls an app may not make.
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = "0.4.8"
+
+[target.'cfg(any(target_os = "android", target_os = "linux"))'.dependencies]
 libc = "0.2"
 rustix = { version = "1", features = ["event", "fs", "mm", "net", "process", "stdio", "termios", "thread", "pipe"] }
 seccompiler = "0.5.0"
