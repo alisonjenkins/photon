@@ -4,6 +4,8 @@
 //! writes to the standard error output is in `adb logcat -s RustStdoutStderr`.
 #![cfg(target_os = "android")]
 
+#[cfg(not(feature = "fake"))]
+mod call;
 mod folders;
 mod phone;
 
@@ -69,6 +71,7 @@ fn show(opening: Opening) {
         alerts,
         ..
     } = account;
+    call::use_phone(&core);
     let last = Arc::clone(&core);
     let ran = start::run(
         opening,

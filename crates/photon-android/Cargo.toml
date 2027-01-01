@@ -21,6 +21,7 @@ fake = ["photon-iced/fake", "photon-core/fake", "dep:photon-client", "photon-cli
 photon-iced = { path = "../photon-iced", features = ["bin"] }
 photon-core = { workspace = true }
 photon-native = { workspace = true }
+photon-platform = { workspace = true }
 photon-client = { path = "../photon-client", optional = true }
 iced = { git = "https://github.com/iced-rs/iced", rev = "1778a675d3183f40c2e7cc2ab3234fe03cdba734" }
 # Takes the activity the system hands over; patched in vendor/ (see vendor/README.md).
