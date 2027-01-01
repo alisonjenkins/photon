@@ -27,12 +27,14 @@ use thiserror::Error;
 use tracing::Instrument as _;
 
 use super::delayed_leave::HeldLeave;
+use super::grant_race;
 use super::heard_first::Quieted;
 use super::recovery::Recovery;
 use super::recovery::Step;
 use super::stage::Speakers;
 use super::remote::{RemotePlayback, gain_of};
 use super::share_pause::SharePause;
+use crate::runtime::call_clock;
 use crate::voice::VoiceControl;
 use super::state::{
     CallAction, CallError, CallEvent, CallMachine, CallState, InvalidTransition, JoinStep,
@@ -1576,9 +1578,7 @@ where
         self.share_pause.forget_writer();
         self.grant = None;
 
-        match self
-            .grants
-            .grant(&self.config.grant_request)
+        match grant_race::race(&self.grants, &self.config.grant_request, &*call_clock())
             .instrument(tracing::info_span!("call.reconnect.jwt", call_id = %self.call_id))
             .await
         {
