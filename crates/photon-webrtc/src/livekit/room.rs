@@ -4,6 +4,7 @@
 //! and bridges signaling messages to the dual `PeerConnection` transport.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::mpsc;
@@ -33,6 +34,11 @@ use crate::e2ee_io::EncryptionPolicy;
 use crate::engine::IoCommand;
 use crate::livekit::inbound::{Heard, InboundAudio, InboundVideo};
 use crate::livekit::pings::Pings;
+use crate::livekit::pings::SignalSilence;
+use crate::livekit::resume::Messages;
+use crate::livekit::resume::Parts;
+use crate::livekit::resume::Resumer;
+use crate::livekit::resume::Standing;
 use crate::livekit::roster::{Change, Roster};
 use crate::livekit::signaling::{SignalClient, SignalSender};
 use crate::livekit::transport::{Transport, TransportCommand, TransportEvent};
@@ -320,7 +326,10 @@ pub struct LiveKitRoom {
     pub local_identity: String,
     pub local_sid: String,
     signal_sender: SignalSender,
-    signal_client: SignalClient,
+    signal_client: Arc<tokio::sync::Mutex<SignalClient>>,
+    signal_silence: Arc<SignalSilence>,
+    /// `None` once the room was left.
+    resumer: Option<Resumer>,
     transport: Transport,
     participants: HashMap<String, ParticipantInfo>,
     /// Negotiation state shared with the signal loop. See [`PublishState`].
@@ -373,6 +382,8 @@ pub(crate) struct PublishState {
     /// changed nothing anyone else could see -- the mute stayed local, every other
     /// participant's UI kept showing them unmuted, and the SFU kept forwarding.
     sids: HashMap<MediaTrackKey, String>,
+    /// The published tracks the SFU was last told are muted.
+    muted: HashSet<MediaTrackKey>,
     /// How many times each track has been stopped on this connection, which tells its next
     /// publication apart from the ones before. See [`PublishState::cid`].
     stops: HashMap<MediaTrackKey, u32>,
@@ -391,6 +402,8 @@ pub(crate) struct PublishState {
     /// offer describes only the newly added track, so the answer for it drops the other
     /// one too, and a publisher that had working audio ends up sending nothing at all.
     offer_in_flight: bool,
+    /// The outstanding offer changes nothing but the path, so another may take its place.
+    only_restarts: bool,
     /// A track was published while an offer was outstanding, so another offer is owed once
     /// the current one completes.
     renegotiate_pending: bool,
@@ -538,6 +551,7 @@ impl PublishState {
             return false;
         }
         self.sids.remove(&key);
+        self.muted.remove(&key);
         self.in_sizes.retain(|sent| *sent != key);
         self.video_sizes.remove(&key);
         self.pending_sizes.remove(&key);
@@ -546,7 +560,76 @@ impl PublishState {
         true
     }
 
-    fn announce(&mut self, key: MediaTrackKey, cid: String) {
+    /// Whether a new signalling connection can go on where a lost one left off. Not while the
+    /// SFU has yet to answer for a track: whether it heard of it is not known.
+    pub(super) fn can_resume(&self) -> bool {
+        let confirmed = |(key, _): &(MediaTrackKey, String)| self.sids.contains_key(key);
+        self.published.iter().all(confirmed) && (!self.offer_in_flight || self.only_restarts)
+    }
+
+    /// Our tracks as the SFU confirmed them.
+    pub(super) fn publications(&self) -> Vec<livekit_protocol::TrackPublishedResponse> {
+        self.published
+            .iter()
+            .filter_map(|(key, cid)| {
+                Some(livekit_protocol::TrackPublishedResponse {
+                    cid: cid.clone(),
+                    track: Some(livekit_protocol::TrackInfo {
+                        sid: self.sids.get(key)?.clone(),
+                        ..livekit_protocol::TrackInfo::default()
+                    }),
+                })
+            })
+            .collect()
+    }
+
+    /// The sid of each of our tracks, and whether it is muted.
+    pub(super) fn mutes(&self) -> impl Iterator<Item = (String, bool)> {
+        self.sids
+            .iter()
+            .map(|(key, sid)| (sid.clone(), self.muted.contains(key)))
+    }
+
+    /// The size each of our video tracks has now.
+    pub(super) fn sizes(&self) -> impl Iterator<Item = livekit_protocol::UpdateLocalVideoTrack> {
+        self.video_sizes.iter().filter_map(|(key, (width, height))| {
+            Some(livekit_protocol::UpdateLocalVideoTrack {
+                track_sid: self.sids.get(key)?.clone(),
+                width: *width,
+                height: *height,
+            })
+        })
+    }
+
+    /// An offer that has `publisher` look for a new path, outstanding from now on. `None` when
+    /// nothing was ever sent on it.
+    pub(super) fn restart_offer(
+        &mut self,
+        publisher: &crate::peer_connection::PeerConnectionHandle,
+    ) -> Result<Option<LkSessionDescription>, crate::error::WebRtcError> {
+        if self.published.is_empty() && self.stops.is_empty() {
+            return Ok(None);
+        }
+        if let Ok(mut pc) = publisher.lock() {
+            crate::peer_connection::request_ice_restart(&mut pc);
+        }
+        let offer = publisher_offer(publisher, self)?;
+        self.offer_in_flight = true;
+        self.only_restarts = true;
+        self.renegotiate_pending = false;
+        Ok(Some(offer))
+    }
+
+    /// The SFU is told that `key` is muted, or is not.
+    pub(super) fn note_muted(&mut self, key: MediaTrackKey, muted: bool) {
+        if muted && self.sids.contains_key(&key) {
+            self.muted.insert(key);
+        } else {
+            self.muted.remove(&key);
+        }
+    }
+
+    pub(super) fn announce(&mut self, key: MediaTrackKey, cid: String) {
         if !self.published.iter().any(|(k, _)| *k == key) {
             self.published.push((key, cid));
         }
@@ -584,15 +667,31 @@ fn publish_transceivers(state: &PublishState) -> Vec<crate::peer_connection::Tra
         .collect()
 }
 
-/// Build an offer from the publisher connection and send it.
-///
-/// Shared by the first publish and by the renegotiation the signal loop starts once an
-/// answer lands, so both produce the same shape of offer from the same state.
+/// Build an offer from the publisher connection and send it. See [`publisher_offer`].
 fn send_publisher_offer(
     publisher: &crate::peer_connection::PeerConnectionHandle,
     signal_sender: &SignalSender,
     state: &PublishState,
 ) -> Result<(), crate::error::WebRtcError> {
+    let offer = publisher_offer(publisher, state)?;
+    signal_sender
+        .send(signal_request::Message::Offer(offer))
+        .map_err(|e| {
+            crate::error::WebRtcError::Signaling(crate::error::SignalingError {
+                operation: crate::error::SignalingOperation::SendPublisherOffer,
+                source: e,
+            })
+        })
+}
+
+/// Build an offer from the publisher connection.
+///
+/// Shared by the first publish and by the renegotiation the signal loop starts once an
+/// answer lands, so both produce the same shape of offer from the same state.
+fn publisher_offer(
+    publisher: &crate::peer_connection::PeerConnectionHandle,
+    state: &PublishState,
+) -> Result<LkSessionDescription, crate::error::WebRtcError> {
     let transceivers = publish_transceivers(state);
     let asked = std::time::Instant::now();
     let offer = {
@@ -612,18 +711,11 @@ fn send_publisher_offer(
             .join(","),
         "publisher offer"
     );
-    signal_sender
-        .send(signal_request::Message::Offer(LkSessionDescription {
-            r#type: "offer".to_owned(),
-            sdp: offer.sdp,
-            ..Default::default()
-        }))
-        .map_err(|e| {
-            crate::error::WebRtcError::Signaling(crate::error::SignalingError {
-                operation: crate::error::SignalingOperation::SendPublisherOffer,
-                source: e,
-            })
-        })
+    Ok(LkSessionDescription {
+        r#type: "offer".to_owned(),
+        sdp: offer.sdp,
+        ..Default::default()
+    })
 }
 
 /// The `a=mid:` values in an SDP, in order, for logging a negotiation mismatch.
@@ -698,6 +790,7 @@ impl LiveKitRoom {
         // freshly-constructed `SignalClient` that nothing else could have touched. That
         // was an invariant, not a possible failure, and is now expressed by the type
         // signature instead of a branch that could never be taken.
+        let standing = Standing::new(token);
         let (signal_client, mut signal_rx) = match SignalClient::connect(sfu_url, token, trust).await
         {
             Ok(v) => v,
@@ -815,6 +908,20 @@ impl LiveKitRoom {
         let media_tx =
             spawn_media_forwarder(transport.cmd_tx.clone(), Arc::clone(&transport.keyframes));
 
+        let signal_silence = signal_client.silence();
+        let signal_client = Arc::new(tokio::sync::Mutex::new(signal_client));
+        let parts = Parts {
+            sfu_url: sfu_url.to_owned(),
+            trust: trust.clone(),
+            local_sid: local_sid.clone(),
+            client: Arc::clone(&signal_client),
+            publisher: Arc::clone(&transport.publisher),
+            subscriber: Arc::clone(&transport.subscriber),
+            publish_state: Arc::clone(&publish_state),
+            router: Arc::clone(&video_router),
+        };
+        let (resumer, messages) = Resumer::new(parts, Arc::clone(&standing), signal_rx);
+
         let room = Self {
             room_id: room_id.clone(),
             room_name,
@@ -822,6 +929,8 @@ impl LiveKitRoom {
             local_sid,
             signal_sender: signal_sender.clone(),
             signal_client,
+            signal_silence,
+            resumer: Some(resumer),
             transport,
             participants,
             publish_state: Arc::clone(&publish_state),
@@ -841,7 +950,7 @@ impl LiveKitRoom {
         let pings = Pings::new(
             signal_sender.clone(),
             join_response.ping_interval,
-            room.signal_client.silence(),
+            Arc::clone(&room.signal_silence),
         );
         let sig_sender = signal_sender;
         let publisher_handle = room.transport.publisher.clone();
@@ -860,7 +969,8 @@ impl LiveKitRoom {
         tokio::spawn(
             async move {
                 signal_processing_loop(
-                    signal_rx,
+                    messages,
+                    standing,
                     pings,
                     sig_sender,
                     publisher_handle,
@@ -984,11 +1094,13 @@ impl LiveKitRoom {
         muted: bool,
     ) -> Result<(), crate::error::WebRtcError> {
         let sid = {
-            let state = self
+            let mut state = self
                 .publish_state
                 .lock()
                 .map_err(|_| crate::error::WebRtcError::LockPoisoned)?;
-            state.sids.get(&key).cloned()
+            let sid = state.sids.get(&key).cloned();
+            state.note_muted(key, muted);
+            sid
         };
         let Some(sid) = sid else {
             return Err(crate::error::WebRtcError::NoMidForTrack(key.to_string()));
@@ -1308,8 +1420,32 @@ impl LiveKitRoom {
     pub fn silence(&self) -> photon_platform::call_media::SfuSilence {
         photon_platform::call_media::SfuSilence {
             media: self.transport.media_silence(),
-            signalling: self.signal_client.silence().lasts(),
+            signalling: self.signal_silence.lasts(),
         }
+    }
+
+    /// Start to take the session up again over whatever network there is now.
+    pub fn resume(&self) {
+        if let Some(resumer) = &self.resumer {
+            resumer.start();
+        }
+    }
+
+    /// How [`Self::resume`] goes.
+    #[must_use]
+    pub fn resuming(&self) -> photon_platform::call_media::Resuming {
+        self.resumer
+            .as_ref()
+            .map_or_default(|resumer| resumer.standing().resuming())
+    }
+
+    /// Whether the signalling connection is closed and none has taken its place yet, or this
+    /// machine has moved to another address since.
+    #[must_use]
+    pub fn is_cut_off(&self) -> bool {
+        self.resumer
+            .as_ref()
+            .is_some_and(|resumer| resumer.standing().is_cut_off())
     }
 
     /// Disconnect from the room.
@@ -1327,8 +1463,9 @@ impl LiveKitRoom {
             },
         );
 
+        drop(self.resumer.take());
         self.transport.shutdown().await;
-        self.signal_client.disconnect().await;
+        self.signal_client.lock().await.disconnect().await;
     }
 }
 
@@ -1533,7 +1670,8 @@ async fn wait_for_join(
 // across multiple functions with no behavioral benefit; length comes from an exhaustive match.
 #[allow(clippy::too_many_lines)]
 async fn signal_processing_loop(
-    mut signal_rx: mpsc::Receiver<signal_response::Message>,
+    mut messages: Messages,
+    standing: Arc<Standing>,
     mut pings: Pings,
     signal_sender: SignalSender,
     publisher: crate::peer_connection::PeerConnectionHandle,
@@ -1589,7 +1727,7 @@ async fn signal_processing_loop(
     });
 
     // Process signaling messages
-    while let Some(msg) = pings.next(&mut signal_rx).await {
+    while let Some(msg) = messages.next(&mut pings).await {
         match msg {
             signal_response::Message::Answer(answer) => {
                 // SFU answer for our Publisher offer. Logged on arrival and on application:
@@ -1641,6 +1779,7 @@ async fn signal_processing_loop(
                     continue;
                 };
                 state.offer_in_flight = false;
+                state.only_restarts = false;
                 if std::mem::take(&mut state.renegotiate_pending) {
                     state.offer_in_flight = true;
                     if let Err(e) = send_publisher_offer(&publisher, &signal_sender, &state) {
@@ -1730,7 +1869,11 @@ async fn signal_processing_loop(
                     }
                 }
             }
-            signal_response::Message::Update(update) => {
+            signal_response::Message::Update(mut update) => {
+                if messages.lists_everybody(&update, members.me()) {
+                    let gone = members.gone_from(&update.participants);
+                    update.participants.extend(gone);
+                }
                 for p in &update.participants {
                     if p.state == i32::from(livekit_protocol::participant_info::State::Disconnected)
                     {
@@ -1871,6 +2014,7 @@ async fn signal_processing_loop(
                     },
                 );
             }
+            signal_response::Message::RefreshToken(token) => standing.renew_token(token),
             signal_response::Message::Leave(leave) => {
                 tracing::info!(
                     room_id = %room_id,

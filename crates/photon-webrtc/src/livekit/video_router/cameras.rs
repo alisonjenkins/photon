@@ -44,6 +44,14 @@ impl Cameras {
             .map(|(sid, view)| settings_for(sid, *view))
             .collect()
     }
+
+    /// The settings of every camera as the SFU was last told of them.
+    pub(super) fn all_told(&self) -> Vec<UpdateTrackSettings> {
+        self.told
+            .iter()
+            .map(|(sid, view)| settings_for(sid, *view))
+            .collect()
+    }
 }
 
 impl RemoteVideoRouter {

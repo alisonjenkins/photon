@@ -427,6 +427,21 @@ pub fn add_local_candidate(pc: &mut PeerConnectionInner, addr: SocketAddr) {
     add_host_candidate(pc, addr);
 }
 
+/// Offer `ip`, which this machine has now, in place of the address the connection was made on.
+/// The socket is bound to no address, so it goes on over whatever network there is.
+pub fn follow_address(pc: &mut PeerConnectionInner, ip: std::net::IpAddr) {
+    let Some(old) = pc.local_address.filter(|old| old.ip() != ip) else {
+        return;
+    };
+    let new = SocketAddr::new(ip, old.port());
+    tracing::info!(pc_id = %pc.id, %old, %new, "this machine's address changed");
+    pc.local_address = Some(new);
+    add_host_candidate(pc, new);
+    if let Ok(gone) = Candidate::host(old, "udp") {
+        pc.rtc.direct_api().invalidate_candidate(&gone);
+    }
+}
+
 /// The address `socket` receives on: that of the local candidate, or found out now and kept.
 fn local_address(pc: &mut PeerConnectionInner, socket: &UdpSocket) -> std::io::Result<SocketAddr> {
     if let Some(address) = pc.local_address {
@@ -3093,6 +3108,26 @@ mod tests {
         // Another socket's address would be found by asking; the kept one is not asked for.
         let other = UdpSocket::bind("127.0.0.1:0").expect("bind");
         assert_eq!(local_address(&mut pc, &other).expect("address"), named);
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_new_address_takes_the_place_of_the_old_one_in_the_next_offer() {
+        let mut pc = create_peer_connection("moving-test-pc".to_string());
+        add_local_candidate(&mut pc, "10.0.0.1:5000".parse().expect("address"));
+        follow_address(&mut pc, "10.9.0.1".parse().expect("address"));
+        assert_eq!(pc.local_address, "10.9.0.1:5000".parse().ok());
+
+        let channel = DataChannelInfo {
+            label: "words".to_owned(),
+            ordered: true,
+            max_retransmits: None,
+            max_packet_life_time: None,
+            protocol: String::new(),
+        };
+        let offer = create_offer(&mut pc, &[channel], &[]).expect("an offer");
+        assert!(offer.sdp.contains("10.9.0.1"), "{}", offer.sdp);
+        assert!(!offer.sdp.contains("10.0.0.1"), "{}", offer.sdp);
     }
 
     #[test]

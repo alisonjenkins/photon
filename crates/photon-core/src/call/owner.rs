@@ -1099,14 +1099,14 @@ async fn wait_back_off(
     }
 }
 
-/// Starts a reconnect when the media transport reports the SFU as gone. `true` when it did.
+/// Starts a reconnect when the connection to the SFU is gone for good. `true` when it did.
 async fn reconnect_if_lost<M, G, S>(session: &mut CallSession<M, G, S>, now: Duration) -> bool
 where
     M: CallMediaBackend,
     G: SfuGrantProvider,
     S: MembershipPort,
 {
-    if !session.transport_ended() {
+    if !session.connection_lost(now) {
         return false;
     }
     tracing::warn!("the media transport lost the SFU; reconnecting");

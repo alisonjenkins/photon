@@ -17,6 +17,8 @@ use std::time::Duration;
 
 use photon_matrixrtc::keys::{CallKey, EVENT_TYPE, Recipient, key_content};
 use photon_matrixrtc::to_device::ReceivedToDevice;
+use photon_platform::call_media::ResumeState;
+use photon_platform::call_media::Resuming;
 use photon_platform::call_media::SfuSilence;
 use photon_platform::call_media::{ParticipantId, TrackKind};
 use photon_core::call::controls::CallControlRequest;
@@ -70,6 +72,42 @@ fn an_sfu_that_stays_silent_is_connected_to_anew() {
         call.run_until(|d| harness.connects() == 2 && state(d) == CallState::Connected),
         "the call should be connected again on a second media session"
     );
+}
+
+fn resumable(harness: &FakeCallHarness, state: ResumeState) {
+    harness.set_resuming(Resuming { state, done: 0 });
+}
+
+#[test]
+fn a_connection_in_trouble_is_resumed_before_a_new_one_is_made() {
+    let harness = FakeCallHarness::new(vec![peer()]);
+    resumable(&harness, ResumeState::Ready);
+    let call = connected_call(&harness);
+
+    harness.silence_sfu(SfuSilence {
+        media: Duration::from_secs(5),
+        ..SfuSilence::default()
+    });
+    assert!(call.run_until(|_| harness.resumes() == 1));
+    assert_eq!(harness.connects(), 1);
+
+    resumable(&harness, ResumeState::Refused);
+    assert!(
+        call.run_until(|d| harness.connects() == 2 && state(d) == CallState::Connected),
+        "a session the SFU does not take back is replaced"
+    );
+}
+
+#[test]
+fn a_network_change_resumes_the_call_where_the_transport_can() {
+    let harness = FakeCallHarness::new(vec![peer()]);
+    resumable(&harness, ResumeState::Ready);
+    let call = connected_call(&harness);
+
+    call.send(CallControlRequest::NetworkChanged);
+
+    assert!(call.run_until(|_| harness.resumes() == 1));
+    assert_eq!(harness.connects(), 1);
 }
 
 #[test]

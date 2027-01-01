@@ -21,6 +21,7 @@
 mod inbound;
 mod media_silence;
 mod pings;
+mod resume;
 pub mod room;
 mod roster;
 pub mod signaling;
