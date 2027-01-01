@@ -305,11 +305,15 @@ fn frame_into(out: &mut Vec<u8>, packet: &[u8]) {
     }
 }
 
+/// Whether `packet`, one of ours, carries video. Voice is RTP of the payload type `voice`.
+pub(crate) fn is_video(packet: &[u8], voice: Option<u8>) -> bool {
+    rtp_payload_type(packet).is_some_and(|kind| Some(kind) != voice)
+}
+
 /// Carry `transmit`, which ICE addressed to a TCP candidate. What cannot be sent is lost, as a
 /// datagram would be.
 pub(crate) fn send(pc: &mut PeerConnectionInner, transmit: &Transmit) {
-    let video = classify_packet(&transmit.contents) == "RTP"
-        && rtp_payload_type(&transmit.contents) != pc.audio_pt;
+    let video = is_video(&transmit.contents, pc.audio_pt);
     let Some(paths) = pc.tcp_paths.as_mut() else {
         return;
     };
@@ -389,15 +393,20 @@ fn offer_candidates(pc: &mut PeerConnectionInner) -> Vec<SocketAddr> {
 #[allow(clippy::expect_used, clippy::arithmetic_side_effects)]
 mod tests {
     use std::net::SocketAddr;
+    use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Poll};
     use std::time::{Duration, Instant};
 
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::sync::mpsc;
 
     use super::{
-        Outgoing, REOPEN_AFTER, TcpPaths, UDP_HEAD_START, VIDEO_KEEPS, read_packets, write_packets,
+        Outgoing, REOPEN_AFTER, TcpPaths, UDP_HEAD_START, VIDEO_KEEPS, is_video, read_packets,
+        tend, write_packets,
     };
+    use crate::peer_connection::{PeerConnectionInner, create_peer_connection};
 
     /// The start of an ICE check, as far as telling packets apart goes.
     const CHECK: &[u8] = &[0, 1, 0, 0];
@@ -521,7 +530,7 @@ mod tests {
         let now = Instant::now();
         paths.send(address, CHECK, false, now).expect("opens");
         let task = paths.links.get(&address).expect("a link").task.clone();
-        let big = [0x80; 60_000];
+        let big = vec![0x80; 60_000];
         let mut taken_at = Instant::now();
         while taken_at.elapsed() < Duration::from_millis(200) {
             if paths.send(address, &big, false, Instant::now()).is_ok() {
@@ -540,5 +549,83 @@ mod tests {
             .await
             .expect("it ends");
         drop(listener);
+    }
+
+    #[test]
+    fn only_rtp_that_is_not_voice_is_video() {
+        let voice = Some(111);
+        assert!(is_video(&[0x80, 96, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], voice));
+        assert!(!is_video(&[0x80, 111, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], voice));
+        assert!(!is_video(CHECK, voice));
+    }
+
+    #[tokio::test]
+    async fn tcp_is_not_tried_before_ice_has_begun() {
+        let mut pc = create_peer_connection("tcp".to_owned());
+        pc.local_address = Some("192.0.2.1:5000".parse().expect("an address"));
+        pc.tcp_paths = Some(paths());
+        let offered = |pc: &PeerConnectionInner| {
+            pc.tcp_paths.as_ref().is_some_and(|paths| !paths.ours.is_empty())
+        };
+        let start = Instant::now();
+        tend(&mut pc, start);
+        tend(&mut pc, start + UDP_HEAD_START * 2);
+        assert!(!offered(&pc), "no description is known yet");
+
+        pc.dtls_initialized = true;
+        tend(&mut pc, start + UDP_HEAD_START * 2);
+        assert!(!offered(&pc), "UDP has its head start");
+        tend(&mut pc, start + UDP_HEAD_START * 3);
+        assert!(offered(&pc));
+    }
+
+    /// Keeps each write apart.
+    #[derive(Clone, Default)]
+    struct Writes(Arc<Mutex<Vec<usize>>>);
+
+    impl AsyncWrite for Writes {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            bytes: &[u8],
+        ) -> Poll<std::io::Result<usize>> {
+            self.0.lock().expect("lock").push(bytes.len());
+            Poll::Ready(Ok(bytes.len()))
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn packets_that_wait_are_written_together_up_to_a_limit() {
+        let (queue, waiting) = mpsc::channel(64);
+        for _ in 0..40 {
+            let outgoing = Outgoing {
+                queued: Instant::now(),
+                video: false,
+                packet: vec![0x80; 998],
+            };
+            assert!(queue.try_send(outgoing).is_ok(), "room");
+        }
+        drop(queue);
+        let writes = Writes::default();
+        write_packets(writes.clone(), waiting).await.expect("written");
+        assert_eq!(*writes.0.lock().expect("lock"), [17_000, 17_000, 6_000]);
+    }
+
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[tokio::test]
+    async fn the_kernel_is_asked_to_hold_little_back() {
+        let (_listener, address) = sfu().await;
+        let stream = tokio::net::TcpStream::connect(address).await.expect("connects");
+        super::keep_little_unsent(&stream);
+        let limit = socket2::SockRef::from(&stream).tcp_notsent_lowat();
+        assert_eq!(limit.expect("a limit"), super::UNSENT);
     }
 }
