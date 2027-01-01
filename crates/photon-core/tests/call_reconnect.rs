@@ -54,6 +54,15 @@ fn connected_call(harness: &FakeCallHarness) -> Call {
 }
 
 #[test]
+fn a_first_join_that_finds_no_network_is_tried_again() {
+    let harness = FakeCallHarness::new(vec![peer()]);
+    harness.refuse_connects(2);
+    let call = connected_call(&harness);
+    assert_eq!(harness.connects(), 1, "the two before it were refused");
+    assert!(call.run_until(|_| !harness.published().is_empty()));
+}
+
+#[test]
 fn a_lost_transport_reconnects_with_tracks_republished_and_keys_reinstalled() {
     let harness = FakeCallHarness::new(vec![peer()]);
     let call = connected_call(&harness);
