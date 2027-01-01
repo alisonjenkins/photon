@@ -28,6 +28,8 @@ const GRANTED: i32 = 0;
 /// Something the person has to allow before the app may use it. Each one is in the manifest too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Permission {
+    /// The picture from a camera.
+    Camera,
     /// Sound from the microphone.
     Microphone,
     /// Notices from the app. A phone older than Android 13 does not know this one: it says no
@@ -38,6 +40,7 @@ pub enum Permission {
 impl Permission {
     const fn name(self) -> &'static str {
         match self {
+            Self::Camera => "android.permission.CAMERA",
             Self::Microphone => "android.permission.RECORD_AUDIO",
             Self::Notifications => "android.permission.POST_NOTIFICATIONS",
         }
