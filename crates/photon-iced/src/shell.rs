@@ -2383,18 +2383,11 @@ impl<C: PhotonCore> Shell<C> {
         self.refresh();
         Task::batch([
             Task::perform(start, Message::RoomListStarted),
-            self.encryption_call(Some(EncryptionRequest::Refresh)),
+            self.read_account(),
             self.index_messages(),
             self.read_kept_drafts(),
-            self.read_me(),
             self.read_scheduled(),
-            self.read_ignored(),
-            self.read_reminders(),
-            self.read_timeouts(),
-            self.read_saved(),
-            self.read_invite_block(),
             self.wait_status_end(),
-            self.read_show_media(false),
         ])
     }
 
