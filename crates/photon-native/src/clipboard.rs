@@ -13,6 +13,11 @@ use photon_api::encryption::RecoveryKey;
 use photon_api::media::Picture;
 use photon_core::client_port::ClientPortError;
 
+// The bind macro writes its types without a lifetime; that is its style, not a mistake here.
+#[cfg(target_os = "android")]
+#[allow(elided_lifetimes_in_paths)]
+mod android;
+
 /// The preview's longest side, in pixels. Small, so a pasted 4K screenshot does not keep a
 /// full-size texture around while it waits to be sent.
 pub const PREVIEW_SIDE: u32 = 240;
@@ -218,15 +223,6 @@ fn write_system_secret(secret: &RecoveryKey) -> Result<(), ClientPortError> {
     Ok(())
 }
 
-/// What copying says on Android, where the app does not reach the clipboard yet.
-#[cfg(target_os = "android")]
-fn no_clipboard() -> std::io::Error {
-    std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "Photon cannot use the clipboard on Android yet",
-    )
-}
-
 /// Android's clipboard is not read yet, so it holds no picture.
 ///
 /// # Errors
@@ -237,24 +233,30 @@ pub async fn read_clipboard(_limit: u64) -> Result<Option<DraftAttachment>, Clie
     Ok(None)
 }
 
-/// Android's clipboard is not written yet.
+/// Android has no way yet to hand another app a picture: that needs a content provider, which
+/// Photon does not have.
 ///
 /// # Errors
 /// [`ClientPortError::Failed`], always.
 #[cfg(target_os = "android")]
 #[allow(clippy::unused_async, reason = "same shape as on a desktop")]
 pub async fn write_picture(_picture: &Picture) -> Result<(), ClientPortError> {
-    Err(not_copied(no_clipboard()))
+    Err(not_copied(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Photon cannot copy a picture on Android yet",
+    )))
 }
 
-/// Android's clipboard is not written yet.
+/// Put `secret` on the clipboard, marked sensitive, so Android hides it from previews.
 ///
 /// # Errors
-/// [`ClientPortError::Failed`], always.
+/// [`ClientPortError::Failed`] when the clipboard does not take it.
 #[cfg(target_os = "android")]
-#[allow(clippy::unused_async, reason = "same shape as on a desktop")]
-pub async fn write_secret(_secret: RecoveryKey) -> Result<(), ClientPortError> {
-    Err(secret_not_copied(no_clipboard()))
+pub async fn write_secret(secret: RecoveryKey) -> Result<(), ClientPortError> {
+    tokio::task::spawn_blocking(move || android::write_secret(&secret))
+        .await
+        .map_err(secret_not_copied)?
+        .map_err(secret_not_copied)
 }
 
 /// Put `secret` on the page's clipboard. The browser may refuse, as for a picture.
