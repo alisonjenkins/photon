@@ -654,6 +654,9 @@ impl Session {
         };
         let clock_rate = params.spec().rtp_clock_rate();
         let pt = params.pt();
+        // Photon change: read here, as `params` cannot be held for as long as it is needed.
+        let params_nack_without_rtx =
+            params.fb_nack() && params.resend().is_none() && params.spec().codec.is_audio();
         let is_red = params.red() == Some(header.payload_type);
         // RTX padding may use the main payload type, so an associated RTX SSRC takes precedence.
         let repair_ssrc = stream.as_ref().and_then(|s| s.rtx());
@@ -743,6 +746,11 @@ impl Session {
         };
         // A receive stream exists only when MID/SSRC mapping succeeded.
         let (mid, ssrc) = mapped.unwrap();
+
+        // Photon change: Opus is sent without RTX, and its sender resends on the main SSRC.
+        if params_nack_without_rtx {
+            stream.nack_without_rtx();
+        }
 
         // Register reception in nack registers.
         let receipt_outer =

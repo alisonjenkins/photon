@@ -29,6 +29,7 @@ mod pipewire_source;
 #[cfg(any(target_os = "linux", windows))]
 pub mod computer_sound;
 pub mod playback_tap;
+mod playout_depth;
 pub mod sound_effects;
 #[cfg(windows)]
 mod speaker_loopback;
