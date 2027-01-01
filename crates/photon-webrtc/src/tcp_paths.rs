@@ -512,4 +512,33 @@ mod tests {
         let closed = tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut rest));
         closed.await.expect("closed in time").ok();
     }
+
+    #[tokio::test]
+    async fn a_connection_that_is_stuck_ends_with_the_paths() {
+        // Accepts nothing and reads nothing, so what is written piles up.
+        let (listener, address) = sfu().await;
+        let mut paths = paths();
+        let now = Instant::now();
+        paths.send(address, CHECK, false, now).expect("opens");
+        let task = paths.links.get(&address).expect("a link").task.clone();
+        let big = [0x80; 60_000];
+        let mut taken_at = Instant::now();
+        while taken_at.elapsed() < Duration::from_millis(200) {
+            if paths.send(address, &big, false, Instant::now()).is_ok() {
+                taken_at = Instant::now();
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        assert!(!task.is_finished());
+        drop(paths);
+        let ended = async {
+            while !task.is_finished() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(2), ended)
+            .await
+            .expect("it ends");
+        drop(listener);
+    }
 }
