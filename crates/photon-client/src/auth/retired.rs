@@ -274,8 +274,11 @@ mod native {
     /// The retired store's client, offline: it never syncs and points at nothing, so it only
     /// reads its own store.
     async fn open_retired(record: &Retired, retired: &std::path::Path) -> Result<Client, String> {
+        let http = crate::proxy::http_client(&crate::Connection::default())
+            .map_err(|error| format!("http: {error}"))?;
         let client = Client::builder()
             .homeserver_url(NOWHERE)
+            .http_client(http)
             .sqlite_store_with_config_and_cache_path(
                 crate::store_config(retired, Some(&passphrase_text(&record.store_passphrase))),
                 None::<&std::path::Path>,

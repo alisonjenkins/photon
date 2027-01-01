@@ -230,7 +230,7 @@ pub fn http_client(connection: &Connection) -> Result<reqwest::Client, reqwest::
         .iter()
         .map(|certificate| reqwest::Certificate::from_der(certificate))
         .collect::<Result<Vec<_>, _>>()?;
-    let builder = reqwest::Client::builder().tls_certs_merge(authorities);
+    let builder = trusting(reqwest::Client::builder(), authorities);
     let builder = match &connection.own_certificate {
         Some(own) => builder.identity(reqwest::Identity::from_pem(own.secret_text().as_bytes())?),
         None => builder,
@@ -256,6 +256,37 @@ pub fn http_client(connection: &Connection) -> Result<reqwest::Client, reqwest::
     builder
         .build()
         .map_err(reqwest::Error::without_url)
+}
+
+/// `builder` trusting the system's authorities and `added`.
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+fn trusting(
+    builder: reqwest::ClientBuilder,
+    added: Vec<reqwest::Certificate>,
+) -> reqwest::ClientBuilder {
+    builder.tls_certs_merge(added)
+}
+
+/// `builder` trusting the system's authorities and `added`. Read here, because the HTTP
+/// library's own way panics in an app without its Kotlin class.
+#[cfg(target_os = "android")]
+fn trusting(
+    builder: reqwest::ClientBuilder,
+    added: Vec<reqwest::Certificate>,
+) -> reqwest::ClientBuilder {
+    let system = rustls_native_certs::load_native_certs();
+    for error in &system.errors {
+        tracing::warn!(%error, "one of the system's certificate authorities did not load");
+    }
+    tracing::debug!(
+        count = system.certs.len(),
+        "loaded the system's certificate authorities"
+    );
+    let system = system
+        .certs
+        .iter()
+        .filter_map(|certificate| reqwest::Certificate::from_der(certificate).ok());
+    builder.tls_certs_only(system.chain(added))
 }
 
 #[cfg(test)]
