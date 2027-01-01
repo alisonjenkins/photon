@@ -20,6 +20,9 @@
 # means only one build writes its dir at a time. A slot dir over
 # BUILD_TARGET_MAX_GB is emptied before the build starts.
 #
+# The command runs at idle priority, so calls and the desktop go first when the
+# processor is busy.
+#
 # Usage: build-slot.sh <log> <cmd...>   (<log> is truncated, gets the command's
 #        output, and ends with "EXIT <status>"; the exit status is passed on)
 # Env:   BUILD_SLOTS (3), BUILD_TARGET_ROOT ($HOME/.cache/photon-targets),
@@ -57,6 +60,16 @@ ram_gb() { awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo; }
 if [ -z "${RUSTC_WRAPPER:-}" ] && command -v sccache >/dev/null; then
   export RUSTC_WRAPPER=sccache
 fi
+
+# The sccache server starts the compilers, and keeps the priority of whoever
+# started it, so it is lowered as well as the command.
+lower_sccache() {
+  command -v chrt >/dev/null || return 0
+  local pid
+  for pid in $(pgrep -x -u "$(id -u)" sccache); do
+    chrt --all-tasks --idle --pid 0 "$pid" 2>>"$log" || note "cannot lower the priority of sccache $pid"
+  done
+}
 
 # Idle pooled target dirs (their slot lock is free) are rebuildable, so they go
 # first; merged worktrees only if that was not enough.
@@ -104,8 +117,10 @@ while true; do
         fi
         # setsid gives the command its own process group for the disk guard;
         # {fd}>&- keeps long-lived children (sccache server) off the lock.
+        # It lowers itself before it starts the command, so that nothing escapes.
+        lower_sccache
         # shellcheck disable=SC2016
-        setsid bash -c '"$@" >>"$0" 2>&1; rc=$?; echo "EXIT $rc" >>"$0"; exit "$rc"' "$log" "$@" {fd}>&- &
+        setsid bash -c 'chrt --idle --pid 0 $$ 2>/dev/null; "$@" >>"$0" 2>&1; rc=$?; echo "EXIT $rc" >>"$0"; exit "$rc"' "$log" "$@" {fd}>&- &
         pid=$!
         while kill -0 "$pid" 2>/dev/null; do
           for full in "$drive" /home; do
