@@ -58,6 +58,7 @@ impl Bars {
 pub struct Phone {
     bars: Arc<dyn Fn() -> Bars + Send + Sync>,
     leave: Arc<dyn Fn() + Send + Sync>,
+    emoji: Option<Arc<Vec<u8>>>,
 }
 
 impl Phone {
@@ -71,7 +72,21 @@ impl Phone {
         Self {
             bars: Arc::new(bars),
             leave: Arc::new(leave),
+            emoji: None,
         }
+    }
+
+    /// Draw emoji with `font`, as the system's own may have outlines the app cannot draw.
+    #[must_use]
+    pub fn with_emoji(mut self, font: Vec<u8>) -> Self {
+        self.emoji = Some(Arc::new(font));
+        self
+    }
+
+    /// The font to draw emoji with, if not the system's own.
+    #[must_use]
+    pub fn emoji(&self) -> Option<Arc<Vec<u8>>> {
+        self.emoji.clone()
     }
 
     /// What the system covers now.

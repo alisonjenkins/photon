@@ -73,7 +73,7 @@ where
         phone,
         ..
     } = opening;
-    crate::fonts::set_up();
+    crate::fonts::set_up(phone.as_ref().and_then(Phone::emoji));
     iced::daemon(
         move || {
             let (shell, task) = signed_out.take().map_or_else(

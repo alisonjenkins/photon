@@ -30,6 +30,7 @@ target_api=34
 die() { echo "android-apk: $*" >&2; exit 2; }
 
 [ -n "${ANDROID_HOME:-}" ] || die "ANDROID_HOME is unset; run this inside nix develop .#android"
+[ -f "${PHOTON_EMOJI_FONT:-}" ] || die "PHOTON_EMOJI_FONT names no file; run this inside nix develop .#android"
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 tools=$ANDROID_HOME/build-tools/35.0.0
@@ -75,6 +76,8 @@ mkdir -p "$work/apk/lib/$abi"
 "$ndk_bin/llvm-strip" --strip-unneeded -o "$work/apk/lib/$abi/libmain.so" "$library"
 "$ndk_bin/llvm-strip" --strip-unneeded -o "$work/apk/lib/$abi/libphoton_decoder.so" "$decoder"
 "$ndk_bin/llvm-strip" --strip-unneeded -o "$work/apk/lib/$abi/$cxx_library" "$sysroot/$cxx_library"
+mkdir -p "$work/apk/assets"
+cp "$PHOTON_EMOJI_FONT" "$work/apk/assets/NotoColorEmoji.ttf"
 cp -r crates/photon-android/android/res/. "$work/res/"
 cat >"$work/res/values/strings.xml" <<XML
 <resources><string name="app_name">$label</string></resources>
@@ -94,7 +97,7 @@ echo "android-apk: 2/4 packing version $version ($version_code)" >&2
   --min-sdk-version "$min_api" --target-sdk-version "$target_api" \
   --version-code "$version_code" --version-name "$version" "$work/res.zip"
 # Stored, not deflated: they are unpacked at install, and quicker so.
-(cd "$work/apk" && zip -q -0 -r "$work/unaligned.apk" lib)
+(cd "$work/apk" && zip -q -0 -r "$work/unaligned.apk" lib assets)
 
 if [ "${PHOTON_ANDROID_DEX:-}" = 1 ]; then
   echo "android-apk: writing classes.dex for PhotonActivity" >&2

@@ -517,6 +517,8 @@
             LIBVPX_SRC = pkgs.libvpx.src;
             ANDROID_HOME = "${sdk}/libexec/android-sdk";
             JAVA_HOME = "${pkgs.jdk17_headless.home}";
+            # Bitmaps: since Android 13 the phone's own font has outlines Photon cannot draw.
+            PHOTON_EMOJI_FONT = "${pkgs.noto-fonts-color-emoji}/share/fonts/noto/NotoColorEmoji.ttf";
             shellHook = ''
               export ANDROID_SDK_ROOT="$ANDROID_HOME"
               ANDROID_NDK_HOME="$(ls -d "$ANDROID_HOME"/ndk/* | head -n 1)"
