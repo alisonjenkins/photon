@@ -16,6 +16,8 @@ pub mod captions;
 pub mod clipboard;
 #[cfg(any(target_os = "linux", windows))]
 mod computer_sound;
+#[cfg(target_os = "android")]
+mod decoder_program;
 #[cfg(target_os = "linux")]
 mod desktop_entry;
 #[cfg(not(target_arch = "wasm32"))]

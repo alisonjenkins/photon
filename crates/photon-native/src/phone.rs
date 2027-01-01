@@ -11,9 +11,20 @@ use jni::refs::Global;
 use jni::{Env, JavaVM};
 
 jni::bind_java_type! {
+    ApplicationInfo => "android.content.pm.ApplicationInfo",
+    fields {
+        native_library_dir: JString,
+    }
+}
+
+jni::bind_java_type! {
     pub Activity => "android.app.Activity",
+    type_map {
+        ApplicationInfo => "android.content.pm.ApplicationInfo",
+    },
     methods {
         fn check_self_permission(permission: JString) -> jint,
+        fn get_application_info() -> ApplicationInfo,
         fn is_destroyed() -> jboolean,
         fn move_task_to_back(non_root: jboolean) -> jboolean,
         fn request_permissions(permissions: JString[], request_code: jint),
@@ -66,7 +77,20 @@ pub unsafe fn set_activity(vm: *mut c_void, activity: *mut c_void) -> Result<(),
         env.new_global_ref(&*activity)
     })?;
     let _ = ACTIVITY.set((vm, kept));
+    crate::decoder_program::announce();
     Ok(())
+}
+
+/// The folder the installer unpacked the app's native code to.
+///
+/// # Errors
+/// When the system does not answer.
+pub(crate) fn native_library_dir() -> Result<String, Error> {
+    with_activity(|env, activity| {
+        let info = activity.get_application_info(env)?;
+        let directory = info.native_library_dir(env)?;
+        directory.try_to_string(env)
+    })
 }
 
 /// Run `ask` with the activity, on the thread that called.
