@@ -8,7 +8,7 @@ use photon_bevy::logging::redact;
 use photon_platform::AudioScope;
 use photon_platform::call_media::{
     AudioTrackSource, CallState, CallStats, InboundTrackStats, OutboundAudioStats,
-    OutboundVideoStats, ParticipantId, TransportStats, VideoTrackSource,
+    OutboundVideoStats, ParticipantId, SfuSilence, TransportStats, VideoTrackSource,
 };
 use photon_platform::codec::CodecImpl;
 
@@ -84,6 +84,7 @@ fn stats() -> TransportStats {
             keys_received: 6,
             reconnects: 1,
             cameras_paused: 2,
+            silence: SfuSilence::default(),
         },
         decoders: Vec::new(),
     }
