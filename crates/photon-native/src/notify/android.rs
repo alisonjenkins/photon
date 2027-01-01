@@ -62,119 +62,16 @@ mod post {
     use jni::errors::Error;
 
     use super::{Kind, Notice, kind_of, tag_of};
+    use crate::java::{
+        ACharSequence, AContext, ANotificationBuilder, ANotificationChannel, ANotificationManager,
+        notification_manager, open_the_app, small_icon,
+    };
     use crate::phone::{Permission, ask_for, is_allowed, with_activity};
 
-    jni::bind_java_type! {
-        AContext => "android.content.Context",
-        type_map {
-            AResources => "android.content.res.Resources",
-            APackageManager => "android.content.pm.PackageManager",
-        },
-        methods {
-            fn get_system_service(name: JString) -> JObject,
-            fn get_package_name() -> JString,
-            fn get_resources() -> AResources,
-            fn get_package_manager() -> APackageManager,
-        }
-    }
-
-    jni::bind_java_type! {
-        AResources => "android.content.res.Resources",
-        methods {
-            fn get_identifier(name: JString, def_type: JString, def_package: JString) -> jint,
-        }
-    }
-
-    jni::bind_java_type! {
-        AIntent => "android.content.Intent",
-    }
-
-    jni::bind_java_type! {
-        APackageManager => "android.content.pm.PackageManager",
-        type_map {
-            AIntent => "android.content.Intent"
-        },
-        methods {
-            fn get_launch_intent_for_package(package: JString) -> AIntent,
-        }
-    }
-
-    jni::bind_java_type! {
-        APendingIntent => "android.app.PendingIntent",
-        type_map {
-            AContext => "android.content.Context",
-            AIntent => "android.content.Intent"
-        },
-        methods {
-            static fn get_activity(context: AContext, request_code: jint, intent: AIntent, flags: jint) -> APendingIntent,
-        }
-    }
-
-    jni::bind_java_type! {
-        ACharSequence => "java.lang.CharSequence",
-    }
-
-    jni::bind_java_type! {
-        ANotification => "android.app.Notification",
-    }
-
-    jni::bind_java_type! {
-        ANotificationChannel => "android.app.NotificationChannel",
-        type_map {
-            ACharSequence => "java.lang.CharSequence"
-        },
-        constructors {
-            fn new_channel(id: JString, name: ACharSequence, importance: jint)
-        }
-    }
-
-    jni::bind_java_type! {
-        ANotificationManager => "android.app.NotificationManager",
-        type_map {
-            ANotificationChannel => "android.app.NotificationChannel",
-            ANotification => "android.app.Notification"
-        },
-        methods {
-            fn create_notification_channel(channel: ANotificationChannel),
-            fn notify(tag: JString, id: jint, notification: ANotification),
-        }
-    }
-
-    jni::bind_java_type! {
-        ANotificationBuilder => "android.app.Notification$Builder",
-        type_map {
-            AContext => "android.content.Context",
-            ACharSequence => "java.lang.CharSequence",
-            APendingIntent => "android.app.PendingIntent",
-            ANotification => "android.app.Notification"
-        },
-        constructors {
-            fn new_builder(context: AContext, channel_id: JString)
-        },
-        methods {
-            fn set_small_icon(icon: jint) -> ANotificationBuilder,
-            fn set_content_title(title: ACharSequence) -> ANotificationBuilder,
-            fn set_content_text(text: ACharSequence) -> ANotificationBuilder,
-            fn set_content_intent(intent: APendingIntent) -> ANotificationBuilder,
-            fn set_auto_cancel(on: jboolean) -> ANotificationBuilder,
-            fn build() -> ANotification,
-        }
-    }
-
-    /// `Context.NOTIFICATION_SERVICE`.
-    const NOTIFICATION_SERVICE: &str = "notification";
     /// `NotificationManager.IMPORTANCE_DEFAULT`: a sound, and it shows in the shade.
     const IMPORTANCE_DEFAULT: i32 = 3;
-    /// `PendingIntent.FLAG_IMMUTABLE`, which Android 12 and later require.
-    const FLAG_IMMUTABLE: i32 = 0x0400_0000;
-    /// The request code of the tap's `PendingIntent`; the tag tells the notices apart.
-    const TAP_REQUEST: i32 = 0;
     /// The id every notice is posted with; the tag is the room.
     const NOTICE_ID: i32 = 0;
-    /// The system's small icon: a monochrome chat glyph, until the app has its own.
-    const SMALL_ICON: &str = "stat_notify_chat";
-    const SMALL_ICON_PACKAGE: &str = "android";
-    const DRAWABLE: &str = "drawable";
 
     static CHANNELS_MADE: AtomicBool = AtomicBool::new(false);
     static ASKED: AtomicBool = AtomicBool::new(false);
@@ -185,26 +82,12 @@ mod post {
         with_activity(|env, activity| {
             let context = env.as_cast::<AContext>(activity)?;
             let context: &AContext = &context;
-            let service = env.new_string(NOTIFICATION_SERVICE)?;
-            let service = context.get_system_service(env, &service)?;
-            let manager = env.cast_local::<ANotificationManager>(service)?;
+            let manager = notification_manager(env, context)?;
             ensure_channels(env, &manager)?;
 
             let kind = kind_of(notice);
-            let resources = context.get_resources(env)?;
-            let name = env.new_string(SMALL_ICON)?;
-            let def_type = env.new_string(DRAWABLE)?;
-            let def_package = env.new_string(SMALL_ICON_PACKAGE)?;
-            let icon = resources.get_identifier(env, &name, &def_type, &def_package)?;
-
-            let package_manager = context.get_package_manager(env)?;
-            let package = context.get_package_name(env)?;
-            let launch = package_manager.get_launch_intent_for_package(env, &package)?;
-            if launch.is_null() {
-                return Err(Error::NullPtr("the app has no launch activity"));
-            }
-            let tap =
-                APendingIntent::get_activity(env, context, TAP_REQUEST, &launch, FLAG_IMMUTABLE)?;
+            let icon = small_icon(env, context)?;
+            let tap = open_the_app(env, context)?;
 
             let channel = env.new_string(kind.id())?;
             let builder = ANotificationBuilder::new_builder(env, context, &channel)?;

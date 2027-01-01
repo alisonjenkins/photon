@@ -37,6 +37,8 @@ pub mod files;
 pub mod games;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod idle;
+#[cfg(target_os = "android")]
+mod java;
 pub mod links;
 pub mod logging;
 #[cfg(target_os = "linux")]
