@@ -7,9 +7,11 @@ pub mod error;
 pub mod keyframe_needs;
 pub mod livekit;
 pub mod locked_tracks;
+pub mod media_socket;
 pub mod peer_connection;
 pub mod socket_reader;
 pub mod stun;
+pub mod tcp_paths;
 pub mod video_pipeline;
 #[cfg(feature = "whip-ingest")]
 pub mod whip;

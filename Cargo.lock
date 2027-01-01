@@ -9994,6 +9994,7 @@ dependencies = [
  "rustls-native-certs",
  "serde",
  "serde_json",
+ "socket2",
  "str0m",
  "subtle",
  "thiserror 2.0.30",

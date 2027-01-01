@@ -23,13 +23,15 @@ use photon_types::{MediaTrackKey, SessionDescription, TrackSource};
 
 use crate::e2ee_io::EncryptionPolicy;
 
-use crate::engine::IceServerConfig;
+use crate::error::SocketRole;
 use crate::livekit::video_router::RemoteVideoRouter;
 use crate::livekit::write_wake::{WakeReceipt, WriteWake};
 use crate::peer_connection::{
-    self, PcEvent, PeerConnectionHandle, WirePcEvent, discover_and_add_srflx, lock_pc,
+    self, PcEvent, PeerConnectionHandle, PeerConnectionInner, WirePcEvent, lock_pc,
 };
+use crate::media_socket::MediaSocket;
 use crate::socket_reader::SocketReader;
+use crate::tcp_paths::{self, TcpPaths};
 
 /// Events from the transport layer to the room.
 #[derive(Debug)]
@@ -86,7 +88,7 @@ pub struct Transport {
 }
 
 impl Transport {
-    /// Create a new dual-PC transport with an E2EE policy and optional ICE servers.
+    /// Create a new dual-PC transport with an E2EE policy.
     /// `senders` names whose each received track is.
     ///
     /// # Errors
@@ -96,52 +98,21 @@ impl Transport {
     pub fn new_with_e2ee(
         room_id: &str,
         e2ee: EncryptionPolicy,
-        ice_servers: Option<&[IceServerConfig]>,
         senders: Arc<RemoteVideoRouter>,
     ) -> Result<Self, crate::error::WebRtcError> {
-        // Create Publisher PC
-        let pub_id = format!("{room_id}-pub");
-        let mut pub_inner = peer_connection::create_peer_connection(pub_id);
-        let (pub_socket, pub_addr) =
-            crate::engine::bind_socket("0.0.0.0:0", crate::error::SocketRole::Publisher)
-                .inspect_err(|e| tracing::error!(reason = %e, "transport connect failed"))?;
-        peer_connection::add_local_candidate(&mut pub_inner, pub_addr);
-        // STUN discovery for publisher
-        if let Some(servers) = ice_servers {
-            discover_and_add_srflx(&pub_socket, &mut pub_inner, pub_addr, servers);
-        }
-        // Without a wake the loop still takes queued frames, up to 20 ms late.
-        let (wake, wake_receipt) = match WriteWake::for_socket(&pub_socket) {
-            Ok((wake, receipt)) => {
-                pub_inner.wake_source = Some(receipt.source);
-                (Some(wake), Some(receipt))
-            }
-            Err(error) => {
-                tracing::warn!(%error, "publisher wake unavailable; frames may leave up to 20 ms late");
-                (None, None)
-            }
-        };
+        let Opened { pc: pub_inner, socket: pub_socket, wake } =
+            open_connection(format!("{room_id}-pub"), SocketRole::Publisher)?;
+        let (wake, wake_receipt) = wake.unzip();
         let pub_handle: PeerConnectionHandle = Arc::new(Mutex::new(pub_inner));
-        let pub_socket = Arc::new(pub_socket);
 
-        // Create Subscriber PC
-        let sub_id = format!("{room_id}-sub");
-        let mut sub_inner = peer_connection::create_peer_connection(sub_id);
-        let (sub_socket, sub_addr) =
-            crate::engine::bind_socket("0.0.0.0:0", crate::error::SocketRole::Subscriber)
-                .inspect_err(|e| tracing::error!(reason = %e, "transport connect failed"))?;
-        peer_connection::add_local_candidate(&mut sub_inner, sub_addr);
-        // STUN discovery for subscriber
-        if let Some(servers) = ice_servers {
-            discover_and_add_srflx(&sub_socket, &mut sub_inner, sub_addr, servers);
-        }
+        let Opened { pc: mut sub_inner, socket: sub_socket, wake: sub_wake } =
+            open_connection(format!("{room_id}-sub"), SocketRole::Subscriber)?;
         // The subscriber receives every remote video track, so it is the one that asks
         // their senders for keyframes.
         let keyframe_needs = Arc::new(crate::keyframe_needs::KeyframeNeeds::default());
         sub_inner.keyframe_needs = Some(Arc::clone(&keyframe_needs));
         sub_inner.senders = Some(senders);
         let sub_handle: PeerConnectionHandle = Arc::new(Mutex::new(sub_inner));
-        let sub_socket = Arc::new(sub_socket);
 
         // Transport command/event channels
         let (cmd_tx, cmd_rx) = mpsc::channel::<TransportCommand>(256);
@@ -192,7 +163,7 @@ impl Transport {
                 sub_events,
                 sub_e2ee,
                 None,
-                None,
+                sub_wake.map(|(_, receipt)| receipt),
             );
         });
 
@@ -315,6 +286,39 @@ impl Transport {
             );
         }
     }
+}
+
+/// A connection to the SFU that has not negotiated yet.
+struct Opened {
+    pc: PeerConnectionInner,
+    socket: Arc<UdpSocket>,
+    /// What wakes its I/O loop. Without it the loop still takes what is queued for it, up to
+    /// 20 ms late.
+    wake: Option<(Arc<WriteWake>, WakeReceipt)>,
+}
+
+fn open_connection(
+    id: String,
+    role: SocketRole,
+) -> Result<Opened, crate::error::SocketSetupError> {
+    let mut pc = peer_connection::create_peer_connection(id);
+    let bound = MediaSocket::bind(role)
+        .inspect_err(|e| tracing::error!(reason = %e, "transport connect failed"))?;
+    peer_connection::add_local_candidates(&mut pc, &bound);
+    let wake = WriteWake::for_socket(&bound.socket)
+        .inspect_err(|error| {
+            tracing::warn!(pc_id = %pc.id, %error, "wake unavailable; media may be up to 20 ms late");
+        })
+        .ok()
+        .map(|(wake, receipt)| (Arc::new(wake), receipt));
+    pc.wake_source = wake.as_ref().map(|(_, receipt)| receipt.source);
+    let ring = wake.as_ref().map(|(wake, _)| Arc::clone(wake));
+    pc.tcp_paths = Some(TcpPaths::new(tokio::runtime::Handle::current(), ring));
+    Ok(Opened {
+        pc,
+        socket: Arc::new(bound.socket),
+        wake,
+    })
 }
 
 /// What a write is, carrying whatever the rest of the path needs to know about it.
@@ -533,7 +537,7 @@ fn pc_io_loop(
     let mut recv_buf = vec![0u8; 2000];
     let mut reader = SocketReader::new(&socket);
     // The loop that sends has frames to send on time, and receives little.
-    let gather = if wake.is_none() { GATHER } else { Duration::ZERO };
+    let gather = if keyframes.is_none() { GATHER } else { Duration::ZERO };
     let mut cmd_rx = cmd_rx;
     tracing::info!(
         e2ee_active = e2ee.as_context().is_some(),
@@ -601,6 +605,7 @@ fn pc_io_loop(
         // Poll str0m
         let deadline = {
             let mut pc = lock_pc(&handle);
+            tcp_paths::tend(&mut pc, Instant::now());
             match peer_connection::poll_once(&mut pc, &socket, &mut recv_buf) {
                 Ok((produced, deadline)) => {
                     for event in produced {
@@ -889,7 +894,7 @@ fn log_and_decrypt_event(
 async fn transport_dispatch(
     mut cmd_rx: mpsc::Receiver<TransportCommand>,
     pub_cmd_tx: mpsc::Sender<PcCommand>,
-    wake: Option<WriteWake>,
+    wake: Option<Arc<WriteWake>>,
     mut pub_ended: mpsc::Receiver<Infallible>,
     mut sub_ended: mpsc::Receiver<Infallible>,
 ) {
@@ -906,7 +911,7 @@ async fn transport_dispatch(
                         // per-frame log, because if it happens it happens fifty times a
                         // second and the first one has already said everything.
                         let sent = pub_cmd_tx.send(PcCommand::WriteAudio(key, data)).await;
-                        ring(wake.as_ref());
+                        ring(wake.as_deref());
                         if sent.is_err() && !publisher_gone_reported
                         {
                             publisher_gone_reported = true;
@@ -922,7 +927,7 @@ async fn transport_dispatch(
                     }
                     Some(TransportCommand::WriteVideo(key, data, video)) => {
                         let sent = pub_cmd_tx.send(PcCommand::WriteVideo(key, data, video)).await;
-                        ring(wake.as_ref());
+                        ring(wake.as_deref());
                         if sent.is_err() && !publisher_gone_reported
                         {
                             publisher_gone_reported = true;

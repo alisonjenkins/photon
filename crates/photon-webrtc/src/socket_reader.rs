@@ -11,12 +11,14 @@
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
+use crate::media_socket::by_its_own_version;
+
 /// One datagram, in the buffer it was read into.
 #[derive(Debug, Clone, Copy)]
 pub struct Datagram {
     /// How much of the buffer it fills.
     pub len: usize,
-    /// Who sent it.
+    /// Who sent it, by its own IP version even if the socket serves both.
     pub source: SocketAddr,
     /// When it arrived: by the kernel's account if it gives one, otherwise when it was read.
     pub arrived: Instant,
@@ -158,6 +160,7 @@ impl SocketReader<'_> {
             .address
             .as_ref()
             .and_then(internet_address)
+            .map(by_its_own_version)
             .ok_or(std::io::ErrorKind::InvalidData)?;
         Ok(Datagram {
             len: read.bytes,
@@ -232,7 +235,7 @@ impl SocketReader<'_> {
             .set_read_timeout(Some(timeout.max(Duration::from_millis(1))))?;
         Ok(self.socket.recv_from(buf).map(|(len, source)| Datagram {
             len,
-            source,
+            source: by_its_own_version(source),
             arrived: Instant::now(),
         }))
     }

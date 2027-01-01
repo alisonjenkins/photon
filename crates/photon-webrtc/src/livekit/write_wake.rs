@@ -14,7 +14,7 @@
 //! Only one wake is outstanding at a time: the flag is set when a wake is sent and cleared by
 //! the loop just before it takes queued frames, so a burst of frames costs one datagram.
 
-use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -37,15 +37,24 @@ pub struct WakeReceipt {
 }
 
 impl WriteWake {
-    /// A wake for the loop reading `publisher`, which must be bound to all IPv4 interfaces or
-    /// to loopback, so that a loopback datagram reaches it.
+    /// A wake for the loop reading `publisher`, which must be bound to all interfaces or to
+    /// loopback, so that a loopback datagram reaches it.
     ///
     /// # Errors
     /// The loopback socket could not be bound or set non-blocking, or `publisher` has no
     /// local address.
     pub fn for_socket(publisher: &UdpSocket) -> std::io::Result<(Self, WakeReceipt)> {
-        let target = SocketAddr::from((Ipv4Addr::LOCALHOST, publisher.local_addr()?.port()));
-        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let publisher_at = publisher.local_addr()?;
+        // A socket for both IP versions is reached over IPv4 too.
+        let only_ipv6 =
+            publisher_at.is_ipv6() && socket2::SockRef::from(publisher).only_v6()?;
+        let loopback: IpAddr = if only_ipv6 {
+            Ipv6Addr::LOCALHOST.into()
+        } else {
+            Ipv4Addr::LOCALHOST.into()
+        };
+        let target = SocketAddr::new(loopback, publisher_at.port());
+        let socket = UdpSocket::bind((loopback, 0))?;
         // A full send buffer must not hold up whoever is queueing frames; the loop wakes
         // within 20 ms regardless.
         socket.set_nonblocking(true)?;
@@ -86,7 +95,7 @@ impl WakeReceipt {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
-    use std::net::UdpSocket;
+    use std::net::{Ipv6Addr, SocketAddr, UdpSocket};
     use std::time::Duration;
 
     use super::WriteWake;
@@ -108,6 +117,28 @@ mod tests {
         let mut buf = [0u8; 16];
         let (_, from) = publisher.recv_from(&mut buf).expect("the wake arrives");
         assert_eq!(from, receipt.source);
+    }
+
+    /// Whichever IP versions the publisher's socket serves, where the machine has IPv6.
+    #[test]
+    fn a_ring_reaches_a_socket_with_ipv6() {
+        use crate::media_socket::by_its_own_version;
+        use socket2::{Domain, Socket, Type};
+
+        for only_ipv6 in [true, false] {
+            let bound = Socket::new(Domain::IPV6, Type::DGRAM, None).and_then(|socket| {
+                socket.set_only_v6(only_ipv6)?;
+                socket.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)).into())?;
+                Ok(UdpSocket::from(socket))
+            });
+            let Ok(publisher) = bound else { continue };
+            let timeout = Some(Duration::from_secs(5));
+            publisher.set_read_timeout(timeout).expect("timeout");
+            let (wake, receipt) = WriteWake::for_socket(&publisher).expect("wake");
+            wake.ring();
+            let (_, from) = publisher.recv_from(&mut [0; 16]).expect("the wake arrives");
+            assert_eq!(by_its_own_version(from), receipt.source);
+        }
     }
 
     /// Frames queued before the loop looks share one wake; once it looks, the next frame
