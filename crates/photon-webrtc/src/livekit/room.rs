@@ -780,7 +780,7 @@ impl LiveKitRoom {
         }));
 
         // Create transport (Publisher + Subscriber PeerConnections)
-        let transport = match Transport::new_with_e2ee(&room_id, e2ee, None, Arc::clone(&video_router)) {
+        let transport = match Transport::new_with_e2ee(&room_id, e2ee, Arc::clone(&video_router)) {
             Ok(t) => t,
             Err(e) => {
                 tracing::error!(reason = %e, "connect attempt failed");
