@@ -15,6 +15,7 @@ members = [
     "crates/photon-e2ee",
     "crates/photon-observability-test",
     "crates/photon-matrixrtc",
+    "crates/photon-classgen",
     "crates/photon-client",
     "crates/photon-bevy",
     "crates/photon-gpu-import",

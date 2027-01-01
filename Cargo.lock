@@ -9531,6 +9531,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "photon-classgen"
+version = "0.1.0"
+
+[[package]]
 name = "photon-client"
 version = "0.1.0"
 dependencies = [
