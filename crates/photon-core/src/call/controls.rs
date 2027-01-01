@@ -193,7 +193,7 @@ pub struct ControlsStatus {
     pub microphone_noisy: bool,
     pub camera_live: bool,
     /// Why the camera last failed to start or change, until it next starts or is turned off.
-    pub camera_failure: Option<CameraFailure>,
+    pub camera_failure: Option<DeviceFailure>,
     /// A screen share is capturing and published.
     pub screen_live: bool,
     /// The live share is paused: the others keep the last picture and hear nothing of it.
@@ -229,9 +229,9 @@ pub struct ControlsStatus {
     pub cameras: Vec<MediaDevice>,
 }
 
-/// A camera that did not start or change, for the person to read.
+/// A device that did not start or change, for the person to read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CameraFailure {
+pub struct DeviceFailure {
     /// What to tell the person; the causes behind it are only logged.
     pub message: MessageId,
     /// Which failure of the call this is, so the same one twice can be shown twice.
@@ -501,7 +501,7 @@ pub struct CallControls<A, C, X> {
     silent_mic: SilentMic,
     noisy_mic: NoisyMic,
     camera_source: Source,
-    camera_failure: Option<CameraFailure>,
+    camera_failure: Option<DeviceFailure>,
     camera_failures: u32,
     media: Option<Arc<dyn MediaTap>>,
     microphones: Vec<MediaDevice>,
@@ -1122,7 +1122,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
     fn note_camera(&mut self, outcome: &Result<(), ControlsError<X::Error>>) {
         self.camera_failure = outcome.as_ref().err().map(|error| {
             self.camera_failures = self.camera_failures.wrapping_add(1);
-            CameraFailure {
+            DeviceFailure {
                 message: camera_failure_message(error),
                 number: self.camera_failures,
             }

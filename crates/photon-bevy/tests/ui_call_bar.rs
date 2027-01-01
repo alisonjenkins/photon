@@ -28,7 +28,7 @@ use photon_bevy::ui::call_bar::{
 };
 use photon_bevy::ui::focus::{FocusPlugin, FocusStop, UiFocus};
 use photon_bevy::ui::keymap::{Keymap, ModifierStyle, Shortcut, key_code};
-use photon_core::call::controls::CameraFailure;
+use photon_core::call::controls::DeviceFailure;
 
 #[derive(Resource, Default)]
 struct Sent(Vec<CallControlRequest>);
@@ -379,7 +379,7 @@ fn a_camera_that_does_not_start_is_shown_each_time() {
     };
     for number in 1..=2 {
         set_controls(&mut app, |status| {
-            status.camera_failure = Some(CameraFailure {
+            status.camera_failure = Some(DeviceFailure {
                 message: MessageId::CameraDidNotStart,
                 number,
             });
