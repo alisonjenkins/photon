@@ -175,6 +175,12 @@ Why: winit cannot build its event loop without the activity, and Android takes t
 away whenever the app is not on the screen; iced makes its surface at once and keeps it. arboard
 has no Android back end, and photon-native cannot be a dependency of iced, so the calls are here.
 
+Eighth change: where a finger was is forgotten once its lift has been handled
+(`src/window/state.rs` and one call in `src/lib.rs`, marked `Photon change`).
+
+Why: iced keeps the place of the last touch as if a mouse rested there. The hint of a tapped
+button stayed up and covered what was above it.
+
 Drop it when iced has a clipboard on wasm, tells keys there as on a desktop, starts in Firefox,
 draws while redraws are asked for, takes text from every keyboard, sets both icons on Windows,
-and runs on Android with a clipboard of its own: delete `vendor/iced_winit` and its patch entry, and move `photon-iced` to that commit.
+forgets a lifted finger, and runs on Android with a clipboard of its own: delete `vendor/iced_winit` and its patch entry, and move `photon-iced` to that commit.

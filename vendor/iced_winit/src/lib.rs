@@ -1256,6 +1256,11 @@ async fn run_instance<P>(
                                     &mut messages,
                                 );
 
+                            // Photon change: a lifted finger hovers over nothing.
+                            if window.state.forget_lifted_finger() {
+                                crate::redraw::request(&window.raw);
+                            }
+
                             #[cfg(feature = "unconditional-rendering")]
                             window.request_redraw(window::RedrawRequest::NextFrame);
 
