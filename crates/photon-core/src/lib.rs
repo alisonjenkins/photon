@@ -13,6 +13,7 @@ pub mod app_lock;
 pub mod authorities;
 pub mod avatars;
 pub mod call;
+mod call_hold;
 mod call_log;
 mod call_overlay;
 mod call_story;
@@ -770,6 +771,11 @@ impl<P> Core<P> {
     /// Hand files straight to people over `links`, and offer to.
     pub fn use_direct_links(&self, links: Arc<dyn photon_platform::direct_link::DirectLinks>) {
         self.direct_files.use_links(links);
+    }
+
+    /// Have `system` leave a call alone while the app is not in front.
+    pub fn use_call_hold(&self, system: Arc<dyn photon_platform::call_hold::HoldCall>) {
+        self.calls_page.use_call_hold(system);
     }
 
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
