@@ -601,9 +601,11 @@ fn share_card<'a>(call: &CallVm) -> Element<'a, Message> {
     crate::share_sound::menu(call, crate::share_camera::menu(call, card))
 }
 
-/// Whether the control that shares from OBS shows.
+/// Whether the control that shares from OBS shows. Where no screen can be shared, no OBS runs
+/// beside the app either.
 fn offers_obs(call: &CallVm) -> bool {
-    call.obs_endpoint.is_some() && (sharing_stream(call) || call.local_share.is_none())
+    let may_start = call.local_share.is_none() && !call.cannot_share_screen;
+    call.obs_endpoint.is_some() && (sharing_stream(call) || may_start)
 }
 
 /// The control that shares from OBS, once that is set up and unless a screen is shared.
@@ -1267,6 +1269,17 @@ mod tests {
 
         call.local_share = Some(stream_share(true));
         assert_eq!(obs_label(&call), "OBS, re-encoding");
+    }
+
+    #[test]
+    fn obs_is_not_offered_where_no_screen_can_be_shared() {
+        let call = |cannot_share_screen| CallVm {
+            obs_endpoint: Some(endpoint(ObsKeyState::Ready)),
+            cannot_share_screen,
+            ..CallVm::default()
+        };
+        assert!(offers_obs(&call(false)));
+        assert!(!offers_obs(&call(true)));
     }
 
     #[test]
