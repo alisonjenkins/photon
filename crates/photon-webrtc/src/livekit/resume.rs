@@ -23,7 +23,8 @@ use super::room::PublishState;
 use super::signaling::{ResumeError, SignalClient, SignalReceiver};
 use super::trust::SfuTrust;
 use super::video_router::RemoteVideoRouter;
-use crate::peer_connection::{PeerConnectionHandle, follow_address, get_local_ip, lock_pc};
+use crate::media_socket::{local_ipv6, route_address};
+use crate::peer_connection::{PeerConnectionHandle, follow_addresses, get_local_ip, lock_pc};
 
 /// How long one try may take. A network that is back answers within a second or two, and a new
 /// try reaches it sooner than one whose packets were lost and wait to be sent again.
@@ -56,7 +57,7 @@ impl Standing {
                 },
                 cut_off: false,
             }),
-            address: Mutex::new(get_local_ip()),
+            address: Mutex::new(route_address()),
         })
     }
 
@@ -72,7 +73,7 @@ impl Standing {
     /// Whether the WebSocket is closed and none has taken its place yet, or this machine has
     /// moved to another address, to which the SFU does not send.
     pub(super) fn is_cut_off(&self) -> bool {
-        lock(&self.progress).cut_off || self.has_moved(get_local_ip())
+        lock(&self.progress).cut_off || self.has_moved(route_address())
     }
 
     /// Whether the session is on another address than `now`. No address is no news: there is
@@ -220,10 +221,15 @@ async fn resume(
             () = again.notified() => tracing::info!("the network changed; asking the SFU again"),
         }
     };
-    if let Some(ip) = get_local_ip() {
-        follow_address(&mut lock_pc(&parts.publisher), ip);
-        follow_address(&mut lock_pc(&parts.subscriber), ip);
-        *lock(&standing.address) = Some(ip);
+    let (ipv4, ipv6) = (get_local_ip(), local_ipv6());
+    let follows = |connection| follow_addresses(&mut lock_pc(connection), ipv4, ipv6);
+    if !follows(&parts.publisher) || !follows(&parts.subscriber) {
+        return Err(ResumeError::Refused {
+            reason: "the media connection cannot use this network's IP version".to_owned(),
+        });
+    }
+    if let Some(now) = ipv4.or(ipv6) {
+        *lock(&standing.address) = Some(now);
     }
     let mut client = parts.client.lock().await;
     let taken_over = client

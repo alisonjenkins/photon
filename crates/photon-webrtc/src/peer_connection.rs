@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -11,6 +11,7 @@ use str0m::media::{Direction, MediaKind, MediaTime, Mid};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
 
+use crate::media_socket::{MediaSocket, named_for_both};
 use crate::socket_reader::{Datagram, SocketRead, SocketReader};
 use crate::voice_arrivals::{Arrival, OutOfOrder, VoiceArrivals};
 use photon_platform::call_media::SentSize;
@@ -261,6 +262,10 @@ pub struct PeerConnectionInner {
     /// takes a datagram only if it came to one of the candidates' addresses. Looked up once,
     /// as the lookup opens a socket.
     pub local_address: Option<SocketAddr>,
+    /// As [`Self::local_address`], over IPv6. Some only if the socket is one for IPv6.
+    pub local_address_v6: Option<SocketAddr>,
+    /// What carries media where UDP does not get through. `None` leaves the connection to UDP.
+    pub tcp_paths: Option<crate::tcp_paths::TcpPaths>,
     /// Cached remote ICE candidate SDP strings, re-added after SDP renegotiation.
     /// str0m's `accept_offer` may clear remote candidates, so we re-add them.
     pub remote_candidates: Vec<String>,
@@ -374,6 +379,8 @@ pub fn create_peer_connection(id: String) -> PeerConnectionInner {
         recv_refused_log_count: 0,
         wake_source: None,
         local_address: None,
+        local_address_v6: None,
+        tcp_paths: None,
         remote_candidates: Vec::new(),
         egress_stats: HashMap::new(),
         ingress_stats: HashMap::new(),
@@ -427,18 +434,45 @@ pub fn add_local_candidate(pc: &mut PeerConnectionInner, addr: SocketAddr) {
     add_host_candidate(pc, addr);
 }
 
-/// Offer `ip`, which this machine has now, in place of the address the connection was made on.
-/// The socket is bound to no address, so it goes on over whatever network there is.
-pub fn follow_address(pc: &mut PeerConnectionInner, ip: std::net::IpAddr) {
-    let Some(old) = pc.local_address.filter(|old| old.ip() != ip) else {
-        return;
+/// Offer the addresses this machine has now in place of those the connection was made on. The
+/// socket is bound to no address, so it goes on over whatever network there is. Returns whether
+/// it can: one made for IPv4 alone reaches nothing where only IPv6 is left.
+pub(crate) fn follow_addresses(pc: &mut PeerConnectionInner, ipv4: Option<IpAddr>, ipv6: Option<IpAddr>) -> bool {
+    let Some(port) = pc.local_address.or(pc.local_address_v6).map(|old| old.port()) else {
+        return true;
     };
-    let new = SocketAddr::new(ip, old.port());
-    tracing::info!(pc_id = %pc.id, %old, %new, "this machine's address changed");
-    pc.local_address = Some(new);
-    add_host_candidate(pc, new);
-    if let Ok(gone) = Candidate::host(old, "udp") {
-        pc.rtc.direct_api().invalidate_candidate(&gone);
+    if pc.local_address_v6.is_none() && ipv4.is_none() && ipv6.is_some() {
+        return false;
+    }
+    // Only a socket that had IPv6 from the start is one for it.
+    let ipv6 = ipv6.filter(|_| pc.local_address_v6.is_some());
+    let mut moved = false;
+    for ip in [ipv6, ipv4].into_iter().flatten() {
+        let new = SocketAddr::new(ip, port);
+        let kept = if ip.is_ipv6() { &mut pc.local_address_v6 } else { &mut pc.local_address };
+        let old = kept.replace(new);
+        if old == Some(new) {
+            continue;
+        }
+        moved = true;
+        tracing::info!(pc_id = %pc.id, ?old, %new, "this machine's address changed");
+        add_host_candidate(pc, new);
+        if let Some(Ok(gone)) = old.map(|old| Candidate::host(old, "udp")) {
+            pc.rtc.direct_api().invalidate_candidate(&gone);
+        }
+    }
+    if moved {
+        crate::tcp_paths::follow_addresses(pc);
+    }
+    true
+}
+
+/// Add the local candidates of `bound`, one for each IP version it has.
+pub(crate) fn add_local_candidates(pc: &mut PeerConnectionInner, bound: &MediaSocket) {
+    pc.local_address = bound.ipv4;
+    pc.local_address_v6 = bound.ipv6;
+    for address in [bound.ipv6, bound.ipv4].into_iter().flatten() {
+        add_host_candidate(pc, address);
     }
 }
 
@@ -456,6 +490,18 @@ fn local_address(pc: &mut PeerConnectionInner, socket: &UdpSocket) -> std::io::R
     }
     pc.local_address = Some(address);
     Ok(address)
+}
+
+/// The address of ours that a datagram from `source` came to.
+fn address_heard_at(
+    pc: &mut PeerConnectionInner,
+    socket: &UdpSocket,
+    source: SocketAddr,
+) -> std::io::Result<SocketAddr> {
+    match pc.local_address_v6 {
+        Some(address) if source.is_ipv6() => Ok(address),
+        _ => local_address(pc, socket),
+    }
 }
 
 fn add_host_candidate(pc: &mut PeerConnectionInner, addr: SocketAddr) {
@@ -1022,6 +1068,7 @@ fn set_remote_offer(
     // accept_offer triggers init_dtls inside str0m
     pc.dtls_initialized = true;
     tracing::info!(pc_id = %pc.id, "accept_offer completed, dtls_initialized=true");
+    crate::tcp_paths::heed_restart(pc, &desc.sdp);
 
     // Re-add cached remote ICE candidates after accept_offer.
     // str0m's accept_offer may clear remote candidates during renegotiation,
@@ -1102,6 +1149,7 @@ fn set_remote_answer(
     // accept_answer triggers init_dtls inside str0m
     pc.dtls_initialized = true;
     tracing::info!(pc_id = %pc.id, "accept_answer completed, dtls_initialized=true");
+    crate::tcp_paths::heed_restart(pc, &desc.sdp);
     Ok(None)
 }
 
@@ -1600,7 +1648,16 @@ pub fn poll_once(
                         "Transmit → sending UDP"
                     );
                 }
-                let send_result = socket.send_to(&transmit.contents, transmit.destination);
+                if transmit.proto != Protocol::Udp {
+                    crate::tcp_paths::send(pc, &transmit);
+                    record_audio_send(pc, &transmit.contents, Instant::now());
+                    continue;
+                }
+                let to = match pc.local_address_v6 {
+                    Some(_) => named_for_both(transmit.destination),
+                    None => transmit.destination,
+                };
+                let send_result = socket.send_to(&transmit.contents, to);
                 // Timestamped after the syscall returns, so the measured gap is between
                 // packets actually handed to the kernel.
                 record_audio_send(pc, &transmit.contents, Instant::now());
@@ -1756,7 +1813,8 @@ fn feed_received_as(
             }
             // Not 0.0.0.0, which the socket is bound to, but the address of our registered
             // ICE candidate, so that str0m matches the two and answers STUN Binding Requests.
-            let dest = local_address(pc, socket).map_err(|e| Error { operation, kind: Kind::Socket(e) })?;
+            let dest = address_heard_at(pc, socket, source)
+                .map_err(|e| Error { operation, kind: Kind::Socket(e) })?;
 
             // A datagram that fails to demultiplex as STUN/DTLS/RTP/RTCP is indistinguish-
             // able from line noise, not a fault in this loop -- treated the same as the
@@ -1914,7 +1972,7 @@ fn unwrap_red_primary(payload: &[u8]) -> Option<&[u8]> {
 /// encrypted packet. RTCP is demultiplexed off the same port (RFC 5761), which reserves
 /// payload types 64..=95 for it -- those are rejected here so RTCP reports are not counted
 /// as media.
-fn rtp_payload_type(data: &[u8]) -> Option<u8> {
+pub(crate) fn rtp_payload_type(data: &[u8]) -> Option<u8> {
     // Shortest possible RTP packet is a 12-byte header with no payload.
     if data.len() < 12 {
         return None;
@@ -2045,7 +2103,7 @@ fn record_audio_send(pc: &mut PeerConnectionInner, contents: &[u8], now: Instant
     }
 }
 
-const fn classify_packet(data: &[u8]) -> &'static str {
+pub(crate) const fn classify_packet(data: &[u8]) -> &'static str {
     match data.first() {
         Some(0..=3) => "STUN",         // STUN Binding Request/Response/Indication
         Some(20..=63) => "DTLS", // DTLS records (ContentType: 20=ChangeCipherSpec, 21=Alert, 22=Handshake, 23=ApplicationData)
@@ -3115,7 +3173,7 @@ mod tests {
     fn a_new_address_takes_the_place_of_the_old_one_in_the_next_offer() {
         let mut pc = create_peer_connection("moving-test-pc".to_string());
         add_local_candidate(&mut pc, "10.0.0.1:5000".parse().expect("address"));
-        follow_address(&mut pc, "10.9.0.1".parse().expect("address"));
+        assert!(follow_addresses(&mut pc, "10.9.0.1".parse().ok(), None));
         assert_eq!(pc.local_address, "10.9.0.1:5000".parse().ok());
 
         let channel = DataChannelInfo {
@@ -3132,12 +3190,63 @@ mod tests {
 
     #[test]
     #[allow(clippy::expect_used)]
+    fn each_ip_version_follows_its_own_address() {
+        let address = |text: &str| text.parse::<SocketAddr>().expect("address");
+        let ip = |text: &str| text.parse::<IpAddr>().ok();
+        let mut pc = create_peer_connection("two-versions-moving-test-pc".to_string());
+        let bound = MediaSocket {
+            socket: UdpSocket::bind("127.0.0.1:0").expect("bind"),
+            ipv4: None,
+            ipv6: Some(address("[2001:db8::7]:5000")),
+        };
+        add_local_candidates(&mut pc, &bound);
+        // From a phone network that has only IPv6 to Wi-Fi that has both.
+        assert!(follow_addresses(&mut pc, ip("192.0.2.7"), ip("2001:db8:1::7")));
+        assert_eq!(pc.local_address, Some(address("192.0.2.7:5000")));
+        assert_eq!(pc.local_address_v6, Some(address("[2001:db8:1::7]:5000")));
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_socket_for_ipv4_alone_cannot_go_on_over_ipv6() {
+        let mut pc = create_peer_connection("ipv4-only-test-pc".to_string());
+        add_local_candidate(&mut pc, "192.0.2.7:5000".parse().expect("address"));
+        let ipv6 = "2001:db8::7".parse().ok();
+        assert!(!follow_addresses(&mut pc, None, ipv6));
+        assert!(follow_addresses(&mut pc, "192.0.2.8".parse().ok(), ipv6));
+        assert_eq!(pc.local_address_v6, None, "the socket is still none for IPv6");
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
     fn without_a_candidate_the_address_is_asked_for_and_kept() {
         let socket = UdpSocket::bind("127.0.0.1:0").expect("bind");
         let bound = socket.local_addr().expect("address");
         let mut pc = create_peer_connection("no-candidate-test-pc".to_string());
         assert_eq!(local_address(&mut pc, &socket).expect("address"), bound);
         assert_eq!(pc.local_address, Some(bound));
+    }
+
+    /// ICE answers a check only at the candidate it was sent to, so each IP version has its own.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_datagram_came_to_the_address_of_its_own_ip_version() {
+        let socket = UdpSocket::bind("127.0.0.1:0").expect("bind");
+        let mut pc = create_peer_connection("two-versions-test-pc".to_string());
+        let address = |text: &str| text.parse::<SocketAddr>().expect("address");
+        let bound = MediaSocket {
+            socket,
+            ipv4: Some(address("192.0.2.7:5000")),
+            ipv6: Some(address("[2001:db8::7]:5000")),
+        };
+        add_local_candidates(&mut pc, &bound);
+        for (source, ours) in [
+            ("192.0.2.1:7882", "192.0.2.7:5000"),
+            ("[2001:db8::1]:7882", "[2001:db8::7]:5000"),
+        ] {
+            let heard_at = address_heard_at(&mut pc, &bound.socket, address(source));
+            assert_eq!(heard_at.expect("address"), address(ours));
+        }
     }
 
     /// Regression test for the `feed_received` return-value contract that `drain_backlog`
