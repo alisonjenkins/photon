@@ -14,6 +14,8 @@
 #   PHOTON_ANDROID_KEY_ALIAS           the key's name in it
 #   PHOTON_ANDROID_VERSION_CODE        default: minutes since 2026-01-01T00:00:00Z
 # Without a key store it signs with Android's shared debug key, ~/.android/debug.keystore.
+# PHOTON_ANDROID_DEX=1 adds classes.dex, with com.alisonjenkins.photon.PhotonActivity (a
+# NativeActivity that hands onNewIntent to native code). The manifest does not name it yet.
 set -euo pipefail
 
 target=aarch64-linux-android
@@ -86,6 +88,15 @@ echo "android-apk: 2/4 packing version $version ($version_code)" >&2
   --version-code "$version_code" --version-name "$version" "$work/res.zip"
 # Stored, not deflated: the system maps the library straight out of the APK.
 (cd "$work/apk" && zip -q -0 -r "$work/unaligned.apk" lib)
+
+if [ "${PHOTON_ANDROID_DEX:-}" = 1 ]; then
+  echo "android-apk: writing classes.dex for PhotonActivity" >&2
+  cargo run -q -p photon-classgen -- "$work/classes" >/dev/null
+  mkdir -p "$work/dex"
+  "$tools/d8" --release --min-api "$min_api" --lib "$platform" --output "$work/dex" \
+    "$work/classes/com/alisonjenkins/photon/PhotonActivity.class"
+  (cd "$work/dex" && zip -q "$work/unaligned.apk" classes.dex)
+fi
 
 echo "android-apk: 3/4 aligning to 16 KiB pages" >&2
 "$tools/zipalign" -P 16 -f 4 "$work/unaligned.apk" "$work/aligned.apk"
