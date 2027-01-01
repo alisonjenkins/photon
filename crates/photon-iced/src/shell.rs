@@ -1975,6 +1975,7 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Attach => self.choose_file(At::Main),
             ComposerMsg::Emoji => self.open_emoji_card(At::Main),
             ComposerMsg::Paste => self.paste(At::Main),
+            ComposerMsg::PasteAny => self.paste_any(),
             ComposerMsg::Pasted(pasted) => self.pasted(At::Main, pasted),
             ComposerMsg::EditPicture(message) => self.edit_picture(message),
             ComposerMsg::Screenshot => self.take_screenshot(),

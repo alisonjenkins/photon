@@ -48,6 +48,7 @@ use crate::menu;
 use crate::menu::Menu;
 use crate::media::handle_of;
 use crate::polls::POLL;
+use crate::phone;
 use crate::picture_edit::PictureEditMsg;
 use crate::polls::PollsMsg;
 use crate::voice_recording::RECORD;
@@ -101,6 +102,8 @@ pub enum ComposerMsg {
     Emoji,
     /// Ctrl+V: look for a picture on the clipboard.
     Paste,
+    /// Paste in the menu of a phone: what is on the clipboard, text or picture.
+    PasteAny,
     /// The clipboard read ended.
     Pasted(Pasted),
     /// Something about editing the attached picture.
@@ -171,6 +174,8 @@ pub const ATTACH: &str = "Attach";
 pub const SEND: &str = "composer.send";
 /// The button that opens the card of emoji and stickers.
 pub const EMOJI: &str = "Emoji";
+/// The phone's line that puts what is on the clipboard in the message.
+pub const PASTE: &str = "Paste";
 /// The button that takes a picture of the screen.
 pub const SCREENSHOT: &str = "Screenshot";
 /// The button that puts a long paste, which waits as a file, in the field after all.
@@ -723,8 +728,10 @@ fn extras() -> impl Iterator<Item = Tool> {
     let screenshot = photon_native::screenshot::AVAILABLE
         .then_some((Icon::Camera, tr(SCREENSHOT), Message::Composer(ComposerMsg::Screenshot)));
     let attach = (Icon::Paperclip, tr(ATTACH), Message::Composer(ComposerMsg::Attach));
+    let paste = phone::IS_PHONE
+        .then_some((Icon::Copy, tr(PASTE), Message::Composer(ComposerMsg::PasteAny)));
     let poll = (Icon::ChartBar, tr(POLL), Message::Polls(PollsMsg::Open));
-    iter::once(attach).chain(screenshot).chain(iter::once(poll))
+    iter::once(attach).chain(paste).chain(screenshot).chain(iter::once(poll))
 }
 
 /// The place of a button that has nothing to do yet: its icon, faint, so that nothing moves when
@@ -1472,6 +1479,7 @@ mod tests {
         for what in [ATTACH, POLL, RECORD] {
             assert!(shows(false, Some(Menu::Write), what), "{what}");
         }
+        assert_eq!(shows(false, Some(Menu::Write), PASTE), phone::IS_PHONE);
     }
 
     #[test]

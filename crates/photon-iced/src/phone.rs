@@ -6,6 +6,9 @@ use std::sync::Arc;
 
 use iced::{Padding, Size};
 
+/// Whether the app runs on a phone, which seldom has a keyboard with a Ctrl key.
+pub const IS_PHONE: bool = cfg!(target_os = "android");
+
 /// How much of the window the system's own bars cover at each edge, as a share of its width or
 /// height.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
