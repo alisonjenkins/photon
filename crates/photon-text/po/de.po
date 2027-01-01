@@ -8494,3 +8494,14 @@ msgstr "Bildschirme"
 
 msgid "Windows"
 msgstr "Fenster"
+
+# ---- The phone's cameras (photon-media/src/android_camera) ----
+
+msgid "Front camera"
+msgstr "Frontkamera"
+
+msgid "Back camera"
+msgstr "Rückkamera"
+
+msgid "External camera"
+msgstr "Externe Kamera"
