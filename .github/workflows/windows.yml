@@ -11,6 +11,7 @@ on:
       - "Cargo.lock"
       - "Cargo.toml"
       - "crates/**"
+      - "scripts/windows-crash-dumps.ps1"
   push:
     branches: [main]
     paths:
@@ -19,6 +20,7 @@ on:
       - "Cargo.lock"
       - "Cargo.toml"
       - "crates/**"
+      - "scripts/windows-crash-dumps.ps1"
   workflow_dispatch:
 
 permissions:
@@ -111,7 +113,19 @@ jobs:
         run: cargo build --locked -p photon-decoder --bin photon-decoder
 
       - name: Test
-        run: cargo test --locked --no-fail-fast -p photon-iced --features bin
+        id: test
+        run: >-
+          scripts/windows-crash-dumps.ps1 -Folder crashes {
+          cargo test --locked --no-fail-fast -p photon-iced --features bin }
+
+      - name: Keep any crash
+        if: ${{ !cancelled() && steps.test.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-crashes
+          path: crashes
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Test saved files
         if: ${{ !cancelled() }}
