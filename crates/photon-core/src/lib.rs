@@ -12,6 +12,7 @@ mod api;
 pub mod app_lock;
 pub mod authorities;
 pub mod avatars;
+mod away;
 pub mod call;
 mod call_hold;
 mod call_log;
@@ -338,6 +339,7 @@ pub struct Core<P> {
     account_notify: Arc<account_notify::AccountNotifyShared>,
     accounts: Arc<accounts::AccountsShared>,
     calls_page: Arc<CallsPage>,
+    away_camera: away::AwayCamera,
     camera_page: Arc<settings::sections::camera::CameraPage>,
     sign_out: Arc<sign_out::SignOutShared>,
     edits: Arc<edits::EditsShared>,
@@ -533,6 +535,7 @@ impl<P> Core<P> {
             account_notify,
             accounts: Arc::new(accounts::AccountsShared::new()),
             calls_page,
+            away_camera: away::AwayCamera::default(),
             camera_page,
             explore: Arc::new(explore::ExploreShared::new()),
             export: Arc::new(export::ExportShared::new()),
@@ -776,6 +779,12 @@ impl<P> Core<P> {
     /// Have `system` leave a call alone while the app is not in front.
     pub fn use_call_hold(&self, system: Arc<dyn photon_platform::call_hold::HoldCall>) {
         self.calls_page.use_call_hold(system);
+    }
+
+    /// Photon is in front of the user again, or no longer, on a phone. A call's camera is off
+    /// while it is not.
+    pub fn set_in_front(&self, in_front: bool) {
+        self.away_camera.set_in_front(&self.calls, in_front);
     }
 
     /// Keep the screen on through calls with `desktop`, and offer the switch for it.
