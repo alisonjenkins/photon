@@ -29,6 +29,9 @@ futures-util = { workspace = true }
 prost = { workspace = true }
 url = { workspace = true }
 if-addrs = "0.16.0"
+# How much a TCP connection carrying media may hold back, which the standard library and tokio
+# cannot set. Already in the tree: tokio uses it.
+socket2 = { version = "0.6", features = ["all"] }
 # OBS over WHIP (spec 012): a loopback HTTP front end, a constant-time token check and SPS
 # parsing. Optional so a build without the feature listens on nothing and links none of it.
 httparse = { workspace = true, optional = true }

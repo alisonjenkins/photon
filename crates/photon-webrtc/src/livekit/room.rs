@@ -780,7 +780,7 @@ impl LiveKitRoom {
         }));
 
         // Create transport (Publisher + Subscriber PeerConnections)
-        let transport = match Transport::new_with_e2ee(&room_id, e2ee, None, Arc::clone(&video_router)) {
+        let transport = match Transport::new_with_e2ee(&room_id, e2ee, Arc::clone(&video_router)) {
             Ok(t) => t,
             Err(e) => {
                 tracing::error!(reason = %e, "connect attempt failed");
@@ -1979,7 +1979,7 @@ fn process_transport_events(
             TransportEvent::SubscriberEvent(PcEvent::AudioData {
                 mid,
                 data: opus_data,
-                contiguous: _,
+                arrival,
             }) => {
                 let heard = Heard::of(&mid, video_router);
                 if !audio.makes_room(&mid, heard, std::time::Instant::now()) {
@@ -1989,7 +1989,7 @@ fn process_transport_events(
                 let decoded = audio.play(
                     &mid,
                     || video_router.stream_of(&mid),
-                    &opus_data,
+                    (&opus_data, arrival),
                     player.sink(),
                     heard,
                     || video_router.speaker(&mid),

@@ -379,6 +379,23 @@ fn opus_decodes_the_same_inside() {
     }
 }
 
+/// Filling in for lost packets is the same inside, makes no system call that is not allowed, and
+/// its longest answer fits.
+#[test]
+fn lost_opus_is_filled_in_inside() {
+    let mut encoder = OpusEncoder::new(48_000, 2).unwrap();
+    let mut outside = OpusDecoder::new(48_000, 2).unwrap();
+    let mut inside = host(real(), MediaKind::Audio).track(TrackCodec::Opus);
+    for (n, lost) in (0..).zip([0, 0, 1, 0, 4, u8::MAX, 0]) {
+        let packet = encoder.encode(&tone(n)).unwrap();
+        let expected = outside.decode_after_loss(&packet, lost).unwrap().data;
+        match inside.decode_after_loss(packet.as_bytes(), lost) {
+            Ok(Output::Samples(got)) => assert_eq!(got, expected, "packet {n}"),
+            other => panic!("packet {n}: {other:?}"),
+        }
+    }
+}
+
 /// Broken packets are what an attacker sends first. They may be refused; they must not be
 /// what trips the system call list.
 #[test]

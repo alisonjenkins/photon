@@ -164,6 +164,9 @@ pub enum Request {
         len: u32,
         /// The picture may be lent from the card's memory: [`Reply::Lent`].
         lend: bool,
+        /// How many packets before this one never came. Only Opus fills in for them, so for any
+        /// other codec this is not sent.
+        lost: u8,
     },
     /// Drop `track`'s decoder. Not answered.
     Forget { track: u32 },
@@ -338,6 +341,8 @@ const DECODE: u8 = 1;
 const FORGET: u8 = 2;
 const DECODE_TO_LEND: u8 = 3;
 const RETURN: u8 = 4;
+/// Of Opus, with how many packets were lost in place of the codec.
+const DECODE_AFTER_LOSS: u8 = 5;
 
 const READY: u8 = 1;
 const SETUP_FAILED: u8 = 2;
@@ -387,9 +392,18 @@ impl Request {
             Self::Decode {
                 seq,
                 track,
+                codec: TrackCodec::Opus,
+                len,
+                lost: lost @ 1..,
+                ..
+            } => pack(DECODE_AFTER_LOSS, lost, &[seq, track, len]),
+            Self::Decode {
+                seq,
+                track,
                 codec,
                 len,
                 lend,
+                ..
             } => {
                 let tag = if lend { DECODE_TO_LEND } else { DECODE };
                 pack(tag, codec.code(), &[seq, track, len])
@@ -415,6 +429,15 @@ impl Request {
                 codec: TrackCodec::from_code(detail).ok_or(WireError::Value)?,
                 len,
                 lend: tag == DECODE_TO_LEND,
+                lost: 0,
+            },
+            DECODE_AFTER_LOSS => Self::Decode {
+                seq,
+                track,
+                codec: TrackCodec::Opus,
+                len,
+                lend: false,
+                lost: detail,
             },
             FORGET => Self::Forget { track },
             RETURN => Self::Return {
@@ -615,6 +638,15 @@ mod tests {
                 codec: TrackCodec::H264,
                 len: 4,
                 lend: true,
+                lost: 0,
+            },
+            Request::Decode {
+                seq: 1,
+                track: 2,
+                codec: TrackCodec::Opus,
+                len: 4,
+                lend: false,
+                lost: u8::MAX,
             },
         ];
         for codec in [
@@ -635,6 +667,7 @@ mod tests {
                 codec,
                 len: u32::MAX,
                 lend: false,
+                lost: 0,
             });
         }
         for request in requests {

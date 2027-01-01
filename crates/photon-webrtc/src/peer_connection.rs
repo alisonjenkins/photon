@@ -14,7 +14,9 @@ use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig}
 
 use crate::livekit::Upload;
 use crate::livekit::upload::FIRST_GUESS_KBPS;
+use crate::media_socket::{MediaSocket, named_for_both};
 use crate::socket_reader::{Datagram, SocketRead, SocketReader};
+use crate::voice_arrivals::{Arrival, OutOfOrder, VoiceArrivals};
 use photon_platform::call_media::SentSize;
 use photon_types::{
     IceConnectionState as IceState, MediaTrackKey, PeerConnectionState, PlaintextMedia, SdpType,
@@ -71,18 +73,14 @@ pub enum PcEvent<P = PlaintextMedia> {
     /// real bug: interleaving two encoders' packets into a single stateful Opus decoder
     /// produces garbage audio, heard as "digital screeching").
     ///
-    /// `contiguous` is str0m's own gap detector (`MediaData::contiguous`): `false` means
-    /// one or more RTP packets were lost between this frame and the last one emitted for
-    /// this track. Opus is stateful (LPC history) -- feeding it a real packet right after
-    /// an unconcealed gap, as if no time had passed, produces a phase discontinuity at
-    /// that boundary. Under sustained loss, repeated unconcealed discontinuities produce
-    /// harsh broadband noise bursts audible as "digital screeching", not just an
-    /// occasional click. Carried through so the playback pipeline can call Opus's
-    /// packet-loss concealment for the gap before decoding the real packet.
+    /// `arrival` says how many packets were lost right before this one. Opus is stateful:
+    /// decoding a packet right after a gap, as if no time had passed, makes a click, and many
+    /// of them under sustained loss are heard as "digital screeching". The decoder fills the
+    /// gap first.
     AudioData {
         mid: String,
         data: P,
-        contiguous: bool,
+        arrival: Arrival,
     },
     /// Received video data on a specific remote track. See `AudioData` for why `mid` is
     /// required.
@@ -92,7 +90,7 @@ pub enum PcEvent<P = PlaintextMedia> {
     /// connection can differ, and a decoder built for the wrong one produces nothing while
     /// reporting nothing. It used to be assumed VP8 everywhere.
     ///
-    /// `contiguous` is str0m's gap flag, as on `AudioData`. A video frame after a gap that
+    /// `contiguous` is str0m's gap flag (`MediaData::contiguous`). A video frame after a gap that
     /// is not a keyframe refers to a picture the decoder never got, so the receiver has to
     /// ask the sender for a new keyframe.
     VideoData {
@@ -214,14 +212,14 @@ pub struct PeerConnectionInner {
     pub senders: Option<Arc<crate::livekit::RemoteVideoRouter>>,
     /// The RTP timestamp of the last video frame written, so the next is always later.
     pub video_last_rtp: Option<u64>,
-    /// Last RTP sequence number emitted per audio `mid`, for out-of-order detection.
+    /// What arrived of each audio `mid`, to tell what is missing and what is out of order.
     ///
     /// Opus frames must reach the decoder in the order they were encoded. If str0m emits
     /// them out of sequence, every individual packet still decodes cleanly (no errors,
     /// plausible amplitudes) but the audio is scrambled in time -- which sounds like
     /// harsh garbage and is invisible to every other check in this pipeline. Captured
     /// here so ordering is provable from logs instead of inferred.
-    pub last_audio_seq: HashMap<Mid, u64>,
+    pub voice_arrivals: VoiceArrivals,
     pub alive: bool,
     /// When ICE first reported `Disconnected` without having recovered since.
     ///
@@ -267,6 +265,10 @@ pub struct PeerConnectionInner {
     /// takes a datagram only if it came to one of the candidates' addresses. Looked up once,
     /// as the lookup opens a socket.
     pub local_address: Option<SocketAddr>,
+    /// As [`Self::local_address`], over IPv6. Some only if the socket is one for IPv6.
+    pub local_address_v6: Option<SocketAddr>,
+    /// What carries media where UDP does not get through. `None` leaves the connection to UDP.
+    pub tcp_paths: Option<crate::tcp_paths::TcpPaths>,
     /// Cached remote ICE candidate SDP strings, re-added after SDP renegotiation.
     /// str0m's `accept_offer` may clear remote candidates, so we re-add them.
     pub remote_candidates: Vec<String>,
@@ -389,7 +391,7 @@ fn peer_connection(id: String, upload: Option<Arc<Upload>>) -> PeerConnectionInn
         senders: None,
         video_last_rtp: None,
         video_frame_count: 0,
-        last_audio_seq: HashMap::new(),
+        voice_arrivals: VoiceArrivals::default(),
         alive: true,
         ice_disconnected_since: None,
         dtls_initialized: false,
@@ -401,6 +403,8 @@ fn peer_connection(id: String, upload: Option<Arc<Upload>>) -> PeerConnectionInn
         recv_refused_log_count: 0,
         wake_source: None,
         local_address: None,
+        local_address_v6: None,
+        tcp_paths: None,
         remote_candidates: Vec::new(),
         egress_stats: HashMap::new(),
         ingress_stats: HashMap::new(),
@@ -456,6 +460,15 @@ pub fn add_local_candidate(pc: &mut PeerConnectionInner, addr: SocketAddr) {
     add_host_candidate(pc, addr);
 }
 
+/// Add the local candidates of `bound`, one for each IP version it has.
+pub(crate) fn add_local_candidates(pc: &mut PeerConnectionInner, bound: &MediaSocket) {
+    pc.local_address = bound.ipv4;
+    pc.local_address_v6 = bound.ipv6;
+    for address in [bound.ipv6, bound.ipv4].into_iter().flatten() {
+        add_host_candidate(pc, address);
+    }
+}
+
 /// The address `socket` receives on: that of the local candidate, or found out now and kept.
 fn local_address(pc: &mut PeerConnectionInner, socket: &UdpSocket) -> std::io::Result<SocketAddr> {
     if let Some(address) = pc.local_address {
@@ -470,6 +483,18 @@ fn local_address(pc: &mut PeerConnectionInner, socket: &UdpSocket) -> std::io::R
     }
     pc.local_address = Some(address);
     Ok(address)
+}
+
+/// The address of ours that a datagram from `source` came to.
+fn address_heard_at(
+    pc: &mut PeerConnectionInner,
+    socket: &UdpSocket,
+    source: SocketAddr,
+) -> std::io::Result<SocketAddr> {
+    match pc.local_address_v6 {
+        Some(address) if source.is_ipv6() => Ok(address),
+        _ => local_address(pc, socket),
+    }
 }
 
 fn add_host_candidate(pc: &mut PeerConnectionInner, addr: SocketAddr) {
@@ -961,14 +986,6 @@ fn restreamed_mids(
     changed
 }
 
-/// Forget the last audio sequence number seen on `mid`, which now carries another sender.
-///
-/// A sender starts its sequence numbers where it likes, usually far below where the
-/// previous sender on the mid stopped, and that is not audio arriving out of order.
-fn forget_audio_order(last_audio_seq: &mut HashMap<Mid, u64>, mid: &str) {
-    last_audio_seq.remove(&Mid::from(mid));
-}
-
 /// Set the remote description (offer or answer).
 ///
 /// # Errors
@@ -1000,7 +1017,7 @@ pub fn set_remote_description(
             %stream_id,
             "an announced mid has a new stream id; announcing it again"
         );
-        forget_audio_order(&mut pc.last_audio_seq, &mid);
+        pc.voice_arrivals.forget(Mid::from(mid.as_str()));
         pc.pending_events.push(PcEvent::RemoteTrackAdded {
             mid,
             kind: match kind {
@@ -1622,7 +1639,16 @@ pub fn poll_once(
                         "Transmit → sending UDP"
                     );
                 }
-                let send_result = socket.send_to(&transmit.contents, transmit.destination);
+                if transmit.proto != Protocol::Udp {
+                    crate::tcp_paths::send(pc, &transmit);
+                    record_audio_send(pc, &transmit.contents, Instant::now());
+                    continue;
+                }
+                let to = match pc.local_address_v6 {
+                    Some(_) => named_for_both(transmit.destination),
+                    None => transmit.destination,
+                };
+                let send_result = socket.send_to(&transmit.contents, to);
                 // Timestamped after the syscall returns, so the measured gap is between
                 // packets actually handed to the kernel.
                 record_audio_send(pc, &transmit.contents, Instant::now());
@@ -1778,7 +1804,8 @@ fn feed_received_as(
             }
             // Not 0.0.0.0, which the socket is bound to, but the address of our registered
             // ICE candidate, so that str0m matches the two and answers STUN Binding Requests.
-            let dest = local_address(pc, socket).map_err(|e| Error { operation, kind: Kind::Socket(e) })?;
+            let dest = address_heard_at(pc, socket, source)
+                .map_err(|e| Error { operation, kind: Kind::Socket(e) })?;
 
             // A datagram that fails to demultiplex as STUN/DTLS/RTP/RTCP is indistinguish-
             // able from line noise, not a fault in this loop -- treated the same as the
@@ -1936,7 +1963,7 @@ fn unwrap_red_primary(payload: &[u8]) -> Option<&[u8]> {
 /// encrypted packet. RTCP is demultiplexed off the same port (RFC 5761), which reserves
 /// payload types 64..=95 for it -- those are rejected here so RTCP reports are not counted
 /// as media.
-fn rtp_payload_type(data: &[u8]) -> Option<u8> {
+pub(crate) fn rtp_payload_type(data: &[u8]) -> Option<u8> {
     // Shortest possible RTP packet is a 12-byte header with no payload.
     if data.len() < 12 {
         return None;
@@ -2067,7 +2094,7 @@ fn record_audio_send(pc: &mut PeerConnectionInner, contents: &[u8], now: Instant
     }
 }
 
-const fn classify_packet(data: &[u8]) -> &'static str {
+pub(crate) const fn classify_packet(data: &[u8]) -> &'static str {
     match data.first() {
         Some(0..=3) => "STUN",         // STUN Binding Request/Response/Indication
         Some(20..=63) => "DTLS", // DTLS records (ContentType: 20=ChangeCipherSpec, 21=Alert, 22=Handshake, 23=ApplicationData)
@@ -2285,22 +2312,24 @@ fn media_data_event(
         // explicitly here rather than assuming str0m always emits in order.
         let first_seq: u64 = **data.seq_range.start();
         let last_seq: u64 = **data.seq_range.end();
-        if let Some(prev) = pc.last_audio_seq.insert(data.mid, last_seq)
-            && first_seq <= prev
-        {
-            tracing::warn!(
-                pc_id = %pc.id,
-                mid,
-                prev_seq = prev,
-                this_seq_start = first_seq,
-                this_seq_end = last_seq,
-                "Inbound audio frame arrived OUT OF ORDER: scrambles decoded audio in time"
-            );
-        }
+        let arrival = pc
+            .voice_arrivals
+            .note(data.mid, first_seq..=last_seq, data.time.numer())
+            .unwrap_or_else(|OutOfOrder { previous }| {
+                tracing::warn!(
+                    pc_id = %pc.id,
+                    mid,
+                    prev_seq = previous,
+                    this_seq_start = first_seq,
+                    this_seq_end = last_seq,
+                    "Inbound audio frame arrived OUT OF ORDER: scrambles decoded audio in time"
+                );
+                Arrival::default()
+            });
         Some(PcEvent::AudioData {
             mid,
             data: WireMedia::from_network(data.data.to_vec()),
-            contiguous,
+            arrival,
         })
     } else if codec == Codec::Vp8 || codec == Codec::H264 {
         // H.264 arrives here as well as VP8, and the codec goes with it. Before this it
@@ -2330,7 +2359,7 @@ fn media_data_event(
             Some(PcEvent::AudioData {
                 mid,
                 data: WireMedia::from_network(primary.to_vec()),
-                contiguous,
+                arrival: Arrival::default(),
             })
         } else {
             tracing::warn!(pc_id = %pc.id, mid, len = data.data.len(), "Unhandled audio codec on inbound media (not RED-decodable), dropping");
@@ -3063,7 +3092,7 @@ mod tests {
             PcEvent::AudioData {
                 mid: "0".to_string(),
                 data: PlaintextMedia::from_encoder(Vec::new()),
-                contiguous: true,
+                arrival: Arrival::default(),
             },
             PcEvent::VideoData {
                 mid: "0".to_string(),
@@ -3144,6 +3173,28 @@ mod tests {
         let mut pc = create_peer_connection("no-candidate-test-pc".to_string());
         assert_eq!(local_address(&mut pc, &socket).expect("address"), bound);
         assert_eq!(pc.local_address, Some(bound));
+    }
+
+    /// ICE answers a check only at the candidate it was sent to, so each IP version has its own.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_datagram_came_to_the_address_of_its_own_ip_version() {
+        let socket = UdpSocket::bind("127.0.0.1:0").expect("bind");
+        let mut pc = create_peer_connection("two-versions-test-pc".to_string());
+        let address = |text: &str| text.parse::<SocketAddr>().expect("address");
+        let bound = MediaSocket {
+            socket,
+            ipv4: Some(address("192.0.2.7:5000")),
+            ipv6: Some(address("[2001:db8::7]:5000")),
+        };
+        add_local_candidates(&mut pc, &bound);
+        for (source, ours) in [
+            ("192.0.2.1:7882", "192.0.2.7:5000"),
+            ("[2001:db8::1]:7882", "[2001:db8::7]:5000"),
+        ] {
+            let heard_at = address_heard_at(&mut pc, &bound.socket, address(source));
+            assert_eq!(heard_at.expect("address"), address(ours));
+        }
     }
 
     /// Regression test for the `feed_received` return-value contract that `drain_backlog`
@@ -4495,20 +4546,6 @@ a=recvonly\r\n";
         );
     }
 
-    /// An unchanged id needs nothing, and a mid whose media has not arrived yet is announced
-    /// with its id when it does.
-    #[test]
-    fn a_reused_mid_forgets_where_the_previous_senders_audio_stopped() {
-        use super::forget_audio_order;
-        use str0m::media::Mid;
-
-        let mut last = HashMap::from([(Mid::from("3"), 40_004_u64), (Mid::from("4"), 7)]);
-
-        forget_audio_order(&mut last, "3");
-
-        assert_eq!(last, HashMap::from([(Mid::from("4"), 7)]));
-    }
-
     #[test]
     fn unchanged_or_unannounced_mids_are_left_alone() {
         let announced = HashMap::from([(Mid::from("1"), MediaKind::Audio)]);
@@ -4633,7 +4670,7 @@ mod inbound_event_tests {
         let event = media_data_event(&mut pc, &data).expect("opus is forwarded");
 
         assert!(
-            matches!(&event, PcEvent::AudioData { mid, contiguous: true, .. } if mid == "aud"),
+            matches!(&event, PcEvent::AudioData { mid, .. } if mid == "aud"),
             "{event:?}"
         );
     }

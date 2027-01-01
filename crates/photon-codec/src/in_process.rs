@@ -51,6 +51,14 @@ impl RemoteAudioDecoder for crate::OpusDecoder {
     fn decode(&mut self, packet: &PlaintextMedia) -> Result<AudioFrame, RemoteDecodeError> {
         Self::decode(self, packet, 960).map_err(RemoteDecodeError::new)
     }
+
+    fn decode_after_loss(
+        &mut self,
+        packet: &PlaintextMedia,
+        lost: u8,
+    ) -> Result<AudioFrame, RemoteDecodeError> {
+        Self::decode_after_loss(self, packet, lost).map_err(RemoteDecodeError::new)
+    }
 }
 
 /// The decoder for whichever codec was negotiated. See [`crate::NegotiatedEncoder`].

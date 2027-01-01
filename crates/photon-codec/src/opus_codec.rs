@@ -264,6 +264,14 @@ pub const DECODE_FAILURE_REPORT_EVERY: u64 = 500;
 /// The longest frame one Opus packet can hold (RFC 6716 section 3.2.5).
 const MAX_PACKET_MS: u64 = 120;
 
+/// Most sound that is filled in for lost packets at once. Past it the decoder has nothing left
+/// to go on with but silence.
+const MAX_FILLED_MS: u64 = 120;
+
+/// Most sound that comes back at once, with what is filled in. The decoder sandbox
+/// (`photon-decoder`) has room for a little more.
+const MAX_SOUND_MS: u64 = 160;
+
 /// Wraps `opus::Decoder` for decoding Opus packets to PCM audio.
 pub struct OpusDecoder {
     inner: opus::Decoder,
@@ -320,8 +328,13 @@ impl OpusDecoder {
 
     /// Samples per channel in the longest packet Opus allows, at this decoder's rate.
     fn max_packet_samples(&self) -> usize {
+        self.samples_in(MAX_PACKET_MS)
+    }
+
+    /// Samples per channel in `ms` milliseconds.
+    fn samples_in(&self, ms: u64) -> usize {
         let samples = u64::from(self.sample_rate)
-            .saturating_mul(MAX_PACKET_MS)
+            .saturating_mul(ms)
             .checked_div(1000)
             .unwrap_or(0);
         usize::try_from(samples).unwrap_or(usize::MAX)
@@ -402,6 +415,61 @@ impl OpusDecoder {
         })
     }
 
+    /// [`Self::decode`] a packet before which `lost` others never came, and give the sound that
+    /// fills in for them in front of its own.
+    ///
+    /// The last of them is taken from this packet, where the sender put a copy of it in
+    /// (in-band FEC). The decoder makes up the others, and that one too if there is no copy.
+    /// They are taken to be as long as this packet, and no more than 120 ms is filled in.
+    ///
+    /// Call it with what is really lost only. Every made-up packet moves the decoder away from
+    /// where the encoder is.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::decode`]. Failing to fill in is none.
+    pub fn decode_after_loss(
+        &mut self,
+        packet: &PlaintextMedia,
+        lost: u8,
+    ) -> Result<AudioFrame, OpusError> {
+        let mut filled = Vec::new();
+        if lost > 0
+            && let Ok(each) = self.packet_sample_count(packet)
+        {
+            let fit = |ms| self.samples_in(ms).checked_div(each).unwrap_or(0);
+            let most = fit(MAX_FILLED_MS).min(fit(MAX_SOUND_MS).saturating_sub(1));
+            let made_up = usize::from(lost).min(most);
+            for left in (0..made_up).rev() {
+                let copy = if left == 0 { packet.as_bytes() } else { &[] };
+                match self.fill_in(copy, each) {
+                    Ok(sound) => filled.extend(sound),
+                    Err(error) => {
+                        tracing::debug!(%error, lost, "a lost Opus packet was not filled in");
+                        break;
+                    }
+                }
+            }
+        }
+        let mut frame = self.decode(packet, 960)?;
+        if !filled.is_empty() {
+            filled.append(&mut frame.data);
+            frame.data = filled;
+        }
+        Ok(frame)
+    }
+
+    /// `samples` per channel for a lost packet, from the copy in the one after it, `next`, or
+    /// made up where that is empty or has none.
+    fn fill_in(&mut self, next: &[u8], samples: usize) -> Result<Vec<f32>, opus::Error> {
+        let channels = usize::from(self.channels);
+        let mut sound = vec![0.0; samples.saturating_mul(channels)];
+        let from_copy = !next.is_empty();
+        let filled = self.inner.decode_float(next, &mut sound, from_copy)?;
+        sound.truncate(filled.saturating_mul(channels));
+        Ok(sound)
+    }
+
     /// Number of samples per channel this packet claims to contain, parsed from its Opus
     /// framing without decoding it.
     ///
@@ -419,49 +487,6 @@ impl OpusDecoder {
         self.inner
             .get_nb_samples(packet.as_bytes())
             .map_err(OpusError::Decoder)
-    }
-
-    /// Synthesize a concealment frame for a lost packet, using Opus's built-in packet-loss
-    /// concealment (PLC) instead of just skipping straight to the next real packet.
-    ///
-    /// Opus decoding is stateful (LPC history); feeding a real packet right after a gap as
-    /// if no time had passed produces a phase discontinuity at that boundary. Under
-    /// sustained loss, repeated unconcealed discontinuities produce harsh broadband noise
-    /// bursts -- this is a real, confirmed contributor to a "digital screeching" bug
-    /// report. Calling PLC for the gap first lets the decoder synthesize a plausible
-    /// continuation instead, which is inaudibly smoother than an abrupt jump.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`OpusError::Decoder`] if the underlying `opus` decoder fails.
-    pub fn conceal(&mut self, frame_size: usize) -> Result<AudioFrame, OpusError> {
-        let channels = usize::from(self.channels);
-        let total_samples = frame_size.saturating_mul(channels);
-        let mut output = vec![0.0f32; total_samples];
-        // An empty input slice tells libopus this is a concealment request (it maps to a
-        // NULL packet pointer internally), not a zero-length real packet.
-        let decoded = self
-            .inner
-            .decode_float(&[], &mut output, false)
-            .map_err(|e| {
-                tracing::error!(
-                    sample_rate = self.sample_rate,
-                    channels = self.channels,
-                    frame_size,
-                    error_kind = "conceal",
-                    error = %e,
-                    "Opus packet-loss concealment failed"
-                );
-                OpusError::Decoder(e)
-            })?;
-        output.truncate(decoded.saturating_mul(channels));
-
-        Ok(AudioFrame {
-            sample_rate: self.sample_rate,
-            channels: self.channels,
-            data: output,
-            timestamp_us: 0,
-        })
     }
 
     #[must_use]
@@ -603,85 +628,111 @@ mod tests {
         );
     }
 
-    /// Regression test for a real, confirmed contributor to "digital screeching": a real
-    /// session log showed a WAN call (with an srflx/NAT'd candidate) receiving audio with
-    /// no decode errors and correct per-mid decoder separation, yet the user still heard
-    /// screeching -- consistent with unconcealed packet loss, since Opus is stateful and
-    /// jumping straight to the next real packet after a gap produces a phase
-    /// discontinuity. `conceal()` must produce a playable frame of the right shape from a
-    /// decoder that has already decoded at least one real packet (nothing to conceal a gap
-    /// from on a totally fresh decoder, but that's a pre-condition the caller enforces).
-    #[test]
-    #[allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::cast_precision_loss,
-        clippy::as_conversions
-    )]
-    fn conceal_after_a_real_frame_produces_a_playable_frame_of_the_right_shape() {
-        let sample_rate = 48000;
-        let channels = 2u16;
-        let frame_size = 960;
-
-        let mut encoder = OpusEncoder::new(sample_rate, channels).expect("encoder creation");
-        let mut decoder = OpusDecoder::new(sample_rate, channels).expect("decoder creation");
-
-        let samples: Vec<f32> = (0..frame_size)
-            .flat_map(|i| {
-                let phase = 2.0 * std::f32::consts::PI * 440.0 * i as f32 / sample_rate as f32;
-                let s = phase.sin() * 0.3;
-                [s, s]
-            })
-            .collect();
-        let frame = AudioFrame {
-            sample_rate,
-            channels,
-            data: samples,
-            timestamp_us: 0,
+    /// A voice's overtones on a pitch that moves, in syllables, as the encoder puts a copy only
+    /// of what it takes for speech in the next packet. Packets hold `samples` per channel.
+    #[allow(clippy::cast_precision_loss, clippy::as_conversions, clippy::expect_used)]
+    fn voice(packets: usize, samples: usize) -> Vec<PlaintextMedia> {
+        let mut encoder = OpusEncoder::new(48_000, 1).expect("encoder");
+        let mut phase = 0.0_f32;
+        let mut at = 0.0_f32;
+        let mut sample = || {
+            at += 1.0 / 48_000.0;
+            phase += std::f32::consts::TAU * 30.0_f32.mul_add((at * 2.0).sin(), 150.0) / 48_000.0;
+            let sound = [(1.0, 0.3), (2.0, 0.2), (5.0, 0.1)]
+                .map(|(overtone, loud): (f32, f32)| loud * (phase * overtone).sin());
+            (at * 9.0).sin().abs() * sound.iter().sum::<f32>()
         };
-        let opus_bytes = encoder.encode(&frame).expect("encode");
-        decoder
-            .decode(&opus_bytes, frame_size)
-            .expect("prime the decoder with a real frame");
-
-        // Simulate a lost packet: ask for concealment instead of feeding the next real
-        // packet straight in.
-        let concealed = decoder.conceal(frame_size).expect("conceal");
-        assert_eq!(concealed.data.len(), frame_size * usize::from(channels));
-        assert_eq!(concealed.sample_rate, sample_rate);
-        assert_eq!(concealed.channels, channels);
-        // A genuine concealment frame should not be a silent frame of zeros -- that would
-        // mean PLC produced nothing usable, defeating the point of calling it at all.
-        assert!(concealed.data.iter().any(|s| s.abs() > 1e-6));
-
-        // Decoding must still work normally on the next real packet after concealment.
-        let opus_bytes_2 = encoder.encode(&frame).expect("encode second frame");
-        let after = decoder
-            .decode(&opus_bytes_2, frame_size)
-            .expect("decode after concealment");
-        assert_eq!(after.data.len(), frame_size * usize::from(channels));
+        let mut packet = || {
+            let frame = AudioFrame {
+                sample_rate: 48_000,
+                channels: 1,
+                data: (0..samples).map(|_| sample()).collect(),
+                timestamp_us: 0,
+            };
+            encoder.encode(&frame).expect("encode")
+        };
+        (0..packets).map(|_| packet()).collect()
     }
 
-    /// Confirmed repro of a real bug report: after adding Opus PLC (packet-loss
-    /// concealment, invoked whenever str0m reports `contiguous == false` on inbound
-    /// audio), a raw PCM capture from a live call showed a synthesized ~2.4kHz ringing
-    /// tone appearing in genuinely-decoded (not concealed) frames -- audible as harsh
-    /// "digital screeching". `conceal()` mutates the same stateful decoder used for real
-    /// packets right before the real decode call that used to follow it in
-    /// the call's playback (now reverted to never call `conceal()` automatically, based on
-    /// this test's result). This test asks: does
-    /// interleaving `conceal()` calls into an otherwise-continuous real decode stream
-    /// change what the *real* packets decode to, compared to decoding the identical real
-    /// packet sequence with no concealment calls at all? If str0m's `contiguous` flag is
-    /// spuriously `false` on a healthy connection (its own docs: "For audio this flag
-    /// most likely doesn't matter"), every one of those calls would be polluting decoder
-    /// state that legitimate packets never touched with a clean decoder.
+    fn energy(sound: impl Iterator<Item = f32>) -> f32 {
+        sound.map(|sample| sample * sample).sum()
+    }
+
+    /// Whoever loses a packet hears about what was in it, which the next one has a copy of, and
+    /// what follows keeps its place.
+    #[test]
+    #[allow(clippy::expect_used, clippy::indexing_slicing)]
+    fn a_lost_packet_is_filled_in_from_the_next() {
+        let packets = voice(40, 960);
+        let mut whole = OpusDecoder::new(48_000, 1).expect("decoder");
+        let all: Vec<_> = packets
+            .iter()
+            .map(|packet| whole.decode(packet, 960).expect("decode").data)
+            .collect();
+        let wrong = |heard: &[f32], meant: &[f32]| {
+            let apart = heard.iter().zip(meant).map(|(heard, meant)| heard - meant);
+            energy(apart) / energy(meant.iter().copied())
+        };
+
+        let before = || {
+            let mut decoder = OpusDecoder::new(48_000, 1).expect("decoder");
+            for packet in &packets[..30] {
+                decoder.decode(packet, 960).expect("decode");
+            }
+            decoder
+        };
+        let one = before().decode_after_loss(&packets[31], 1).expect("decode");
+        assert_eq!(one.data.len(), 2 * 960);
+        let copied = wrong(&one.data[..960], &all[30]);
+        let made_up = before().fill_in(&[], 960).expect("made up");
+        let made_up = wrong(&made_up, &all[30]);
+        assert!(copied < 0.5 * made_up, "{copied} of a copy, {made_up} made up");
+        assert!(copied < 0.5, "silence would be 1: {copied}");
+
+        let two = before().decode_after_loss(&packets[32], 2).expect("decode");
+        assert_eq!(two.data.len(), 3 * 960);
+        let copied = wrong(&two.data[960..2 * 960], &all[31]);
+        assert!(copied < 0.5, "silence would be 1: {copied}");
+    }
+
+    /// What is filled in and the packet itself fit in what the decoder sandbox hands back.
+    #[test]
+    #[allow(clippy::expect_used, clippy::indexing_slicing)]
+    fn no_more_is_filled_in_than_there_is_a_use_in() {
+        for (samples, most) in [(480, 12), (960, 6), (2_880, 1), (5_760, 0)] {
+            let packets = voice(2, samples);
+            for lost in [0, 1, u8::MAX] {
+                let mut decoder = OpusDecoder::new(48_000, 1).expect("decoder");
+                decoder.decode(&packets[0], 960).expect("decode");
+                let heard = decoder
+                    .decode_after_loss(&packets[1], lost)
+                    .expect("decode")
+                    .data;
+                let filled = usize::from(lost).min(most);
+                assert_eq!(heard.len(), samples * (filled + 1), "{samples} {lost}");
+                assert!(heard.len() <= 8_192);
+            }
+        }
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_broken_packet_after_a_loss_is_refused() {
+        let mut decoder = OpusDecoder::new(48_000, 1).expect("decoder");
+        let broken = PlaintextMedia::from_encoder(vec![0xff; 2]);
+        assert!(decoder.decode_after_loss(&broken, 3).is_err());
+    }
+
+    /// A real bug once: str0m's `contiguous` was taken for a sign of loss, which it is not for
+    /// audio, and the decoder was made to fill in for packets that were not missing. Every one
+    /// of those calls moved the decoder away from the encoder, and the packets after it came out
+    /// with a ring of 2.4 kHz, heard as "digital screeching".
     ///
-    /// A harmonically rich, continuously-varying signal is used (sum of a fundamental
-    /// plus overtones with a slowly sweeping fundamental frequency) rather than a fixed
-    /// pure tone, since Opus's LPC/CELT prediction is most exercised -- and most likely to
-    /// reveal state-corruption artifacts -- on signal shapes closer to real voiced speech
-    /// than on a single unchanging sine wave.
+    /// This pins that harm, which is why `photon_webrtc::voice_arrivals` counts as lost only what
+    /// both the packets' numbers and their times say is.
+    ///
+    /// The sound has overtones and a pitch that moves, as a voice does, since that is where the
+    /// decoder relies most on what came before.
     #[test]
     #[allow(
         clippy::unwrap_used,
@@ -690,7 +741,7 @@ mod tests {
         clippy::cast_precision_loss,
         clippy::as_conversions
     )]
-    fn interleaved_plc_calls_corrupt_subsequent_real_decodes() {
+    fn filling_in_for_what_is_not_lost_spoils_what_follows() {
         let sample_rate = 48000;
         let channels = 1u16;
         let frame_size = 960;
@@ -735,14 +786,12 @@ mod tests {
             })
             .collect();
 
-        // Same packet sequence, but call conceal() before every 5th real decode --
-        // simulating `contiguous == false` firing periodically, as a spurious gap
-        // detector would on a perfectly healthy connection.
+        // The same packets, with every 5th taken for the first after a loss.
         let mut plc_decoder = OpusDecoder::new(sample_rate, channels).expect("decoder creation");
         let mut with_plc: Vec<Vec<f32>> = Vec::with_capacity(num_frames);
         for (i, packet) in packets.iter().enumerate() {
             if i > 0 && i.is_multiple_of(5) {
-                plc_decoder.conceal(frame_size).expect("conceal");
+                plc_decoder.fill_in(&[], frame_size).expect("fill in");
             }
             with_plc.push(
                 plc_decoder
@@ -752,23 +801,8 @@ mod tests {
             );
         }
 
-        // Pins the confirmed hazard, not a desired outcome: real packets decoded right
-        // after a `conceal()` call come out DIFFERENT from decoding the identical
-        // bitstream with no concealment -- `conceal()` measurably pollutes decoder state
-        // that legitimate packets rely on. This is exactly why
-        // `photon_webrtc::livekit::inbound` never calls `conceal()` on `contiguous ==
-        // false`. If this assertion ever starts failing (i.e. the frames become
-        // identical), that would mean the underlying `opus` crate/libopus behavior
-        // changed and gap-triggered concealment could be safely reconsidered -- until
-        // then, don't wire automatic concealment back into a hot path without addressing
-        // this first.
         let any_frame_changed = baseline.iter().zip(&with_plc).any(|(b, p)| b != p);
-        assert!(
-            any_frame_changed,
-            "expected interleaved conceal() calls to measurably corrupt subsequent real \
-             decodes (the known hazard this test pins) -- if this now passes cleanly, \
-             re-evaluate whether gap-triggered PLC can be safely re-enabled"
-        );
+        assert!(any_frame_changed, "the harm is gone: fill in freely");
     }
 
     /// Regression test for a real "digital screeching" bug: a single `PeerConnection`
