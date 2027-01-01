@@ -3,6 +3,7 @@
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use photon_types::dmabuf::DmaBufLease;
 pub use photon_types::LinkQuality;
@@ -273,6 +274,19 @@ pub struct CallStats {
     pub reconnects: u64,
     /// Remote cameras the SFU was asked not to send now, because nobody can see them.
     pub cameras_paused: u32,
+    /// For how long the SFU has not been heard.
+    pub silence: SfuSilence,
+}
+
+/// For how long nothing has come from the SFU that should have. Zero on a transport that does
+/// not measure it, such as a browser's, which reports a dead connection as [`CallState::Ended`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SfuSilence {
+    /// On the connections that carry sound and pictures, on which something comes every few
+    /// seconds even when nobody speaks.
+    pub media: Duration,
+    /// To questions asked on the signalling connection.
+    pub signalling: Duration,
 }
 
 /// Everything one structured diagnostics line reports for a call.
