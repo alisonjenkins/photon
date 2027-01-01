@@ -1256,6 +1256,8 @@ pub struct TimelineHandle {
     pub updates: ListUpdates<TimelineItem>,
     /// The event the account marked the room unread from, when it was opened with that mark.
     pub unread_from: Option<String>,
+    /// How a live timeline shows replies in threads; `None` for a thread or an older part.
+    replies: Option<Replies>,
     _task: TaskGuard,
     /// Fetches the keys of undecryptable messages from the key backup.
     _key_backfill: TaskGuard,
@@ -1309,7 +1311,35 @@ impl TimelineHandle {
             })?;
         let mut handle = Self::subscribe(timeline, room_id, session_id, missed_keys).await;
         handle.unread_from = unread_from(room).await;
+        handle.replies = Some(replies);
         Ok(handle)
+    }
+
+    /// Start this live timeline again: the handle returned begins with a `Reset`, as a newly
+    /// opened one does. Building a second timeline while this one is held would replay every
+    /// event the room has in memory, which takes many seconds after its history was read.
+    ///
+    /// `None` when this is not a live timeline that shows `replies` this way.
+    #[must_use]
+    pub fn reopen(
+        &self,
+        replies: Replies,
+        missed_keys: &MissedKeys,
+    ) -> Option<impl Future<Output = Self> + use<>> {
+        if self.replies != Some(replies) {
+            return None;
+        }
+        let timeline = Arc::clone(&self.timeline);
+        let room_id = self.room_id.clone();
+        let session_id = self.session_id.clone();
+        let missed_keys = missed_keys.clone();
+        Some(async move {
+            let room = timeline.room().clone();
+            let mut handle = Self::follow(timeline, room_id, &session_id, &missed_keys).await;
+            handle.unread_from = unread_from(&room).await;
+            handle.replies = Some(replies);
+            handle
+        })
     }
 
     /// Open the thread of `room` that starts at `root_event_id`: the root, then its replies.
@@ -1469,6 +1499,16 @@ impl TimelineHandle {
             )
         )]
         let timeline = Arc::new(timeline);
+        Self::follow(timeline, room_id, session_id, missed_keys).await
+    }
+
+    /// Report the items of `timeline`, then each change to them.
+    async fn follow(
+        timeline: Arc<Timeline>,
+        room_id: String,
+        session_id: &CorrelationId,
+        missed_keys: &MissedKeys,
+    ) -> Self {
         let (items, stream) = timeline.subscribe().await;
         let (tx, rx) = mpsc::unbounded_channel();
         let (key_tx, key_rx) = mpsc::unbounded_channel();
@@ -1487,6 +1527,7 @@ impl TimelineHandle {
             session_id: session_id.clone(),
             updates: ListUpdates::new(rx),
             unread_from: None,
+            replies: None,
             _task: task,
             _key_backfill: key_backfill,
             _quotes: quotes,
