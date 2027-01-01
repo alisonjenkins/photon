@@ -55,18 +55,23 @@ library=$target_dir/$target/debug/libmain.so
 "$ndk_bin/llvm-nm" -D --defined-only "$library" | grep -qw ANativeActivity_onCreate ||
   die "$library lacks ANativeActivity_onCreate, which the activity calls"
 # The system has its own libraries; the C++ one travels in the APK.
+# The media decoder is a program of its own (spec 010). It travels as a library, the one kind
+# of file the installer unpacks where the app may run it.
+scripts/android-build.sh build -p photon-decoder --bin photon-decoder
+decoder=$target_dir/$target/debug/photon-decoder
 sysroot=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$target
 cxx_library=libc++_shared.so
-needed=$("$ndk_bin/llvm-readelf" -d "$library" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p')
+needed=$("$ndk_bin/llvm-readelf" -d "$library" "$decoder" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p')
 for name in $needed; do
   [ "$name" = "$cxx_library" ] || [ -e "$sysroot/$min_api/$name" ] ||
-    die "libmain.so needs $name, which Android does not offer apps"
+    die "libmain.so or the decoder needs $name, which Android does not offer apps"
 done
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/apk/lib/$abi"
 "$ndk_bin/llvm-strip" --strip-unneeded -o "$work/apk/lib/$abi/libmain.so" "$library"
+"$ndk_bin/llvm-strip" --strip-unneeded -o "$work/apk/lib/$abi/libphoton_decoder.so" "$decoder"
 "$ndk_bin/llvm-strip" --strip-unneeded -o "$work/apk/lib/$abi/$cxx_library" "$sysroot/$cxx_library"
 cp -r crates/photon-android/android/res/. "$work/res/"
 cat >"$work/res/values/strings.xml" <<XML
@@ -86,7 +91,7 @@ echo "android-apk: 2/4 packing version $version ($version_code)" >&2
   --rename-manifest-package "$package" --debug-mode \
   --min-sdk-version "$min_api" --target-sdk-version "$target_api" \
   --version-code "$version_code" --version-name "$version" "$work/res.zip"
-# Stored, not deflated: the system maps the library straight out of the APK.
+# Stored, not deflated: they are unpacked at install, and quicker so.
 (cd "$work/apk" && zip -q -0 -r "$work/unaligned.apk" lib)
 
 if [ "${PHOTON_ANDROID_DEX:-}" = 1 ]; then
