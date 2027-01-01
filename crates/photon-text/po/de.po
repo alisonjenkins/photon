@@ -6957,6 +6957,9 @@ msgstr "Dieses Bild kann nicht bearbeitet werden. Vielleicht ist es zu groß ode
 
 # ---- Notifications ----
 
+msgid "Other notices"
+msgstr "Andere Hinweise"
+
 msgid "Every notification"
 msgstr "Jede Benachrichtigung"
 

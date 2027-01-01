@@ -45,8 +45,6 @@ opentelemetry-appender-tracing = { version = "0.33", optional = true }
 tracing-opentelemetry = { version = "0.34", optional = true, default-features = false }
 # Asks a capture backend about the shared window off the async threads (share/control.rs).
 tokio = { workspace = true }
-# Desktop notifications for new messages (notify.rs).
-notify-rust = "4.19"
 # Where saved files go (files.rs).
 dirs = "7.0.0"
 # Reads the user's own notification sounds (own_sounds.rs). Pure Rust.
@@ -71,6 +69,8 @@ futures-channel = "0.3"
 
 # arboard has no Android back end and does not compile there; the others have no use on a phone.
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
+# Desktop notifications for new messages (notify/desktop.rs). Android has its own (notify/android.rs).
+notify-rust = "4.19"
 # Reads a pasted picture: pure Rust, through the Wayland data-control protocol or X11
 # (clipboard.rs). The same arboard Bevy's clipboard already builds.
 arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }
