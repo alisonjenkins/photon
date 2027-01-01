@@ -426,16 +426,20 @@ async fn a_failing_connect_fails_the_call_and_leave_still_cleans_up() {
     assert_eq!(rig.log.count("send_leave"), 1, "our join event is removed");
 }
 
+fn grant_reply() -> GrantReply {
+    GrantReply {
+        url: "wss://sfu.example.test".to_owned(),
+        jwt: Jwt::new("jwt-for-tests".to_owned()),
+    }
+}
+
 #[tokio::test]
 async fn a_failed_membership_send_stops_the_join_before_the_grant() {
-    let (mut session, rig) = rig_with(
-        Ok(GrantReply {
-            url: "wss://sfu.example.test".to_owned(),
-            jwt: Jwt::new("jwt-for-tests".to_owned()),
-        }),
-        Some(refused()),
-        None,
-    );
+    let refused = SendError::Status {
+        host: "hs.example.test".to_owned(),
+        status: 400,
+    };
+    let (mut session, rig) = rig_with(Ok(grant_reply()), Some(refused), None);
 
     let error = session.join(NOW).await.unwrap_err();
 
@@ -444,6 +448,22 @@ async fn a_failed_membership_send_stops_the_join_before_the_grant() {
         CallSessionError::JoinFailed(CallError::MembershipNotSent { .. })
     ));
     assert_eq!(rig.log.calls(), ["send_join"]);
+}
+
+#[tokio::test]
+async fn a_membership_send_the_homeserver_failed_is_tried_again() {
+    let (mut session, rig) = rig_with(Ok(grant_reply()), Some(refused()), None);
+
+    let error = session.join(NOW).await.unwrap_err();
+    assert!(matches!(error, CallSessionError::JoinWaits), "{error:?}");
+    let again = session.join_waits().expect("when to try again");
+    assert!(again > NOW);
+    assert_eq!(rig.log.calls(), ["send_join"]);
+
+    let joined = session.join(again).await.unwrap();
+    assert_eq!(session.state(), &CallState::Connected);
+    assert_eq!(joined.published.len(), 2);
+    assert_eq!(rig.log.count("send_join"), 2);
 }
 
 #[tokio::test]
