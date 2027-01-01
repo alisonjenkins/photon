@@ -304,9 +304,16 @@ where
         }
 
         fn about_to_wait(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
-            // Photon change: winit wakes for a change of these and tells nobody.
+            // Photon change: winit wakes for these and tells nobody. The system takes the screen
+            // before it ends the activity, so only an app without one has to ask.
             #[cfg(target_os = "android")]
             {
+                if !self.can_draw && android::is_over() {
+                    self.process_event(event_loop, Event::Exit);
+                    event_loop.exit();
+                    return;
+                }
+
                 let clear = android::clear();
                 if clear != self.clear {
                     self.clear = clear;

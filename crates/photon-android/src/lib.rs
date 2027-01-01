@@ -33,7 +33,7 @@ extern "Rust" fn android_main(app: AndroidApp) {
         tracing::error!(%error, "the app cannot ask the phone for anything");
     }
     let phone = phone::of(&app);
-    iced_winit::android::set_app(app);
+    iced_winit::android::set_app(app, photon_native::phone::is_over);
     let opening = Opening {
         exit_after: None,
         telemetry: logging.endpoint().map(str::to_owned),

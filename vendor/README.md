@@ -165,7 +165,8 @@ Seventh change: it runs on Android (`src/android.rs`, and places marked `Photon 
 activity with `android::set_app` first. A window waits to be made until Android says the app may
 draw, and its surface is dropped and made again each time the app leaves the screen and returns.
 Enter, Tab and Space are told by name, as on a desktop. A change of what the system's bars and the
-keyboard cover is told as a new window size. There is no clipboard yet.
+keyboard cover is told as a new window size. The run ends when the system ends the activity. There
+is no clipboard yet.
 
 Why: winit cannot build its event loop without the activity, and Android takes the native window
 away whenever the app is not on the screen; iced makes its surface at once and keeps it.

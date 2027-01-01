@@ -14,6 +14,7 @@ jni::bind_java_type! {
     pub Activity => "android.app.Activity",
     methods {
         fn check_self_permission(permission: JString) -> jint,
+        fn is_destroyed() -> jboolean,
         fn move_task_to_back(non_root: jboolean) -> jboolean,
         fn request_permissions(permissions: JString[], request_code: jint),
     }
@@ -110,5 +111,14 @@ pub fn to_background() -> Result<(), Error> {
     with_activity(|env, activity| {
         activity.move_task_to_back(env, true)?;
         Ok(())
+    })
+}
+
+/// Whether the system has ended the activity. Without an answer it has not.
+#[must_use]
+pub fn is_over() -> bool {
+    with_activity(|env, activity| activity.is_destroyed(env)).unwrap_or_else(|error| {
+        tracing::warn!(%error, "the phone did not say whether the activity has ended");
+        false
     })
 }
