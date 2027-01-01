@@ -9823,6 +9823,7 @@ dependencies = [
  "futures-lite",
  "futures-util",
  "image",
+ "jni 0.22.4",
  "js-sys",
  "ksni",
  "libc",

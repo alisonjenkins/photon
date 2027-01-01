@@ -79,6 +79,10 @@ arboard = { version = "3.7", default-features = false, features = ["image-data",
 open = "5.4"
 photon-screen = { workspace = true }
 
+[target.'cfg(target_os = "android")'.dependencies]
+# Asks the activity for permissions and the like (phone.rs).
+jni = "0.22.4"
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # The page's async Clipboard API, for a pasted picture (clipboard.rs), and its file chooser and
 # files dropped on it (page_files.rs, page_files/drops.rs).

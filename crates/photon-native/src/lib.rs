@@ -61,6 +61,8 @@ pub mod other_apps;
 pub mod outside_keys;
 #[cfg(target_os = "linux")]
 pub mod overlay;
+#[cfg(target_os = "android")]
+pub mod phone;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod real;
 #[cfg(not(target_arch = "wasm32"))]
