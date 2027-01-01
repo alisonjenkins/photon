@@ -108,14 +108,14 @@ pub fn from_file(name: &str, bytes: Vec<u8>, limit: u64) -> Result<DraftAttachme
 ///
 /// # Errors
 /// [`ClientPortError`] when the clipboard cannot be read, or its picture is over `limit`.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 pub async fn read_clipboard(limit: u64) -> Result<Option<DraftAttachment>, ClientPortError> {
     tokio::task::spawn_blocking(move || read_system_clipboard(limit))
         .await
         .map_err(failed)?
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 #[tracing::instrument(name = "paste.read_clipboard", skip_all)]
 fn read_system_clipboard(limit: u64) -> Result<Option<DraftAttachment>, ClientPortError> {
     let mut clipboard = arboard::Clipboard::new().map_err(failed)?;
@@ -133,7 +133,7 @@ fn read_system_clipboard(limit: u64) -> Result<Option<DraftAttachment>, ClientPo
 
 /// The clipboard this app last wrote a picture to. X11 asks the app that copied for the
 /// picture each time something pastes it, so it stays open.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 static WRITTEN: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mutex::new(None);
 
 /// Why a picture was not copied.
@@ -148,7 +148,7 @@ fn not_copied(error: impl std::error::Error + Send + Sync + 'static) -> ClientPo
 ///
 /// # Errors
 /// [`ClientPortError::Failed`] when the clipboard does not take it.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 pub async fn write_picture(picture: &Picture) -> Result<(), ClientPortError> {
     let picture = picture.clone();
     tokio::task::spawn_blocking(move || write_system_clipboard(&picture))
@@ -156,7 +156,7 @@ pub async fn write_picture(picture: &Picture) -> Result<(), ClientPortError> {
         .map_err(not_copied)?
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 #[tracing::instrument(name = "copy.write_clipboard", skip_all)]
 fn write_system_clipboard(picture: &Picture) -> Result<(), ClientPortError> {
     let image = arboard::ImageData {
@@ -183,14 +183,14 @@ fn write_system_clipboard(picture: &Picture) -> Result<(), ClientPortError> {
 ///
 /// # Errors
 /// [`ClientPortError::Failed`] when the clipboard does not take it.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 pub async fn write_secret(secret: RecoveryKey) -> Result<(), ClientPortError> {
     tokio::task::spawn_blocking(move || write_system_secret(&secret))
         .await
         .map_err(secret_not_copied)?
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 #[tracing::instrument(name = "copy.write_secret", skip_all)]
 fn write_system_secret(secret: &RecoveryKey) -> Result<(), ClientPortError> {
     #[cfg(target_os = "macos")]
@@ -216,6 +216,45 @@ fn write_system_secret(secret: &RecoveryKey) -> Result<(), ClientPortError> {
     *held = Some(clipboard);
     drop(held);
     Ok(())
+}
+
+/// What copying says on Android, where the app does not reach the clipboard yet.
+#[cfg(target_os = "android")]
+fn no_clipboard() -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Photon cannot use the clipboard on Android yet",
+    )
+}
+
+/// Android's clipboard is not read yet, so it holds no picture.
+///
+/// # Errors
+/// None; the same shape as on a desktop.
+#[cfg(target_os = "android")]
+#[allow(clippy::unused_async, reason = "same shape as on a desktop")]
+pub async fn read_clipboard(_limit: u64) -> Result<Option<DraftAttachment>, ClientPortError> {
+    Ok(None)
+}
+
+/// Android's clipboard is not written yet.
+///
+/// # Errors
+/// [`ClientPortError::Failed`], always.
+#[cfg(target_os = "android")]
+#[allow(clippy::unused_async, reason = "same shape as on a desktop")]
+pub async fn write_picture(_picture: &Picture) -> Result<(), ClientPortError> {
+    Err(not_copied(no_clipboard()))
+}
+
+/// Android's clipboard is not written yet.
+///
+/// # Errors
+/// [`ClientPortError::Failed`], always.
+#[cfg(target_os = "android")]
+#[allow(clippy::unused_async, reason = "same shape as on a desktop")]
+pub async fn write_secret(_secret: RecoveryKey) -> Result<(), ClientPortError> {
+    Err(secret_not_copied(no_clipboard()))
 }
 
 /// Put `secret` on the page's clipboard. The browser may refuse, as for a picture.
@@ -287,7 +326,7 @@ pub async fn write_picture(picture: &Picture) -> Result<(), ClientPortError> {
 ///
 /// # Errors
 /// [`ClientPortError`] when the clipboard cannot be read.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 pub async fn read_clipboard_files() -> Result<Vec<PathBuf>, ClientPortError> {
     tokio::task::spawn_blocking(|| {
         let mut clipboard = arboard::Clipboard::new().map_err(failed)?;
@@ -301,11 +340,11 @@ pub async fn read_clipboard_files() -> Result<Vec<PathBuf>, ClientPortError> {
     .map_err(failed)?
 }
 
-/// A page is not told where copied files are.
+/// A page is not told where copied files are, and Android's clipboard is not read yet.
 ///
 /// # Errors
 /// None; the same shape as on a desktop.
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
 #[allow(clippy::unused_async, reason = "same shape as on a desktop")]
 pub async fn read_clipboard_files() -> Result<Vec<PathBuf>, ClientPortError> {
     Ok(Vec::new())
