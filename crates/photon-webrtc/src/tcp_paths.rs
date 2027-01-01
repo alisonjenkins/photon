@@ -339,6 +339,8 @@ pub(crate) fn tend(pc: &mut PeerConnectionInner, now: Instant) {
 
 fn hand_over(pc: &mut PeerConnectionInner, paths: &mut TcpPaths) {
     while let Ok(heard) = paths.heard.try_recv() {
+        // The SFU is there as much as if it had sent a datagram (livekit/media_silence.rs).
+        pc.recv_log_count = pc.recv_log_count.saturating_add(1);
         let same_version = |ours: &&SocketAddr| ours.is_ipv4() == heard.source.is_ipv4();
         let Some(destination) = paths.ours.iter().find(same_version).copied() else {
             continue;
@@ -403,7 +405,7 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::{
-        Outgoing, REOPEN_AFTER, TcpPaths, UDP_HEAD_START, VIDEO_KEEPS, is_video, read_packets,
+        Heard, Outgoing, REOPEN_AFTER, TcpPaths, UDP_HEAD_START, VIDEO_KEEPS, is_video, read_packets,
         tend, write_packets,
     };
     use crate::peer_connection::{PeerConnectionInner, create_peer_connection};
@@ -577,6 +579,21 @@ mod tests {
         assert!(!offered(&pc), "UDP has its head start");
         tend(&mut pc, start + UDP_HEAD_START * 3);
         assert!(offered(&pc));
+    }
+
+    #[tokio::test]
+    async fn what_comes_over_tcp_counts_as_hearing_the_sfu() {
+        let mut pc = create_peer_connection("tcp".to_owned());
+        let paths = paths();
+        let heard = Heard {
+            source: "192.0.2.1:7881".parse().expect("an address"),
+            arrived: Instant::now(),
+            packet: CHECK.to_vec(),
+        };
+        assert!(paths.heard_by.try_send(heard).is_ok());
+        pc.tcp_paths = Some(paths);
+        tend(&mut pc, Instant::now());
+        assert_eq!(pc.recv_log_count, 1);
     }
 
     /// Keeps each write apart.

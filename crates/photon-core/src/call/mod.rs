@@ -34,6 +34,7 @@ pub mod presence_feed;
 pub mod pump;
 #[cfg(not(target_arch = "wasm32"))]
 mod quiet_mic;
+mod recovery;
 pub mod remote;
 pub mod running_time;
 pub mod screen_control;

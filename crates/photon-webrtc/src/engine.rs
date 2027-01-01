@@ -1965,23 +1965,25 @@ impl platform::MediaSession for LiveKitMediaSession {
             .iter()
             .map(|track| inbound_stats(track, links.get(&track.mid)))
             .collect();
-        let (state, participants) =
+        let (state, participants, silence) =
             self.state
                 .lock()
-                .map_or((platform::CallState::Ended, 0), |mut s| {
+                .map_or_else(|_| (platform::CallState::Ended, 0, platform::SfuSilence::default()), |mut s| {
                     s.drain_events();
                     let state = if s.room.is_some() && !s.connection_lost {
                         platform::CallState::Connected
                     } else {
                         platform::CallState::Ended
                     };
-                    (state, s.participants.len())
+                    let silence = s.room.as_ref().map_or_default(LiveKitRoom::silence);
+                    (state, s.participants.len(), silence)
                 });
         platform::TransportStats {
             call: platform::CallStats {
                 state,
                 participants: u32::try_from(participants).unwrap_or(u32::MAX),
                 cameras_paused: u32::try_from(self.video.paused_cameras()).unwrap_or(u32::MAX),
+                silence,
                 ..platform::CallStats::default()
             },
             inbound,
