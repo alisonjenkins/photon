@@ -502,10 +502,11 @@ impl Host {
     }
 }
 
-/// A packet, and whether its picture may be lent.
+/// A packet, whether its picture may be lent, and how many before it were lost.
 struct Packet<'a> {
     bytes: &'a [u8],
     lend: bool,
+    lost: u8,
 }
 
 /// What [`Host::decode_or_hand_out`] did.
@@ -565,6 +566,7 @@ impl Kit {
             codec: track.codec,
             len,
             lend: packet.lend,
+            lost: packet.lost,
         };
         let Some(link) = slot.link.as_mut() else {
             return Err(SandboxError::Restarting);
@@ -882,6 +884,21 @@ impl TrackDecoder {
         self.decode_packet(&Packet {
             bytes: packet,
             lend: false,
+            lost: 0,
+        })
+    }
+
+    /// As [`Self::decode`], where the `lost` packets before this one never came. Sound that
+    /// fills in for them comes first, where the codec is Opus.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::decode`].
+    pub fn decode_after_loss(&mut self, packet: &[u8], lost: u8) -> Result<Output, SandboxError> {
+        self.decode_packet(&Packet {
+            bytes: packet,
+            lend: false,
+            lost,
         })
     }
 
@@ -894,6 +911,7 @@ impl TrackDecoder {
         self.decode_packet(&Packet {
             bytes: packet,
             lend: true,
+            lost: 0,
         })
     }
 

@@ -10,12 +10,13 @@ use photon_matrixrtc::sfu_plan::{HomeSfu, Refusal, Route, SfuKey, SfuPlan};
 use photon_platform::MaybeSend;
 use photon_platform::call_media::WordsHeard;
 use photon_platform::call_media::{
-    CallMediaBackend, CallState, CameraView, ConnectError, FrameKey, MediaSession, MissingSfu,
+    CallMediaBackend, CameraView, ConnectError, FrameKey, MediaSession, MissingSfu,
     MissingSfuReason, ParticipantId, SfuAddress, TrackId,
 };
 use tracing::Instrument as _;
 
 use super::RemoteSfus;
+use crate::call::recovery;
 use crate::runtime::sleep;
 
 /// The wait before a link is tried again; doubled after each failure in a row.
@@ -351,7 +352,7 @@ impl Links {
         let Some(link) = state.links.get_mut(key).filter(|link| link.id == id) else {
             return false;
         };
-        let ended = |up: &mut Up| up.session.stats().call.state == CallState::Ended;
+        let ended = |up: &mut Up| recovery::is_over(&up.session.stats().call);
         let lost = link.up.take_if(ended);
         if lost.is_some() {
             // It worked a moment ago, so this is news at once.

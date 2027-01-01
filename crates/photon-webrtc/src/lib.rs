@@ -11,6 +11,7 @@ pub mod peer_connection;
 pub mod socket_reader;
 pub mod stun;
 pub mod video_pipeline;
+pub mod voice_arrivals;
 #[cfg(feature = "whip-ingest")]
 pub mod whip;
 

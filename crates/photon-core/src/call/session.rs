@@ -18,7 +18,7 @@ use photon_platform::call_media::ConnectError;
 use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::WordsHeard;
 use photon_platform::call_media::{
-    CallMediaBackend, CallState as MediaCallState, CameraView, FrameKey, FrameSlot, MediaSession,
+    CallMediaBackend, CameraView, FrameKey, FrameSlot, MediaSession,
     MediaWriter, MissingSfu, ParticipantId, PublishSpec, SessionError, SfuAddress, SfuGrant,
     TrackId, TrackKind, TransportStats,
 };
@@ -29,6 +29,7 @@ use tracing::Instrument as _;
 
 use super::delayed_leave::HeldLeave;
 use super::heard_first::Quieted;
+use super::recovery;
 use super::stage::Speakers;
 use super::remote::{RemotePlayback, gain_of};
 use super::share_pause::SharePause;
@@ -1074,15 +1075,15 @@ where
     }
 
     /// Whether the media transport reports the SFU connection as over: the call is `Connected`
-    /// but the media session says `Ended`. The transport's own `Reconnecting` is not over; it
-    /// is recovering by itself.
+    /// but the media session says `Ended`, or the SFU has been silent for too long. The
+    /// transport's own `Reconnecting` is not over; it is recovering by itself.
     #[must_use]
     pub fn transport_ended(&self) -> bool {
         matches!(self.machine.state(), CallState::Connected)
             && self
                 .media
                 .as_ref()
-                .is_some_and(|media| media.stats().call.state == MediaCallState::Ended)
+                .is_some_and(|media| recovery::is_over(&media.stats().call))
     }
 
     /// Tells the machine the SFU connection dropped, which starts reconnect attempt 1 and runs

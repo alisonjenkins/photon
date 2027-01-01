@@ -24,6 +24,7 @@ use photon_types::{MediaTrackKey, SessionDescription, TrackSource};
 use crate::e2ee_io::EncryptionPolicy;
 
 use crate::engine::IceServerConfig;
+use crate::livekit::media_silence::{Listening, MediaSilence};
 use crate::livekit::video_router::RemoteVideoRouter;
 use crate::livekit::write_wake::{WakeReceipt, WriteWake};
 use crate::peer_connection::{
@@ -83,6 +84,8 @@ pub struct Transport {
     /// Which received video tracks wait for a keyframe. The subscriber loop sends the
     /// asks; the decode thread reports here the frames its decoders refuse.
     pub keyframe_needs: Arc<crate::keyframe_needs::KeyframeNeeds>,
+    /// How long nothing has come on each of the two connections.
+    silences: [MediaSilence; 2],
 }
 
 impl Transport {
@@ -149,6 +152,7 @@ impl Transport {
         let (pub_events, pub_ended) =
             LoopEvents::new(event_tx.clone(), TransportEvent::PublisherEvent);
         let (sub_events, sub_ended) = LoopEvents::new(event_tx, TransportEvent::SubscriberEvent);
+        let silences = [&pub_events, &sub_events].map(|events| events.silence.clone());
         let (pub_cmd_tx, pub_cmd_rx) = mpsc::channel::<PcCommand>(256);
         // See `Transport::sub_cmd_tx`: the subscriber's only use for a command channel is
         // learning when to stop.
@@ -219,7 +223,15 @@ impl Transport {
             sub_cmd_tx,
             keyframes,
             keyframe_needs,
+            silences,
         })
+    }
+
+    /// How long nothing has come from the SFU on the more silent of the two connections.
+    #[must_use]
+    pub fn media_silence(&self) -> Duration {
+        let [publisher, subscriber] = &self.silences;
+        publisher.lasts().max(subscriber.lasts())
     }
 
     /// Set the SDP answer on the Publisher PC (received from SFU).
@@ -487,6 +499,8 @@ struct LoopEvents {
     tx: mpsc::Sender<TransportEvent>,
     /// Which of the two connections the loop runs.
     side: fn(PcEvent) -> TransportEvent,
+    /// How long nothing has come on the connection.
+    silence: MediaSilence,
     /// Never sent on. Its end tells the dispatcher that the loop ended.
     _running: mpsc::Sender<Infallible>,
 }
@@ -502,6 +516,7 @@ impl LoopEvents {
         let events = Self {
             tx,
             side,
+            silence: MediaSilence::default(),
             _running: running,
         };
         (events, ended)
@@ -524,17 +539,17 @@ impl LoopEvents {
 fn pc_io_loop(
     handle: PeerConnectionHandle,
     socket: Arc<UdpSocket>,
-    cmd_rx: Option<mpsc::Receiver<PcCommand>>,
+    mut cmd_rx: Option<mpsc::Receiver<PcCommand>>,
     events: LoopEvents,
     e2ee: EncryptionPolicy,
     keyframes: Option<Arc<KeyframeRequests>>,
     wake: Option<WakeReceipt>,
 ) {
+    let mut listening = Listening::new(events.silence.clone(), Instant::now());
     let mut recv_buf = vec![0u8; 2000];
     let mut reader = SocketReader::new(&socket);
     // The loop that sends has frames to send on time, and receives little.
     let gather = if wake.is_none() { GATHER } else { Duration::ZERO };
-    let mut cmd_rx = cmd_rx;
     tracing::info!(
         e2ee_active = e2ee.as_context().is_some(),
         "PC I/O loop starting"
@@ -601,6 +616,7 @@ fn pc_io_loop(
         // Poll str0m
         let deadline = {
             let mut pc = lock_pc(&handle);
+            listening.look(Instant::now(), pc.recv_log_count);
             match peer_connection::poll_once(&mut pc, &socket, &mut recv_buf) {
                 Ok((produced, deadline)) => {
                     for event in produced {
@@ -1075,7 +1091,7 @@ mod publish_loop_tests {
         let event = PcEvent::AudioData {
             mid: "aud".to_owned(),
             data: WireMedia::from_network(vec![1, 2, 3]),
-            contiguous: true,
+            arrival: crate::voice_arrivals::Arrival::default(),
         };
 
         let out = log_and_decrypt_event(&mut pc, event, None, &mut count)
@@ -1092,7 +1108,7 @@ mod publish_loop_tests {
             .frames_received;
         assert_eq!(received, 1, "the call diagnostics count the frame as received");
         assert!(
-            matches!(&out, PcEvent::AudioData { mid, contiguous: true, .. } if mid == "aud"),
+            matches!(&out, PcEvent::AudioData { mid, .. } if mid == "aud"),
             "{out:?}"
         );
     }

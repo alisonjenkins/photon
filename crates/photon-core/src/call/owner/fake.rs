@@ -15,6 +15,7 @@ use photon_platform::call_media::WordsHeard;
 use photon_platform::call_media::InboundTrackStats;
 use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::PausedMedia;
+use photon_platform::call_media::SfuSilence;
 use photon_platform::call_media::{
     CameraView,
     CallMediaBackend, CallMediaCaps, CallState, ConnectError, FrameKey, FrameSlot, MediaSession,
@@ -109,6 +110,8 @@ struct HarnessState {
     paused: Vec<PausedMedia>,
     /// How many times the membership was renewed.
     renewals: u32,
+    /// How long the current media session has not heard its SFU.
+    silence: SfuSilence,
     /// How far a test moved the call's clock past real time, in milliseconds.
     clock_skip_ms: u64,
     peers: Vec<ParticipantId>,
@@ -307,6 +310,7 @@ impl CallMediaBackend for RecordingMedia {
                     });
                 }
                 held.connects = held.connects.saturating_add(1);
+                held.silence = SfuSilence::default();
                 if let Some(off_sfu) = held.off_sfu_after_connect.take() {
                     held.off_sfu = off_sfu;
                 }
@@ -383,6 +387,7 @@ impl MediaSession for RecordingSession {
         if lock(&self.state).epoch != self.epoch {
             stats.call.state = CallState::Ended;
         }
+        stats.call.silence = lock(&self.state).silence;
         stats.inbound.clone_from(&lock(&self.state).inbound);
         stats
     }
@@ -769,6 +774,11 @@ impl FakeCallHarness {
     pub fn drop_transport(&self) {
         let mut state = lock(&self.state);
         state.epoch = state.epoch.wrapping_add(1);
+    }
+
+    /// Makes the current media session say that it has not heard its SFU for `silence`.
+    pub fn silence_sfu(&self, silence: SfuSilence) {
+        lock(&self.state).silence = silence;
     }
 
     /// Refuses the next `count` connects, to fail reconnect attempts.

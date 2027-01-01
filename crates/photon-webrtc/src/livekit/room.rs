@@ -32,6 +32,7 @@ use crate::blocking_recv::{recv_within, this_thread};
 use crate::e2ee_io::EncryptionPolicy;
 use crate::engine::IoCommand;
 use crate::livekit::inbound::{Heard, InboundAudio, InboundVideo};
+use crate::livekit::pings::Pings;
 use crate::livekit::roster::{Change, Roster};
 use crate::livekit::signaling::{SignalClient, SignalSender};
 use crate::livekit::transport::{Transport, TransportCommand, TransportEvent};
@@ -837,6 +838,11 @@ impl LiveKitRoom {
         // Spawn signal processing loop, instrumented with the ambient session
         // span so its events (and the transport-event blocking task it spawns)
         // keep the same correlation_id.
+        let pings = Pings::new(
+            signal_sender.clone(),
+            join_response.ping_interval,
+            room.signal_client.silence(),
+        );
         let sig_sender = signal_sender;
         let publisher_handle = room.transport.publisher.clone();
         let subscriber_handle = room.transport.subscriber.clone();
@@ -855,6 +861,7 @@ impl LiveKitRoom {
             async move {
                 signal_processing_loop(
                     signal_rx,
+                    pings,
                     sig_sender,
                     publisher_handle,
                     subscriber_handle,
@@ -1296,6 +1303,15 @@ impl LiveKitRoom {
         self.participants.values().collect()
     }
 
+    /// How long the SFU has been silent.
+    #[must_use]
+    pub fn silence(&self) -> photon_platform::call_media::SfuSilence {
+        photon_platform::call_media::SfuSilence {
+            media: self.transport.media_silence(),
+            signalling: self.signal_client.silence().lasts(),
+        }
+    }
+
     /// Disconnect from the room.
     pub async fn disconnect(&mut self) {
         if self.shutdown {
@@ -1518,6 +1534,7 @@ async fn wait_for_join(
 #[allow(clippy::too_many_lines)]
 async fn signal_processing_loop(
     mut signal_rx: mpsc::Receiver<signal_response::Message>,
+    mut pings: Pings,
     signal_sender: SignalSender,
     publisher: crate::peer_connection::PeerConnectionHandle,
     subscriber: crate::peer_connection::PeerConnectionHandle,
@@ -1572,7 +1589,7 @@ async fn signal_processing_loop(
     });
 
     // Process signaling messages
-    while let Some(msg) = signal_rx.recv().await {
+    while let Some(msg) = pings.next(&mut signal_rx).await {
         match msg {
             signal_response::Message::Answer(answer) => {
                 // SFU answer for our Publisher offer. Logged on arrival and on application:
@@ -1956,7 +1973,7 @@ fn process_transport_events(
             TransportEvent::SubscriberEvent(PcEvent::AudioData {
                 mid,
                 data: opus_data,
-                contiguous: _,
+                arrival,
             }) => {
                 let heard = Heard::of(&mid, video_router);
                 if !audio.makes_room(&mid, heard, std::time::Instant::now()) {
@@ -1966,7 +1983,7 @@ fn process_transport_events(
                 let decoded = audio.play(
                     &mid,
                     || video_router.stream_of(&mid),
-                    &opus_data,
+                    (&opus_data, arrival),
                     player.sink(),
                     heard,
                     || video_router.speaker(&mid),

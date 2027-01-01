@@ -59,6 +59,10 @@ fn a_call_gets_pictures_and_sound() {
     let heard = audio.decode(&encoder.encode(&silence).unwrap()).unwrap();
     assert_eq!((heard.sample_rate, heard.channels), (48_000, 2));
     assert_eq!(heard.data.len(), 1920);
+    let after = audio
+        .decode_after_loss(&encoder.encode(&silence).unwrap(), 2)
+        .unwrap();
+    assert_eq!(after.data.len(), 3 * 1920, "two packets are filled in");
 }
 
 #[test]

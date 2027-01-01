@@ -230,9 +230,14 @@ impl Decoder {
             .map_err(|_| Refusal::Start)
     }
 
-    fn decode(&mut self, packet: &PlaintextMedia, lend: bool) -> Result<Outcome, Refusal> {
+    fn decode(
+        &mut self,
+        packet: &PlaintextMedia,
+        lend: bool,
+        lost: u8,
+    ) -> Result<Outcome, Refusal> {
         match self {
-            Self::Software(decoder) => decoder.decode(packet).map(Outcome::Copied),
+            Self::Software(decoder) => decoder.decode(packet, lost).map(Outcome::Copied),
             Self::OnCard(decoder) if lend => {
                 decode_to_lend(decoder, packet).map_err(|_| Refusal::Packet)
             }
@@ -287,13 +292,14 @@ fn serve(kind: MediaKind, channel: &Channel, card: Option<&Arc<Display>>) -> io:
                 codec,
                 len,
                 lend,
+                lost,
             } => {
                 let packet = channel.read_packet(len)?;
                 let reply = |decoded| {
                     let write = |bytes: &[u8]| channel.write_output(kind, bytes);
                     channel.reply(answer(kind, seq, decoded, write)?)
                 };
-                let decoded = decode(&mut decoders, card, (track, codec), (&packet, lend));
+                let decoded = decode(&mut decoders, card, (track, codec), (&packet, lend, lost));
                 match decoded {
                     Ok(Outcome::Lent(lease)) => {
                         let Some(picture) = description(&lease) else {
@@ -319,7 +325,7 @@ fn decode(
     decoders: &mut HashMap<u32, (TrackCodec, Decoder)>,
     card: Option<&Arc<Display>>,
     (track, codec): (u32, TrackCodec),
-    (packet, lend): (&PlaintextMedia, bool),
+    (packet, lend, lost): (&PlaintextMedia, bool, u8),
 ) -> Result<Outcome, Refusal> {
     // A track that changes codec starts over.
     if decoders.get(&track).is_none_or(|(of, _)| *of != codec) {
@@ -329,7 +335,7 @@ fn decode(
         .get_mut(&track)
         .ok_or(Refusal::Start)?
         .1
-        .decode(packet, lend)
+        .decode(packet, lend, lost)
 }
 
 /// What Photon needs to know of a picture it is lent, or `None` if it cannot be said.
