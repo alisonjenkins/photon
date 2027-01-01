@@ -99,14 +99,12 @@ echo "android-apk: 2/4 packing version $version ($version_code)" >&2
 # Stored, not deflated: they are unpacked at install, and quicker so.
 (cd "$work/apk" && zip -q -0 -r "$work/unaligned.apk" lib assets)
 
-if [ "${PHOTON_ANDROID_DEX:-}" = 1 ]; then
-  echo "android-apk: writing classes.dex for PhotonActivity" >&2
-  cargo run -q -p photon-classgen -- "$work/classes" >/dev/null
-  mkdir -p "$work/dex"
-  "$tools/d8" --release --min-api "$min_api" --lib "$platform" --output "$work/dex" \
-    "$work/classes/com/alisonjenkins/photon/PhotonActivity.class"
-  (cd "$work/dex" && zip -q "$work/unaligned.apk" classes.dex)
-fi
+echo "android-apk: writing classes.dex" >&2
+# The project's linker wrapper needs clang and mold, which this shell lacks.
+service=$(CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=cc cargo run -q -p photon-classgen -- "$work/classes")
+mkdir -p "$work/dex"
+"$tools/d8" --release --min-api "$min_api" --lib "$platform" --output "$work/dex" "$service"
+(cd "$work/dex" && zip -q "$work/unaligned.apk" classes.dex)
 
 echo "android-apk: 3/4 aligning to 16 KiB pages" >&2
 "$tools/zipalign" -P 16 -f 4 "$work/unaligned.apk" "$work/aligned.apk"

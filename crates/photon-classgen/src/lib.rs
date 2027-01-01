@@ -1,22 +1,21 @@
-//! Writes the JVM class file for Photon's Android activity, with no Java or Kotlin
-//! source. `com.alisonjenkins.photon.PhotonActivity` extends `NativeActivity`, loads
-//! `libmain.so` in `<clinit>`, and hands `onNewIntent` to native code after the
-//! framework's own implementation has run.
+//! Writes the JVM class file for the Android service that keeps a call going while the
+//! app is out of sight, with no Java or Kotlin source.
+//! `com.alisonjenkins.photon.CallService` extends `Service`, loads `libmain.so` in
+//! `<clinit>`, and hands each start to native code.
 //!
 //! The code has no branches, so class version 52 needs no `StackMapTable`.
 
 use std::fmt;
 
 /// Internal name of the generated class.
-pub const CLASS_NAME: &str = "com/alisonjenkins/photon/PhotonActivity";
+pub const CLASS_NAME: &str = "com/alisonjenkins/photon/CallService";
 /// The native library `<clinit>` loads.
 pub const LIBRARY: &str = "main";
-/// The native method `onNewIntent` calls. Its JNI symbol is
-/// `Java_com_alisonjenkins_photon_PhotonActivity_onNewIntentNative`.
-pub const NEW_INTENT_HOOK: &str = "onNewIntentNative";
+/// The native method `onCreate` and `onStartCommand` call. Its JNI symbol is
+/// `Java_com_alisonjenkins_photon_CallService_onStartNative`.
+pub const START_HOOK: &str = "onStartNative";
 
-const SUPERCLASS: &str = "android/app/NativeActivity";
-const INTENT: &str = "(Landroid/content/Intent;)V";
+const SUPERCLASS: &str = "android/app/Service";
 
 const ACC_PUBLIC: u16 = 0x0001;
 const ACC_PRIVATE: u16 = 0x0002;
@@ -26,7 +25,12 @@ const ACC_NATIVE: u16 = 0x0100;
 const MAJOR_VERSION: u16 = 52;
 
 const ALOAD_0: u8 = 0x2a;
-const ALOAD_1: u8 = 0x2b;
+const ACONST_NULL: u8 = 0x01;
+const ARETURN: u8 = 0xb0;
+/// `Service.START_NOT_STICKY`: without the app there is no call to come back to.
+const START_NOT_STICKY: u8 = ICONST_2;
+const ICONST_2: u8 = 0x05;
+const IRETURN: u8 = 0xac;
 const LDC_W: u8 = 0x13;
 const INVOKESPECIAL: u8 = 0xb7;
 const INVOKESTATIC: u8 = 0xb8;
@@ -133,8 +137,7 @@ fn len_u32(n: usize) -> Result<u32, GenError> {
 /// The methods of the class, with their constant pool references.
 fn method_specs(pool: &mut Pool) -> Result<Vec<MethodSpec>, GenError> {
     let native_init = pool.method_ref(SUPERCLASS, "<init>", "()V")?;
-    let super_new_intent = pool.method_ref(SUPERCLASS, "onNewIntent", INTENT)?;
-    let hook = pool.method_ref(CLASS_NAME, NEW_INTENT_HOOK, INTENT)?;
+    let hook = pool.method_ref(CLASS_NAME, START_HOOK, "()V")?;
     let load_library =
         pool.method_ref("java/lang/System", "loadLibrary", "(Ljava/lang/String;)V")?;
     let library = pool.string(LIBRARY)?;
@@ -156,15 +159,21 @@ fn method_specs(pool: &mut Pool) -> Result<Vec<MethodSpec>, GenError> {
         },
         MethodSpec {
             access: ACC_PUBLIC,
-            name: "onNewIntent",
-            descriptor: INTENT,
+            name: "onBind",
+            descriptor: "(Landroid/content/Intent;)Landroid/os/IBinder;",
+            code: Some((1, 2, vec![ACONST_NULL, ARETURN])),
+        },
+        // After the app dies in a call, Android makes the service again, with its notification,
+        // and calls nothing but this. The hook then finds no call and stops it.
+        MethodSpec {
+            access: ACC_PUBLIC,
+            name: "onCreate",
+            descriptor: "()V",
             code: Some((
-                2,
-                2,
+                1,
+                1,
                 [
-                    vec![ALOAD_0, ALOAD_1],
-                    with_index(INVOKESPECIAL, super_new_intent),
-                    vec![ALOAD_0, ALOAD_1],
+                    vec![ALOAD_0],
                     with_index(INVOKESPECIAL, hook),
                     vec![RETURN],
                 ]
@@ -172,9 +181,24 @@ fn method_specs(pool: &mut Pool) -> Result<Vec<MethodSpec>, GenError> {
             )),
         },
         MethodSpec {
+            access: ACC_PUBLIC,
+            name: "onStartCommand",
+            descriptor: "(Landroid/content/Intent;II)I",
+            code: Some((
+                1,
+                4,
+                [
+                    vec![ALOAD_0],
+                    with_index(INVOKESPECIAL, hook),
+                    vec![START_NOT_STICKY, IRETURN],
+                ]
+                .concat(),
+            )),
+        },
+        MethodSpec {
             access: ACC_PRIVATE | ACC_NATIVE,
-            name: NEW_INTENT_HOOK,
-            descriptor: INTENT,
+            name: START_HOOK,
+            descriptor: "()V",
             code: None,
         },
         MethodSpec {
@@ -299,8 +323,10 @@ mod tests {
             CLASS_NAME,
             SUPERCLASS,
             LIBRARY,
-            NEW_INTENT_HOOK,
-            "onNewIntent",
+            START_HOOK,
+            "onBind",
+            "onCreate",
+            "onStartCommand",
             "loadLibrary",
         ] {
             assert!(contains(&bytes, name.as_bytes()), "missing {name}");

@@ -3,7 +3,7 @@ name = "photon-classgen"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Writes the Java class file of Photon's Android activity from Rust, with no Java source"
+description = "Writes the Java class file of Photon's Android call service from Rust, with no Java source"
 
 [dependencies]
 

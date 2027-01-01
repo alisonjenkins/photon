@@ -15,9 +15,7 @@ lists its environment variables.
   the foreground a transparent canvas with the mark resized to two thirds and centred.
 - `scripts/android-apk-check.sh <apk>`: checks a built APK against these files and the SDK
   levels, and exits with the number of failures.
-- `PHOTON_ANDROID_DEX=1 scripts/android-apk.sh`: adds `classes.dex` with
-  `com.alisonjenkins.photon.PhotonActivity`, written by `crates/photon-classgen`. Off by default.
-  The manifest does not name the class yet. Switching to it needs `android:name` set to it,
-  `android:hasCode="true"`, and the exported symbol
-  `Java_com_alisonjenkins_photon_PhotonActivity_onNewIntentNative`, which takes the `JNIEnv`,
-  the activity object and the intent.
+- `classes.dex` holds one class, `com.alisonjenkins.photon.CallService`, written by
+  `crates/photon-classgen`. Android keeps a call's network and microphone for an app out of sight
+  only while such a service runs. It calls
+  `Java_com_alisonjenkins_photon_CallService_onStartNative` in `libmain.so`.

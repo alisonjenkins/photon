@@ -171,7 +171,8 @@ fn service_intent<'local>(
     intent.set_class_name(env, &package, &class)
 }
 
-/// Android started the service: show the notification that lets it stay.
+/// Android made or started the service: show the notification that lets it stay, or stop it if no
+/// call is going on.
 #[allow(unsafe_code)]
 // The name is the one the Java class looks for, and no other function has it.
 #[unsafe(no_mangle)]
