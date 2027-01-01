@@ -33,6 +33,9 @@ pub fn set_up() {
     let mut shared = font_system().write().unwrap_or_else(PoisonError::into_inner);
     let empty = FontSystem::new_with_locale_and_db(String::new(), Database::new());
     let (locale, mut fonts) = mem::replace(shared.raw(), empty).into_locale_and_db();
+    // The font library looks in no folder of its own on Android.
+    #[cfg(target_os = "android")]
+    fonts.load_fonts_dir("/system/fonts");
     // An Inter of the system's own would win, and draw some emoji as outlines.
     let own = |face: &FaceInfo| face.families.iter().any(|(name, _)| name == "Inter");
     loop {
