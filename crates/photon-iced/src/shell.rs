@@ -1302,15 +1302,20 @@ impl<C: PhotonCore> Shell<C> {
         Task::batch([self.load_pictures(), going])
     }
 
-    /// A room picked in the list: the drawer closes on a narrow window, and the room opens.
+    /// A room picked in the list: the drawer closes on a narrow window, and the room opens. On a
+    /// phone a call may have folded the chat away, which the pick asks for again.
     fn pick_room(&mut self, room: RoomId) -> Task<Message> {
         self.gui.panels_update(PanelMsg::RoomPicked);
         self.gui.call_area().close_bar_menu();
+        if self.one_at_a_time() {
+            self.gui.watch.update(WatchMsg::ShowChat);
+        }
         self.raise_room(&room).unwrap_or_else(|| self.open_room(room))
     }
 
     fn panels(&mut self, message: PanelMsg) -> Task<Message> {
         self.gui.panels_update(message);
+        self.sync_watching();
         Task::none()
     }
 

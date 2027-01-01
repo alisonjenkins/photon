@@ -10,6 +10,7 @@ use super::Message;
 use super::Shell;
 use crate::panels::{PanelMsg, Rooms};
 use crate::phone::Phone;
+use crate::watch::WatchMsg;
 
 /// The back key or gesture, whatever widget has the keys: it is never text.
 // `listen_with` hands the event by value.
@@ -56,8 +57,8 @@ impl<C: PhotonCore> Shell<C> {
         }
     }
 
-    /// Go back with nothing left to close: from a room to the list of rooms, and from there out
-    /// of the app. Does nothing off a phone.
+    /// Go back with nothing left to close: from a call's chat to the call, from a room to the
+    /// list of rooms, and from there out of the app. Does nothing off a phone.
     pub(super) fn back_out(&mut self) -> Task<Message> {
         let Some(phone) = &self.phone else {
             return Task::none();
@@ -66,7 +67,11 @@ impl<C: PhotonCore> Shell<C> {
         let rooms = self.gui.panels().place(self.gui.call.held()).rooms;
         let in_a_room = self.gui.panels().is_phone() && rooms == Rooms::Away;
         if signed_in && in_a_room && !self.is_covered() {
-            self.gui.panels_update(PanelMsg::ToggleRooms);
+            if self.gui.call.held() && !self.gui.watch.chat_folded() {
+                self.gui.watch.update(WatchMsg::ToggleChat);
+            } else {
+                self.gui.panels_update(PanelMsg::ToggleRooms);
+            }
         } else {
             phone.leave();
         }

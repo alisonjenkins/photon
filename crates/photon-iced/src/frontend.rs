@@ -561,6 +561,7 @@ impl IcedFrontend {
             placed,
             chat_button: self.watch.chat_button(keys),
             keys,
+            phone: self.panels.is_phone(),
             // The open screen is a card; under any card the opener keeps its place, inert.
             settings: tool::tip(
                 self.settings.opener(),
