@@ -26,6 +26,8 @@ pub use program::graphics;
 pub use runtime::futures;
 pub use winit;
 
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod clipboard;
 pub mod conversion;
 
@@ -80,9 +82,23 @@ where
     let settings = program.settings();
     let window_settings = program.window();
 
+    #[cfg(not(target_os = "android"))]
     let event_loop = EventLoop::with_user_event()
         .build()
         .expect("Create event loop");
+
+    // Photon change: see `android`.
+    #[cfg(target_os = "android")]
+    let event_loop = {
+        use winit::platform::android::EventLoopBuilderExtAndroid;
+
+        let app = android::app().expect("android::set_app is called before run");
+
+        EventLoop::with_user_event()
+            .with_android_app(app.clone())
+            .build()
+            .expect("Create event loop")
+    };
 
     let backend_settings = backend::Settings::from(&settings);
     let renderer_settings = renderer::Settings::from(&settings);
@@ -156,6 +172,13 @@ where
         error: Option<Error>,
         system_theme: Option<oneshot::Sender<theme::Mode>>,
 
+        // Photon change: on Android a window has nothing to draw on until `resumed`, so the
+        // ones asked for before it wait here.
+        #[cfg(target_os = "android")]
+        can_draw: bool,
+        #[cfg(target_os = "android")]
+        waiting_windows: Vec<Control>,
+
         #[cfg(target_arch = "wasm32")]
         canvas: Option<web_sys::HtmlCanvasElement>,
     }
@@ -168,6 +191,11 @@ where
         receiver: control_receiver,
         error: None,
         system_theme: Some(system_theme_sender),
+
+        #[cfg(target_os = "android")]
+        can_draw: false,
+        #[cfg(target_os = "android")]
+        waiting_windows: Vec::new(),
 
         #[cfg(target_arch = "wasm32")]
         canvas: None,
@@ -185,6 +213,21 @@ where
                         .unwrap_or_default(),
                 );
             }
+
+            // Photon change: Android gives the screen back here.
+            #[cfg(target_os = "android")]
+            {
+                self.can_draw = true;
+                self.process_event(event_loop, Event::SurfacesReturned);
+            }
+        }
+
+        // Photon change: Android destroys the native window when this returns, so every surface
+        // on it must be gone by then. `process_event` runs the instance before it returns.
+        #[cfg(target_os = "android")]
+        fn suspended(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+            self.can_draw = false;
+            self.process_event(event_loop, Event::SurfacesTaken);
         }
 
         fn new_events(
@@ -264,6 +307,16 @@ where
     }
 
     impl<Message> Runner<Message> {
+        fn next_control(&mut self) -> Result<Control, mpsc::TryRecvError> {
+            // Photon change: see `waiting_windows`.
+            #[cfg(target_os = "android")]
+            if self.can_draw && !self.waiting_windows.is_empty() {
+                return Ok(self.waiting_windows.remove(0));
+            }
+
+            self.receiver.try_recv()
+        }
+
         fn process_event(
             &mut self,
             event_loop: &winit::event_loop::ActiveEventLoop,
@@ -279,7 +332,7 @@ where
                 let poll = self.instance.as_mut().poll(&mut self.context);
 
                 match poll {
-                    task::Poll::Pending => match self.receiver.try_recv() {
+                    task::Poll::Pending => match self.next_control() {
                         Ok(control) => match control {
                             Control::ChangeFlow(flow) => {
                                 use winit::event_loop::ControlFlow;
@@ -304,6 +357,20 @@ where
                                 monitor,
                                 on_open,
                             } => {
+                                // Photon change: see `waiting_windows`.
+                                #[cfg(target_os = "android")]
+                                if !self.can_draw {
+                                    self.waiting_windows.push(Control::CreateWindow {
+                                        id,
+                                        settings,
+                                        title,
+                                        scale_factor,
+                                        monitor,
+                                        on_open,
+                                    });
+                                    continue;
+                                }
+
                                 let exit_on_close_request = settings.exit_on_close_request;
 
                                 let visible = settings.visible;
@@ -451,6 +518,10 @@ enum Event<Message: 'static> {
         on_open: oneshot::Sender<window::Id>,
     },
     EventLoopAwakened(winit::event::Event<Message>),
+    #[cfg(target_os = "android")]
+    SurfacesTaken,
+    #[cfg(target_os = "android")]
+    SurfacesReturned,
     Exit,
 }
 
@@ -685,6 +756,26 @@ async fn run_instance<P>(
                 let _ = on_open.send(id);
                 is_window_opening = false;
             }
+            #[cfg(target_os = "android")]
+            Event::SurfacesTaken => {
+                for (_id, window) in window_manager.iter_mut() {
+                    window.surface = None;
+                }
+            }
+            #[cfg(target_os = "android")]
+            Event::SurfacesReturned => {
+                let Some(compositor) = compositor.as_mut() else {
+                    continue;
+                };
+
+                for (_id, window) in window_manager.iter_mut() {
+                    if window.surface.is_none() {
+                        window.surface = Some(compositor.create_surface(window.raw.clone()));
+                        window.configure_surface(compositor);
+                        crate::redraw::request(&window.raw);
+                    }
+                }
+            }
             Event::EventLoopAwakened(event) => {
                 match event {
                     event::Event::NewEvents(event::StartCause::Init) => {
@@ -758,6 +849,11 @@ async fn run_instance<P>(
                         let mut logical_size = window.state.logical_size();
 
                         if physical_size.width == 0 || physical_size.height == 0 {
+                            continue;
+                        }
+
+                        // Photon change: nothing to draw on while Android has the screen.
+                        if window.surface.is_none() {
                             continue;
                         }
 
@@ -942,10 +1038,14 @@ async fn run_instance<P>(
 
                         window.draw_preedit();
 
+                        let Some(surface) = &mut window.surface else {
+                            continue;
+                        };
+
                         let present_span = debug::present(id);
                         match current_compositor.present(
                             &mut window.renderer,
-                            &mut window.surface,
+                            surface,
                             window.state.viewport(),
                             window.state.background_color(),
                             || window.raw.pre_present_notify(),
@@ -988,8 +1088,10 @@ async fn run_instance<P>(
                                         );
 
                                         if matches!(error, compositor::SurfaceError::Lost) {
-                                            window.surface = current_compositor
-                                                .create_surface(window.raw.clone());
+                                            window.surface = Some(
+                                                current_compositor
+                                                    .create_surface(window.raw.clone()),
+                                            );
                                         }
 
                                         window.configure_surface(current_compositor);
@@ -1761,7 +1863,7 @@ fn run_action<'a, P, C>(
                     drop(window.surface);
 
                     window.renderer = new_compositor.create_renderer(*renderer_settings);
-                    window.surface = new_compositor.create_surface(window.raw.clone());
+                    window.surface = Some(new_compositor.create_surface(window.raw.clone()));
                     window.configure_surface(&mut new_compositor);
 
                     window

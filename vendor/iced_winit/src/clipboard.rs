@@ -9,7 +9,7 @@ impl Default for Clipboard {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 mod platform {
     use super::*;
 
@@ -147,6 +147,41 @@ mod platform {
             error => Error::Unknown {
                 description: Arc::new(error.to_string()),
             },
+        }
+    }
+}
+
+// Photon change: arboard has no Android back end, so there is no clipboard there yet.
+#[cfg(target_os = "android")]
+mod platform {
+    use super::*;
+
+    /// A buffer for short-term storage and transfer within and between
+    /// applications.
+    pub struct Clipboard;
+
+    impl Clipboard {
+        /// Creates a new [`Clipboard`] for the given window.
+        pub fn new() -> Self {
+            Self
+        }
+
+        /// Reads the current content of the [`Clipboard`] as text.
+        pub fn read(
+            &self,
+            _kind: Kind,
+            callback: impl FnOnce(Result<Content, Error>) + Send + 'static,
+        ) {
+            callback(Err(Error::ClipboardUnavailable));
+        }
+
+        /// Writes the given text contents to the [`Clipboard`].
+        pub fn write(
+            &mut self,
+            _content: Content,
+            callback: impl FnOnce(Result<(), Error>) + Send + 'static,
+        ) {
+            callback(Err(Error::ClipboardUnavailable));
         }
     }
 }

@@ -88,7 +88,7 @@ where
                 waker,
                 state,
                 exit_on_close_request,
-                surface,
+                surface: Some(surface),
                 surface_version,
                 surface_error_at: None,
                 renderer,
@@ -193,7 +193,8 @@ where
     pub state: State<P>,
     pub exit_on_close_request: bool,
     pub mouse_interaction: mouse::Interaction,
-    pub surface: C::Surface,
+    /// Photon change: `None` while Android has taken the screen away from the app.
+    pub surface: Option<C::Surface>,
     pub surface_version: u64,
     pub surface_error_at: Option<Instant>,
     pub renderer: P::Renderer,
@@ -298,7 +299,11 @@ where
             return;
         }
 
-        compositor.configure_surface(&mut self.surface, physical_size.width, physical_size.height);
+        let Some(surface) = &mut self.surface else {
+            return;
+        };
+
+        compositor.configure_surface(surface, physical_size.width, physical_size.height);
 
         self.renderer.hint(self.state.scale());
         self.surface_version = self.state.surface_version();
