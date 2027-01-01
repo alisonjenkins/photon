@@ -1118,7 +1118,7 @@ mod publish_loop_tests {
         let event = PcEvent::AudioData {
             mid: "aud".to_owned(),
             data: WireMedia::from_network(vec![1, 2, 3]),
-            contiguous: true,
+            arrival: crate::voice_arrivals::Arrival::default(),
         };
 
         let out = log_and_decrypt_event(&mut pc, event, None, &mut count)
@@ -1135,7 +1135,7 @@ mod publish_loop_tests {
             .frames_received;
         assert_eq!(received, 1, "the call diagnostics count the frame as received");
         assert!(
-            matches!(&out, PcEvent::AudioData { mid, contiguous: true, .. } if mid == "aud"),
+            matches!(&out, PcEvent::AudioData { mid, .. } if mid == "aud"),
             "{out:?}"
         );
     }

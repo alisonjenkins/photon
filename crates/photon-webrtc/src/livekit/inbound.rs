@@ -29,6 +29,7 @@ use crate::livekit::room::ShareSubscriptions;
 use crate::livekit::video_router::{RemoteVideoRouter, Stream};
 use crate::livekit::voice_seats::{Seated, VoiceSeats};
 use crate::video_pipeline::is_keyframe;
+use crate::voice_arrivals::Arrival;
 
 /// Packets of one video track waiting for its decoder: a few seconds of video. Beyond that
 /// the picture would only fall further behind.
@@ -153,14 +154,13 @@ impl InboundAudio {
     /// A packet at gain 0 is still decoded, so the track's decoder stays in step and it
     /// resumes cleanly when the gain comes back up.
     ///
-    /// Lost packets are not concealed. `conceal()` corrupts the next real packet's decode
-    /// (photon-codec's `interleaved_plc_calls_corrupt_subsequent_real_decodes`), and str0m
-    /// says of its gap signal that it most likely doesn't matter for audio.
+    /// The decoder fills in for the packets `arrival` says are lost, so what comes back is
+    /// then longer than one packet.
     pub fn play(
         &mut self,
         mid: &str,
         stream: impl Fn() -> Option<Stream>,
-        packet: &PlaintextMedia,
+        (packet, arrival): (&PlaintextMedia, Arrival),
         player: Option<&AudioSink>,
         heard: Heard,
         speaker: impl FnOnce() -> Option<String>,
@@ -187,7 +187,7 @@ impl InboundAudio {
         let Some(track) = self.tracks.get_mut(mid) else {
             return false;
         };
-        let mut frame = match track.decoder.decode(packet) {
+        let mut frame = match track.decoder.decode_after_loss(packet, arrival.lost) {
             Ok(frame) => frame,
             Err(error) => {
                 if let Some(pause) = track.decoder.paused() {
@@ -676,6 +676,9 @@ mod tests {
         }
     }
 
+    /// Begins what is seen in place of a lost packet.
+    const LOST: u8 = 77;
+
     /// A packet of which the second byte is 1 is refused.
     fn refused(packet: &PlaintextMedia) -> Result<(), RemoteDecodeError> {
         if packet.as_bytes().get(1) == Some(&1) {
@@ -704,6 +707,18 @@ mod tests {
                 data: vec![0.0; 1920],
                 timestamp_us: 0,
             })
+        }
+
+        /// Stands in for each lost packet with one that holds only its number.
+        fn decode_after_loss(
+            &mut self,
+            packet: &PlaintextMedia,
+            lost: u8,
+        ) -> Result<AudioFrame, RemoteDecodeError> {
+            for missing in 0..lost {
+                let _ = self.seen.send((self.number, vec![LOST, missing]));
+            }
+            RemoteAudioDecoder::decode(self, packet)
         }
     }
 
@@ -737,6 +752,8 @@ mod tests {
 
     /// As the second byte: decoded without waiting to be allowed.
     const AT_ONCE: u8 = 5;
+
+    const IN_A_ROW: Arrival = Arrival { lost: 0 };
 
     const AS_SENT: Heard = Heard {
         even: false,
@@ -937,16 +954,27 @@ mod tests {
         let (decoders, seen) = watched(None);
         let mut audio = InboundAudio::new(decoders, subscriptions());
         for mid in ["3", "4"] {
-            assert!(audio.play(mid, || None, &packet(&[0]), None, AS_SENT, || None));
+            assert!(audio.play(mid, || None, (&packet(&[0]), IN_A_ROW), None, AS_SENT, || None));
         }
         audio.forget("3");
-        assert!(audio.play("3", || None, &packet(&[0]), None, AS_SENT, || None));
+        assert!(audio.play("3", || None, (&packet(&[0]), IN_A_ROW), None, AS_SENT, || None));
         assert!(
-            !audio.play("4", || None, &packet(&[0, 1]), None, AS_SENT, || None),
+            !audio.play("4", || None, (&packet(&[0, 1]), IN_A_ROW), None, AS_SENT, || None),
             "a refused packet"
         );
         let numbers: Vec<_> = seen.try_iter().map(|(number, _)| number).collect();
         assert_eq!(numbers, [1, 2, 3, 2]);
+    }
+
+    #[test]
+    fn the_decoder_is_told_what_was_lost() {
+        let (decoders, seen) = watched(None);
+        let mut audio = InboundAudio::new(decoders, subscriptions());
+        for lost in [0, 2] {
+            assert!(audio.play("3", || None, (&packet(&[0]), Arrival { lost }), None, AS_SENT, || None));
+        }
+        let packets: Vec<_> = seen.try_iter().map(|(_, packet)| packet).collect();
+        assert_eq!(packets, [vec![0], vec![LOST, 0], vec![LOST, 1], vec![0]]);
     }
 
     /// Each server numbers its tracks itself, so two people heard through two of them can have
@@ -957,7 +985,7 @@ mod tests {
         let mut servers = [(); 2].map(|()| InboundAudio::new(watched(None).0, subscriptions()));
         for _ in 0..2 {
             for audio in &mut servers {
-                assert!(audio.play("1", || None, &packet(&[0]), Some(&sink), AS_SENT, || None));
+                assert!(audio.play("1", || None, (&packet(&[0]), IN_A_ROW), Some(&sink), AS_SENT, || None));
             }
         }
         let tracks: Vec<_> = played.try_iter().map(|(track, ..)| track).collect();
@@ -1107,7 +1135,7 @@ mod tests {
             audio.play(
                 "1",
                 || router.stream_of("1"),
-                &packet(&[0]),
+                (&packet(&[0]), IN_A_ROW),
                 None,
                 AS_SENT,
                 || None,

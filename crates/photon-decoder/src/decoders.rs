@@ -204,7 +204,15 @@ struct AudioTrack(TrackDecoder);
 
 impl RemoteAudioDecoder for AudioTrack {
     fn decode(&mut self, packet: &PlaintextMedia) -> Result<AudioFrame, RemoteDecodeError> {
-        let data = match self.0.decode(packet.as_bytes()) {
+        self.decode_after_loss(packet, 0)
+    }
+
+    fn decode_after_loss(
+        &mut self,
+        packet: &PlaintextMedia,
+        lost: u8,
+    ) -> Result<AudioFrame, RemoteDecodeError> {
+        let data = match self.0.decode_after_loss(packet.as_bytes(), lost) {
             Ok(Output::Samples(samples)) => samples,
             Ok(Output::Nothing | Output::Picture(_) | Output::Lent(_)) => Vec::new(),
             Err(error) => return Err(RemoteDecodeError::new(error)),

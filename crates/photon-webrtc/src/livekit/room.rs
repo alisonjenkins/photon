@@ -1979,7 +1979,7 @@ fn process_transport_events(
             TransportEvent::SubscriberEvent(PcEvent::AudioData {
                 mid,
                 data: opus_data,
-                contiguous: _,
+                arrival,
             }) => {
                 let heard = Heard::of(&mid, video_router);
                 if !audio.makes_room(&mid, heard, std::time::Instant::now()) {
@@ -1989,7 +1989,7 @@ fn process_transport_events(
                 let decoded = audio.play(
                     &mid,
                     || video_router.stream_of(&mid),
-                    &opus_data,
+                    (&opus_data, arrival),
                     player.sink(),
                     heard,
                     || video_router.speaker(&mid),
