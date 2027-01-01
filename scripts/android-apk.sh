@@ -57,7 +57,9 @@ library=$target_dir/$target/debug/libmain.so
 # The system has its own libraries; the C++ one travels in the APK.
 # The media decoder is a program of its own (spec 010). It travels as a library, the one kind
 # of file the installer unpacks where the app may run it.
-scripts/android-build.sh build -p photon-decoder --bin photon-decoder
+# It looks for the C++ library beside itself. LD_LIBRARY_PATH does not reach it on an emulator.
+# shellcheck disable=SC2016 # $ORIGIN is for Android's linker
+scripts/android-build.sh rustc -p photon-decoder --bin photon-decoder -- -C 'link-arg=-Wl,-rpath,$ORIGIN'
 decoder=$target_dir/$target/debug/photon-decoder
 sysroot=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$target
 cxx_library=libc++_shared.so
