@@ -402,8 +402,9 @@ fn init_tracing() -> Option<tracing_setup::Tracing> {
         .join(photon_types::product::DATA_DIR_NAME)
         .join("logs")
         .join("photon.log");
-    // `RUST_LOG` overrides the default without a rebuild. Bevy's renderer is chatty below warn.
-    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "info,wgpu=warn,naga=warn".into());
+    // `RUST_LOG` overrides the default without a rebuild. Bevy's renderer and the
+    // relay (TURN) client are chatty below warn.
+    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "info,wgpu=warn,naga=warn,turn_client_proto=warn".into());
     let config = TracingConfig {
         log_path,
         log_limits: LogLimits::default(),
