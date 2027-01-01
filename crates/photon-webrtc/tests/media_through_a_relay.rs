@@ -245,6 +245,8 @@ async fn connects_through(
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let connected = connected();
+    let heard = transport.publisher.lock().expect("lock").recv_log_count;
+    assert_eq!(connected, heard > 0, "the silence of the SFU is measured by this");
     transport.shutdown().await;
     serving.abort();
     connected

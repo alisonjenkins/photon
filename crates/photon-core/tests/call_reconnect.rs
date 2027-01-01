@@ -13,8 +13,11 @@
 mod call_harness;
 use call_harness::{Call, ROOM, wait_for};
 
+use std::time::Duration;
+
 use photon_matrixrtc::keys::{CallKey, EVENT_TYPE, Recipient, key_content};
 use photon_matrixrtc::to_device::ReceivedToDevice;
+use photon_platform::call_media::SfuSilence;
 use photon_platform::call_media::{ParticipantId, TrackKind};
 use photon_core::call::controls::CallControlRequest;
 use photon_core::call::owner::fake::FakeCallHarness;
@@ -51,6 +54,22 @@ fn connected_call(harness: &FakeCallHarness) -> Call {
     }));
     assert!(wait_for(|| harness.frame_keys().len() == 2));
     call
+}
+
+#[test]
+fn an_sfu_that_stays_silent_is_connected_to_anew() {
+    let harness = FakeCallHarness::new(vec![peer()]);
+    let call = connected_call(&harness);
+
+    harness.silence_sfu(SfuSilence {
+        media: Duration::from_secs(20),
+        ..SfuSilence::default()
+    });
+
+    assert!(
+        call.run_until(|d| harness.connects() == 2 && state(d) == CallState::Connected),
+        "the call should be connected again on a second media session"
+    );
 }
 
 #[test]

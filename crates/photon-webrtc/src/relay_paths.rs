@@ -580,6 +580,8 @@ fn hand_over(
     arrived: Instant,
     packet: &[u8],
 ) {
+    // The SFU is there as much as if it had sent a datagram (livekit/media_silence.rs).
+    pc.recv_log_count = pc.recv_log_count.saturating_add(1);
     let contents = match packet.try_into() {
         Ok(contents) => contents,
         Err(error) => {

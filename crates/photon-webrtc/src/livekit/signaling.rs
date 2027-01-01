@@ -4,6 +4,8 @@
 //! `SignalRequest`/`SignalResponse` messages, and exposes an mpsc channel for
 //! the room to consume incoming messages.
 
+use std::sync::Arc;
+
 use futures_util::{SinkExt, StreamExt};
 use prost::Message as ProstMessage;
 use thiserror::Error;
@@ -19,6 +21,7 @@ use livekit_protocol::signal_request;
 use livekit_protocol::signal_response;
 use livekit_protocol::{SignalRequest, SignalResponse};
 
+use super::pings::SignalSilence;
 use super::trust::SfuTrust;
 
 #[derive(Error, Debug)]
@@ -121,6 +124,7 @@ impl SignalSender {
 /// `LiveKit` SFU WebSocket signaling client.
 pub struct SignalClient {
     sender: SignalSender,
+    silence: Arc<SignalSilence>,
     shutdown_tx: Option<mpsc::Sender<()>>,
 }
 
@@ -187,13 +191,16 @@ impl SignalClient {
         tokio::spawn(ws_writer_loop(out_rx, write).instrument(span.clone()));
 
         // Spawn reader task: reads from WebSocket, decodes, sends to in_tx
-        tokio::spawn(ws_reader_loop(read, in_tx, shutdown_rx).instrument(span));
+        let silence = Arc::new(SignalSilence::default());
+        let heard = Arc::clone(&silence);
+        tokio::spawn(ws_reader_loop(read, in_tx, shutdown_rx, heard).instrument(span));
 
         let sender = SignalSender { tx: out_tx };
 
         Ok((
             Self {
                 sender,
+                silence,
                 shutdown_tx: Some(shutdown_tx),
             },
             in_rx,
@@ -204,6 +211,12 @@ impl SignalClient {
     #[must_use]
     pub fn sender(&self) -> SignalSender {
         self.sender.clone()
+    }
+
+    /// How long the SFU has left our pings unanswered.
+    #[must_use]
+    pub fn silence(&self) -> Arc<SignalSilence> {
+        Arc::clone(&self.silence)
     }
 
     /// Gracefully disconnect from the SFU.
@@ -386,10 +399,14 @@ async fn ws_reader_loop(
     mut ws_read: WsRead,
     tx: mpsc::Sender<signal_response::Message>,
     mut shutdown_rx: mpsc::Receiver<()>,
+    silence: Arc<SignalSilence>,
 ) {
     loop {
         tokio::select! {
             msg = ws_read.next() => {
+                if matches!(msg, Some(Ok(_))) {
+                    silence.heard();
+                }
                 match msg {
                     Some(Ok(WsMessage::Binary(data))) => {
                         match SignalResponse::decode(data.as_ref()) {
@@ -545,6 +562,7 @@ mod tests {
         drop(rx); // stands in for the writer task having already stopped
         let mut client = SignalClient {
             sender: super::SignalSender { tx },
+            silence: std::sync::Arc::default(),
             shutdown_tx: None,
         };
 
@@ -590,6 +608,49 @@ mod tests {
             message: Some(message),
         }
         .encode_to_vec()
+    }
+
+    #[tokio::test]
+    async fn whatever_the_sfu_sends_ends_its_silence() {
+        use futures_util::{SinkExt as _, StreamExt as _};
+        use std::time::Duration;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bound");
+        let at = listener.local_addr().expect("an address");
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.expect("a client");
+            let mut socket = tokio_tungstenite::accept_async(socket)
+                .await
+                .expect("a websocket");
+            // Answers the first thing it is told, with nothing for the room.
+            let _ = socket.next().await;
+            let ping = super::WsMessage::Ping(Vec::new().into());
+            socket.send(ping).await.expect("sent");
+            std::future::pending::<()>().await;
+        });
+        let url = format!("ws://{at}");
+        let (client, _rx) = SignalClient::connect(&url, "tok", &SfuTrust::default())
+            .await
+            .expect("connected");
+
+        let silence = client.silence();
+        silence.asked(tokio::time::Instant::now());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(silence.lasts() >= Duration::from_millis(50), "it was not told yet");
+
+        client
+            .sender()
+            .send(signal_request::Message::Ping(1))
+            .expect("queued");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while silence.lasts() > Duration::ZERO {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("its answer ends the silence");
     }
 
     #[tokio::test]

@@ -57,6 +57,7 @@ base64 = "0.23"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 # The other end of `relay_paths.rs`, run by its tests.
 turn-server-proto = "0.8"
+tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber = { workspace = true }
 # `unversioned` exposes str0m's H264Packetizer/H264Depacketizer directly (str0m does not
 # consider this API covered by semver). Used only by
