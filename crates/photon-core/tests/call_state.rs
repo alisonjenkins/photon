@@ -125,6 +125,7 @@ fn join_until_failure(step: JoinStep) -> CallMachine {
         CallEvent::StepFailed {
             step,
             reason: "boom".into(),
+            passing: false,
         },
     );
     m
@@ -597,6 +598,7 @@ fn a_network_change_leaves_every_other_state_alone() {
             CallEvent::StepFailed {
                 step: JoinStep::Jwt,
                 reason: "refused".to_owned(),
+                passing: false,
             },
         );
         m
@@ -617,4 +619,82 @@ fn the_default_policy_keeps_trying_for_minutes_not_seconds() {
         .sum();
     // Wi-fi that drops, or a VPN coming up, can take well over the old 31 s to settle.
     assert!(patience >= secs(180), "only {patience:?} of retrying");
+}
+
+/// A join that got as far as the SFU, which then failed `times` times in a way that may pass.
+fn sfu_failing(times: u32) -> CallMachine {
+    let mut m = CallMachine::default();
+    apply(&mut m, T0, CallEvent::JoinRequested);
+    done(&mut m, JoinStep::Membership);
+    for n in 0..times {
+        if n > 0 {
+            let actions = apply(&mut m, T0, CallEvent::JoinRequested);
+            assert_eq!(actions, [CallAction::FetchJwt], "only what is left is done again");
+        }
+        done(&mut m, JoinStep::Jwt);
+        let failed = CallEvent::StepFailed {
+            step: JoinStep::Sfu,
+            reason: "no answer".to_owned(),
+            passing: true,
+        };
+        assert!(apply(&mut m, T0, failed).is_empty());
+    }
+    m
+}
+
+#[test]
+fn a_step_of_joining_the_network_lost_is_tried_again_after_a_wait() {
+    for (times, wait) in [(1, 1), (2, 2), (3, 4)] {
+        let m = sfu_failing(times);
+        let CallState::Joining(progress) = m.state() else {
+            panic!("still joining, not {:?}", m.state());
+        };
+        assert_eq!(progress.retry_at, Some(secs(wait)));
+        assert!(progress.membership_sent);
+    }
+    let mut m = sfu_failing(3);
+    apply(&mut m, secs(4), CallEvent::JoinRequested);
+    done(&mut m, JoinStep::Jwt);
+    done(&mut m, JoinStep::Sfu);
+    assert_eq!(m.state(), &CallState::Connected);
+}
+
+#[test]
+fn joining_fails_after_its_last_attempt() {
+    assert!(matches!(
+        sfu_failing(4).state(),
+        CallState::Failed(CallError::SfuUnreachable { .. })
+    ));
+}
+
+#[test]
+fn a_membership_that_was_lost_is_sent_again_before_the_rest() {
+    let mut m = CallMachine::default();
+    apply(&mut m, T0, CallEvent::JoinRequested);
+    let lost = CallEvent::StepFailed {
+        step: JoinStep::Membership,
+        reason: "no answer".to_owned(),
+        passing: true,
+    };
+    apply(&mut m, T0, lost);
+    assert_eq!(
+        apply(&mut m, secs(1), CallEvent::JoinRequested),
+        [CallAction::SendMembership, CallAction::FetchJwt]
+    );
+}
+
+#[test]
+fn a_join_under_way_is_not_started_twice() {
+    let mut m = CallMachine::default();
+    apply(&mut m, T0, CallEvent::JoinRequested);
+    assert!(m.handle(T0, CallEvent::JoinRequested).is_err());
+}
+
+#[test]
+fn a_join_that_waits_can_be_left() {
+    let mut m = sfu_failing(1);
+    assert_eq!(
+        apply(&mut m, T0, CallEvent::LeaveRequested),
+        [CallAction::RemoveMembership, CallAction::ReleaseMedia]
+    );
 }

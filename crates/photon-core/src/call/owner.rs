@@ -342,7 +342,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                 phase: ReconnectPhase::Waiting { retry_at },
                 ..
             } => Some(*retry_at),
-            _ => None,
+            _ => session.join_waits(),
         };
         let connected = matches!(session.state(), CallState::Connected);
         if !connected {
@@ -398,6 +398,10 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         let request = if let Some(retry_at) = waiting_until {
             if let Some(request) = wait_back_off(&mut requests, &keys, retry_at).await {
                 request
+            } else if session.join_waits().is_some() {
+                join_and_begin(&mut session, &mut controls, &keys, &room_id).await;
+                report(&session, &controls);
+                continue;
             } else {
                 if let Err(error) = session.tick(keys.now()).await {
                     tracing::warn!(%error, "reconnect attempt could not start");
@@ -716,6 +720,11 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
         }
         if request == CallControlRequest::NetworkChanged {
             tracing::info!(state = session.state().name(), "the network changed");
+            if session.join_waits().is_some() {
+                join_and_begin(&mut session, &mut controls, &keys, &room_id).await;
+                report(&session, &controls);
+                continue;
+            }
             if let Err(error) = session.network_changed(keys.now()).await {
                 tracing::warn!(%error, "reconnecting on the new network could not start");
             }
