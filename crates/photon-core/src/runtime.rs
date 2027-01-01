@@ -298,7 +298,12 @@ fn open_web_page(url: &str) -> std::io::Result<()> {
     open::that_detached(url)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+fn open_web_page(url: &str) -> std::io::Result<()> {
+    webbrowser::open(url)
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
 fn open_web_page(url: &str) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     let opener = Some("xdg-open");

@@ -63,6 +63,10 @@ tokio = { workspace = true }
 # The data directory the client's store and session file live in (paths.rs).
 dirs = "7.0.0"
 
+[target.'cfg(target_os = "android")'.dependencies]
+# Starts the browser's activity through JNI.
+webbrowser = "1.2"
+
 [target."cfg(windows)".dependencies]
 open = "5.4"
 

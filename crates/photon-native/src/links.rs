@@ -12,9 +12,19 @@ pub type OpenExternal = dyn Fn(&str) -> std::io::Result<()> + Send + Sync;
 /// # Errors
 ///
 /// When the desktop has no app for the link or refuses to start it.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 pub fn open_external(href: &str) -> std::io::Result<()> {
     open::that_detached(href)
+}
+
+/// Opens the web page `href` in the phone's browser, without waiting for it.
+///
+/// # Errors
+///
+/// When `href` is no web page, or no browser takes it.
+#[cfg(target_os = "android")]
+pub fn open_external(href: &str) -> std::io::Result<()> {
+    photon_core::runtime::open_in_browser(href)
 }
 
 /// Opens `href` in a new tab, with no way back to this page.
