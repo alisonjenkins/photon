@@ -249,7 +249,8 @@ pub struct InboundTrackStats {
     pub packet_loss_pct: Option<f32>,
     /// The round trip to the SFU that sends the track.
     pub rtt_ms: Option<f32>,
-    /// Audio only: playback ran dry.
+    /// Audio only: holes in the sound that was played. Pauses of the sender are not counted
+    /// by a desktop call.
     pub playout_underruns: Option<u64>,
 }
 

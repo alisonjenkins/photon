@@ -1980,6 +1980,7 @@ fn process_transport_events(
                     // Not counted either: nothing was lost.
                     continue;
                 }
+                let hole = audio.had_hole(&mid, arrival);
                 let decoded = audio.play(
                     &mid,
                     || video_router.stream_of(&mid),
@@ -1990,6 +1991,12 @@ fn process_transport_events(
                 );
                 video_router.count_inbound(&mid, false, decoded);
                 count_decoded_audio(diagnostics, &mid, decoded);
+                if hole {
+                    video_router.count_hole(&mid);
+                }
+                if let Some(diagnostics) = diagnostics {
+                    diagnostics.inbound_audio(&mid).record_played(hole);
+                }
             }
             TransportEvent::SubscriberEvent(PcEvent::VideoData {
                 mid,

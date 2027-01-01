@@ -144,10 +144,18 @@ impl AudioSink {
     ///
     /// The track gets there by playing a few milliseconds twice or leaving them out. It is
     /// never less than any track waits for.
-    pub fn play_at_depth(&self, track_id: &str, frame: AudioFrame, depth: Duration) {
+    ///
+    /// `underruns` counts as it does for [`Self::play_counting`].
+    pub fn play_at_depth(
+        &self,
+        track_id: &str,
+        frame: AudioFrame,
+        depth: Duration,
+        underruns: &EventCounter,
+    ) {
         let notes = PlayoutNotes {
             depth: Some(depth),
-            ..PlayoutNotes::default()
+            underruns: Some(underruns.clone()),
         };
         self.submit(track_id, frame, notes);
     }
