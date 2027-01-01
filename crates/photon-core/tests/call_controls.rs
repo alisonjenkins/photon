@@ -21,7 +21,7 @@ use photon_matrixrtc::sfu_grant::{
 use photon_platform::call_media::{
     CallMediaBackend, CallMediaCaps, ConnectError, MediaSession, SessionError, SfuGrant, TrackKind,
 };
-use photon_platform::capture::{AudioFrameSink, CaptureHandle, VideoFrameSink};
+use photon_platform::capture::{AudioFrameSink, CaptureEnd, CaptureHandle, VideoFrameSink};
 use photon_platform::devices::{
     AudioDeviceError, AudioDevices, AudioDevicesCaps, AudioPlayback, CameraBackend, CameraCaps,
     CameraError,
@@ -48,6 +48,8 @@ struct Log {
     mic_sink: Mutex<Option<AudioFrameSink>>,
     mic_started: Mutex<Vec<Option<String>>>,
     camera_started: Mutex<Vec<Option<String>>>,
+    /// Ends the camera opened last, as a system that takes it away does.
+    camera_end: Mutex<CaptureEnd>,
     mic_stopped: AtomicUsize,
     camera_stopped: AtomicUsize,
     audio_frames: AtomicUsize,
@@ -141,10 +143,13 @@ impl CameraBackend for SpyCamera {
         Box::pin(async move {
             let handle = starting.await?;
             log.camera_started.lock().unwrap().push(device_id);
-            Ok(CaptureHandle::new(move || {
+            let end = CaptureEnd::default();
+            *log.camera_end.lock().unwrap() = end.clone();
+            let handle = CaptureHandle::new(move || {
                 log.camera_stopped.fetch_add(1, Ordering::SeqCst);
                 handle.stop()
-            }))
+            });
+            Ok(handle.with_end(end))
         })
     }
 }
@@ -740,6 +745,97 @@ async fn a_camera_failure_is_told_until_the_camera_starts_or_is_turned_off() {
 
     h.send(CallControlRequest::SetCameraOn(false)).await;
     assert_eq!(h.status().camera_failure, None, "it was turned off");
+}
+
+impl Harness {
+    /// One second of the call's clock, as far as the camera goes.
+    async fn tick(&mut self) -> bool {
+        self.controls.reopen_lost_camera(&mut self.session).await
+    }
+}
+
+impl Rig {
+    fn take_camera_away(&self) {
+        self.log.camera_end.lock().unwrap().signal();
+    }
+
+    fn refuse_camera(&self) {
+        self.camera.start.set(CameraError::Busy {
+            device_id: "fake-cam".to_owned(),
+        });
+    }
+}
+
+#[tokio::test]
+async fn a_camera_taken_away_is_reopened_and_sent_again() {
+    let (mut h, rig) = joined_call().await;
+    assert!(!h.tick().await, "a running camera is left alone");
+    let before = h.track_id(TrackKind::Camera);
+
+    rig.take_camera_away();
+    rig.refuse_camera();
+    h.tick().await;
+    assert_eq!(rig.log.camera_live(), 0, "the dead one is let go");
+    assert!(h.status().camera_live, "it is still meant to be on");
+
+    assert!(h.tick().await);
+    assert_eq!(rig.log.camera_live(), 1);
+    assert!(h.status().camera_live);
+    assert_eq!(h.status().camera_failure, None);
+    assert_ne!(h.track_id(TrackKind::Camera), before, "republished");
+
+    assert!(!h.tick().await, "it is reopened once");
+    assert_eq!(rig.log.camera_live(), 1);
+}
+
+#[tokio::test]
+async fn a_camera_that_does_not_come_back_is_told() {
+    let (mut h, rig) = joined_call().await;
+    rig.take_camera_away();
+
+    let mut ticks = 0;
+    while h.status().camera_live {
+        assert!(ticks < 30, "it must give up");
+        rig.refuse_camera();
+        h.tick().await;
+        ticks += 1;
+    }
+
+    assert!(ticks > 1, "one refusal is not the end");
+    assert_eq!(
+        h.status().camera_failure.map(|failure| failure.message),
+        Some(MessageId::CameraInUse)
+    );
+    assert_eq!(h.published(), [TrackKind::Microphone]);
+}
+
+#[tokio::test]
+async fn a_camera_no_longer_allowed_is_not_tried_again() {
+    let (mut h, rig) = joined_call().await;
+    rig.take_camera_away();
+    rig.camera.start.set(CameraError::PermissionDenied);
+
+    assert!(h.tick().await);
+
+    assert!(!h.status().camera_live);
+    assert_eq!(
+        h.status().camera_failure.map(|failure| failure.message),
+        Some(MessageId::CameraNotAllowed)
+    );
+}
+
+#[tokio::test]
+async fn a_lost_camera_turned_off_stays_off() {
+    let (mut h, rig) = joined_call().await;
+    rig.take_camera_away();
+    rig.refuse_camera();
+    h.tick().await;
+
+    h.send(CallControlRequest::SetCameraOn(false)).await;
+
+    assert!(!h.tick().await);
+    assert!(!h.status().camera_live);
+    assert_eq!(rig.log.camera_live(), 0);
 }
 
 #[tokio::test]

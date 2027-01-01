@@ -501,6 +501,10 @@ impl Overhearing {
     }
 }
 
+/// How often a camera the system took away is tried again, once a second, before the call
+/// says it is off. Another app needs a moment to let go of it.
+const CAMERA_TRIES: u8 = 5;
+
 /// One local source: the device it uses and, while live, its running capture.
 #[derive(Debug, Default)]
 struct Source {
@@ -528,6 +532,8 @@ pub struct CallControls<A, C, X> {
     silent_mic: SilentMic,
     noisy_mic: NoisyMic,
     camera_source: Source,
+    /// While a camera that ended by itself is being reopened, how often that failed.
+    camera_lost: Option<u8>,
     camera_failure: Option<DeviceFailure>,
     camera_failures: u32,
     media: Option<Arc<dyn MediaTap>>,
@@ -574,6 +580,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             silent_mic,
             noisy_mic: NoisyMic::default(),
             camera_source: Source::default(),
+            camera_lost: None,
             deafened: None,
             camera_failure: None,
             camera_failures: 0,
@@ -645,7 +652,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
                 && self.silent_mic.is_silent(self.microphone.device.as_ref()),
             microphone_noisy: self.microphone.live() && self.noisy_mic.is_noisy(),
             microphone_failure: self.microphone_failure.clone(),
-            camera_live: self.camera_source.live(),
+            camera_live: self.camera_on(),
             camera_failure: self.camera_failure.clone(),
             microphone_device: self.microphone.device.clone(),
             camera_device: self.camera_source.device.clone(),
@@ -669,7 +676,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         let mut share = ControlsStatus::default();
         self.share.fill_status(&mut share);
         self.microphone.live()
-            || self.camera_source.live()
+            || self.camera_on()
             || share.screen_live
             || share.screen_picking
             || share.stream_waiting
@@ -1086,6 +1093,63 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         started
     }
 
+    /// Whether the camera is on, also while it is being reopened.
+    const fn camera_on(&self) -> bool {
+        self.camera_source.live() || self.camera_lost.is_some()
+    }
+
+    /// Reopens a camera that ended by itself, such as one a phone took away while it was
+    /// locked. Call it about once a second. Returns whether [`Self::status`] changed.
+    pub async fn reopen_lost_camera<M, G, S>(&mut self, session: &mut CallSession<M, G, S>) -> bool
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
+        let ended = self.camera_source.capture.as_ref();
+        if ended.is_some_and(CaptureHandle::source_ended) {
+            tracing::info!("the camera ended by itself, reopening it");
+            // Closed before the next one opens: the device may allow only one at a time.
+            self.camera_source.capture = None;
+            self.camera_lost = Some(0);
+        }
+        let Some(failed) = self.camera_lost else {
+            return false;
+        };
+        let device = self.camera_source.device.clone();
+        let error = match open_camera(&self.camera, &self.video_sink, device).await {
+            Ok(capture) => {
+                self.camera_source.capture = Some(capture);
+                self.camera_lost = None;
+                let published = self.republish_camera(session).await;
+                if let Err(error) = &published {
+                    tracing::warn!(error = %error_chain(error), "sending the reopened camera failed");
+                }
+                self.note_camera(&published);
+                return true;
+            }
+            Err(error) => error,
+        };
+        let failed = failed.saturating_add(1);
+        tracing::warn!(error = %error_chain(&error), failed, "reopening the camera failed");
+        let refused = matches!(
+            &error,
+            ControlsError::Camera {
+                source: CameraError::PermissionDenied,
+                ..
+            }
+        );
+        if failed < CAMERA_TRIES && !refused {
+            self.camera_lost = Some(failed);
+            return false;
+        }
+        if let Err(error) = self.stop_camera(session).await {
+            tracing::warn!(error = %error_chain(&error), "ending the lost camera failed");
+        }
+        self.note_camera(&Err(error));
+        true
+    }
+
     /// Switches the microphone to `device`. While muted this only remembers the choice for
     /// the next unmute. While live the new device opens first; if it fails the old one keeps
     /// running. Then the track is republished.
@@ -1174,6 +1238,23 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         self.publish_or_stop_camera(session).await
     }
 
+    /// Sends a newly opened camera as a new track.
+    async fn republish_camera<M, G, S>(
+        &mut self,
+        session: &mut CallSession<M, G, S>,
+    ) -> Result<(), ControlsError<X::Error>>
+    where
+        M: CallMediaBackend,
+        G: SfuGrantProvider,
+        S: MembershipPort,
+    {
+        if let Err(error) = unpublish(session, TrackKind::Camera).await {
+            self.camera_source.capture = None;
+            return Err(error);
+        }
+        self.publish_or_stop_camera(session).await
+    }
+
     /// Keeps why the microphone failed for [`ControlsStatus::microphone_failure`], or forgets it.
     fn note_microphone(&mut self, outcome: &Result<(), ControlsError<X::Error>>) {
         self.microphone_failure = outcome.as_ref().err().map(|error| {
@@ -1215,6 +1296,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         self.microphone.capture = None;
         self.overhearing = Overhearing::Closed;
         self.camera_source.capture = None;
+        self.camera_lost = None;
         self.camera_failure = None;
         self.microphone_failure = None;
         self.share.leave(session).await;
@@ -1449,6 +1531,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
             )
             .await?;
             self.camera_source.capture = Some(capture);
+            self.camera_lost = None;
         }
         self.publish_or_stop_camera(session).await
     }
@@ -1463,6 +1546,7 @@ impl<A: AudioDevices, C: CameraBackend, X: ShareState> CallControls<A, C, X> {
         S: MembershipPort,
     {
         self.camera_source.capture = None;
+        self.camera_lost = None;
         unpublish(session, TrackKind::Camera).await
     }
 
