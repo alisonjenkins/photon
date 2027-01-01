@@ -9,6 +9,7 @@ pub mod livekit;
 pub mod locked_tracks;
 pub mod media_socket;
 pub mod peer_connection;
+pub mod relay_paths;
 pub mod socket_reader;
 pub mod stun;
 pub mod tcp_paths;

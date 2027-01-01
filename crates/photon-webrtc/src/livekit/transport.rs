@@ -24,12 +24,14 @@ use photon_types::{MediaTrackKey, SessionDescription, TrackSource};
 use crate::e2ee_io::EncryptionPolicy;
 
 use crate::error::SocketRole;
+use crate::livekit::trust::SfuTrust;
 use crate::livekit::video_router::RemoteVideoRouter;
 use crate::livekit::write_wake::{WakeReceipt, WriteWake};
 use crate::peer_connection::{
     self, PcEvent, PeerConnectionHandle, PeerConnectionInner, WirePcEvent, lock_pc,
 };
 use crate::media_socket::MediaSocket;
+use crate::relay_paths::{self, RelayPaths, RelayServer};
 use crate::socket_reader::SocketReader;
 use crate::tcp_paths::{self, TcpPaths};
 
@@ -89,7 +91,7 @@ pub struct Transport {
 
 impl Transport {
     /// Create a new dual-PC transport with an E2EE policy.
-    /// `senders` names whose each received track is.
+    /// `senders` names whose each received track is, and `relays` the ones the SFU listed.
     ///
     /// # Errors
     ///
@@ -99,14 +101,15 @@ impl Transport {
         room_id: &str,
         e2ee: EncryptionPolicy,
         senders: Arc<RemoteVideoRouter>,
+        relays: Relays,
     ) -> Result<Self, crate::error::WebRtcError> {
         let Opened { pc: pub_inner, socket: pub_socket, wake } =
-            open_connection(format!("{room_id}-pub"), SocketRole::Publisher)?;
+            open_connection(format!("{room_id}-pub"), SocketRole::Publisher, relays.clone())?;
         let (wake, wake_receipt) = wake.unzip();
         let pub_handle: PeerConnectionHandle = Arc::new(Mutex::new(pub_inner));
 
         let Opened { pc: mut sub_inner, socket: sub_socket, wake: sub_wake } =
-            open_connection(format!("{room_id}-sub"), SocketRole::Subscriber)?;
+            open_connection(format!("{room_id}-sub"), SocketRole::Subscriber, relays)?;
         // The subscriber receives every remote video track, so it is the one that asks
         // their senders for keyframes.
         let keyframe_needs = Arc::new(crate::keyframe_needs::KeyframeNeeds::default());
@@ -297,9 +300,17 @@ struct Opened {
     wake: Option<(Arc<WriteWake>, WakeReceipt)>,
 }
 
+/// The relays the SFU listed, and whose certificates they may have.
+#[derive(Clone, Default)]
+pub struct Relays {
+    pub servers: Vec<RelayServer>,
+    pub trust: SfuTrust,
+}
+
 fn open_connection(
     id: String,
     role: SocketRole,
+    relays: Relays,
 ) -> Result<Opened, crate::error::SocketSetupError> {
     let mut pc = peer_connection::create_peer_connection(id);
     let bound = MediaSocket::bind(role)
@@ -313,12 +324,22 @@ fn open_connection(
         .map(|(wake, receipt)| (Arc::new(wake), receipt));
     pc.wake_source = wake.as_ref().map(|(_, receipt)| receipt.source);
     let ring = wake.as_ref().map(|(wake, _)| Arc::clone(wake));
-    pc.tcp_paths = Some(TcpPaths::new(tokio::runtime::Handle::current(), ring));
+    let runtime = tokio::runtime::Handle::current();
+    pc.tcp_paths = Some(TcpPaths::new(runtime.clone(), ring.clone()));
+    if !relays.servers.is_empty() {
+        pc.relay_paths = Some(RelayPaths::new(runtime, ring, relays.servers, relays.trust));
+    }
     Ok(Opened {
         pc,
         socket: Arc::new(bound.socket),
         wake,
     })
+}
+
+/// Look after the ways to the SFU that do not go through the connection's own socket.
+fn tend_detours(pc: &mut PeerConnectionInner, now: Instant) {
+    tcp_paths::tend(pc, now);
+    relay_paths::tend(pc, now);
 }
 
 /// What a write is, carrying whatever the rest of the path needs to know about it.
@@ -605,7 +626,7 @@ fn pc_io_loop(
         // Poll str0m
         let deadline = {
             let mut pc = lock_pc(&handle);
-            tcp_paths::tend(&mut pc, Instant::now());
+            tend_detours(&mut pc, Instant::now());
             match peer_connection::poll_once(&mut pc, &socket, &mut recv_buf) {
                 Ok((produced, deadline)) => {
                     for event in produced {

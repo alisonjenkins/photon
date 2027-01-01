@@ -34,8 +34,9 @@ use crate::engine::IoCommand;
 use crate::livekit::inbound::{Heard, InboundAudio, InboundVideo};
 use crate::livekit::roster::{Change, Roster};
 use crate::livekit::signaling::{SignalClient, SignalSender};
-use crate::livekit::transport::{Transport, TransportCommand, TransportEvent};
+use crate::livekit::transport::{Relays, Transport, TransportCommand, TransportEvent};
 use crate::livekit::trust::SfuTrust;
+use crate::relay_paths::RelayServer;
 use crate::livekit::video_router::{RemoteVideoRouter, Stream};
 use crate::livekit::wanted_sizes::WantedSizes;
 use crate::livekit::wanted_sizes::quality_of;
@@ -779,7 +780,12 @@ impl LiveKitRoom {
         }));
 
         // Create transport (Publisher + Subscriber PeerConnections)
-        let transport = match Transport::new_with_e2ee(&room_id, e2ee, Arc::clone(&video_router)) {
+        let relays = Relays {
+            servers: RelayServer::among(&join_response.ice_servers),
+            trust: trust.clone(),
+        };
+        let senders = Arc::clone(&video_router);
+        let transport = match Transport::new_with_e2ee(&room_id, e2ee, senders, relays) {
             Ok(t) => t,
             Err(e) => {
                 tracing::error!(reason = %e, "connect attempt failed");

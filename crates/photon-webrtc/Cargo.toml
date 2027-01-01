@@ -32,6 +32,9 @@ if-addrs = "0.16.0"
 # How much a TCP connection carrying media may hold back, which the standard library and tokio
 # cannot set. Already in the tree: tokio uses it.
 socket2 = { version = "0.6", features = ["all"] }
+# Relays (TURN): the protocol, without I/O and without C. TLS to one is ours to do.
+turn-client-proto = "0.8"
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # OBS over WHIP (spec 012): a loopback HTTP front end, a constant-time token check and SPS
 # parsing. Optional so a build without the feature listens on nothing and links none of it.
 httparse = { workspace = true, optional = true }
@@ -52,7 +55,8 @@ photon-codec = { workspace = true, features = ["in-process-decode"] }
 # A server behind TLS with an authority of its own (photon-client/tests/tls).
 base64 = "0.23"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+# The other end of `relay_paths.rs`, run by its tests.
+turn-server-proto = "0.8"
 tracing-subscriber = { workspace = true }
 # `unversioned` exposes str0m's H264Packetizer/H264Depacketizer directly (str0m does not
 # consider this API covered by semver). Used only by
