@@ -36,7 +36,7 @@ use super::share_pause::SharePause;
 use crate::voice::VoiceControl;
 use super::state::{
     CallAction, CallError, CallEvent, CallMachine, CallState, InvalidTransition, JoinStep,
-    LeaveStep, ReconnectPolicy,
+    LeaveStep, ReconnectPhase, ReconnectPolicy,
 };
 use super::topic::TopicControl;
 use crate::share_clip::Clips;
@@ -1059,6 +1059,19 @@ where
             published: self.published.clone(),
             publish_failed: std::mem::take(&mut self.publish_failed),
         })
+    }
+
+    /// The state to show the user: that of the call, but reconnecting while nothing is heard or
+    /// seen because the connection is being taken up again.
+    #[must_use]
+    pub fn shown_state(&self) -> CallState {
+        match self.machine.state() {
+            CallState::Connected if self.recovery.media_is_gone() => CallState::Reconnecting {
+                attempt: 1,
+                phase: ReconnectPhase::InFlight,
+            },
+            state => state.clone(),
+        }
     }
 
     /// Looks after the connection of a `Connected` call at `now`, and takes it up again when it

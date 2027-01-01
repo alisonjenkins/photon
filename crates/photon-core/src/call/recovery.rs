@@ -60,9 +60,17 @@ pub struct Recovery {
     resumed: Option<Duration>,
     /// How many times it had by the last look.
     done: u64,
+    /// Media had stopped by the last look.
+    media_gone: bool,
 }
 
 impl Recovery {
+    /// Whether nothing is heard or seen for now, which the user should be told. Trouble that
+    /// they do not notice, as with signalling alone, is not worth a word.
+    pub const fn media_is_gone(&self) -> bool {
+        self.media_gone
+    }
+
     /// What to do at `now` about the connection that `call` is about. To be asked about once a
     /// second.
     pub fn look(&mut self, now: Duration, call: &CallStats) -> Step {
@@ -86,6 +94,7 @@ impl Recovery {
         // The transport says so as soon as the signalling connection is closed.
         let closed = call.state == CallState::Reconnecting;
         let silence = call.silence;
+        self.media_gone = silence.media >= MEDIA_TROUBLE;
         if !closed && silence.media < MEDIA_TROUBLE && silence.signalling < SIGNALLING_TROUBLE {
             if let Some(since) = self.trouble.take() {
                 let lasted = now.saturating_sub(since);
@@ -231,6 +240,20 @@ mod tests {
         assert_eq!(first_look(&ready(silent(3_999, 9_999))), Step::Nothing);
         assert_eq!(first_look(&ready(silent(4_000, 0))), Step::Resume);
         assert_eq!(first_look(&ready(silent(0, 10_000))), Step::Resume);
+    }
+
+    #[test]
+    fn only_missing_media_is_worth_telling() {
+        let mut recovery = Recovery::default();
+        for (call, gone) in [
+            (closed(), false),
+            (silent(0, 60_000), false),
+            (silent(4_000, 0), true),
+            (silent(0, 0), false),
+        ] {
+            recovery.look(secs(0), &ready(call));
+            assert_eq!(recovery.media_is_gone(), gone, "{call:?}");
+        }
     }
 
     #[test]

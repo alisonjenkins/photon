@@ -88,7 +88,9 @@ fn a_connection_in_trouble_is_resumed_before_a_new_one_is_made() {
         media: Duration::from_secs(5),
         ..SfuSilence::default()
     });
-    assert!(call.run_until(|_| harness.resumes() == 1));
+    assert!(call.run_until(
+        |d| harness.resumes() == 1 && matches!(state(d), CallState::Reconnecting { .. })
+    ));
     assert_eq!(harness.connects(), 1);
 
     resumable(&harness, ResumeState::Refused);
@@ -96,6 +98,22 @@ fn a_connection_in_trouble_is_resumed_before_a_new_one_is_made() {
         call.run_until(|d| harness.connects() == 2 && state(d) == CallState::Connected),
         "a session the SFU does not take back is replaced"
     );
+}
+
+#[test]
+fn a_call_whose_media_comes_back_is_shown_as_connected_again() {
+    let harness = FakeCallHarness::new(vec![peer()]);
+    resumable(&harness, ResumeState::Ready);
+    let call = connected_call(&harness);
+
+    harness.silence_sfu(SfuSilence {
+        media: Duration::from_secs(5),
+        ..SfuSilence::default()
+    });
+    assert!(call.run_until(|d| matches!(state(d), CallState::Reconnecting { .. })));
+    harness.silence_sfu(SfuSilence::default());
+    assert!(call.run_until(|d| state(d) == CallState::Connected));
+    assert_eq!(harness.connects(), 1);
 }
 
 #[test]

@@ -269,7 +269,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
             second_device: second_device.load(Ordering::Relaxed),
             call: CallStatus {
                 room_id: Some(room_id.clone()),
-                state: session.state().clone(),
+                state: session.shown_state(),
                 participants: distinct_participants(session),
             },
             controls,
@@ -645,8 +645,11 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                     if changed {
                         report(&session, &controls);
                     }
+                    let shown = session.shown_state();
                     if reconnect_if_lost(&mut session, keys.now()).await {
                         controls.end_share_if_not_restored(&mut session).await;
+                        report(&session, &controls);
+                    } else if session.shown_state() != shown {
                         report(&session, &controls);
                     }
                     continue;
