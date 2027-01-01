@@ -170,6 +170,8 @@ pub mod spelling;
 pub mod spoken;
 pub mod stage;
 pub mod stage_pages;
+#[cfg(feature = "bin")]
+pub mod start;
 mod status_end;
 pub mod suggestions;
 pub mod switcher;
