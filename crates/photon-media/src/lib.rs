@@ -2,6 +2,8 @@ pub mod audio_capture;
 pub mod audio_debug_dump;
 pub mod audio_events;
 pub mod audio_playback;
+#[cfg(target_os = "linux")]
+mod audio_thread;
 pub mod auto_gain;
 pub mod camera;
 mod capture_queue;
