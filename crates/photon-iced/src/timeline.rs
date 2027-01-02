@@ -239,6 +239,8 @@ pub enum TimelineMsg {
     CopyLink(EventId),
     /// Copy a message's block of code.
     CopyCode(Arc<str>),
+    /// Copy the words of a message.
+    CopyText(Arc<str>),
     /// Show what the spoiler `index` of the message in this row hides.
     RevealSpoiler { row: Arc<str>, index: u32 },
     /// Send this message, whose send failed, again.
@@ -1063,6 +1065,10 @@ impl TimelineArea {
             }
             TimelineMsg::CopyCode(code) => {
                 return Some(TimelineRequest::CopyText { text: code });
+            }
+            TimelineMsg::CopyText(text) => {
+                self.put_away();
+                return Some(TimelineRequest::CopyText { text });
             }
             TimelineMsg::RevealSpoiler { row, index } => {
                 self.menu = None;
@@ -2472,6 +2478,8 @@ pub const VIEW_SOURCE: &str = "View source";
 pub const UNREAD_FROM: &str = "Mark unread from here";
 /// The label of the bar button that copies a permalink to the message.
 pub const COPY_LINK: &str = "Copy link";
+/// The menu line that copies a message's words.
+pub const COPY_TEXT: &str = "Copy text";
 /// Under a message with a link to a game: shows the game in Steam, where it can be played.
 pub const OPEN_IN_STEAM: &str = "Open in Steam";
 /// The label of the menu line that opens the message's next closed spoiler.
@@ -3367,8 +3375,13 @@ impl<'a> RowLines<'a> {
             let forward = Message::Forward(ForwardMsg::Open(event.clone()));
             answers.push(menu_line(Icon::Forward, tr(FORWARD), forward));
         }
+        let mut keeps = Vec::new();
+        if let Some(body) = self.body.as_ref().filter(|body| !body.is_empty()) {
+            let words = Message::Timeline(TimelineMsg::CopyText(Arc::clone(body)));
+            keeps.push(menu_line(Icon::Copy, tr(COPY_TEXT), words));
+        }
         let link = Message::Timeline(TimelineMsg::CopyLink(event.clone()));
-        let mut keeps = vec![menu_line(Icon::Link, tr(COPY_LINK), link)];
+        keeps.push(menu_line(Icon::Link, tr(COPY_LINK), link));
         if in_room {
             let unread = Message::UnreadFrom(event.clone());
             keeps.push(menu_line(Icon::Mail, tr(UNREAD_FROM), unread));
@@ -5380,6 +5393,28 @@ pub(crate) mod tests {
             })
         );
         assert!(!area.bar_open("item-e1"), "the bar closes after Copy link");
+    }
+
+    #[test]
+    fn the_menu_copies_the_words_of_a_message() {
+        let mut area = area_with(vec![linked("e1")]);
+        let _ = area.update(TimelineMsg::ToggleMenu(Arc::from("item-e1")));
+        let pressed = click(&area, tr(COPY_TEXT));
+        let asked: Vec<_> = pressed
+            .into_iter()
+            .filter_map(|message| match message {
+                Message::Timeline(copy) => area.update(copy),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            matches!(
+                asked.as_slice(),
+                [TimelineRequest::CopyText { text }] if text.contains("https://a.org")
+            ),
+            "{asked:?}"
+        );
+        assert!(!area.bar_open("item-e1"), "the menu closes after Copy text");
     }
 
     #[test]

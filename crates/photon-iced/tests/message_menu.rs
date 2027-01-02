@@ -10,6 +10,7 @@ use iced_test::simulator;
 use photon_core::FakeCore;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
+use photon_iced::timeline::COPY_TEXT;
 use photon_iced::timeline::REPLY_IN_THREAD;
 use support::{client, message_from_bob, room, send, shell, shows};
 
@@ -59,4 +60,14 @@ fn another_right_click_closes_it() {
     right_click(&mut shell, SAID);
     right_click(&mut shell, SAID);
     assert!(!shows(&shell, REPLY_IN_THREAD));
+}
+
+#[test]
+fn the_menu_copies_the_text_and_closes() {
+    let mut shell = in_general();
+    right_click(&mut shell, SAID);
+    assert!(shows(&shell, COPY_TEXT));
+    support::click(&mut shell, COPY_TEXT);
+    assert!(!shows(&shell, COPY_TEXT), "the menu stayed open");
+    assert!(shows(&shell, SAID));
 }
