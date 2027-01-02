@@ -1991,6 +1991,7 @@ impl<C: PhotonCore> Shell<C> {
             ComposerMsg::Paste => self.paste(At::Main),
             ComposerMsg::PasteAny => self.paste_any(),
             ComposerMsg::Pasted(pasted) => self.pasted(At::Main, pasted),
+            ComposerMsg::PastedNoText(why) => self.pasted_no_text(&why),
             ComposerMsg::EditPicture(message) => self.edit_picture(message),
             ComposerMsg::Screenshot => self.take_screenshot(),
             ComposerMsg::ScreenshotTaken { draft, taken } => self.screenshot_taken(&draft, taken),

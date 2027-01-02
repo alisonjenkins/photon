@@ -66,6 +66,11 @@ use crate::spelling::SpellingMsg;
 use crate::spelling::mark;
 use crate::suggestions::suggestion_key;
 
+/// Shown when Paste found neither text nor a picture.
+pub const NOTHING_TO_PASTE: &str = "There is nothing to paste.";
+/// Shown when the system refused to hand over what was copied.
+pub const CLIPBOARD_UNREADABLE: &str = "What you copied could not be read.";
+
 /// What the composer reacts to.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ComposerMsg {
@@ -108,6 +113,8 @@ pub enum ComposerMsg {
     PasteAny,
     /// The clipboard read ended.
     Pasted(Pasted),
+    /// [`Self::PasteAny`] found no text.
+    PastedNoText(iced::clipboard::Error),
     /// Something about editing the attached picture.
     EditPicture(PictureEditMsg),
     /// The Screenshot button: ask the desktop for a picture of the screen.
@@ -422,6 +429,11 @@ impl ComposerArea {
     pub fn fail(&mut self, why: String) {
         self.sending = false;
         self.notice = Some(why);
+    }
+
+    /// Nothing more to show under the field.
+    pub fn clear_notice(&mut self) {
+        self.notice = None;
     }
 
     /// The text in the editor.

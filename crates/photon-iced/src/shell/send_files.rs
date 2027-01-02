@@ -171,7 +171,10 @@ impl<C: PhotonCore> Shell<C> {
         let any_size = self.core.may_send_direct(&place.room);
         let files = match files {
             Ok(files) if files.is_empty() => return Task::none(),
-            Ok(files) => files,
+            Ok(files) => {
+                self.composer_at(at).clear_notice();
+                files
+            }
             Err(why) => {
                 tracing::warn!(%why, "no file attached");
                 self.composer_at(at).fail(why);

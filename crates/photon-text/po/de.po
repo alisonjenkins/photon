@@ -8520,3 +8520,9 @@ msgstr "Ausschneiden"
 
 msgid "Select all"
 msgstr "Alles auswählen"
+
+msgid "There is nothing to paste."
+msgstr "Es gibt nichts zum Einfügen."
+
+msgid "What you copied could not be read."
+msgstr "Das Kopierte konnte nicht gelesen werden."

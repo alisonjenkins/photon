@@ -87,6 +87,8 @@ impl<C: PhotonCore> Shell<C> {
             return Task::none();
         };
         tracing::info!(bytes = attachment.bytes.len(), "picture pasted");
+        // Paste in a phone's menu also looked for text, and may have said there was none.
+        self.composer_at(at).clear_notice();
         self.core.attach(&draft, attachment);
         self.show_everywhere(&draft);
         Task::none()

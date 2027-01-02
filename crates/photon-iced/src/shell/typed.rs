@@ -2,18 +2,22 @@
 //! focus for what follows.
 
 use iced::Task;
+use iced::clipboard;
 use iced::keyboard::Modifiers;
 use iced::keyboard::key::Code;
 use iced::widget::text_editor::Action;
 use iced::widget::text_editor::Edit;
 use iced::window;
 use photon_api::PhotonCore;
+use photon_text::tr;
 
 use super::Held;
 use super::Message;
 use super::Shell;
 use crate::composer;
+use crate::composer::CLIPBOARD_UNREADABLE;
 use crate::composer::ComposerMsg;
+use crate::composer::NOTHING_TO_PASTE;
 use crate::send_files::At;
 use crate::shortcuts;
 use crate::shortcuts::Pressed;
@@ -44,11 +48,29 @@ impl<C: PhotonCore> Shell<C> {
     /// As the field's own Ctrl+V: the clipboard's text, and a picture or files on it.
     pub(super) fn paste_any(&mut self) -> Task<Message> {
         let text = iced::clipboard::read_text().map(|read| {
-            read.map_or(Message::Done, |text| {
-                Message::Composer(ComposerMsg::Edit(Action::Edit(Edit::Paste(text))))
+            Message::Composer(match read {
+                Ok(text) => ComposerMsg::Edit(Action::Edit(Edit::Paste(text))),
+                Err(why) => ComposerMsg::PastedNoText(why),
             })
         });
         Task::batch([focus(), text, self.paste(At::Main)])
+    }
+
+    /// Say that there was no text to paste, unless a picture came instead.
+    pub(super) fn pasted_no_text(&mut self, why: &clipboard::Error) -> Task<Message> {
+        tracing::info!(?why, "no text on the clipboard");
+        let composer = self.gui.composer_area();
+        if composer.attachment().is_none() {
+            composer.fail(
+                tr(if *why == clipboard::Error::ContentNotAvailable {
+                    NOTHING_TO_PASTE
+                } else {
+                    CLIPBOARD_UNREADABLE
+                })
+                .to_owned(),
+            );
+        }
+        Task::none()
     }
 
     /// One character, as the field itself would write it.

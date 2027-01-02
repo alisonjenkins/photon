@@ -4,6 +4,7 @@
 mod support;
 
 use iced::Event;
+use iced::clipboard;
 use iced::event::Status;
 use iced::keyboard;
 use iced::keyboard::Key;
@@ -18,6 +19,10 @@ use photon_api::voice::TalkKey;
 use photon_api::voice::VoiceApi;
 use photon_api::voice::VoiceEdit;
 use photon_core::FakeCore;
+use photon_iced::attach::MAX_ATTACH_BYTES;
+use photon_iced::composer::CLIPBOARD_UNREADABLE;
+use photon_iced::composer::ComposerMsg;
+use photon_iced::composer::NOTHING_TO_PASTE;
 use photon_iced::settings::SettingsMsg;
 use photon_iced::shell::Message;
 use photon_iced::shell::Shell;
@@ -199,4 +204,41 @@ fn the_talk_key_types_only_out_of_a_call() {
 fn what_is_typed_stays_out_of_logs() {
     let message = typed::key(letter("h"), Status::Ignored, window::Id::unique());
     assert_eq!(format!("{message:?}"), "Some(Typed(Text))");
+}
+
+fn no_text(shell: &mut Shell<FakeCore>, why: clipboard::Error) {
+    send(shell, Message::Composer(ComposerMsg::PastedNoText(why)));
+}
+
+fn picture(shell: &mut Shell<FakeCore>) {
+    let picture = photon_native::clipboard::from_rgba(1, 1, vec![9, 9, 9, 255], MAX_ATTACH_BYTES);
+    let pasted = Ok(Some(picture.expect("a PNG")));
+    send(shell, Message::Composer(ComposerMsg::Pasted(pasted)));
+}
+
+#[test]
+fn pasting_from_an_empty_clipboard_says_so() {
+    let mut shell = general();
+    no_text(&mut shell, clipboard::Error::ContentNotAvailable);
+    assert!(support::shows(&shell, NOTHING_TO_PASTE));
+}
+
+#[test]
+fn a_clipboard_the_system_keeps_back_is_not_called_empty() {
+    let mut shell = general();
+    no_text(&mut shell, clipboard::Error::ClipboardUnavailable);
+    assert!(support::shows(&shell, CLIPBOARD_UNREADABLE));
+}
+
+#[test]
+fn a_picture_on_the_clipboard_is_something_to_paste() {
+    let mut text_first = general();
+    no_text(&mut text_first, clipboard::Error::ContentNotAvailable);
+    picture(&mut text_first);
+    assert!(!support::shows(&text_first, NOTHING_TO_PASTE));
+
+    let mut picture_first = general();
+    picture(&mut picture_first);
+    no_text(&mut picture_first, clipboard::Error::ContentNotAvailable);
+    assert!(!support::shows(&picture_first, NOTHING_TO_PASTE));
 }
