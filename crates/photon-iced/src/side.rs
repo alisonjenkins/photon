@@ -12,6 +12,7 @@ use iced::Widget as _;
 use iced::widget::{Row, Stack, column, container, opaque, row, scrollable, text};
 use iced::{Element, Fill};
 
+use crate::fling::fling;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::look::space;
@@ -71,10 +72,12 @@ pub fn page_under<'a>(
     .extend(head)
     .push(
         // The bar stands beside the page, not over the ends of its lines.
-        scrollable(container(body).width(Fill))
-            .spacing(space::BESIDE_BAR)
-            .height(Fill)
-            .boxed(),
+        fling(
+            scrollable(container(body).width(Fill))
+                .spacing(space::BESIDE_BAR)
+                .height(Fill)
+                .boxed(),
+        ),
     )
     .spacing(8)
     .width(Fill)

@@ -23,6 +23,7 @@ use photon_api::people::PeopleVm;
 use photon_text::tr;
 
 use crate::field::text_input;
+use crate::fling::fling;
 use crate::focusable_button::focusable_button;
 use crate::look;
 use crate::media::Pictures;
@@ -142,7 +143,7 @@ impl PeoplePicker {
                     .map(|person| person_row(person, sends, pictures, there)),
             )
             .spacing(2);
-            lines = lines.push(scrollable(rows).height(Fit.max(LIST_HEIGHT)).spacing(look::space::BESIDE_BAR).boxed());
+            lines = lines.push(fling(scrollable(rows).height(Fit.max(LIST_HEIGHT)).spacing(look::space::BESIDE_BAR).boxed()));
         }
         let status = if self.unclear && !self.people.people.is_empty() {
             Some(tr(PICK_ONE))

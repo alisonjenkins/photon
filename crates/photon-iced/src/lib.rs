@@ -45,6 +45,7 @@ pub mod explore;
 pub mod export;
 pub mod field;
 pub mod finger_tap;
+pub mod fling;
 pub mod focusable_button;
 pub mod focusable_controls;
 pub mod fonts;

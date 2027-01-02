@@ -18,6 +18,7 @@ use photon_api::settings_search::find_settings;
 use photon_text::tr;
 
 use crate::field::text_input;
+use crate::fling::fling;
 use crate::focusable_button::focusable_button;
 use crate::focusable_controls::{focusable_radio, focusable_toggler};
 use crate::icons::Icon;
@@ -269,10 +270,10 @@ impl SettingsArea {
             list = list.push(heading.boxed());
             list = list.extend(pages.map(|page| page_name(page, shown == Some(page.info.id))));
         }
-        scrollable(list)
+        let pages = scrollable(list)
             .spacing(look::space::BESIDE_BAR)
-            .height(Fill)
-            .boxed()
+            .height(Fill);
+        fling(pages.boxed())
     }
 
     /// The rows of the `shown` page, or those a search `found`. In a `narrow` place each
@@ -304,14 +305,16 @@ impl SettingsArea {
             rows = self.found(rows, found, narrow);
         }
         if narrow {
-            return scrollable(rows)
+            let rows = scrollable(rows)
                 .spacing(look::space::BESIDE_BAR)
-                .height(Fill)
-                .boxed();
+                .height(Fill);
+            return fling(rows.boxed());
         }
-        scrollable(container(rows).padding([0, 16]))
-            .height(Fill)
-            .boxed()
+        fling(
+            scrollable(container(rows).padding([0, 16]))
+                .height(Fill)
+                .boxed(),
+        )
     }
 
     /// `list` with the rows a search found below it, under the name of each one's page.

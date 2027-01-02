@@ -64,6 +64,7 @@ use crate::arrival::Arrival;
 use crate::encryption::Words;
 use crate::field::text_input;
 use crate::finger_tap::finger_tap;
+use crate::fling::fling;
 use crate::focusable_button::focusable_button;
 use crate::emoticon;
 use crate::formatted;
@@ -1473,7 +1474,7 @@ impl TimelineArea {
         // iced finds the scroll offset by the rows' place in the widget tree. That place must be
         // the same with a pill or a banner as without, or the view jumps back to the newest
         // message when one comes or goes.
-        let rows = stack(std::iter::once(rows.boxed()).chain(pills.into_iter().flatten()));
+        let rows = stack(std::iter::once(fling(rows.boxed())).chain(pills.into_iter().flatten()));
         let banner = self.selection.bar().or_else(|| self.pins.banner());
         let banner = banner.map_or_else(
             || container(space().height(0).boxed()),
@@ -1544,10 +1545,10 @@ impl TimelineArea {
         }
         lines = self.push_rows(lines, &self.thread.rows, &self.thread_lines, Place::Thread, look);
         // As tall as its place also with few replies, as a message's menu opens within it.
-        scrollable(beside_bar(lines))
+        let rows = scrollable(beside_bar(lines))
             .id(jump::thread_scroll_id())
-            .height(iced::Length::Fill)
-            .boxed()
+            .height(iced::Length::Fill);
+        fling(rows.boxed())
     }
 
     /// Add `of_rows`, the lines of `rows`, drawn at `place`.

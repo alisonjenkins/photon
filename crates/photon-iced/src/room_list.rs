@@ -32,6 +32,7 @@ use crate::dialogs;
 use crate::dialogs::DialogsArea;
 use crate::drag::Dragged;
 use crate::drag::draggable;
+use crate::fling::fling;
 use crate::focusable_button::focusable_button;
 use crate::friends;
 use crate::friends::FriendsMsg;
@@ -441,7 +442,7 @@ impl RoomListArea {
             list = list.push(NearRows::new(rows, build).boxed());
         }
         // As tall as its place also with few rooms, as its menus open within it.
-        scrollable(list).height(iced::Fill).boxed()
+        fling(scrollable(list).height(iced::Fill).boxed())
     }
 }
 
