@@ -535,6 +535,31 @@ impl RemoteVideoRouter {
     }
 }
 
+/// What the SFU was told of what to send, in no set order.
+#[derive(Debug, Default)]
+pub(super) struct Told {
+    pub unsubscribed: Vec<String>,
+    /// Tracks that were unsubscribed before and are wanted again.
+    pub subscribed: Vec<String>,
+    pub cameras: Vec<livekit_protocol::UpdateTrackSettings>,
+}
+
+impl RemoteVideoRouter {
+    /// Everything the SFU was told since the room was joined, to tell it again in case not all
+    /// of it arrived.
+    pub(super) fn told(&self) -> Told {
+        let inner = self.lock();
+        let (subscribed, unsubscribed): (Vec<_>, Vec<_>) =
+            inner.subscribed.iter().partition(|(_, wanted)| **wanted);
+        let sids = |told: Vec<(&String, &bool)>| told.into_iter().map(|(sid, _)| sid.clone()).collect();
+        Told {
+            unsubscribed: sids(unsubscribed),
+            subscribed: sids(subscribed),
+            cameras: inner.cameras.all_told(),
+        }
+    }
+}
+
 /// The track sids whose SFU subscription must change, `(unsubscribe, subscribe)`,
 /// recorded in `inner` as told.
 fn subscribe_changes(inner: &mut Inner) -> (Vec<String>, Vec<String>) {

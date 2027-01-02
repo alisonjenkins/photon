@@ -75,11 +75,17 @@ fn bind_both() -> std::io::Result<UdpSocket> {
 }
 
 /// The IPv6 address this machine reaches the internet from, if it does.
-fn local_ipv6() -> Option<IpAddr> {
+pub(crate) fn local_ipv6() -> Option<IpAddr> {
     let socket = UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0)).ok()?;
     // Only looks the route up; nothing is sent.
     socket.connect("[2001:4860:4860::8888]:80").ok()?;
     socket.local_addr().ok().map(|address| address.ip())
+}
+
+/// The address this machine reaches the internet from, which tells one network from another.
+/// IPv4 where there is some: an IPv6 address may change on the same network, for privacy.
+pub(crate) fn route_address() -> Option<IpAddr> {
+    get_local_ip().or_else(local_ipv6)
 }
 
 /// `to`, as a socket for both IP versions wants it named.

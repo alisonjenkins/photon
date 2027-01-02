@@ -16,7 +16,8 @@ use photon_platform::call_media::{
 use tracing::Instrument as _;
 
 use super::RemoteSfus;
-use crate::call::recovery;
+use crate::call::recovery::Recovery;
+use crate::call::recovery::Step;
 use crate::runtime::sleep;
 
 /// The wait before a link is tried again; doubled after each failure in a row.
@@ -346,13 +347,21 @@ impl Links {
         ours
     }
 
-    /// Whether the link's connection is still up; takes it away when it is not.
-    fn check(&self, key: &SfuKey, id: u64) -> bool {
+    /// Whether the link's connection is still up, `lasted` after it came up; takes it away when
+    /// it is not.
+    fn check(&self, key: &SfuKey, id: u64, recovery: &mut Recovery, lasted: Duration) -> bool {
         let mut state = self.lock();
         let Some(link) = state.links.get_mut(key).filter(|link| link.id == id) else {
             return false;
         };
-        let ended = |up: &mut Up| recovery::is_over(&up.session.stats().call);
+        let ended = |up: &mut Up| match recovery.look(lasted, &up.session.stats().call) {
+            Step::Nothing => false,
+            Step::Resume => {
+                up.session.resume();
+                false
+            }
+            Step::Rebuild => true,
+        };
         let lost = link.up.take_if(ended);
         if lost.is_some() {
             // It worked a moment ago, so this is news at once.
@@ -606,9 +615,13 @@ async fn keep_up(links: Weak<Links>, dialler: Dialler, key: SfuKey, id: u64, sfu
                 }
                 tracing::info!("joined another homeserver's media server");
                 let mut lasted = Duration::ZERO;
+                let mut recovery = Recovery::default();
                 loop {
                     sleep(POLL).await;
-                    if !links.upgrade().is_some_and(|links| links.check(&key, id)) {
+                    if !links
+                        .upgrade()
+                        .is_some_and(|links| links.check(&key, id, &mut recovery, lasted))
+                    {
                         break;
                     }
                     lasted = lasted.saturating_add(POLL);

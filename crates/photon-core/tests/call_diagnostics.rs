@@ -14,7 +14,7 @@ use photon_platform::DecoderLayers;
 use photon_platform::DecoderStats;
 use photon_platform::call_media::{
     AudioTrackSource, CallState, CallStats, InboundTrackStats, OutboundAudioStats,
-    OutboundVideoStats, ParticipantId, SfuSilence, TransportStats, VideoTrackSource,
+    OutboundVideoStats, ParticipantId, Resuming, SfuSilence, TransportStats, VideoTrackSource,
 };
 use photon_platform::codec::CodecImpl;
 use photon_core::call::diagnostics::{DiagnosticsReporter, format_line};
@@ -66,6 +66,7 @@ fn golden_stats() -> TransportStats {
             reconnects: 6,
             cameras_paused: 7,
             silence: SfuSilence::default(),
+            resuming: Resuming::default(),
         },
         outbound_video: vec![OutboundVideoStats {
             frames_captured: 100,

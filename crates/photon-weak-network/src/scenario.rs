@@ -162,6 +162,10 @@ pub fn all() -> Vec<Scenario> {
         jitter: ms(100),
         ..good
     };
+    let no_udp = Shape {
+        no_udp: true,
+        ..good
+    };
     let same = |name, about, shape, targets| steady(name, about, shape, shape, targets);
     vec![
         same(
@@ -241,16 +245,7 @@ pub fn all() -> Vec<Scenario> {
             targets: vec![Target::SameSession, Target::VoiceBack(secs(2))],
         },
         Scenario {
-            joining: (
-                Shape {
-                    no_udp: true,
-                    ..good
-                },
-                Shape {
-                    no_udp: true,
-                    ..good
-                },
-            ),
+            joining: (no_udp, no_udp),
             events: Vec::new(),
             lasts: secs(10),
             ..same(
@@ -259,6 +254,35 @@ pub fn all() -> Vec<Scenario> {
                 good,
                 vec![Target::Connects],
             )
+        },
+        Scenario {
+            joining: (no_udp, no_udp),
+            events: vec![
+                (
+                    secs(3),
+                    both(Shape {
+                        down: true,
+                        ..no_udp
+                    }),
+                ),
+                (secs(8), both(no_udp)),
+            ],
+            ..dropout(
+                "no-udp-drop-5",
+                "the network blocks UDP, and is gone for 5 s",
+                secs(5),
+                secs(30),
+                vec![Target::SameSession, Target::VoiceBack(secs(5))],
+            )
+        },
+        Scenario {
+            name: "no-udp-move".to_owned(),
+            about: "from one network that blocks UDP to another".to_owned(),
+            joining: (no_udp, no_udp),
+            events: vec![(secs(3), Event::Move(secs(1)))],
+            lasts: secs(30),
+            outage: Some((secs(3), secs(4))),
+            targets: vec![Target::SameSession, Target::VoiceBack(secs(5))],
         },
     ]
 }

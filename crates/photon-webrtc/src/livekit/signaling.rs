@@ -11,6 +11,7 @@ use prost::Message as ProstMessage;
 use thiserror::Error;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -121,11 +122,72 @@ impl SignalSender {
     }
 }
 
+/// One WebSocket to the SFU, and the tasks that read and write it.
+struct Socket {
+    /// Ends the reader, by a message or by being dropped.
+    stop_reading: mpsc::Sender<()>,
+    /// Ends the writer though there is more to write. Dropped, it lets the writer finish.
+    stop_writing: mpsc::Sender<()>,
+    /// Gives back what it did not write.
+    writer: JoinHandle<UnsentRequests>,
+}
+
+impl Socket {
+    fn run(
+        stream: WsStream,
+        first: Vec<SignalRequest>,
+        requests: UnsentRequests,
+        silence: Arc<SignalSilence>,
+    ) -> (Self, SignalReceiver) {
+        let (write, read) = stream.split();
+        // Channel: WebSocket → room (incoming responses)
+        let (in_tx, in_rx) = mpsc::channel(WAITING_MESSAGES);
+        let (stop_reading, reading_stops) = mpsc::channel(1);
+        let (stop_writing, writing_stops) = mpsc::channel(1);
+        // Propagate the ambient session span into these detached tasks so their
+        // events keep the same correlation_id.
+        let span = tracing::Span::current();
+        let writer = tokio::spawn(
+            ws_writer_loop(first, requests, write, writing_stops).instrument(span.clone()),
+        );
+        tokio::spawn(ws_reader_loop(read, in_tx, reading_stops, silence).instrument(span));
+        let socket = Self {
+            stop_reading,
+            stop_writing,
+            writer,
+        };
+        (socket, in_rx)
+    }
+}
+
+/// A WebSocket the SFU took a session back on, not in use yet.
+pub(super) struct Resumed {
+    stream: WsStream,
+    /// Messages for the room that came with the answer.
+    early: Vec<signal_response::Message>,
+}
+
+/// Why a session was not taken back.
+#[derive(Debug, Error)]
+pub(super) enum ResumeError {
+    /// The SFU was not reached. Another try may work.
+    #[error("the SFU was not reached")]
+    NotReached(#[source] SignalError),
+    /// The SFU answered and will not take the session back, now or later.
+    #[error("the SFU does not take the session back: {reason}")]
+    Refused { reason: String },
+    /// The connection closed before the SFU said whether it does.
+    #[error("the SFU closed the connection without an answer")]
+    NoAnswer,
+    #[error("the SFU did not answer in time")]
+    TimedOut,
+}
+
 /// `LiveKit` SFU WebSocket signaling client.
 pub struct SignalClient {
     sender: SignalSender,
     silence: Arc<SignalSilence>,
-    shutdown_tx: Option<mpsc::Sender<()>>,
+    socket: Option<Socket>,
 }
 
 impl SignalClient {
@@ -156,55 +218,98 @@ impl SignalClient {
         trust: &SfuTrust,
     ) -> Result<(Self, SignalReceiver), SignalError> {
         let ws_url = build_ws_url(sfu_url, token)?;
-        tracing::info!(url = %redact_token(&ws_url), "connect attempt started");
-
-        let connecting = tokio_tungstenite::connect_async_tls_with_config(
-            &ws_url,
-            Some(limits()),
-            false,
-            trust.connector(),
-        );
-        let (ws_stream, _resp) = match connecting.await {
-            Ok(v) => v,
-            Err(e) => {
-                tracing::error!(reason = %e, "signaling connect failed");
-                return Err(SignalError::Handshake(Box::new(e)));
-            }
-        };
-
-        tracing::info!("websocket connected to LiveKit SFU");
-
-        let (write, read) = ws_stream.split();
+        let stream = open(&ws_url, trust).await?;
 
         // Channel: room → WebSocket (outgoing requests)
         let (out_tx, out_rx) = mpsc::unbounded_channel::<SignalRequest>();
-        // Channel: WebSocket → room (incoming responses)
-        let (in_tx, in_rx) = mpsc::channel(WAITING_MESSAGES);
-        // Shutdown signal
-        let (shutdown_tx, shutdown_rx) = mpsc::channel::<()>(1);
-
-        // Propagate the ambient session span into these detached tasks so their
-        // events keep the same correlation_id.
-        let span = tracing::Span::current();
-
-        // Spawn writer task: reads from out_rx, encodes, sends to WebSocket
-        tokio::spawn(ws_writer_loop(out_rx, write).instrument(span.clone()));
-
-        // Spawn reader task: reads from WebSocket, decodes, sends to in_tx
         let silence = Arc::new(SignalSilence::default());
-        let heard = Arc::clone(&silence);
-        tokio::spawn(ws_reader_loop(read, in_tx, shutdown_rx, heard).instrument(span));
-
-        let sender = SignalSender { tx: out_tx };
+        let (socket, in_rx) = Socket::run(stream, Vec::new(), out_rx, Arc::clone(&silence));
 
         Ok((
             Self {
-                sender,
+                sender: SignalSender { tx: out_tx },
                 silence,
-                shutdown_tx: Some(shutdown_tx),
+                socket: Some(socket),
             },
             in_rx,
         ))
+    }
+
+    /// Ask the SFU on a new WebSocket to take the session of participant `sid` back. The one in
+    /// use stays so until [`Self::take_over`]; the SFU closes it once it has answered here.
+    pub(super) async fn resume(
+        sfu_url: &str,
+        token: &str,
+        sid: &str,
+        trust: &SfuTrust,
+    ) -> Result<Resumed, ResumeError> {
+        let url = build_resume_url(sfu_url, token, sid).map_err(ResumeError::NotReached)?;
+        let mut stream = open(&url, trust).await.map_err(|error| {
+            let refused = match &error {
+                SignalError::Handshake(source) => refusal(source),
+                _ => None,
+            };
+            refused.map_or(ResumeError::NotReached(error), |reason| {
+                ResumeError::Refused { reason }
+            })
+        })?;
+        while let Some(Ok(frame)) = stream.next().await {
+            let WsMessage::Binary(data) = frame else {
+                continue;
+            };
+            let message = SignalResponse::decode(data.as_ref())
+                .ok()
+                .and_then(|response| response.message);
+            let early = match message {
+                None => continue,
+                Some(signal_response::Message::Leave(leave)) => {
+                    return Err(ResumeError::Refused {
+                        reason: format!("{:?}", leave.reason()),
+                    });
+                }
+                Some(signal_response::Message::Reconnect(_)) => Vec::new(),
+                // A server that does not answer goes straight on with the session.
+                Some(other) => vec![other],
+            };
+            return Ok(Resumed { stream, early });
+        }
+        Err(ResumeError::NoAnswer)
+    }
+
+    /// Go on over the WebSocket of `resumed` instead of the one in use.
+    ///
+    /// What was queued and did not leave yet is given to `first`, which returns what to send
+    /// before anything else. `None` when `first` does, and when the queue is lost: the session
+    /// cannot go on then.
+    pub(super) async fn take_over(
+        &mut self,
+        resumed: Resumed,
+        first: impl FnOnce(Vec<signal_request::Message>) -> Option<Vec<signal_request::Message>>,
+    ) -> Option<(Vec<signal_response::Message>, SignalReceiver)> {
+        let old = self.socket.take()?;
+        // Fails when the writer has ended by itself, which is as well.
+        let _ = old.stop_writing.send(()).await;
+        drop(old.stop_reading);
+        let mut requests = old
+            .writer
+            .await
+            .inspect_err(|error| tracing::error!(%error, "the signal writer did not end well"))
+            .ok()?;
+        let mut unsent = Vec::new();
+        while let Ok(request) = requests.try_recv() {
+            unsent.extend(request.message);
+        }
+        let first = first(unsent)?
+            .into_iter()
+            .map(|message| SignalRequest {
+                message: Some(message),
+            })
+            .collect();
+        self.silence.heard();
+        let silence = Arc::clone(&self.silence);
+        let (socket, receiver) = Socket::run(resumed.stream, first, requests, silence);
+        self.socket = Some(socket);
+        Some((resumed.early, receiver))
     }
 
     /// Get a cloneable sender for sending requests to the SFU.
@@ -249,10 +354,58 @@ impl SignalClient {
         // there is nothing left to tell it. That is the ordinary shape of a shutdown
         // race, not a condition with a consequence for the SFU or the next call:
         // judged uninteresting and left unlogged.
-        if let Some(tx) = self.shutdown_tx.take() {
-            let _ = tx.send(()).await;
+        if let Some(socket) = self.socket.take() {
+            let _ = socket.stop_reading.send(()).await;
         }
     }
+}
+
+/// Open a WebSocket to the SFU at `ws_url`.
+async fn open(ws_url: &str, trust: &SfuTrust) -> Result<WsStream, SignalError> {
+    tracing::info!(url = %redact_token(ws_url), "connect attempt started");
+    let connecting = tokio_tungstenite::connect_async_tls_with_config(
+        ws_url,
+        Some(limits()),
+        false,
+        trust.connector(),
+    );
+    match connecting.await {
+        Ok((stream, _)) => {
+            tracing::info!("websocket connected to LiveKit SFU");
+            Ok(stream)
+        }
+        Err(e) => {
+            tracing::error!(reason = %e, "signaling connect failed");
+            Err(SignalError::Handshake(Box::new(e)))
+        }
+    }
+}
+
+/// Why the SFU turned a WebSocket away for good, if it did: the token is not good any more, or
+/// the room is gone. Anything else may be the network, or a proxy before the SFU.
+fn refusal(error: &tokio_tungstenite::tungstenite::Error) -> Option<String> {
+    let tokio_tungstenite::tungstenite::Error::Http(response) = error else {
+        return None;
+    };
+    let status = response.status();
+    matches!(status.as_u16(), 400 | 401 | 403 | 404).then(|| status.to_string())
+}
+
+/// The URL that asks for the session of participant `sid` back.
+///
+/// # Errors
+///
+/// As [`build_ws_url`].
+fn build_resume_url(sfu_url: &str, token: &str, sid: &str) -> Result<String, SignalError> {
+    let joining = build_ws_url(sfu_url, token)?;
+    let mut url = Url::parse(&joining).map_err(|source| SignalError::InvalidUrl {
+        url: sfu_url.to_owned(),
+        source,
+    })?;
+    url.query_pairs_mut()
+        .append_pair("reconnect", "1")
+        .append_pair("sid", sid);
+    Ok(url.to_string())
 }
 
 /// Build the WebSocket URL for `LiveKit` signaling.
@@ -336,22 +489,31 @@ fn redact_token(url: &str) -> String {
     parsed.to_string()
 }
 
-type WsWrite =
-    futures_util::stream::SplitSink<WebSocketStream<MaybeTlsStream<TcpStream>>, WsMessage>;
-type WsRead = futures_util::stream::SplitStream<WebSocketStream<MaybeTlsStream<TcpStream>>>;
+type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+type WsWrite = futures_util::stream::SplitSink<WsStream, WsMessage>;
+type WsRead = futures_util::stream::SplitStream<WsStream>;
 
-/// Background task: reads outgoing `SignalRequests`, encodes to protobuf, sends to WebSocket.
-async fn ws_writer_loop(mut rx: mpsc::UnboundedReceiver<SignalRequest>, mut ws_write: WsWrite) {
-    while let Some(req) = rx.recv().await {
-        let mut buf = Vec::with_capacity(req.encoded_len());
-        if let Err(e) = req.encode(&mut buf) {
-            tracing::error!(reason = %e, "encoding SignalRequest failed");
-            continue;
-        }
-        if let Err(e) = ws_write.send(WsMessage::Binary(buf.into())).await {
-            tracing::error!(reason = %e, "websocket send failed");
-            break;
-        }
+/// Requests on their way to the WebSocket.
+type UnsentRequests = mpsc::UnboundedReceiver<SignalRequest>;
+
+/// Background task: sends `first` and then every outgoing `SignalRequest` to the WebSocket.
+///
+/// Ends when the WebSocket fails, when nobody can send any more, and when told to stop. Gives
+/// back the requests, for the WebSocket that takes this one's place; they wait there until it
+/// does.
+async fn ws_writer_loop(
+    first: Vec<SignalRequest>,
+    mut requests: UnsentRequests,
+    mut ws_write: WsWrite,
+    mut stop: mpsc::Receiver<()>,
+) -> UnsentRequests {
+    let stopped = tokio::select! {
+        () = write_requests(first, &mut requests, &mut ws_write) => false,
+        // A write to a network that is gone can take many minutes to fail.
+        Some(()) = stop.recv() => true,
+    };
+    if stopped {
+        return requests;
     }
     tracing::info!("signal writer loop ended");
     // Best-effort: send a clean WebSocket close frame now that nothing more will be
@@ -363,6 +525,34 @@ async fn ws_writer_loop(mut rx: mpsc::UnboundedReceiver<SignalRequest>, mut ws_w
     // ordinary disconnect.
     if let Err(e) = ws_write.close().await {
         tracing::debug!(reason = %e, "closing the SFU websocket after the writer loop ended failed");
+    }
+    requests
+}
+
+/// Encodes requests to protobuf and sends them, until the WebSocket fails or there are no more.
+async fn write_requests(
+    first: Vec<SignalRequest>,
+    requests: &mut UnsentRequests,
+    ws_write: &mut WsWrite,
+) {
+    let mut first = first.into_iter();
+    loop {
+        let next = match first.next() {
+            Some(request) => Some(request),
+            None => requests.recv().await,
+        };
+        let Some(req) = next else {
+            return;
+        };
+        let mut buf = Vec::with_capacity(req.encoded_len());
+        if let Err(e) = req.encode(&mut buf) {
+            tracing::error!(reason = %e, "encoding SignalRequest failed");
+            continue;
+        }
+        if let Err(e) = ws_write.send(WsMessage::Binary(buf.into())).await {
+            tracing::error!(reason = %e, "websocket send failed");
+            return;
+        }
     }
 }
 
@@ -563,7 +753,7 @@ mod tests {
         let mut client = SignalClient {
             sender: super::SignalSender { tx },
             silence: std::sync::Arc::default(),
-            shutdown_tx: None,
+            socket: None,
         };
 
         client.disconnect().await;

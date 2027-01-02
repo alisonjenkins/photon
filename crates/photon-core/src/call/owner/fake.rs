@@ -15,6 +15,8 @@ use photon_platform::call_media::WordsHeard;
 use photon_platform::call_media::InboundTrackStats;
 use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::PausedMedia;
+use photon_platform::call_media::ResumeState;
+use photon_platform::call_media::Resuming;
 use photon_platform::call_media::SfuSilence;
 use photon_platform::call_media::{
     CameraView,
@@ -112,6 +114,9 @@ struct HarnessState {
     renewals: u32,
     /// How long the current media session has not heard its SFU.
     silence: SfuSilence,
+    resuming: Resuming,
+    /// How many times a media session was asked to resume.
+    resumes: u32,
     /// How far a test moved the call's clock past real time, in milliseconds.
     clock_skip_ms: u64,
     peers: Vec<ParticipantId>,
@@ -311,6 +316,9 @@ impl CallMediaBackend for RecordingMedia {
                 }
                 held.connects = held.connects.saturating_add(1);
                 held.silence = SfuSilence::default();
+                if held.resuming.state != ResumeState::Unsupported {
+                    held.resuming.state = ResumeState::Ready;
+                }
                 if let Some(off_sfu) = held.off_sfu_after_connect.take() {
                     held.off_sfu = off_sfu;
                 }
@@ -387,7 +395,10 @@ impl MediaSession for RecordingSession {
         if lock(&self.state).epoch != self.epoch {
             stats.call.state = CallState::Ended;
         }
-        stats.call.silence = lock(&self.state).silence;
+        let held = lock(&self.state);
+        stats.call.silence = held.silence;
+        stats.call.resuming = held.resuming;
+        drop(held);
         stats.inbound.clone_from(&lock(&self.state).inbound);
         stats
     }
@@ -436,6 +447,12 @@ impl MediaSession for RecordingSession {
 
     fn missing_sfus(&self) -> Vec<MissingSfu> {
         lock(&self.state).missing_sfus.clone()
+    }
+
+    fn resume(&self) {
+        let mut state = lock(&self.state);
+        state.resumes = state.resumes.saturating_add(1);
+        state.resuming.state = ResumeState::Running;
     }
 
     fn on_sfu(&self, participant: &ParticipantId) -> Option<bool> {
@@ -779,6 +796,17 @@ impl FakeCallHarness {
     /// Makes the current media session say that it has not heard its SFU for `silence`.
     pub fn silence_sfu(&self, silence: SfuSilence) {
         lock(&self.state).silence = silence;
+    }
+
+    /// Makes the media sessions say that taking their connection up again goes like this.
+    pub fn set_resuming(&self, resuming: Resuming) {
+        lock(&self.state).resuming = resuming;
+    }
+
+    /// How many times a media session was asked to take its connection up again.
+    #[must_use]
+    pub fn resumes(&self) -> u32 {
+        lock(&self.state).resumes
     }
 
     /// Refuses the next `count` connects, to fail reconnect attempts.
