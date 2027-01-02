@@ -2071,7 +2071,7 @@ fn inbound_stats(
         jitter_ms: health.jitter_ms.map(narrow),
         packet_loss_pct: health.packet_loss_pct.map(narrow),
         rtt_ms: health.rtt_ms.map(millis),
-        playout_underruns: None,
+        playout_underruns: (!track.count.is_video).then_some(track.count.holes),
     }
 }
 

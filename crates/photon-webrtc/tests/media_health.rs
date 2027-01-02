@@ -210,7 +210,7 @@ fn inbound_audio_reports_underruns_and_jitter() {
         inbound.record_decoded();
     }
     for _ in 0..3 {
-        inbound.record_playout_underrun();
+        inbound.record_played(true);
     }
     inbound.set_link(LinkHealth::from_rtcp(
         Some(0.0),

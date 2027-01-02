@@ -133,9 +133,12 @@ impl InboundAudioCounters {
         self.with(|s| s.frames_decoded = s.frames_decoded.saturating_add(1));
     }
 
-    /// Playback needed samples and had none.
-    pub fn record_playout_underrun(&self) {
-        self.with(|s| bump_optional(&mut s.playout_underruns));
+    /// A frame went to the speaker, and there was a hole in the sound before it or not.
+    pub fn record_played(&self, hole: bool) {
+        self.with(|s| {
+            let holes = s.playout_underruns.unwrap_or(0);
+            s.playout_underruns = Some(holes.saturating_add(u64::from(hole)));
+        });
     }
 
     /// Report what `underruns` counts as this track's playout underruns, from now on and

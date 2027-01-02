@@ -41,6 +41,8 @@ pub struct Arrival {
     pub lost: u8,
     /// How much of this track's sound should wait to be played.
     pub depth: Duration,
+    /// Whether the sender was quiet, and sent nothing, right before this one.
+    pub after_pause: bool,
 }
 
 /// A voice packet as it came.
@@ -142,6 +144,7 @@ impl VoiceArrivals {
         Ok(Arrival {
             lost,
             depth: track.delay.depth(),
+            after_pause: passed > ahead.saturating_mul(track.step),
         })
     }
 }
@@ -201,6 +204,18 @@ mod tests {
     #[test]
     fn a_pause_that_was_not_sent_is_not_loss() {
         assert_eq!(missing(&[(7, 0), (8, 1), (9, 21)]), [0, 0, 0]);
+    }
+
+    #[test]
+    fn only_what_follows_a_pause_says_so() {
+        let mut arrivals = VoiceArrivals::default();
+        let start = Instant::now();
+        let packets = [(7, 0), (8, 1), (9, 21), (10, 22), (12, 24), (14, 40)];
+        let after_pause = packets.map(|(seq, spoken)| {
+            let packet = packet(start, seq, spoken);
+            arrivals.note(Mid::from("a"), packet).unwrap().after_pause
+        });
+        assert_eq!(after_pause, [false, false, true, false, false, true]);
     }
 
     #[test]
