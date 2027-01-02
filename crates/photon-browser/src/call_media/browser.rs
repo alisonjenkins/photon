@@ -16,44 +16,48 @@ use std::rc::{Rc, Weak};
 
 use photon_e2ee::MediaKind;
 use photon_platform::call_media::{
-    CallMediaBackend, CallMediaCaps, CallState, CallStats, ConnectError, FrameKey, FrameSlot,
-    MediaSession, ParticipantId, SessionError, SfuGrant, TrackId, TrackKind, TransportStats,
+    CallMediaBackend, CallMediaCaps, CallStats, ConnectError, FrameKey, FrameSlot, MediaSession,
+    ParticipantId, SessionError, SfuGrant, TrackId, TrackKind, TransportStats,
     UnsupportedMedia, UnsupportedReason, VideoTrackSource,
 };
 use photon_platform::{BoxFuture, VideoFrameSink};
 use futures_channel::{mpsc, oneshot};
 use futures_util::StreamExt;
-use futures_util::future::{Either, select};
+use futures_util::future::{AbortHandle, Either, abortable, select};
 use js_sys::{Array, Function, Promise, Reflect};
 use livekit_protocol as lk;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
-    BinaryType, CloseEvent, Event, HtmlMediaElement, MediaStream, MediaStreamTrack, MessageEvent,
-    RtcConfiguration, RtcIceCandidate, RtcIceCandidateInit, RtcIceServer, RtcPeerConnection,
-    RtcPeerConnectionIceEvent, RtcPeerConnectionState, RtcRtpReceiver, RtcRtpTransceiver,
-    RtcRtpTransceiverDirection, RtcRtpTransceiverInit, RtcSdpType, RtcSessionDescriptionInit,
-    RtcTrackEvent, WebSocket,
+    BinaryType, CloseEvent, Event, EventTarget, HtmlMediaElement, MediaStream, MediaStreamTrack,
+    MessageEvent, RtcConfiguration, RtcIceCandidate, RtcIceCandidateInit, RtcIceServer,
+    RtcOfferOptions, RtcPeerConnection, RtcPeerConnectionIceEvent, RtcPeerConnectionState,
+    RtcRtpReceiver, RtcRtpTransceiver, RtcRtpTransceiverDirection, RtcRtpTransceiverInit,
+    RtcSdpType, RtcSessionDescriptionInit, RtcTrackEvent, WebSocket,
 };
 
+use super::standing::Standing;
 use super::{
     Candidate, Owner, ParticipantChange, ReceiveFormat, Room, Target, WebMediaError,
     add_track_request, classify_validate_status, connect_error, decode_response, encode_request,
     identity_of, inbound_track_stats, is_video, join_url, local_track_id, log_safe_url,
     outbound_video_stats, parse_candidate, parse_remote_track_id, participant_of_identity,
-    receive_format, remote_track_id, section_codecs, split_stream_id, trickle_request,
+    receive_format, remote_track_id, resume_url, section_codecs, split_stream_id, trickle_request,
     validate_url,
 };
 use crate::browser_pump::{StopPump, pump_video};
 use crate::e2ee::E2eeOptions;
 use crate::e2ee_attach::{E2eeSession, TransformPath, detect_path};
 use crate::stats::{StatsSnapshot, inbound_health, outbound_health, read_report};
-use crate::time::sleep_ms;
+use crate::time::{monotonic_ms, sleep_ms, unix_ms};
 
 /// How long a join may take end to end: socket, join response, peer connections.
 const DEFAULT_CONNECT_TIMEOUT_MS: u32 = 15_000;
 /// How long the SFU may take to confirm a published track.
 const PUBLISH_CONFIRM_TIMEOUT_MS: u32 = 10_000;
+/// How long one try to take the session up again may take. A network that is back answers within a
+/// second or two, and a new try reaches it sooner than one whose packets were lost.
+const RESUME_TIMEOUT_MS: u32 = 5_000;
 /// The housekeeping tick: stats polling and keepalive pings.
 const TICK_MS: u32 = 1_000;
 /// Seconds between keepalive pings when the SFU does not say.
@@ -119,13 +123,25 @@ pub struct Dialed {
     pub events: mpsc::UnboundedReceiver<SignalEvent>,
 }
 
+/// What a signalling connection is opened for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Joining<'a> {
+    Anew,
+    /// Going on as the participant with this sid.
+    Again(&'a str),
+}
+
 /// Opens the signalling connection for a grant. The browser `WebSocket` is the real one; a
 /// test substitutes an in-page channel and scripts the SFU on the other end.
 pub trait SignalDialer {
     /// # Errors
     ///
     /// The [`ConnectError`] that says why the SFU was not reached.
-    fn dial<'a>(&'a self, sfu: &'a SfuGrant) -> BoxFuture<'a, Result<Dialed, ConnectError>>;
+    fn dial<'a>(
+        &'a self,
+        sfu: &'a SfuGrant,
+        joining: Joining<'a>,
+    ) -> BoxFuture<'a, Result<Dialed, ConnectError>>;
 }
 
 /// The real thing: a browser `WebSocket` to the SFU's `/rtc` endpoint.
@@ -182,12 +198,20 @@ async fn validate_status(url: &str) -> Option<u16> {
 }
 
 impl SignalDialer for WebSocketDialer {
-    fn dial<'a>(&'a self, sfu: &'a SfuGrant) -> BoxFuture<'a, Result<Dialed, ConnectError>> {
+    fn dial<'a>(
+        &'a self,
+        sfu: &'a SfuGrant,
+        joining: Joining<'a>,
+    ) -> BoxFuture<'a, Result<Dialed, ConnectError>> {
         Box::pin(async move {
             let signalling = |e: WebMediaError| ConnectError::Signalling {
                 source: Box::new(e),
             };
-            let url = join_url(&sfu.url, &sfu.token).map_err(|e| signalling(e.into()))?;
+            let url = match joining {
+                Joining::Anew => join_url(&sfu.url, &sfu.token),
+                Joining::Again(sid) => resume_url(&sfu.url, &sfu.token, sid),
+            }
+            .map_err(|e| signalling(e.into()))?;
             tracing::info!(url = %log_safe_url(&url), "opening the signalling socket");
             let socket = WebSocket::new(&url).map_err(|e| {
                 signalling(WebMediaError::SocketOpen {
@@ -369,6 +393,13 @@ impl Peer {
         }
     }
 
+    /// Candidates that come from now on belong to the next remote description: the far end looks
+    /// for a new path, and the one there is now does not know them.
+    fn expect_new_path(&self) {
+        self.remote_ready.set(false);
+        self.queued.borrow_mut().clear();
+    }
+
     fn close(&self) {
         self.pc.set_onicecandidate(None);
         self.pc.set_ontrack(None);
@@ -486,8 +517,101 @@ impl Drop for Timer {
     }
 }
 
+/// What takes the place of a lost signalling connection.
+struct Replacement {
+    dialed: Dialed,
+    ice_servers: Vec<lk::IceServer>,
+    /// What the SFU sent first, if it did not say that it took the session back.
+    early: Option<lk::signal_response::Message>,
+}
+
+/// Why the session was not taken up again.
+#[derive(Debug, thiserror::Error)]
+enum ResumeError {
+    /// Another try may work.
+    #[error("the SFU was not reached")]
+    NotReached(#[source] ConnectError),
+    #[error("the SFU closed the signalling socket before it answered (code {code:?})")]
+    NoAnswer { code: Option<u16> },
+    #[error("the SFU did not answer in time")]
+    TimedOut,
+    #[error("an answer of the SFU could not be decoded")]
+    Undecodable(#[source] WebMediaError),
+    /// The SFU does not know the session any more.
+    #[error("the SFU does not take the session back: {reason}")]
+    Refused { reason: String },
+}
+
+/// Tells when the device comes onto a network, until it is dropped.
+struct NetworkWatch {
+    told_by: Vec<(EventTarget, &'static str)>,
+    on_event: Closure<dyn FnMut(Event)>,
+}
+
+impl NetworkWatch {
+    fn new(moved: impl Fn() + 'static) -> Self {
+        let window = web_sys::window();
+        // Only some browsers have it.
+        let connection = window.as_ref().and_then(|window| {
+            let connection = Reflect::get(&window.navigator(), &"connection".into());
+            connection.ok()?.dyn_into::<EventTarget>().ok()
+        });
+        let told_by: Vec<(EventTarget, _)> = window
+            .map(|window| (window.into(), "online"))
+            .into_iter()
+            .chain(connection.clone().map(|connection| (connection, "change")))
+            .collect();
+        // Wi-Fi or phone data, which only phones say. A change of it may pass without a moment
+        // offline. Changes are told of a new guess at the speed too.
+        let network = move || {
+            let kind = Reflect::get(connection.as_ref()?, &"type".into());
+            kind.ok()?.as_string().filter(|kind| kind != "none")
+        };
+        let last = RefCell::new(network());
+        let on_event = Closure::<dyn FnMut(Event)>::new(move |event: Event| {
+            let now = network();
+            let another = now.is_some() && now != *last.borrow();
+            if another {
+                last.replace(now);
+            }
+            if another || event.type_() == "online" {
+                moved();
+            }
+        });
+        for (target, event) in &told_by {
+            let callback = on_event.as_ref().unchecked_ref();
+            if let Err(e) = target.add_event_listener_with_callback(event, callback) {
+                tracing::warn!(reason = ?e, event, "a change of network will be noticed late");
+            }
+        }
+        Self { told_by, on_event }
+    }
+}
+
+impl Drop for NetworkWatch {
+    fn drop(&mut self) {
+        for (target, event) in &self.told_by {
+            // One that was never added is no fault.
+            let callback = self.on_event.as_ref().unchecked_ref();
+            let _ = target.remove_event_listener_with_callback(event, callback);
+        }
+    }
+}
+
 struct Inner {
-    link: Rc<dyn SignalLink>,
+    /// Where the SFU is and what it lets us in with. It sends a new token from time to time, as
+    /// they expire.
+    grant: RefCell<SfuGrant>,
+    dialer: Rc<dyn SignalDialer>,
+    link: RefCell<Rc<dyn SignalLink>>,
+    standing: RefCell<Standing>,
+    /// Hands a new signalling connection to the loop that reads from it.
+    replace: mpsc::UnboundedSender<Replacement>,
+    /// Stops the try to take the session up again that is under way.
+    trying: RefCell<Option<AbortHandle>>,
+    /// The time of the last ping, which its answer names, and when it was sent.
+    last_ping: Cell<Option<(i64, f64)>>,
+    round_trip_ms: Cell<i64>,
     room: RefCell<Room>,
     publisher: Peer,
     subscriber: Peer,
@@ -503,11 +627,11 @@ struct Inner {
     /// The primary codec per `mid` of the SFU's latest offer.
     offer_codecs: RefCell<HashMap<String, String>>,
     stats: RefCell<StatsCache>,
-    state: Cell<CallState>,
     closed: Cell<bool>,
     ticks: Cell<u32>,
     ping_every: u32,
     timer: RefCell<Option<Timer>>,
+    network: RefCell<Option<NetworkWatch>>,
 }
 
 const fn media_kind_of(track: TrackKind) -> MediaKind {
@@ -593,8 +717,20 @@ fn whole_frames(value: Option<f64>) -> Option<u64> {
 }
 
 impl Inner {
+    /// Send `message`, or keep it for the next socket while there is none.
     fn send(&self, message: lk::signal_request::Message) -> Result<(), WebMediaError> {
-        self.link.send(&encode_request(message))
+        let Some(message) = self.standing.borrow_mut().hold_back(message) else {
+            return Ok(());
+        };
+        let link = Rc::clone(&self.link.borrow());
+        link.send(&encode_request(message))
+    }
+
+    const fn peer(&self, target: Target) -> &Peer {
+        match target {
+            Target::Publisher => &self.publisher,
+            Target::Subscriber => &self.subscriber,
+        }
     }
 
     const fn ensure_open(&self) -> Result<(), SessionError> {
@@ -675,22 +811,15 @@ impl Inner {
         if self.closed.get() {
             return;
         }
-        let peer = match target {
-            Target::Publisher => &self.publisher,
-            Target::Subscriber => &self.subscriber,
-        };
-        let state = peer.pc.connection_state();
+        let state = self.peer(target).pc.connection_state();
         tracing::info!(?target, ?state, "peer connection state changed");
+        let mut standing = self.standing.borrow_mut();
         match state {
-            RtcPeerConnectionState::Connected => self.state.set(CallState::Connected),
-            RtcPeerConnectionState::Disconnected => self.state.set(CallState::Reconnecting),
-            RtcPeerConnectionState::Failed => {
-                tracing::error!(
-                    ?target,
-                    "a peer connection failed; this client does not reconnect"
-                );
-                self.state.set(CallState::Ended);
+            RtcPeerConnectionState::Connected => standing.media_back(target),
+            RtcPeerConnectionState::Disconnected | RtcPeerConnectionState::Failed => {
+                standing.media_lost(target, monotonic_ms());
             }
+            // On the way to one of the others: what was lost is not back yet.
             _ => {}
         }
     }
@@ -846,33 +975,183 @@ impl Inner {
 
     // ---- signalling ----
 
-    async fn run(weak: Weak<Self>, mut events: mpsc::UnboundedReceiver<SignalEvent>) {
-        while let Some(event) = events.next().await {
+    /// Handles what the SFU sends, over however many sockets it takes, until the session is over.
+    async fn run(
+        weak: Weak<Self>,
+        events: mpsc::UnboundedReceiver<SignalEvent>,
+        mut replaced: mpsc::UnboundedReceiver<Replacement>,
+    ) {
+        // `None` while there is no socket.
+        let mut events = Some(events);
+        loop {
+            let next = match &mut events {
+                Some(events) => match select(replaced.next(), events.next()).await {
+                    Either::Left((replacement, _)) => Either::Left(replacement),
+                    Either::Right((event, _)) => Either::Right(event),
+                },
+                None => Either::Left(replaced.next().await),
+            };
             let Some(inner) = weak.upgrade() else { break };
-            match event {
-                SignalEvent::Message(bytes) => inner.on_message(&bytes).await,
-                SignalEvent::Closed { code, reason } => {
-                    if !inner.closed.get() {
-                        tracing::warn!(code, %reason, "the signalling socket closed; the call is over");
-                        inner.state.set(CallState::Ended);
+            if inner.closed.get() {
+                break;
+            }
+            match next {
+                Either::Left(None) => break,
+                Either::Left(Some(replacement)) => {
+                    if let Some(new) = inner.take_over(replacement).await {
+                        events = Some(new);
                     }
-                    break;
+                }
+                Either::Right(Some(SignalEvent::Message(bytes))) => {
+                    inner.standing.borrow_mut().heard();
+                    match decode_response(&bytes) {
+                        Ok(Some(message)) => inner.on_message(message).await,
+                        Ok(None) => {}
+                        Err(e) => {
+                            tracing::warn!(reason = %e, "dropped an undecodable signalling message");
+                        }
+                    }
+                }
+                Either::Right(closed) => {
+                    let (code, reason) = match closed {
+                        Some(SignalEvent::Closed { code, reason }) => (Some(code), reason),
+                        _ => (None, String::new()),
+                    };
+                    tracing::warn!(code, %reason, "the signalling socket closed");
+                    inner.standing.borrow_mut().cut_off();
+                    events = None;
                 }
             }
         }
         tracing::info!("signalling loop ended");
     }
 
-    async fn on_message(self: &Rc<Self>, bytes: &[u8]) {
-        use lk::signal_response::Message;
-        let message = match decode_response(bytes) {
-            Ok(Some(message)) => message,
-            Ok(None) => return,
-            Err(e) => {
-                tracing::warn!(reason = %e, "dropped an undecodable signalling message");
-                return;
-            }
+    // ---- taking the session up again ----
+
+    /// The device came onto a network.
+    fn on_moved(self: &Rc<Self>) {
+        tracing::info!("the network changed");
+        let trying = {
+            let mut standing = self.standing.borrow_mut();
+            standing.moved();
+            standing.is_trying()
         };
+        // What it sent on the network from before is lost.
+        if trying {
+            self.resume();
+        }
+    }
+
+    /// Start a try to take the session up again, in place of one that is under way.
+    fn resume(self: &Rc<Self>) {
+        if self.closed.get() || self.standing.borrow().is_over() {
+            return;
+        }
+        self.standing.borrow_mut().try_started();
+        let weak = Rc::downgrade(self);
+        let dialer = Rc::clone(&self.dialer);
+        let grant = self.grant.borrow().clone();
+        let sid = self.room.borrow().local_sid().to_owned();
+        let (attempt, handle) = abortable(async move {
+            let asking = ask_back(&*dialer, &grant, &sid);
+            let asked = with_timeout(RESUME_TIMEOUT_MS, asking)
+                .await
+                .unwrap_or(Err(ResumeError::TimedOut));
+            let Some(inner) = weak.upgrade() else { return };
+            match asked {
+                // The loop is gone once the session is closed.
+                Ok(replacement) => drop(inner.replace.unbounded_send(replacement)),
+                Err(error) => {
+                    tracing::warn!(
+                        %error,
+                        reason = ?std::error::Error::source(&error).map(ToString::to_string),
+                        "the session was not taken up again"
+                    );
+                    let mut standing = inner.standing.borrow_mut();
+                    if matches!(error, ResumeError::Refused { .. }) {
+                        standing.refused();
+                    } else {
+                        standing.not_reached();
+                    }
+                }
+            }
+        });
+        if let Some(before) = self.trying.replace(Some(handle)) {
+            before.abort();
+        }
+        spawn_local(async move {
+            // Stopped when another try takes its place.
+            let _ = attempt.await;
+        });
+    }
+
+    /// Go on over a new signalling connection: tell the SFU how things stand, and look for a new
+    /// path for the media we send. The SFU does so for what it sends. What arrives from then on,
+    /// or `None` when the session cannot go on.
+    async fn take_over(
+        self: &Rc<Self>,
+        replacement: Replacement,
+    ) -> Option<mpsc::UnboundedReceiver<SignalEvent>> {
+        let Replacement {
+            dialed: Dialed { link, events },
+            ice_servers,
+            early,
+        } = replacement;
+        let first = self.standing.borrow_mut().taken_over(&self.room.borrow());
+        let Some(first) = first else {
+            tracing::warn!("a track was being published when the connection was lost");
+            return None;
+        };
+        self.link.replace(link).close();
+        self.last_ping.set(None);
+        for message in first {
+            if let Err(e) = self.send(message) {
+                tracing::warn!(reason = %e, "the SFU could not be told how things stand");
+            }
+        }
+        self.room.borrow_mut().resumed();
+        if !ice_servers.is_empty() {
+            self.renew_ice_servers(&ice_servers);
+        }
+        tracing::info!("the SFU took the session back");
+        self.subscriber.expect_new_path();
+        // Nothing was ever sent on a connection without a description.
+        if self.publisher.pc.local_description().is_some() {
+            self.publisher.expect_new_path();
+            let go = self.room.borrow_mut().request_restart();
+            if go && let Err(e) = self.send_offers().await {
+                tracing::error!(reason = %e, "could not look for a new path for what is sent");
+            }
+        }
+        if let Some(message) = early {
+            self.on_message(message).await;
+        }
+        Some(events)
+    }
+
+    /// Relays may let us in for a while only, so the SFU names them anew.
+    fn renew_ice_servers(&self, servers: &[lk::IceServer]) {
+        let insertable = self
+            .e2ee
+            .as_ref()
+            .is_some_and(|e| e.path() == TransformPath::EncodedStreams);
+        let renewed = rtc_configuration(servers, insertable).and_then(|config| {
+            for peer in [&self.publisher, &self.subscriber] {
+                // web-sys takes this call for one that cannot fail.
+                Reflect::get(&peer.pc, &"setConfiguration".into())
+                    .and_then(JsCast::dyn_into::<Function>)
+                    .and_then(|set| set.call1(&peer.pc, &config))
+                    .map_err(|e| js_error("renewing the ICE servers", &e))?;
+            }
+            Ok(())
+        });
+        if let Err(e) = renewed {
+            tracing::warn!(reason = %e, "going on with the ICE servers from before");
+        }
+    }
+
+    async fn on_message(self: &Rc<Self>, message: lk::signal_response::Message) {
+        use lk::signal_response::Message;
         match message {
             Message::Answer(answer) => self.on_answer(&answer.sdp).await,
             Message::Offer(offer) => {
@@ -881,10 +1160,10 @@ impl Inner {
                 }
             }
             Message::Trickle(trickle) => match parse_candidate(&trickle.candidate_init) {
-                Ok(Some(candidate)) => match Target::from_lk(trickle.target) {
-                    Target::Publisher => self.publisher.add_candidate(&candidate).await,
-                    Target::Subscriber => self.subscriber.add_candidate(&candidate).await,
-                },
+                Ok(Some(candidate)) => {
+                    let peer = self.peer(Target::from_lk(trickle.target));
+                    peer.add_candidate(&candidate).await;
+                }
                 Ok(None) => {}
                 Err(e) => tracing::warn!(reason = %e, "ignored a trickled candidate"),
             },
@@ -916,8 +1195,10 @@ impl Inner {
             }
             Message::Leave(leave) => {
                 tracing::info!(reason = leave.reason, "the SFU asked this client to leave");
-                self.state.set(CallState::Ended);
+                self.standing.borrow_mut().end();
             }
+            Message::RefreshToken(token) => self.grant.borrow_mut().token = token,
+            Message::PongResp(pong) => self.on_pong(pong.last_ping_timestamp),
             _ => {}
         }
     }
@@ -950,40 +1231,50 @@ impl Inner {
             tracing::error!(reason = %e, "the publisher answer could not be applied");
         }
         let owed = self.room.borrow_mut().offer_answered();
-        if owed && let Err(e) = self.send_offer().await {
+        if owed && let Err(e) = self.send_offers().await {
             tracing::error!(reason = %e, "the owed publisher offer failed");
         }
     }
 
+    /// Make the offer the room asked for and send it. When it fails, the one owed after it is
+    /// made in its place.
+    async fn send_offers(&self) -> Result<(), WebMediaError> {
+        loop {
+            let made = self.send_offer().await;
+            let owed = match &made {
+                Ok(()) => {
+                    self.room.borrow_mut().offer_sent();
+                    false
+                }
+                Err(_) => self.room.borrow_mut().offer_failed(),
+            };
+            if !owed {
+                return made;
+            }
+        }
+    }
+
     async fn send_offer(&self) -> Result<(), WebMediaError> {
-        let made = async {
-            let offer = JsFuture::from(self.publisher.pc.create_offer())
-                .await
-                .map_err(|e| js_error("creating the publisher offer", &e))?;
-            let text = sdp_of(&offer)?;
-            JsFuture::from(
-                self.publisher
-                    .pc
-                    .set_local_description(&offer.unchecked_into()),
-            )
+        let options = RtcOfferOptions::new();
+        options.set_ice_restart(self.room.borrow_mut().take_restart());
+        let pc = &self.publisher.pc;
+        let offer = JsFuture::from(pc.create_offer_with_rtc_offer_options(&options))
+            .await
+            .map_err(|e| js_error("creating the publisher offer", &e))?;
+        let text = sdp_of(&offer)?;
+        JsFuture::from(pc.set_local_description(&offer.unchecked_into()))
             .await
             .map_err(|e| js_error("setting the publisher local description", &e))?;
-            self.send(lk::signal_request::Message::Offer(lk::SessionDescription {
-                r#type: "offer".to_owned(),
-                sdp: text,
-                ..Default::default()
-            }))
-        }
-        .await;
-        if made.is_err() {
-            self.room.borrow_mut().offer_failed();
-        }
-        made
+        self.send(lk::signal_request::Message::Offer(lk::SessionDescription {
+            r#type: "offer".to_owned(),
+            sdp: text,
+            ..Default::default()
+        }))
     }
 
     async fn negotiate(&self) -> Result<(), WebMediaError> {
         let go = self.room.borrow_mut().request_offer();
-        if go { self.send_offer().await } else { Ok(()) }
+        if go { self.send_offers().await } else { Ok(()) }
     }
 
     // ---- publishing ----
@@ -1113,14 +1404,9 @@ impl Inner {
         }
         let ticks = self.ticks.get().wrapping_add(1);
         self.ticks.set(ticks);
-        if ticks.checked_rem(self.ping_every) == Some(0) {
-            // Whole milliseconds since the epoch fit an i64 for the next few hundred million
-            // years.
-            #[allow(clippy::as_conversions, clippy::cast_possible_truncation)]
-            let now = js_sys::Date::now() as i64;
-            if let Err(e) = self.send(lk::signal_request::Message::Ping(now)) {
-                tracing::warn!(reason = %e, "a keepalive ping could not be sent");
-            }
+        let has_socket = !self.standing.borrow().is_cut_off();
+        if has_socket && ticks.checked_rem(self.ping_every) == Some(0) {
+            self.ping();
         }
         if !self.stats.borrow().busy {
             self.stats.borrow_mut().busy = true;
@@ -1129,6 +1415,31 @@ impl Inner {
                 inner.refresh_stats().await;
                 inner.stats.borrow_mut().busy = false;
             });
+        }
+    }
+
+    fn ping(&self) {
+        // Whole milliseconds since the epoch fit an i64 for the next few hundred million years.
+        #[allow(clippy::as_conversions, clippy::cast_possible_truncation)]
+        let timestamp = unix_ms() as i64;
+        let now = monotonic_ms();
+        let ping = lk::Ping {
+            timestamp,
+            rtt: self.round_trip_ms.get(),
+        };
+        if let Err(e) = self.send(lk::signal_request::Message::PingReq(ping)) {
+            tracing::warn!(reason = %e, "a keepalive ping could not be sent");
+        }
+        self.last_ping.set(Some((timestamp, now)));
+        self.standing.borrow_mut().asked(now);
+    }
+
+    fn on_pong(&self, timestamp: i64) {
+        if let Some((_, sent)) = self.last_ping.get().filter(|(last, _)| *last == timestamp) {
+            self.last_ping.set(None);
+            // A small positive count of milliseconds.
+            #[allow(clippy::as_conversions, clippy::cast_possible_truncation)]
+            self.round_trip_ms.set((monotonic_ms() - sent) as i64);
         }
     }
 
@@ -1216,12 +1527,16 @@ impl Inner {
         if let Err(e) = self.send(leave) {
             tracing::warn!(reason = %e, "the leave request could not be sent; the SFU will time this client out");
         }
-        self.link.close();
+        if let Some(trying) = self.trying.take() {
+            trying.abort();
+        }
+        self.link.borrow().close();
         self.publisher.close();
         self.subscriber.close();
         self.timer.borrow_mut().take();
+        self.network.borrow_mut().take();
         self.remotes.borrow_mut().clear();
-        self.state.set(CallState::Ended);
+        self.standing.borrow_mut().end();
         tracing::info!("the call media session is closed");
     }
 }
@@ -1292,6 +1607,10 @@ impl MediaSession for WebMediaSession {
         self.inner.hold_share(held);
     }
 
+    fn resume(&self) {
+        self.inner.resume();
+    }
+
     /// The browser room does not report remote track mutes yet, so every camera stays shown.
     fn camera_senders(&self) -> Option<Vec<ParticipantId>> {
         None
@@ -1300,10 +1619,9 @@ impl MediaSession for WebMediaSession {
     fn stats(&self) -> TransportStats {
         let mut stats = self.inner.stats.borrow().published.clone();
         stats.call = CallStats {
-            state: self.inner.state.get(),
             participants: u32::try_from(self.inner.room.borrow().participant_count())
                 .unwrap_or(u32::MAX),
-            ..CallStats::default()
+            ..self.inner.standing.borrow().call_stats(monotonic_ms())
         };
         stats
     }
@@ -1385,7 +1703,7 @@ impl WebCallMedia {
         let signalling = |e: WebMediaError| ConnectError::Signalling {
             source: Box::new(e),
         };
-        let Dialed { link, mut events } = self.dialer.dial(sfu).await?;
+        let Dialed { link, mut events } = self.dialer.dial(sfu, Joining::Anew).await?;
         let join = wait_for_join(&mut events).await.map_err(signalling)?;
 
         let e2ee = self
@@ -1420,8 +1738,16 @@ impl WebCallMedia {
             .filter(|s| *s > 0)
             .unwrap_or(DEFAULT_PING_SECONDS);
 
+        let (replace, replaced) = mpsc::unbounded();
         let inner = Rc::new(Inner {
-            link,
+            grant: RefCell::new(sfu.clone()),
+            dialer: Rc::clone(&self.dialer),
+            link: RefCell::new(link),
+            standing: RefCell::default(),
+            replace,
+            trying: RefCell::new(None),
+            last_ping: Cell::new(None),
+            round_trip_ms: Cell::new(0),
             room: RefCell::new(room),
             publisher,
             subscriber,
@@ -1435,18 +1761,25 @@ impl WebCallMedia {
             unresolved: RefCell::new(Vec::new()),
             offer_codecs: RefCell::new(HashMap::new()),
             stats: RefCell::new(StatsCache::default()),
-            state: Cell::new(CallState::Connected),
             closed: Cell::new(false),
             ticks: Cell::new(0),
             ping_every,
             timer: RefCell::new(None),
+            network: RefCell::new(None),
         });
         inner.install_handlers();
         let session = WebMediaSession {
             inner: Rc::clone(&inner),
         };
-        spawn_local(Inner::run(Rc::downgrade(&inner), events));
+        spawn_local(Inner::run(Rc::downgrade(&inner), events, replaced));
         start_timer(&inner).map_err(signalling)?;
+        let weak = Rc::downgrade(&inner);
+        let watch = NetworkWatch::new(move || {
+            if let Some(inner) = weak.upgrade() {
+                inner.on_moved();
+            }
+        });
+        inner.network.replace(Some(watch));
         Ok(session)
     }
 }
@@ -1473,6 +1806,50 @@ fn start_timer(inner: &Rc<Inner>) -> Result<(), WebMediaError> {
         _callback: callback,
     });
     Ok(())
+}
+
+/// Asks the SFU to go on with the session of its participant `sid` over a new signalling
+/// connection.
+async fn ask_back(
+    dialer: &dyn SignalDialer,
+    grant: &SfuGrant,
+    sid: &str,
+) -> Result<Replacement, ResumeError> {
+    use lk::signal_response::Message;
+    let mut line = dialer
+        .dial(grant, Joining::Again(sid))
+        .await
+        .map_err(|error| match error {
+            ConnectError::Unauthorized => ResumeError::Refused {
+                reason: "the grant is not good any more".to_owned(),
+            },
+            other => ResumeError::NotReached(other),
+        })?;
+    loop {
+        let bytes = match line.events.next().await {
+            Some(SignalEvent::Message(bytes)) => bytes,
+            Some(SignalEvent::Closed { code, .. }) => {
+                return Err(ResumeError::NoAnswer { code: Some(code) });
+            }
+            None => return Err(ResumeError::NoAnswer { code: None }),
+        };
+        let (ice_servers, early) = match decode_response(&bytes).map_err(ResumeError::Undecodable)? {
+            None => continue,
+            Some(Message::Leave(leave)) => {
+                return Err(ResumeError::Refused {
+                    reason: format!("{:?}", leave.reason()),
+                });
+            }
+            Some(Message::Reconnect(taken_back)) => (taken_back.ice_servers, None),
+            // A server that does not answer goes straight on with the session.
+            Some(other) => (Vec::new(), Some(other)),
+        };
+        return Ok(Replacement {
+            dialed: line,
+            ice_servers,
+            early,
+        });
+    }
 }
 
 /// The join response, skipping anything the SFU sends first.

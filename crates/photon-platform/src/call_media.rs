@@ -302,7 +302,7 @@ pub enum ResumeState {
 }
 
 /// For how long nothing has come from the SFU that should have. Zero on a transport that does
-/// not measure it, such as a browser's, which reports a dead connection as [`CallState::Ended`].
+/// not measure it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SfuSilence {
     /// On the connections that carry sound and pictures, on which something comes every few
