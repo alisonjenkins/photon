@@ -40,8 +40,29 @@ resends Opus on the main SSRC. How long a resend is worth waiting for differs fr
 sender to sender, and the configuration has one time for all.
 `photon-webrtc/src/voice_through_loss.rs` fails without either.
 
+Fourth change (2027-01-01): no padding while the desired bitrate is zero
+(`Session::configure_pacer`, marked `Photon change`).
+
+Why: with bandwidth estimation on, str0m fills every pause of a connection that
+may send media up to 50 kbit/s. A call with the microphone silent and the camera
+off sends almost nothing, and should stay that way: measured 177 kbit/s on the
+wire instead of 10.
+
+Fifth change (2027-01-02): bandwidth estimation gets going again after a bad
+moment (`src/bwe/mod.rs`, `src/pacer/leaky.rs`). A change of what limits the
+estimate is passed on although the estimate is the same; congestion is believed
+in for three seconds at most without feedback; and a packet without a transport
+sequence number is no part of a probe.
+
+Why: LiveKit reports only on pictures. Once an upload was so slow that the camera
+was left out, str0m heard nothing more, held on to the last it knew, which was
+congestion, and never probed again: the camera stayed away for the rest of the
+call. And voice took the place of most packets of a probe, so that it gave no
+result. `just test-weak-network dip` shows it.
+
 Drop it when a str0m release resets the buffers for an `a=ssrc` swap too,
-leaves one receive stream on the mid, and has both of the third change: delete `vendor/str0m` and the patch
+leaves one receive stream on the mid, has both of the third change, sends no
+padding at a desired bitrate of zero, and has all of the fifth: delete `vendor/str0m` and the patch
 entry, then run `cargo update -p str0m`.
 
 ## bevy_winit 0.20.1
@@ -122,6 +143,13 @@ Second change: OpenGL is started only when no other backend gives a compositor (
 
 Why: iced starts Vulkan and OpenGL together and wgpu then takes Vulkan, so the OpenGL driver was
 loaded into every Photon and never drew anything. `WGPU_BACKEND` still picks one by hand.
+
+Third change: the first headless renderer of a process is built with no other beside it
+(`Headless::new` in `src/lib.rs`).
+
+Why: tests open many headless renderers on many threads. On Windows, two threads that open the
+first DirectX 12 devices of a process together can crash in Microsoft's shader converter
+(`dxilconv.dll`), which took down a whole test program now and then.
 
 Drop it when an iced release requests the feature (or lets an app ask for device
 features), the change having been offered upstream: delete `vendor/iced_wgpu` and its patch

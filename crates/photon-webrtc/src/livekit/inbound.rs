@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use photon_codec::opus_codec::DECODE_FAILURE_REPORT_EVERY;
 use photon_codec::{Pause, RemoteAudioDecoder, RemoteDecoders, RemoteVideoDecoder, VideoCodec};
+use photon_media::audio_events::EventCounter;
 use photon_media::audio_playback::AudioSink;
 use photon_media::even_loudness::Leveller;
 use photon_media::panning::Panner;
@@ -84,7 +85,18 @@ pub struct InboundAudio {
     decoders: Arc<dyn RemoteDecoders>,
     subscriptions: ShareSubscriptions,
     tracks: HashMap<String, AudioTrack>,
+    /// By mid, and kept when the mid goes to another sender: the mixer goes on counting into
+    /// the one it was first given.
+    dry: HashMap<String, RanDry>,
     seats: VoiceSeats,
+}
+
+/// How often the speaker had nothing of one track left to play.
+#[derive(Default)]
+struct RanDry {
+    counter: EventCounter,
+    /// How much of `counter` was there at the last packet.
+    seen: u64,
 }
 
 struct AudioTrack {
@@ -119,8 +131,24 @@ impl InboundAudio {
             decoders,
             subscriptions,
             tracks: HashMap::new(),
+            dry: HashMap::new(),
             seats: VoiceSeats::default(),
         }
+    }
+
+    /// Whether there was a hole in the sound of `mid` right before the packet that `arrival`
+    /// is about. Ask once for each packet, before it is played.
+    ///
+    /// The speaker also runs dry at every pause, as a sender sends nothing then. So it is a
+    /// hole only if the sender spoke on.
+    pub fn had_hole(&mut self, mid: &str, arrival: Arrival) -> bool {
+        let Some(dry) = self.dry.get_mut(mid) else {
+            return false;
+        };
+        let total = dry.counter.total();
+        let ran_dry = std::mem::replace(&mut dry.seen, total) < total;
+        // Without a track this is the first packet of a sender, who was not heard before.
+        ran_dry && !arrival.after_pause && self.tracks.contains_key(mid)
     }
 
     /// Drop what is held for `mid`, which has just been announced.
@@ -238,7 +266,9 @@ impl InboundAudio {
             track.shape(&mut frame, heard);
             // One id per track of any connection, so the mixer plays this track's frames one
             // after another while summing it with the others' -- see `AudioSink::play`.
-            player.play_at_depth(&format!("{}-{mid}", self.connection), frame, arrival.depth);
+            let id = format!("{}-{mid}", self.connection);
+            let dry = self.dry.entry(mid.to_owned()).or_default();
+            player.play_at_depth(&id, frame, arrival.depth, &dry.counter);
         }
         true
     }
@@ -756,6 +786,7 @@ mod tests {
     const IN_A_ROW: Arrival = Arrival {
         lost: 0,
         depth: Duration::ZERO,
+        after_pause: false,
     };
 
     const AS_SENT: Heard = Heard {
@@ -978,6 +1009,37 @@ mod tests {
         }
         let packets: Vec<_> = seen.try_iter().map(|(_, packet)| packet).collect();
         assert_eq!(packets, [vec![0], vec![LOST, 0], vec![LOST, 1], vec![0]]);
+    }
+
+    /// The test stands in for the mixer, which counts each time it runs dry.
+    #[test]
+    fn running_dry_is_a_hole_only_when_the_sender_spoke_on() {
+        let (sink, played) = photon_media::audio_playback::test_sink(48_000, 2);
+        let mut audio = InboundAudio::new(watched(None).0, subscriptions());
+        let after_pause = Arrival {
+            after_pause: true,
+            ..IN_A_ROW
+        };
+        let mut mixer = None;
+        let mut next = |audio: &mut InboundAudio, arrival, ran_dry| {
+            if ran_dry {
+                let counter: &EventCounter = mixer.as_ref().unwrap();
+                counter.record();
+            }
+            let hole = audio.had_hole("3", arrival);
+            assert!(audio.play("3", || None, (&packet(&[0]), arrival), Some(&sink), AS_SENT, || None));
+            let (_, _, notes) = played.try_recv().unwrap();
+            // As the mixer does, it stays with the first one it was given.
+            mixer.get_or_insert_with(|| notes.underruns.unwrap());
+            hole
+        };
+        assert!(!next(&mut audio, IN_A_ROW, false), "the first packet");
+        assert!(next(&mut audio, IN_A_ROW, true), "ran dry in the middle of speech");
+        assert!(!next(&mut audio, IN_A_ROW, false), "the same hole is not counted again");
+        assert!(!next(&mut audio, after_pause, true), "a pause");
+        audio.forget("3");
+        assert!(!next(&mut audio, IN_A_ROW, true), "another sender");
+        assert!(next(&mut audio, IN_A_ROW, true), "ran dry on the other sender");
     }
 
     /// Each server numbers its tracks itself, so two people heard through two of them can have

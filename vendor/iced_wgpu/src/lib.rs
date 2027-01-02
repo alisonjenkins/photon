@@ -889,12 +889,9 @@ impl graphics::compositor::Default for crate::Renderer {
     type Compositor = window::Compositor;
 }
 
-impl renderer::Headless for Renderer {
-    async fn new(settings: renderer::Settings, backend: Option<&str>) -> Option<Self> {
-        if backend.is_some_and(|backend| backend != "wgpu") {
-            return None;
-        }
-
+impl Renderer {
+    /// Photon change: the body of iced's `Headless::new`, moved out of it.
+    async fn headless(settings: renderer::Settings) -> Option<Self> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::from_env().unwrap_or(wgpu::Backends::PRIMARY),
             flags: wgpu::InstanceFlags::empty(),
@@ -940,6 +937,29 @@ impl renderer::Headless for Renderer {
         );
 
         Some(Self::new(engine, settings))
+    }
+}
+
+impl renderer::Headless for Renderer {
+    async fn new(settings: renderer::Settings, backend: Option<&str>) -> Option<Self> {
+        if backend.is_some_and(|backend| backend != "wgpu") {
+            return None;
+        }
+
+        // Photon change: the first renderer of the process is built with no other beside it.
+        // Windows' shader converter (`dxilconv.dll`) fills a table without a lock on its first
+        // use, so two threads that open their first DirectX devices together can crash in it.
+        static BUILT: futures::lock::Mutex<bool> = futures::lock::Mutex::new(false);
+
+        let mut built = BUILT.lock().await;
+        if *built {
+            drop(built);
+            return Self::headless(settings).await;
+        }
+
+        let first = Self::headless(settings).await;
+        *built = first.is_some();
+        first
     }
 
     fn name(&self) -> String {

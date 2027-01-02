@@ -19,9 +19,10 @@ use photon_types::I420Frame;
 use photon_types::PlaintextMedia;
 
 use super::controls::error_chain;
-use super::media_pipeline::KEYFRAME_INTERVAL;
 use super::media_pipeline::MIN_KEYFRAME_GAP;
-use super::video_quality::SendLimits;
+use super::media_pipeline::keyframe_interval;
+use super::media_pipeline::worth_a_restart;
+use super::upload_fit::Fitted;
 
 /// One encoded frame of a smaller size.
 pub(super) struct SmallerFrame {
@@ -32,8 +33,10 @@ pub(super) struct SmallerFrame {
 /// One smaller size.
 struct Smaller {
     size: SentSize,
-    /// Somebody receives it.
+    /// Somebody receives it, and the connection carries it.
     wanted: bool,
+    kbps: u32,
+    strained: bool,
     encoder: Option<(CallVideoConfig, Box<dyn CallVideoEncoder>)>,
     /// What no encoder could be made for. It is not tried again for every picture.
     failed: Option<CallVideoConfig>,
@@ -47,6 +50,8 @@ impl Smaller {
         Self {
             size,
             wanted: false,
+            kbps: 0,
+            strained: false,
             encoder: None,
             failed: None,
             last_keyframe: None,
@@ -54,9 +59,11 @@ impl Smaller {
         }
     }
 
-    /// Follows whether somebody receives this size. While nobody does it has no encoder.
-    fn follow(&mut self, writer: &dyn MediaWriter, track: TrackKind) {
-        self.wanted = writer.wants(track, self.size);
+    /// Follows whether somebody receives this size, and at which bitrate. While it is not sent it has no encoder.
+    fn follow(&mut self, writer: &dyn MediaWriter, track: TrackKind, fitted: &Fitted) {
+        self.kbps = fitted.kbps(self.size);
+        self.wanted = self.kbps > 0;
+        self.strained = fitted.strained;
         self.asked |= writer.take_smaller_keyframe_request(track, self.size);
         if !self.wanted {
             self.encoder = None;
@@ -75,12 +82,26 @@ impl Smaller {
     fn encode(
         &mut self,
         encoders: &dyn CallEncoders,
-        config: CallVideoConfig,
+        mut config: CallVideoConfig,
         picture: &I420Frame,
         now: Instant,
     ) -> Result<Vec<PlaintextMedia>, photon_platform::EncoderError> {
-        if self.failed == Some(config) {
+        let of_another_bitrate = |other: CallVideoConfig| {
+            let bitrate_kbps = config.bitrate_kbps;
+            CallVideoConfig { bitrate_kbps, ..other } == config
+        };
+        if self.failed.is_some_and(of_another_bitrate) {
             return Ok(Vec::new());
+        }
+        if let Some((of, encoder)) = self.encoder.as_mut()
+            && *of != config
+            && of_another_bitrate(*of)
+        {
+            if encoder.set_bitrate(config.bitrate_kbps) {
+                *of = config;
+            } else if !worth_a_restart(of.bitrate_kbps, config.bitrate_kbps) {
+                config = *of;
+            }
         }
         if self.encoder.as_ref().is_none_or(|(of, _)| *of != config) {
             // Taken out first: one that cannot be made must not leave the old one behind.
@@ -99,7 +120,7 @@ impl Smaller {
         }
         let due = self
             .last_keyframe
-            .is_none_or(|at| now.saturating_duration_since(at) >= KEYFRAME_INTERVAL);
+            .is_none_or(|at| now.saturating_duration_since(at) >= keyframe_interval(self.strained));
         let keyframe = due || self.answers(now);
         let Some((_, encoder)) = self.encoder.as_mut() else {
             return Ok(Vec::new());
@@ -129,10 +150,16 @@ impl SmallerSizes {
         }
     }
 
-    /// Asks `writer` which sizes of `track` are received now, and who waits for a keyframe.
-    pub(super) fn follow(&mut self, writer: &dyn MediaWriter, track: TrackKind) {
+    /// Sends the sizes of `track` that `fitted` has room for, and asks `writer` who waits for a
+    /// keyframe.
+    pub(super) fn follow(
+        &mut self,
+        writer: &dyn MediaWriter,
+        track: TrackKind,
+        fitted: &Fitted,
+    ) {
         for size in &mut self.sizes {
-            size.follow(writer, track);
+            size.follow(writer, track, fitted);
         }
     }
 
@@ -162,7 +189,7 @@ impl SmallerSizes {
         picture: &I420Frame,
         fresh: bool,
         codec: VideoCodec,
-        limits: SendLimits,
+        max_framerate: u32,
         now: Instant,
     ) -> (Vec<SmallerFrame>, u64) {
         let full = (picture.width(), picture.height());
@@ -183,8 +210,8 @@ impl SmallerSizes {
                 codec,
                 width,
                 height,
-                bitrate_kbps: size.size.bitrate_kbps(limits.bitrate_kbps),
-                max_framerate: limits.framerate,
+                bitrate_kbps: size.kbps,
+                max_framerate,
             };
             match size.encode(&*self.encoders, config, &smaller, now) {
                 Ok(encoded) => frames.extend(encoded.into_iter().map(|media| SmallerFrame {

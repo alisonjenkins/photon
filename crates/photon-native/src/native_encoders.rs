@@ -136,6 +136,18 @@ impl CallVideoEncoder for NativeVideoEncoder {
         self.0.request_keyframe();
     }
 
+    fn set_bitrate(&mut self, kbps: u32) -> bool {
+        // openh264 takes a bitrate only as it is made, and says nothing when told another.
+        let fixed = matches!(self.0.kind(), EncoderKind::Software(_))
+            && VideoEncoder::codec(&self.0) == photon_codec::VideoCodec::H264;
+        if fixed {
+            return false;
+        }
+        VideoEncoder::set_bitrate(&mut self.0, kbps)
+            .inspect_err(|error| tracing::warn!(%error, kbps, "an encoder refused a bitrate"))
+            .is_ok()
+    }
+
     fn encode(&mut self, picture: &I420Frame) -> Result<Vec<CallPacket>, EncoderError> {
         VideoEncoder::encode(&mut self.0, picture)
             .map(packets)

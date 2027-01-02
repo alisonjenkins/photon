@@ -8,6 +8,8 @@ use photon_types::AudioFrame;
 use thiserror::Error;
 
 use crate::audio_events::EventCounter;
+#[cfg(target_os = "linux")]
+use crate::audio_thread::RealTimeOnce;
 use crate::playout_depth::{DepthKeeper, Shape};
 
 /// What the producer side hands the output callback: the track, one decoded frame, and what
@@ -144,10 +146,18 @@ impl AudioSink {
     ///
     /// The track gets there by playing a few milliseconds twice or leaving them out. It is
     /// never less than any track waits for.
-    pub fn play_at_depth(&self, track_id: &str, frame: AudioFrame, depth: Duration) {
+    ///
+    /// `underruns` counts as it does for [`Self::play_counting`].
+    pub fn play_at_depth(
+        &self,
+        track_id: &str,
+        frame: AudioFrame,
+        depth: Duration,
+        underruns: &EventCounter,
+    ) {
         let notes = PlayoutNotes {
             depth: Some(depth),
-            ..PlayoutNotes::default()
+            underruns: Some(underruns.clone()),
         };
         self.submit(track_id, frame, notes);
     }
@@ -1229,11 +1239,15 @@ fn build_output_stream(
     let mut tracks: TrackQueues = TrackQueues::new();
     let jitter = JitterConfig::for_stream(config.sample_rate, config.channels);
     let (rate, channels) = (config.sample_rate, config.channels);
+    #[cfg(target_os = "linux")]
+    let mut real_time = RealTimeOnce::default();
 
     let stream = device
         .build_output_stream(
             *config,
             move |output: &mut [f32], _info: &cpal::OutputCallbackInfo| {
+                #[cfg(target_os = "linux")]
+                real_time.ask("speaker");
                 // Append everything that arrived since the last callback to its own
                 // track's queue, preserving arrival order within each track.
                 while let Ok((track_id, frame, notes)) = rx.try_recv() {

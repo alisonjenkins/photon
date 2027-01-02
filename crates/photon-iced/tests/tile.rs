@@ -7,7 +7,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::expect_used)]
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use iced::advanced::renderer::Scale;
 use iced::wgpu;
@@ -69,7 +69,7 @@ fn an_empty_picture_or_tile_draws_nothing() {
 
 #[test]
 fn an_rgba_picture_is_drawn_in_its_own_colours() {
-    let Some(gpu) = Gpu::new() else { return };
+    let Some(gpu) = Gpu::shared() else { return };
     let pixel = [200, 40, 90, 255];
     let picture = rgba(2, pixel);
 
@@ -80,7 +80,7 @@ fn an_rgba_picture_is_drawn_in_its_own_colours() {
 
 #[test]
 fn an_i420_picture_is_converted_with_bt601_studio_range() {
-    let Some(gpu) = Gpu::new() else { return };
+    let Some(gpu) = Gpu::shared() else { return };
     let (luma, cb, cr) = (160u8, 100u8, 150u8);
     let frame = I420Frame::from_planes(2, 2, &[luma; 4], &[cb], &[cr], 0).expect("a valid frame");
     let picture = kept(&mut VideoFrames::default(), VideoPicture::I420(frame));
@@ -98,7 +98,7 @@ fn an_i420_picture_is_converted_with_bt601_studio_range() {
 
 #[test]
 fn a_tile_whose_picture_changes_size_draws_the_new_picture() {
-    let Some(gpu) = Gpu::new() else { return };
+    let Some(gpu) = Gpu::shared() else { return };
     let mut pipeline = TilePipeline::new(&gpu.device, &gpu.queue, TARGET_FORMAT);
     let mut frames = VideoFrames::default();
     let small = kept(&mut frames, pixels(2, [200, 40, 90, 255].repeat(4)));
@@ -144,7 +144,7 @@ fn kept(frames: &mut VideoFrames, picture: VideoPicture) -> Arc<Picture> {
 /// The decoder pads rows; the padding must reach neither the picture's edge nor the next row.
 #[test]
 fn a_padded_picture_is_drawn_without_its_padding() {
-    let Some(gpu) = Gpu::new() else { return };
+    let Some(gpu) = Gpu::shared() else { return };
     let (luma, cb, cr) = (160u8, 100u8, 150u8);
     // 4x4, luma rows padded to 7 bytes and chroma rows to 5, the padding far from any colour.
     let row = |value: u8, width: usize, stride: usize| {
@@ -180,7 +180,7 @@ fn a_padded_picture_is_drawn_without_its_padding() {
 
 #[test]
 fn a_zoomed_tile_draws_only_the_part_of_the_picture_in_view() {
-    let Some(gpu) = Gpu::new() else { return };
+    let Some(gpu) = Gpu::shared() else { return };
     let corners = [
         [255, 0, 0, 255],
         [0, 255, 0, 255],
@@ -233,6 +233,13 @@ struct Gpu {
 }
 
 impl Gpu {
+    /// One device for every test here. Windows' shader converter can crash when two threads
+    /// open the first DirectX devices of a program together.
+    fn shared() -> Option<&'static Self> {
+        static GPU: LazyLock<Option<Gpu>> = LazyLock::new(Gpu::new);
+        GPU.as_ref()
+    }
+
     fn new() -> Option<Self> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster_block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {

@@ -249,7 +249,8 @@ pub struct InboundTrackStats {
     pub packet_loss_pct: Option<f32>,
     /// The round trip to the SFU that sends the track.
     pub rtt_ms: Option<f32>,
-    /// Audio only: playback ran dry.
+    /// Audio only: holes in the sound that was played. Pauses of the sender are not counted
+    /// by a desktop call.
     pub playout_underruns: Option<u64>,
 }
 
@@ -668,6 +669,22 @@ pub trait MediaWriter: MaybeSend + MaybeSync {
     ///
     /// Transports without a clock of their own keep the default, which does nothing.
     fn left_out(&self, _track: TrackKind, _frames: u32) {}
+
+    /// What the connection carries of everything this session sends, in kbit/s, as the transport
+    /// estimates it now. Whoever encodes video keeps below it, as what is sent beyond it makes
+    /// voice wait. `None` while nothing is known.
+    ///
+    /// Transports that do not estimate it keep the default.
+    fn upload_kbps(&self) -> Option<u32> {
+        None
+    }
+
+    /// The video that would be sent if the connection carried it, in kbit/s and of every track
+    /// together. The transport looks for that much room, and no more. Said again with every
+    /// picture: it is forgotten soon after the last one. Never blocks.
+    ///
+    /// Transports that do not estimate the connection keep the default, which does nothing.
+    fn wish_upload(&self, _video_kbps: u32) {}
 
     /// The codec `track` was published with, which every frame written to it must be in.
     /// The encoder asks before it starts, so it can only produce what the far end expects.

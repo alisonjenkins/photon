@@ -132,7 +132,15 @@ impl Bwe {
     pub fn minimum_bitrate(&self) -> Bitrate {
         self.minimum_bitrate
     }
+
+    /// Photon change: read by `Session::configure_pacer`.
+    pub fn desired_bitrate(&self) -> Bitrate {
+        self.desired_bitrate
+    }
 }
+
+/// Photon change: how long congestion is believed in without transport feedback.
+const CONGESTION_LAPSES: Duration = Duration::from_secs(3);
 
 struct SendSideBandwidthEstimator {
     delay_controller: DelayController,
@@ -144,7 +152,9 @@ struct SendSideBandwidthEstimator {
     started_at: Option<Instant>,
     alr_detector: AlrDetector,
     link_capacity_estimator: LinkCapacityEstimator,
-    last_updated_estimate: Option<Bitrate>,
+    last_updated_estimate: Option<(Bitrate, BandwidthLimitedCause)>,
+    /// Photon change: when transport feedback came last.
+    last_feedback: Option<Instant>,
 }
 
 impl SendSideBandwidthEstimator {
@@ -168,6 +178,7 @@ impl SendSideBandwidthEstimator {
             alr_detector,
             link_capacity_estimator: LinkCapacityEstimator::new(),
             last_updated_estimate: None,
+            last_feedback: None,
         }
     }
 
@@ -194,6 +205,7 @@ impl SendSideBandwidthEstimator {
             return;
         }
         let _ = self.started_at.get_or_insert(now);
+        self.last_feedback = Some(now);
 
         // Feed records to probe estimator for analysis and process any new probe results
         let mut latest_probe_result = None;
@@ -273,7 +285,7 @@ impl SendSideBandwidthEstimator {
             .update_bandwidth_estimate(&send_records, delay_estimate);
 
         // Feed the (possibly combined) estimate into subcomponents wanting it.
-        self.propagate_estimate();
+        self.propagate_estimate(now);
     }
 
     pub fn poll_timeout(&self) -> (Option<Instant>, Reason) {
@@ -324,7 +336,7 @@ impl SendSideBandwidthEstimator {
         self.probe_estimator.handle_timeout(now);
 
         // Feed the current estimate into subcontrollers, if it changed.
-        self.propagate_estimate();
+        self.propagate_estimate(now);
 
         // If we can't probe, clear any pending/active probes
         if !do_probe {
@@ -337,26 +349,38 @@ impl SendSideBandwidthEstimator {
         self.probe_control.handle_timeout(now)
     }
 
-    fn propagate_estimate(&mut self) {
+    fn propagate_estimate(&mut self, now: Instant) {
         // Do we have a value?
         let Some(estimate) = self.last_estimate() else {
             return;
         };
+        // Photon change: the cause can change alone. An estimate that fell while packets queued
+        // stays as it is once little is sent, and nothing looks for more room until it is known
+        // that they no longer queue.
+        let cause = self.bandwidth_limited_cause(now);
+
         // Did it change?
-        if self.last_updated_estimate == Some(estimate) {
+        if self.last_updated_estimate == Some((estimate, cause)) {
             return;
         }
-
-        let cause = self.bandwidth_limited_cause();
 
         self.probe_control.set_estimated_bitrate(estimate, cause);
         self.alr_detector.set_estimated_bitrate(estimate);
 
         // Don't update until this changes.
-        self.last_updated_estimate = Some(estimate);
+        self.last_updated_estimate = Some((estimate, cause));
     }
 
-    fn bandwidth_limited_cause(&self) -> BandwidthLimitedCause {
+    fn bandwidth_limited_cause(&self, now: Instant) -> BandwidthLimitedCause {
+        // Photon change: congestion is not believed in for ever. Without media that the other
+        // side reports on, nothing could ever say that it is over, and no probe would be sent.
+        if self
+            .last_feedback
+            .is_some_and(|at| now.saturating_duration_since(at) >= CONGESTION_LAPSES)
+        {
+            return BandwidthLimitedCause::DelayBasedLimited;
+        }
+
         if self.delay_controller.is_overusing() {
             return BandwidthLimitedCause::DelayBasedLimitedDelayIncreased;
         }
@@ -542,6 +566,56 @@ mod test {
                     .is_none()
             );
         }
+    }
+
+    /// Photon change: one that fell to 115 kbit/s as packets queued, when feedback came last.
+    fn congested(at: Instant) -> SendSideBandwidthEstimator {
+        let mut bwe = SendSideBandwidthEstimator::new(Bitrate::kbps(115));
+        while bwe.handle_timeout(Bitrate::kbps(350), true, at).is_some() {}
+        let record = TwccSendRecord::test_new(
+            TwccPacketId::new(1u64),
+            at - Duration::from_millis(20),
+            240,
+            at,
+            Some(at - Duration::from_millis(10)),
+        );
+        bwe.update(std::iter::once(&record), at);
+        let fell = BandwidthLimitedCause::DelayBasedLimitedDelayIncreased;
+        let estimate = bwe.last_estimate().unwrap();
+        bwe.probe_control.set_estimated_bitrate(estimate, fell);
+        bwe.last_updated_estimate = Some((estimate, fell));
+        bwe
+    }
+
+    /// Photon change.
+    #[test]
+    fn a_new_cause_is_passed_on_though_the_estimate_is_the_same() {
+        let now = Instant::now() + Duration::from_secs(1);
+        let mut bwe = congested(now);
+        let estimate = bwe.last_estimate().unwrap();
+        assert!(!bwe.is_overusing());
+        bwe.handle_timeout(Bitrate::kbps(350), true, now);
+        assert_eq!(
+            bwe.last_updated_estimate,
+            Some((estimate, BandwidthLimitedCause::DelayBasedLimited))
+        );
+    }
+
+    /// Photon change.
+    #[test]
+    fn room_is_looked_for_again_once_nothing_is_heard_of_congestion() {
+        let start = Instant::now() + Duration::from_secs(1);
+        let mut bwe = congested(start);
+        // Packets were lost last, and nothing that is sent now is reported on.
+        bwe.loss_controller.set_state_for_test();
+        let mut probed_after = |milliseconds: std::ops::Range<u64>| {
+            milliseconds.step_by(100).any(|after| {
+                let now = start + Duration::from_millis(after);
+                bwe.handle_timeout(Bitrate::kbps(350), true, now).is_some()
+            })
+        };
+        assert!(!probed_after(0..2_900), "congestion is believed in at first");
+        assert!(probed_after(3_000..12_000));
     }
 
     #[test]

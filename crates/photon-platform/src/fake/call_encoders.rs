@@ -293,6 +293,11 @@ impl CallVideoEncoder for FakeVideoEncoder {
         self.keyframe_due = true;
     }
 
+    fn set_bitrate(&mut self, kbps: u32) -> bool {
+        self.config.bitrate_kbps = kbps;
+        true
+    }
+
     fn encode(&mut self, frame: &I420Frame) -> Result<Vec<CallPacket>, EncoderError> {
         if (frame.width(), frame.height()) != (self.config.width, self.config.height) {
             return Err(EncoderError::Encode {

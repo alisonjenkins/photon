@@ -96,6 +96,8 @@ pub struct InboundCount {
     pub is_video: bool,
     pub received: u64,
     pub decoded: u64,
+    /// Holes in the sound that was played. None are counted for a picture.
+    pub holes: u64,
 }
 
 /// One inbound track with its owner, when the offer has named one.
@@ -472,6 +474,7 @@ impl RemoteVideoRouter {
             is_video,
             received: 1,
             decoded: u64::from(decoded),
+            holes: 0,
         };
         self.lock()
             .inbound
@@ -481,6 +484,13 @@ impl RemoteVideoRouter {
                 c.decoded = c.decoded.saturating_add(one.decoded);
             })
             .or_insert(one);
+    }
+
+    /// Count a hole in the sound of `mid`, which has been counted by [`Self::count_inbound`].
+    pub fn count_hole(&self, mid: &str) {
+        if let Some(count) = self.lock().inbound.get_mut(mid) {
+            count.holes = count.holes.saturating_add(1);
+        }
     }
 
     /// Every inbound track counted so far, with its owner where known.

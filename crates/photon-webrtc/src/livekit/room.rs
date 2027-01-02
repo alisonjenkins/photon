@@ -1067,6 +1067,12 @@ impl LiveKitRoom {
         Arc::clone(&self.wanted)
     }
 
+    /// What the connection our tracks are sent on carries.
+    #[must_use]
+    pub fn upload(&self) -> Arc<crate::livekit::Upload> {
+        Arc::clone(&self.transport.upload)
+    }
+
     /// The video codecs the SFU lets us publish. Empty when it did not say, which means any.
     #[must_use]
     pub fn publish_codecs(&self) -> &[photon_codec::VideoCodec] {
@@ -2130,6 +2136,7 @@ fn process_transport_events(
                     // Not counted either: nothing was lost.
                     continue;
                 }
+                let hole = audio.had_hole(&mid, arrival);
                 let decoded = audio.play(
                     &mid,
                     || video_router.stream_of(&mid),
@@ -2140,6 +2147,12 @@ fn process_transport_events(
                 );
                 video_router.count_inbound(&mid, false, decoded);
                 count_decoded_audio(diagnostics, &mid, decoded);
+                if hole {
+                    video_router.count_hole(&mid);
+                }
+                if let Some(diagnostics) = diagnostics {
+                    diagnostics.inbound_audio(&mid).record_played(hole);
+                }
             }
             TransportEvent::SubscriberEvent(PcEvent::VideoData {
                 mid,
