@@ -16,6 +16,9 @@
 //! What somebody's own connection loses on the way to the media server is missing here too. The
 //! server does see that, and rates their connection ([`WeakLinks`]), so they are left out of
 //! account. The rating can come later than the loss, and then their cameras are given back.
+//!
+//! When the connection was gone for a moment, all that was sent meanwhile is missing from the
+//! next report of each track, and from that one alone. So a loss counts from its second report.
 
 use std::time::Duration;
 
@@ -45,6 +48,9 @@ const MORE_AFTER: Duration = Duration::from_secs(20);
 const MORE_AFTER_AT_MOST: Duration = Duration::from_secs(300);
 /// Overrun again so soon after more was asked for, that was too much.
 const TOO_MUCH_WITHIN: Duration = Duration::from_secs(30);
+/// A loss that stands for longer than this was reported again: voice is every five seconds, and
+/// pictures more often.
+const REPORTED_AGAIN_AFTER: Duration = Duration::from_secs(6);
 /// How much later than the loss the media server may say that it was on somebody's own side.
 const RATED_WITHIN: Duration = Duration::from_secs(10);
 
@@ -66,8 +72,8 @@ pub enum CameraLimit {
 #[derive(Debug)]
 pub(super) struct CameraRelief {
     limit: CameraLimit,
-    /// What had arrived of each track at the last look.
-    arrived: Vec<(ParticipantId, TrackKind, u64)>,
+    /// How each track was at the last look.
+    tracks: Vec<Heard>,
     overrun_since: Option<Duration>,
     fine_since: Option<Duration>,
     more_after: Duration,
@@ -76,6 +82,49 @@ pub(super) struct CameraRelief {
     /// When less was asked for last.
     less_at: Option<Duration>,
     left_alone_until: Duration,
+}
+
+/// How a track arrives.
+#[derive(Debug)]
+struct Heard {
+    who: ParticipantId,
+    kind: TrackKind,
+    bytes: u64,
+    /// The loss as reported last and before that, in percent.
+    lost: [f32; 2],
+    /// Since when it is reported so.
+    reported_at: Duration,
+}
+
+impl Heard {
+    fn new(who: &ParticipantId, kind: TrackKind, now: Duration) -> Self {
+        Self {
+            who: who.clone(),
+            kind,
+            bytes: u64::MAX,
+            lost: [0.0; 2],
+            reported_at: now,
+        }
+    }
+
+    /// Takes in the loss as it is reported now.
+    const fn report(&mut self, pct: f32, now: Duration) {
+        let [last, _] = self.lost;
+        if pct.to_bits() != last.to_bits() {
+            self.lost = [pct, last];
+            self.reported_at = now;
+        }
+    }
+
+    /// The loss that two reports agree on.
+    fn confirmed(&self, now: Duration) -> f32 {
+        let [last, before] = self.lost;
+        if now.saturating_sub(self.reported_at) > REPORTED_AGAIN_AFTER {
+            last
+        } else {
+            last.min(before)
+        }
+    }
 }
 
 /// What was lost since the last look.
@@ -93,7 +142,7 @@ impl Default for CameraRelief {
     fn default() -> Self {
         Self {
             limit: CameraLimit::AsShown,
-            arrived: Vec::new(),
+            tracks: Vec::new(),
             overrun_since: None,
             fine_since: None,
             more_after: MORE_AFTER,
@@ -114,7 +163,7 @@ impl CameraRelief {
         weak: &WeakLinks,
         now: Duration,
     ) -> CameraLimit {
-        let lost = self.least_lost(tracks, weak);
+        let lost = self.least_lost(tracks, weak, now);
         let just_now = self
             .less_at
             .is_some_and(|at| now.saturating_sub(at) < RATED_WITHIN);
@@ -159,25 +208,31 @@ impl CameraRelief {
     /// The loss of the person whose tracks lost least: what the connection cannot take is
     /// missing from everybody, and a loss on one person's side from theirs alone. Only tracks
     /// that something came of since the last look count, as one that rests keeps its last loss.
-    fn least_lost(&mut self, tracks: &[InboundTrackStats], weak: &WeakLinks) -> Lost {
-        let before = std::mem::take(&mut self.arrived);
+    fn least_lost(&mut self, tracks: &[InboundTrackStats], weak: &WeakLinks, now: Duration) -> Lost {
+        let mut before = std::mem::take(&mut self.tracks);
         let mut people: Vec<(&ParticipantId, f32)> = Vec::new();
         let mut on_their_side = false;
         for track in tracks {
             let (Some(kind), Some(bytes)) = (track.kind, track.bytes_received) else {
                 continue;
             };
-            let had = before
+            let known = before
                 .iter()
-                .find(|(who, of, _)| *who == track.participant && *of == kind)
-                .map(|(.., had)| *had);
-            self.arrived.push((track.participant.clone(), kind, bytes));
-            let Some(pct) = track
-                .packet_loss_pct
-                .filter(|_| had.is_some_and(|had| bytes > had))
-            else {
+                .position(|heard| heard.who == track.participant && heard.kind == kind);
+            let mut heard = known.map_or_else(
+                || Heard::new(&track.participant, kind, now),
+                |at| before.swap_remove(at),
+            );
+            let arrives = bytes > heard.bytes;
+            heard.bytes = bytes;
+            if let Some(pct) = track.packet_loss_pct {
+                heard.report(pct, now);
+            }
+            let pct = heard.confirmed(now);
+            self.tracks.push(heard);
+            if !arrives || track.packet_loss_pct.is_none() {
                 continue;
-            };
+            }
             if weak.has(&track.participant) {
                 on_their_side = true;
                 continue;
@@ -296,7 +351,9 @@ mod tests {
             let mut changes = Vec::new();
             for second in 0..seconds {
                 self.bytes = self.bytes.saturating_add(100);
-                let [a, b] = lost;
+                // No two reports of a loss are quite the same.
+                let report = if self.now.as_secs() % 2 == 0 { 0.5 } else { 0.0 };
+                let [a, b] = lost.map(|pct| pct + report);
                 let tracks = [
                     track("a", TrackKind::Microphone, self.bytes, a),
                     track("b", TrackKind::Microphone, self.bytes, b),
@@ -325,7 +382,7 @@ mod tests {
         assert_eq!(call.loses(FINE, 5), []);
         assert_eq!(
             call.loses(OVERRUN, 12),
-            [(3, CameraLimit::Smallest), (10, CameraLimit::Off)]
+            [(4, CameraLimit::Smallest), (11, CameraLimit::Off)]
         );
         assert_eq!(
             call.loses(FINE, 70),
@@ -344,9 +401,9 @@ mod tests {
             ..Call::default()
         };
         call.loses(FINE, 1);
-        assert_eq!(call.loses(OVERRUN, 5), [(3, CameraLimit::Off)]);
+        assert_eq!(call.loses(OVERRUN, 5), [(4, CameraLimit::Off)]);
         assert_eq!(call.loses(FINE, 15), [(12, CameraLimit::Smallest)]);
-        assert_eq!(call.loses(OVERRUN, 7), [(6, CameraLimit::Off)]);
+        assert_eq!(call.loses(OVERRUN, 8), [(7, CameraLimit::Off)]);
         assert_eq!(call.loses(FINE, 40), [(32, CameraLimit::Smallest)], "20 s more");
     }
 
@@ -367,7 +424,7 @@ mod tests {
         assert_eq!(call.loses(OVERRUN, 60), []);
         call.weak = weak(&["a"]);
         assert_eq!(call.loses([30.0, 0.0], 60), [], "b loses nothing");
-        assert_eq!(call.loses(OVERRUN, 5), [(3, CameraLimit::Smallest)], "b loses too");
+        assert_eq!(call.loses(OVERRUN, 5), [(4, CameraLimit::Smallest)], "b loses too");
     }
 
     #[test]
@@ -377,16 +434,41 @@ mod tests {
             ..Call::default()
         };
         call.loses(FINE, 1);
-        assert_eq!(call.loses(OVERRUN, 5), [(3, CameraLimit::Off)]);
+        assert_eq!(call.loses(OVERRUN, 5), [(4, CameraLimit::Off)]);
         call.weak = weak(&["a", "b"]);
         assert_eq!(call.loses(OVERRUN, 60), [(0, CameraLimit::AsShown)]);
+    }
+
+    #[test]
+    fn what_was_lost_while_the_connection_was_gone_changes_nothing() {
+        let mut call = Call {
+            alone: true,
+            ..Call::default()
+        };
+        assert_eq!(call.loses(FINE, 5), []);
+        // Every track's report after that stands for up to five seconds.
+        for _ in 0..3 {
+            let mut heard = Vec::new();
+            for second in 0..5 {
+                call.bytes = call.bytes.saturating_add(100);
+                let stats = [
+                    track("a", TrackKind::Microphone, call.bytes, 54.0),
+                    track("a", TrackKind::Camera, call.bytes, if second == 0 { 70.0 } else { 0.0 }),
+                ];
+                heard.push(call.relief.follow(&stats, 1, &call.weak, call.now));
+                call.now = call.now.saturating_add(Duration::from_secs(1));
+            }
+            assert_eq!(heard, [CameraLimit::AsShown; 5]);
+            assert_eq!(call.loses(FINE, 10), []);
+        }
+        assert_eq!(call.loses(OVERRUN, 6), [(4, CameraLimit::Off)], "slow after all");
     }
 
     #[test]
     fn a_rating_long_after_the_loss_gives_nothing_back() {
         let mut call = Call::default();
         call.loses(FINE, 1);
-        assert_eq!(call.loses(OVERRUN, 4), [(3, CameraLimit::Smallest)]);
+        assert_eq!(call.loses(OVERRUN, 5), [(4, CameraLimit::Smallest)]);
         call.loses(FINE, 10);
         call.weak = weak(&["a", "b"]);
         assert_eq!(call.loses(OVERRUN, 5), []);
@@ -407,14 +489,14 @@ mod tests {
     fn asking_for_more_waits_longer_each_time_it_was_too_much() {
         let mut call = Call::default();
         call.loses(FINE, 1);
-        call.loses(OVERRUN, 4);
+        call.loses(OVERRUN, 5);
         for wait in [20, 40, 80, 160, 300, 300] {
             assert_eq!(
                 call.loses(FINE, wait + 2),
                 [(wait, CameraLimit::Half)],
                 "after {wait} s"
             );
-            assert_eq!(call.loses(OVERRUN, 4), [(3, CameraLimit::Smallest)]);
+            assert_eq!(call.loses(OVERRUN, 5), [(4, CameraLimit::Smallest)]);
         }
     }
 
@@ -425,9 +507,9 @@ mod tests {
         assert_eq!(
             call.loses(OVERRUN, 200),
             [
-                (3, CameraLimit::Smallest),
-                (10, CameraLimit::Off),
-                (21, CameraLimit::AsShown)
+                (4, CameraLimit::Smallest),
+                (11, CameraLimit::Off),
+                (22, CameraLimit::AsShown)
             ]
         );
         assert_eq!(call.loses(OVERRUN, 150).len(), 3, "tried again after a while");
