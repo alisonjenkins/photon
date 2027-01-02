@@ -466,6 +466,7 @@ pub(crate) fn follow_addresses(pc: &mut PeerConnectionInner, ipv4: Option<IpAddr
     }
     if moved {
         crate::tcp_paths::follow_addresses(pc);
+        crate::relay_paths::follow_addresses(pc, Instant::now());
     }
     true
 }

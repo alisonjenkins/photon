@@ -166,6 +166,8 @@ pub struct RelayPaths {
     asked: Option<Instant>,
     /// Which link sends from each address a relay gave us.
     ours: HashMap<SocketAddr, mpsc::Sender<Addressed>>,
+    /// The candidates made of those addresses.
+    offered: Vec<Candidate>,
     words: mpsc::Receiver<Word>,
     words_by: mpsc::Sender<Word>,
     without_path: WithoutPath,
@@ -190,6 +192,7 @@ impl RelayPaths {
             links: Vec::new(),
             asked: None,
             ours: HashMap::new(),
+            offered: Vec::new(),
             words,
             words_by,
             without_path: WithoutPath::default(),
@@ -211,6 +214,8 @@ impl RelayPaths {
         self.asked = Some(now);
         self.links.clear();
         self.ours.clear();
+        // What the relays used until now still had to say is lost with them.
+        (self.words_by, self.words) = mpsc::channel(WAITING_PACKETS);
         for server in &self.servers {
             let (outgoing, queue) = mpsc::channel(WAITING_PACKETS);
             let task = self.runtime.spawn(
@@ -559,7 +564,7 @@ pub(crate) fn tend(pc: &mut PeerConnectionInner, now: Instant) {
     while let Ok(word) = paths.words.try_recv() {
         match word {
             Word::Ours(ours, queue) => {
-                offer_candidate(pc, ours);
+                paths.offered.extend(offer_candidate(pc, ours));
                 paths.ours.insert(ours, queue);
             }
             Word::Heard { ours, source, arrived, packet } => {
@@ -568,9 +573,29 @@ pub(crate) fn tend(pc: &mut PeerConnectionInner, now: Instant) {
         }
     }
     if paths.due(has_path(pc), now) {
-        paths.ask(now);
+        ask_anew(pc, &mut paths, now);
     }
     pc.relay_paths = Some(paths);
+}
+
+/// Go on from the addresses this machine has now. A relay knows us by the one it was asked from,
+/// so those in use are asked again.
+pub(crate) fn follow_addresses(pc: &mut PeerConnectionInner, now: Instant) {
+    let Some(mut paths) = pc.relay_paths.take() else {
+        return;
+    };
+    if !paths.links.is_empty() {
+        ask_anew(pc, &mut paths, now);
+    }
+    pc.relay_paths = Some(paths);
+}
+
+/// Ask every relay for an address, in place of those they gave us before.
+fn ask_anew(pc: &mut PeerConnectionInner, paths: &mut RelayPaths, now: Instant) {
+    for gone in paths.offered.drain(..) {
+        pc.rtc.direct_api().invalidate_candidate(&gone);
+    }
+    paths.ask(now);
 }
 
 fn hand_over(
@@ -601,13 +626,14 @@ fn hand_over(
 }
 
 /// Let ICE use `ours`. The SFU need not be told: it learns the address from our first check.
-fn offer_candidate(pc: &mut PeerConnectionInner, ours: SocketAddr) {
+fn offer_candidate(pc: &mut PeerConnectionInner, ours: SocketAddr) -> Option<Candidate> {
     let here = pc.local_address.unwrap_or(ours);
     match Candidate::relayed(ours, here, Protocol::Udp) {
-        Ok(candidate) => {
-            pc.rtc.add_local_candidate(candidate);
+        Ok(candidate) => pc.rtc.add_local_candidate(candidate).cloned(),
+        Err(error) => {
+            tracing::warn!(pc_id = %pc.id, %ours, %error, "a relay's address is of no use");
+            None
         }
-        Err(error) => tracing::warn!(pc_id = %pc.id, %ours, %error, "a relay's address is of no use"),
     }
 }
 
@@ -618,9 +644,10 @@ mod tests {
 
     use super::{
         ASK_AGAIN_AFTER, DIRECT_HEAD_START, MOST_RELAYS, RelayPaths, RelayServer, RelayWay,
-        Unwritten, relay_address,
+        Unwritten, Word, follow_addresses, relay_address, tend,
     };
     use crate::livekit::SfuTrust;
+    use crate::peer_connection::create_peer_connection;
 
     fn just_before(time: Duration) -> Duration {
         time.saturating_sub(Duration::from_millis(1))
@@ -729,6 +756,41 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(2), ended)
             .await
             .expect("it does not wait for the relay");
+    }
+
+    #[tokio::test]
+    async fn relays_in_use_are_asked_again_from_a_new_address() {
+        let (listener, paths) = a_silent_relay("turn").await;
+        let _old = listener.accept().await.expect("it connects");
+        let mut pc = create_peer_connection("relay".to_owned());
+        let given = "198.51.100.9:50000".parse().expect("address");
+        let queue = paths.links.first().expect("a link").outgoing.clone();
+        paths.words_by.try_send(Word::Ours(given, queue)).expect("room");
+        pc.relay_paths = Some(paths);
+        tend(&mut pc, Instant::now());
+        let offered = pc.relay_paths.as_ref().expect("paths").offered.clone();
+        let old = offered.first().expect("a candidate");
+
+        pc.local_address = "192.0.2.1:5000".parse().ok();
+        let moved = crate::peer_connection::follow_addresses(&mut pc, "192.0.2.2".parse().ok(), None);
+        assert!(moved);
+        tokio::time::timeout(Duration::from_secs(2), listener.accept())
+            .await
+            .expect("it is asked again")
+            .expect("it connects");
+        let paths = pc.relay_paths.as_ref().expect("paths");
+        assert!(paths.ours.is_empty() && paths.offered.is_empty());
+        assert!(!pc.rtc.direct_api().invalidate_candidate(old), "ICE has let go of it already");
+    }
+
+    #[tokio::test]
+    async fn a_new_address_is_no_reason_to_start_using_relays() {
+        let servers = listed(&["turn:127.0.0.1:1?transport=tcp"]);
+        let runtime = tokio::runtime::Handle::current();
+        let mut pc = create_peer_connection("relay".to_owned());
+        pc.relay_paths = Some(RelayPaths::new(runtime, None, servers, SfuTrust::default()));
+        follow_addresses(&mut pc, Instant::now());
+        assert!(pc.relay_paths.as_ref().expect("paths").links.is_empty());
     }
 
     #[test]
