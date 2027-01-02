@@ -18,6 +18,9 @@ use iced::widget::text_input::Status;
 use iced::widget::text_input::Style;
 use photon_platform::screen_reader::Role;
 
+use crate::edit_menu::EditMenu;
+use crate::edit_menu::Offers;
+use crate::edit_menu::edit_menu;
 use crate::marked::Marked;
 use crate::marked::Says;
 use crate::spoken::Mark;
@@ -29,7 +32,10 @@ pub fn text_input<'a, Message: Clone>(
 ) -> Field<'a, Message> {
     let (hint, typed) = (hint.into_fragment(), value.into_fragment());
     Marked {
-        content: iced::widget::text_input(hint.clone(), typed.clone()),
+        content: edit_menu(
+            iced::widget::text_input(hint.clone(), typed.clone()),
+            Offers::with(&typed),
+        ),
         says: Called {
             role: Role::Field,
             name: hint,
@@ -55,7 +61,7 @@ pub fn marked<'a, W>(
 }
 
 /// The field [`text_input`] returns: a widget, with the builder methods below.
-pub type Field<'a, Message> = Marked<Called<'a>, TextInput<'a, Message>>;
+pub type Field<'a, Message> = Marked<Called<'a>, EditMenu<TextInput<'a, Message>>>;
 
 /// What a field is called and what is typed in it.
 pub struct Called<'a> {
@@ -87,6 +93,13 @@ impl<'a, Message: Clone> Field<'a, Message> {
     #[must_use]
     pub fn secure(mut self, secure: bool) -> Self {
         self.says.role = if secure { Role::Password } else { Role::Field };
+        // What is hidden is not to be copied either.
+        let offers = if secure {
+            Offers::Paste
+        } else {
+            Offers::with(&self.says.typed)
+        };
+        self.content = self.content.offering(offers);
         self.map(|field| field.secure(secure))
     }
 
@@ -137,7 +150,7 @@ impl<'a, Message: Clone> Field<'a, Message> {
 
     fn map(self, with: impl FnOnce(TextInput<'a, Message>) -> TextInput<'a, Message>) -> Self {
         Self {
-            content: with(self.content),
+            content: self.content.map(with),
             ..self
         }
     }

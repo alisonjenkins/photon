@@ -37,6 +37,8 @@ use photon_api::{DraftId, EventId};
 use photon_text::tr;
 
 use crate::attach::Pasted;
+use crate::edit_menu::Offers;
+use crate::edit_menu::edit_menu;
 use crate::field::marked;
 use crate::call_bar::tip;
 use crate::focusable_button::focusable_button;
@@ -542,13 +544,13 @@ impl ComposerArea {
             .height(Length::Shrink)
             .highlight_with::<crate::spelling::Marker>(self.spelling.marks.clone(), mark);
         let editor = marked(editor, hint, self.editor.text());
-        right_click(editor, |at| {
+        let editor = right_click(editor, |at| {
             // The editor counts from where its text starts.
             #[expect(clippy::arithmetic_side_effects, reason = "floats, a few pixels apart")]
             let inside = at - Vector::new(FIELD_PADDING.left, FIELD_PADDING.top);
             Message::Spelling(SpellingMsg::Ask(Some(inside)))
-        })
-        .boxed()
+        });
+        edit_menu(editor, Offers::with(&self.editor.text())).boxed()
     }
 
     /// Which message is being edited, and the way out.

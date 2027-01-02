@@ -34,6 +34,7 @@ pub mod diagnostics;
 pub mod dialogs;
 pub mod direct_files;
 pub mod drag;
+pub mod edit_menu;
 pub mod edits;
 pub mod emoji_picker;
 pub mod emoji_suggestions;

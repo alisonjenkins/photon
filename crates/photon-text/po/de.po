@@ -8514,3 +8514,9 @@ msgstr "Rückkamera"
 
 msgid "External camera"
 msgstr "Externe Kamera"
+
+msgid "Cut"
+msgstr "Ausschneiden"
+
+msgid "Select all"
+msgstr "Alles auswählen"
