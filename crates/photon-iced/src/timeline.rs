@@ -1001,13 +1001,11 @@ impl TimelineArea {
                 return Some(TimelineRequest::React { event, key });
             }
             TimelineMsg::Reply { event, sender } => {
-                self.pinned = None;
-                self.menu = None;
+                self.put_away();
                 return Some(TimelineRequest::Reply { event, sender });
             }
             TimelineMsg::Edit { event, body, cap } => {
-                self.pinned = None;
-                self.menu = None;
+                self.put_away();
                 return Some(TimelineRequest::Edit { event, body, cap });
             }
             TimelineMsg::AskDelete {
@@ -1026,14 +1024,12 @@ impl TimelineArea {
             }
             TimelineMsg::CancelDelete => self.deleting = None,
             TimelineMsg::OpenThread(root) => {
-                self.pinned = None;
-                self.menu = None;
+                self.put_away();
                 return Some(TimelineRequest::OpenThread { root });
             }
             TimelineMsg::CloseThread => return Some(TimelineRequest::CloseThread),
             TimelineMsg::PickEmoji(event) => {
-                self.pinned = None;
-                self.menu = None;
+                self.put_away();
                 return Some(TimelineRequest::PickEmoji { event });
             }
             TimelineMsg::LoadOlder => {
@@ -1062,8 +1058,7 @@ impl TimelineArea {
             }
             TimelineMsg::ShowPicture { row, key } => return Some(self.show_picture(&row, key)),
             TimelineMsg::OpenLink(href) => {
-                self.pinned = None;
-                self.menu = None;
+                self.put_away();
                 return Some(TimelineRequest::OpenLink { href });
             }
             TimelineMsg::CopyCode(code) => {
@@ -1083,13 +1078,18 @@ impl TimelineArea {
                 return Some(TimelineRequest::DeleteUnsent { message });
             }
             TimelineMsg::CopyLink(event) => {
-                self.pinned = None;
-                self.menu = None;
+                self.put_away();
                 let room = self.timeline.room.clone()?;
                 return Some(TimelineRequest::CopyPermalink { room, event });
             }
         }
         None
+    }
+
+    /// Close the bar or menu of actions that was open.
+    fn put_away(&mut self) {
+        self.pinned = None;
+        self.menu = None;
     }
 
     /// The messages on show: the open thread's, else the room's.
