@@ -25,6 +25,8 @@ use crate::e2ee_io::EncryptionPolicy;
 
 use crate::error::SocketRole;
 use crate::livekit::media_silence::{Listening, MediaSilence};
+use crate::livekit::upload;
+use crate::livekit::upload::Upload;
 use crate::livekit::video_router::RemoteVideoRouter;
 use crate::livekit::write_wake::{WakeReceipt, WriteWake};
 use crate::peer_connection::{
@@ -88,6 +90,8 @@ pub struct Transport {
     pub keyframe_needs: Arc<crate::keyframe_needs::KeyframeNeeds>,
     /// How long nothing has come on each of the two connections.
     silences: [MediaSilence; 2],
+    /// What the publisher's connection carries.
+    pub upload: Arc<Upload>,
 }
 
 impl Transport {
@@ -103,13 +107,19 @@ impl Transport {
         e2ee: EncryptionPolicy,
         senders: Arc<RemoteVideoRouter>,
     ) -> Result<Self, crate::error::WebRtcError> {
+        let upload = Arc::new(Upload::default());
+        let pub_inner =
+            peer_connection::create_sending_connection(format!("{room_id}-pub"), Arc::clone(&upload));
         let Opened { pc: pub_inner, socket: pub_socket, wake } =
-            open_connection(format!("{room_id}-pub"), SocketRole::Publisher)?;
+            open_connection(pub_inner, SocketRole::Publisher)?;
         let (wake, wake_receipt) = wake.unzip();
         let pub_handle: PeerConnectionHandle = Arc::new(Mutex::new(pub_inner));
 
         let Opened { pc: mut sub_inner, socket: sub_socket, wake: sub_wake } =
-            open_connection(format!("{room_id}-sub"), SocketRole::Subscriber)?;
+            open_connection(
+                peer_connection::create_peer_connection(format!("{room_id}-sub")),
+                SocketRole::Subscriber,
+            )?;
         // The subscriber receives every remote video track, so it is the one that asks
         // their senders for keyframes.
         let keyframe_needs = Arc::new(crate::keyframe_needs::KeyframeNeeds::default());
@@ -173,14 +183,8 @@ impl Transport {
 
         // Spawn dispatcher: routes TransportCommands to Publisher
         tokio::spawn(
-            transport_dispatch(
-                cmd_rx,
-                pub_cmd_tx,
-                wake,
-                pub_ended,
-                sub_ended,
-            )
-            .instrument(Span::current()),
+            transport_dispatch(cmd_rx, pub_cmd_tx, wake, pub_ended, sub_ended)
+                .instrument(Span::current()),
         );
 
         Ok(Self {
@@ -195,6 +199,7 @@ impl Transport {
             keyframes,
             keyframe_needs,
             silences,
+            upload,
         })
     }
 
@@ -310,10 +315,9 @@ struct Opened {
 }
 
 fn open_connection(
-    id: String,
+    mut pc: PeerConnectionInner,
     role: SocketRole,
 ) -> Result<Opened, crate::error::SocketSetupError> {
-    let mut pc = peer_connection::create_peer_connection(id);
     let bound = MediaSocket::bind(role)
         .inspect_err(|e| tracing::error!(reason = %e, "transport connect failed"))?;
     peer_connection::add_local_candidates(&mut pc, &bound);
@@ -333,11 +337,12 @@ fn open_connection(
     })
 }
 
-/// Look after the ways to the SFU that do not go through the connection's own socket, and note
-/// whether anything came on any way.
+/// Look after the ways to the SFU that do not go through the connection's own socket, note
+/// whether anything came on any way, and look for the room that the encoders wish for.
 fn tend_paths(pc: &mut PeerConnectionInner, listening: &mut Listening, now: Instant) {
     tcp_paths::tend(pc, now);
     listening.look(now, pc.recv_log_count);
+    upload::follow_wish(pc, now);
 }
 
 /// What a write is, carrying whatever the rest of the path needs to know about it.
@@ -659,8 +664,7 @@ fn pc_io_loop(
 
         let wait = deadline
             .saturating_duration_since(Instant::now())
-            .max(Duration::from_millis(1));
-        let wait = wait.min(Duration::from_millis(20));
+            .clamp(Duration::from_millis(1), Duration::from_millis(20));
 
         if !receive_phase(&handle, &mut reader, &mut recv_buf, wait, gather) {
             return;

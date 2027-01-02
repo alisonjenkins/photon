@@ -4,6 +4,7 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use str0m::bwe::Bitrate;
 use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
 use str0m::channel::{ChannelConfig, ChannelId, Reliability};
 use str0m::format::Codec;
@@ -11,6 +12,8 @@ use str0m::media::{Direction, MediaKind, MediaTime, Mid};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
 
+use crate::livekit::Upload;
+use crate::livekit::upload::FIRST_GUESS_KBPS;
 use crate::media_socket::{MediaSocket, named_for_both};
 use crate::socket_reader::{Datagram, SocketRead, SocketReader};
 use crate::voice_arrivals::{Arrival, OutOfOrder, VoiceArrivals, VoicePacket, for_voice};
@@ -283,6 +286,10 @@ pub struct PeerConnectionInner {
     /// Latest connection-level stats (RTT, selected ICE candidate pair), from
     /// `Event::PeerStats`. See `egress_stats` for why this is a snapshot.
     pub peer_stats: Option<str0m::stats::PeerStats>,
+    /// Where the estimate of what this connection carries goes, if it makes one.
+    pub upload: Option<Arc<Upload>>,
+    /// The room that estimate looks for now, in kbit/s; see `livekit::upload`.
+    pub upload_looked_for: u32,
     /// Video counters for the call-diagnostics line, shared with whoever else sees the media.
     pub diagnostics: Arc<crate::video_pipeline::PcDiagnostics>,
     /// Label -> `ChannelId` of every data channel this side has seen open, i.e. every
@@ -316,8 +323,25 @@ pub type PeerConnectionHandle = Arc<Mutex<PeerConnectionInner>>;
 /// Create a new peer connection configured for audio and video.
 #[must_use]
 pub fn create_peer_connection(id: String) -> PeerConnectionInner {
+    peer_connection(id, None)
+}
+
+/// As [`create_peer_connection`], for one that sends: it estimates what it carries into `upload`
+/// and keeps to that pace.
+#[must_use]
+pub fn create_sending_connection(id: String, upload: Arc<Upload>) -> PeerConnectionInner {
+    peer_connection(id, Some(upload))
+}
+
+fn peer_connection(id: String, upload: Option<Arc<Upload>>) -> PeerConnectionInner {
     let now = Instant::now();
+    let first_guess = upload
+        .is_some()
+        .then(|| Bitrate::kbps(u64::from(FIRST_GUESS_KBPS)));
     let config = RtcConfig::new()
+        .enable_bwe(first_guess)
+        // The encoders have their own ways not to follow every small change.
+        .set_bwe_smoothing(false)
         .clear_codecs()
         .enable_opus(true, false)
         .enable_vp8(true)
@@ -385,6 +409,8 @@ pub fn create_peer_connection(id: String) -> PeerConnectionInner {
         egress_stats: HashMap::new(),
         ingress_stats: HashMap::new(),
         peer_stats: None,
+        upload,
+        upload_looked_for: 0,
         data_channels: HashMap::new(),
         data_channel_labels: HashMap::new(),
         pending_events: Vec::new(),
@@ -2441,6 +2467,12 @@ pub(crate) fn handle_str0m_event(pc: &mut PeerConnectionInner, event: Event) -> 
         Event::MediaIngressStats(stats) => {
             record_ingress_link_health(pc, &stats);
             pc.ingress_stats.insert(stats.mid, stats);
+            None
+        }
+        Event::EgressBitrateEstimate(kind) => {
+            if let Some(upload) = &pc.upload {
+                upload.heard(&kind, Instant::now());
+            }
             None
         }
         Event::PeerStats(stats) => {

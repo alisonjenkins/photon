@@ -412,7 +412,7 @@ impl Vp8Encoder {
                 },
             ));
         }
-        tracing::info!(
+        tracing::debug!(
             from_kbps = self.bitrate_kbps,
             to_kbps = kbps,
             "VP8 bitrate retargeted"

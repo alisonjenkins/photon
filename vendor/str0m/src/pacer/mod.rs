@@ -53,6 +53,14 @@ impl PacerImpl {
             PacerImpl::LeakyBucket(v) => v.check_probe_complete(now),
         }
     }
+
+    /// Photon change: see [`LeakyBucketPacer::register_unreported_send`].
+    pub fn register_unreported_send(&mut self, now: Instant, size: DataSize, from: MidRid) {
+        match self {
+            PacerImpl::Null(v) => v.register_send(now, size, from),
+            PacerImpl::LeakyBucket(v) => v.register_unreported_send(now, size),
+        }
+    }
 }
 
 impl Pacer for PacerImpl {

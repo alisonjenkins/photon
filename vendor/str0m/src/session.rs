@@ -1279,7 +1279,12 @@ impl Session {
             crate::log_stat!("PACKET_SENT", header.ssrc, payload_size, kind);
         }
 
-        self.pacer.register_send(now, payload_size.into(), midrid);
+        if twcc_enabled {
+            self.pacer.register_send(now, payload_size.into(), midrid);
+        } else {
+            self.pacer
+                .register_unreported_send(now, payload_size.into(), midrid);
+        }
 
         if let Some(raw_packets) = &mut self.raw_packets {
             raw_packets.push_back(Box::new(RawPacket::RtpTx(header.clone(), buf.clone())));
@@ -1455,7 +1460,9 @@ impl Session {
         let is_overuse = bwe.is_overusing();
         let minimum = bwe.minimum_bitrate();
 
-        let has_active_media = self.has_active_outgoing_media();
+        // Photon change: no padding while the app asks for no bitrate at all.
+        let wanted = !bwe.desired_bitrate().is_zero();
+        let has_active_media = wanted && self.has_active_outgoing_media();
 
         // Calculate pacing and padding rates
         let result =

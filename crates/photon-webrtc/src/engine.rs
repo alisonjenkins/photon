@@ -1343,6 +1343,8 @@ struct LiveKitWriter {
     sizes: crate::livekit::room::VideoSizeAnnouncer,
     /// Which sizes of the camera somebody receives.
     wanted: Arc<crate::livekit::WantedSizes>,
+    /// What the connection carries.
+    upload: Arc<crate::livekit::Upload>,
     /// The codec each video track was published with; a track not in it writes VP8.
     codecs: Mutex<HashMap<MediaTrackKey, photon_codec::VideoCodec>>,
     /// The connection the tracks are sent on, asked whether a track's section is answered.
@@ -1451,6 +1453,14 @@ impl platform::MediaWriter for LiveKitWriter {
         if let Err(error) = self.sizes.announce(key, width, height) {
             tracing::warn!(%error, ?track, "could not report a video size to the SFU");
         }
+    }
+
+    fn upload_kbps(&self) -> Option<u32> {
+        self.upload.estimate_kbps()
+    }
+
+    fn wish_upload(&self, video_kbps: u32) {
+        self.upload.wish(video_kbps);
     }
 
     fn video_codec(&self, track: platform::TrackKind) -> platform_codec::VideoCodec {
@@ -1581,6 +1591,7 @@ impl LiveKitMediaSession {
             keyframes: room.keyframe_requests(),
             sizes: room.video_size_announcer(),
             wanted: room.wanted_sizes(),
+            upload: room.upload(),
             codecs: Mutex::default(),
             publisher: Some(room.publisher_connection()),
         });
@@ -2118,6 +2129,7 @@ mod media_writer_tests {
             keyframes: Arc::default(),
             sizes: crate::livekit::room::VideoSizeAnnouncer::for_test().0,
             wanted: Arc::default(),
+            upload: Arc::default(),
             codecs: std::sync::Mutex::default(),
             publisher: None,
         };
@@ -2150,6 +2162,7 @@ mod media_writer_tests {
             keyframes: Arc::default(),
             sizes: crate::livekit::room::VideoSizeAnnouncer::for_test().0,
             wanted: Arc::default(),
+            upload: Arc::default(),
             codecs: std::sync::Mutex::default(),
             publisher: None,
         };
@@ -2233,6 +2246,7 @@ mod media_writer_tests {
             keyframes: Arc::default(),
             sizes,
             wanted: Arc::default(),
+            upload: Arc::default(),
             codecs: std::sync::Mutex::default(),
             publisher: None,
         };
@@ -2255,6 +2269,7 @@ mod media_writer_tests {
             keyframes: Arc::clone(&keyframes),
             sizes: crate::livekit::room::VideoSizeAnnouncer::for_test().0,
             wanted: Arc::default(),
+            upload: Arc::default(),
             codecs: std::sync::Mutex::default(),
             publisher: None,
         };
@@ -2280,6 +2295,7 @@ mod media_writer_tests {
             keyframes: Arc::default(),
             sizes: crate::livekit::room::VideoSizeAnnouncer::for_test().0,
             wanted: Arc::default(),
+            upload: Arc::default(),
             codecs: std::sync::Mutex::default(),
             publisher: Some(Arc::clone(&publisher)),
         };
@@ -2323,6 +2339,7 @@ mod media_writer_tests {
             keyframes: Arc::default(),
             sizes: crate::livekit::room::VideoSizeAnnouncer::for_test().0,
             wanted: Arc::default(),
+            upload: Arc::default(),
             codecs: std::sync::Mutex::default(),
             publisher: None,
         };
@@ -2725,6 +2742,7 @@ mod livekit_session_tests {
                 keyframes: Arc::default(),
                 sizes: crate::livekit::room::VideoSizeAnnouncer::for_test().0,
                 wanted: Arc::default(),
+                upload: Arc::default(),
                 codecs: std::sync::Mutex::default(),
                 publisher: None,
             }),

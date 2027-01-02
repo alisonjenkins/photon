@@ -61,7 +61,7 @@
 //! transport turns that into the SFU's `UpdateVideoTrack`.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -87,6 +87,9 @@ use super::quiet_mic::{MicFrame, QuietMic};
 use super::share_cut::{Cutter, ShareCutControl};
 use super::video_quality::{SendLimits, VideoQuality, VideoQualityControl};
 use super::topic::TopicControl;
+use super::upload_fit::Fitted;
+use super::upload_fit::GONE_AFTER;
+use super::upload_fit::UploadFit;
 use crate::camera_effect::{CameraEffectControl, CameraEffectRunner};
 use crate::voice::{VoiceControl, VoiceProcessor};
 
@@ -104,6 +107,19 @@ const SCREEN_QUEUE: usize = 2;
 /// How often a keyframe is forced with nobody asking: the backstop for a loss the receiver
 /// never reports.
 pub(super) const KEYFRAME_INTERVAL: Duration = Duration::from_secs(3);
+/// As [`KEYFRAME_INTERVAL`], while the connection carries less than the picture was picked for.
+/// A keyframe of a shared screen takes a second or more of a slow upload.
+const STRAINED_KEYFRAME_INTERVAL: Duration = Duration::from_secs(15);
+
+/// How long after a keyframe the next one goes out unasked.
+pub(super) const fn keyframe_interval(strained: bool) -> Duration {
+    if strained {
+        STRAINED_KEYFRAME_INTERVAL
+    } else {
+        KEYFRAME_INTERVAL
+    }
+}
+
 /// The least time between two keyframes when a receiver is the one asking.
 ///
 /// A 720p camera keyframe at 1.5 Mbit/s is several times the size of a delta frame; a
@@ -163,6 +179,13 @@ impl VideoProfile {
             return None;
         }
         sent.checked_add(Duration::from_secs(1).checked_div(limits.framerate)?)
+    }
+
+    /// Whether nothing more comes after the picture sent at `sent_at`, as from a camera turned
+    /// off, so the connection needs no room for one. A screen only stands still.
+    fn is_over(&self, sent_at: Option<Instant>, now: Instant) -> bool {
+        !self.repeat_when_still
+            && sent_at.is_none_or(|at| now.saturating_duration_since(at) >= GONE_AFTER)
     }
 
     /// When the last picture is sent again if no new one comes, `intervals` frame intervals
@@ -383,6 +406,8 @@ struct TrackCounters {
     keyframe_asks: AtomicU64,
     keyframe_answers: AtomicU64,
     first_encoded: OnceLock<Instant>,
+    /// The bitrate the sizes sent are encoded at together, in kbit/s; 0 before the first.
+    target_kbps: AtomicU32,
     /// What the video encoder is, once one has started.
     encoder_kind: Mutex<Option<CodecImpl>>,
     /// Pictures the capture handed over, and frames sent, over the last second.
@@ -487,6 +512,8 @@ struct Shared {
     camera_effects: Arc<CameraEffectControl>,
     /// The size and bitrate the camera and a shared screen follow.
     quality: Arc<VideoQualityControl>,
+    /// Keeps the pictures within what the connection carries.
+    fit: UploadFit,
     /// How much of the shared screen goes out.
     cut: Arc<ShareCutControl>,
     writer: Mutex<Option<Arc<dyn MediaWriter>>>,
@@ -499,6 +526,29 @@ struct Shared {
 impl Shared {
     fn writer(&self) -> Option<Arc<dyn MediaWriter>> {
         lock(&self.writer).clone()
+    }
+
+    /// What `track` is sent in from now on, and tells the transport how much room is looked for.
+    fn fit_to_upload(
+        &self,
+        track: TrackKind,
+        writer: &dyn MediaWriter,
+        now: Instant,
+        counters: &TrackCounters,
+    ) -> Fitted {
+        let received: Vec<SentSize> = SentSize::ALL
+            .into_iter()
+            .filter(|size| writer.wants(track, *size))
+            .collect();
+        let picked = self.quality.limits(track);
+        let fitted = self
+            .fit
+            .fit(track, picked, &received, writer.upload_kbps(), now);
+        writer.wish_upload(fitted.wished_kbps);
+        counters
+            .target_kbps
+            .store(fitted.total(), Ordering::Relaxed);
+        fitted
     }
 
     fn write(&self, counters: &TrackCounters, track: TrackKind, media: PlaintextMedia) {
@@ -692,6 +742,8 @@ struct VideoStage {
     /// GPU JPEG encodes that failed, for logging the first and every [`LOG_EVERY`]th.
     jpeg_failures: u64,
     last_keyframe: Option<Instant>,
+    /// How long after a keyframe the next one goes out unasked: see [`keyframe_interval`].
+    keyframe_every: Duration,
     /// A receiver asked for a keyframe and none has gone out since.
     keyframe_pending: bool,
     keyframe_asks: u64,
@@ -780,6 +832,16 @@ pub fn fit(max: (u32, u32), width: u32, height: u32) -> (u32, u32) {
     (width.max(2) & !1, height.max(2) & !1)
 }
 
+/// Whether an encoder that keeps its bitrate is made anew for another, which takes a keyframe.
+pub(super) const fn worth_a_restart(from_kbps: u32, to_kbps: u32) -> bool {
+    let (more, less) = if from_kbps > to_kbps {
+        (from_kbps, to_kbps)
+    } else {
+        (to_kbps, from_kbps)
+    };
+    more.saturating_mul(3) > less.saturating_mul(4)
+}
+
 impl VideoStage {
     /// Encode in `codec` from the next picture on. A change drops the encoder, so the next
     /// picture starts one in the new codec, with a keyframe.
@@ -790,21 +852,44 @@ impl VideoStage {
         }
     }
 
-    /// Send within `limits` from the next picture on. A change drops the encoder, as a change
-    /// of codec does.
+    /// Send within `limits` from the next picture on. A change of bitrate alone goes to the
+    /// running encoder. Any other drops it, as a change of codec does.
     fn use_limits(&mut self, limits: SendLimits) {
-        if self.profile.limits != limits {
+        let before = self.profile.limits;
+        if before == limits {
+            return;
+        }
+        let other = SendLimits {
+            bitrate_kbps: limits.bitrate_kbps,
+            ..before
+        };
+        if other != limits {
             tracing::info!(track = self.profile.label, ?limits, "video quality changed");
-            self.profile.limits = limits;
+            self.encoder = None;
+        } else if let Some(encoder) = self.encoder.as_mut()
+            && !encoder.set_bitrate(limits.bitrate_kbps)
+        {
+            if !worth_a_restart(before.bitrate_kbps, limits.bitrate_kbps) {
+                return;
+            }
             self.encoder = None;
         }
+        self.profile.limits = limits;
     }
 
-    /// Follow which sizes somebody receives, from the next picture on. The full size starts
-    /// again with a keyframe.
-    fn use_sizes(&mut self, writer: &dyn MediaWriter) {
-        self.smaller.follow(writer, self.profile.track);
-        let full = writer.wants(self.profile.track, SentSize::Full) || self.smaller.lacking();
+    /// Follow what each size somebody receives is sent at, from the next picture on. The full
+    /// size starts again with a keyframe.
+    fn use_fitted(&mut self, writer: &dyn MediaWriter, fitted: &Fitted) {
+        self.keyframe_every = keyframe_interval(fitted.strained);
+        self.smaller.follow(writer, self.profile.track, fitted);
+        let sent = fitted.limits.bitrate_kbps > 0;
+        let mut limits = fitted.limits;
+        if !sent {
+            // Its size counts all the same: the smaller ones are made from it.
+            limits.bitrate_kbps = self.profile.limits.bitrate_kbps;
+        }
+        self.use_limits(limits);
+        let full = sent || self.smaller.lacking();
         if full && !self.full_wanted {
             self.last_keyframe = None;
         }
@@ -835,7 +920,7 @@ impl VideoStage {
             }
         };
         self.smaller
-            .encode(pixels, fresh, self.codec, self.profile.limits, now)
+            .encode(pixels, fresh, self.codec, self.profile.limits.framerate, now)
     }
 
     fn encoder_kind(&self) -> Option<CodecImpl> {
@@ -856,6 +941,7 @@ impl VideoStage {
             picture: None,
             jpeg_failures: 0,
             last_keyframe: None,
+            keyframe_every: KEYFRAME_INTERVAL,
             keyframe_pending: false,
             keyframe_asks: 0,
             keyframe_answers: 0,
@@ -879,7 +965,7 @@ impl VideoStage {
     /// Whether the picture at `now` must be a keyframe: the timer is due, or a receiver asked
     /// and [`MIN_KEYFRAME_GAP`] has passed. Records the answer.
     fn keyframe_wanted(&mut self, now: Instant) -> bool {
-        let due = self.keyframe_gap_passed(now, KEYFRAME_INTERVAL);
+        let due = self.keyframe_gap_passed(now, self.keyframe_every);
         let forced = self.keyframe_answerable(now);
         if !(due || forced) {
             return false;
@@ -1347,6 +1433,8 @@ fn run_video(
     let mut repeat_at: Option<Instant> = None;
     // When the last new picture was sent.
     let mut sent_at: Option<Instant> = None;
+    // What the connection had room for last.
+    let mut fitted: Option<Fitted> = None;
     loop {
         let fresh = wake_at.map_or_else(
             || queue.pop().map_or(Popped::Closed, Popped::Item),
@@ -1379,7 +1467,12 @@ fn run_video(
             wake_at = profile.next_look(started);
             continue;
         };
-        let limits = shared.quality.limits(stage.profile.track);
+        let rests = unsent.is_none() && profile.is_over(sent_at, started);
+        let now_fitted = fitted
+            .filter(|_| rests)
+            .unwrap_or_else(|| shared.fit_to_upload(profile.track, &*writer, started, counters));
+        fitted = Some(now_fitted);
+        let limits = now_fitted.limits;
         let captured = shared.quality.captured_rate(stage.profile.track);
         // Too soon for the rate picked: the newest picture waits here until it is time.
         if unsent.is_some()
@@ -1391,8 +1484,7 @@ fn run_video(
             continue;
         }
         stage.use_codec(encodable(writer.video_codec(stage.profile.track)));
-        stage.use_limits(limits);
-        stage.use_sizes(&*writer);
+        stage.use_fitted(&*writer, &now_fitted);
         stage.catch_up_preview(cutter.preview(preview));
         let asked = writer.take_keyframe_request(stage.profile.track);
         // While the user pauses the share only the picture sent last is sent again; the newest
@@ -1574,6 +1666,7 @@ impl MediaPipeline {
             voice: choices.voice,
             camera_effects: choices.camera_effects,
             quality: choices.quality,
+            fit: UploadFit::default(),
             cut: Arc::default(),
             writer: Mutex::new(None),
             audio: TrackCounters::default(),
@@ -1746,7 +1839,6 @@ impl Drop for MediaPipeline {
 
 fn video_stats(
     source: VideoTrackSource,
-    limits: SendLimits,
     counters: &TrackCounters,
     queue: &DropOldest<VideoPicture>,
 ) -> Option<OutboundVideoStats> {
@@ -1763,7 +1855,7 @@ fn video_stats(
         keyframes_encoded: counters.keyframes.load(Ordering::Relaxed),
         keyframe_requests_received: counters.keyframe_asks.load(Ordering::Relaxed),
         keyframe_requests_answered: counters.keyframe_answers.load(Ordering::Relaxed),
-        bitrate_target_kbps: limits.bitrate_kbps,
+        bitrate_target_kbps: counters.target_kbps.load(Ordering::Relaxed),
         bitrate_actual_kbps: counters.kbps(),
         encrypt_failures: 0,
         write_failures: counters.write_failures.load(Ordering::Relaxed),
@@ -1824,13 +1916,11 @@ impl MediaTap for MediaPipeline {
         let shared = &self.shared;
         stats.outbound_video.extend(video_stats(
             VideoTrackSource::Camera,
-            shared.quality.limits(TrackKind::Camera),
             &shared.video,
             &self.video,
         ));
         stats.outbound_video.extend(video_stats(
             VideoTrackSource::Screen,
-            shared.quality.limits(TrackKind::Screen),
             &shared.screen,
             &self.screen,
         ));

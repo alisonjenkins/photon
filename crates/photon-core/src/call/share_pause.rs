@@ -133,6 +133,14 @@ impl MediaWriter for GatedWriter {
         self.inner.announce_video_size(track, width, height);
     }
 
+    fn upload_kbps(&self) -> Option<u32> {
+        self.inner.upload_kbps()
+    }
+
+    fn wish_upload(&self, video_kbps: u32) {
+        self.inner.wish_upload(video_kbps);
+    }
+
     fn video_codec(&self, track: TrackKind) -> VideoCodec {
         self.inner.video_codec(track)
     }
