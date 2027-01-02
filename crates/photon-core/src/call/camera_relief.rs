@@ -12,12 +12,18 @@
 //! would go on drowning the voice.
 //!
 //! Some connections lose as much however little is sent. There it gives the cameras back.
+//!
+//! What somebody's own connection loses on the way to the media server is missing here too. The
+//! server does see that, and rates their connection ([`WeakLinks`]), so they are left out of
+//! account. The rating can come later than the loss, and then their cameras are given back.
 
 use std::time::Duration;
 
 use photon_platform::call_media::InboundTrackStats;
 use photon_platform::call_media::ParticipantId;
 use photon_platform::call_media::TrackKind;
+
+use super::weak_links::WeakLinks;
 
 /// The loss in percent from which the connection counts as overrun. Ordinary bad Wi-Fi loses
 /// up to about 5%, which smaller pictures do not change.
@@ -39,6 +45,8 @@ const MORE_AFTER: Duration = Duration::from_secs(20);
 const MORE_AFTER_AT_MOST: Duration = Duration::from_secs(300);
 /// Overrun again so soon after more was asked for, that was too much.
 const TOO_MUCH_WITHIN: Duration = Duration::from_secs(30);
+/// How much later than the loss the media server may say that it was on somebody's own side.
+const RATED_WITHIN: Duration = Duration::from_secs(10);
 
 /// How much of the others' cameras is received at most.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -65,7 +73,20 @@ pub(super) struct CameraRelief {
     more_after: Duration,
     /// When more was asked for last.
     more_at: Option<Duration>,
+    /// When less was asked for last.
+    less_at: Option<Duration>,
     left_alone_until: Duration,
+}
+
+/// What was lost since the last look.
+#[derive(Debug, PartialEq)]
+enum Lost {
+    /// Nothing came that tells.
+    Unknown,
+    /// Something came, but only of people whose own connection is weak.
+    OnTheirSide,
+    /// In percent, of the person who lost least.
+    Here(f32),
 }
 
 impl Default for CameraRelief {
@@ -77,6 +98,7 @@ impl Default for CameraRelief {
             fine_since: None,
             more_after: MORE_AFTER,
             more_at: None,
+            less_at: None,
             left_alone_until: Duration::ZERO,
         }
     }
@@ -84,18 +106,29 @@ impl Default for CameraRelief {
 
 impl CameraRelief {
     /// Takes in how `tracks` arrive at `now`, the call's clock, and returns what to receive.
-    /// `others` is how many more people are in the call.
+    /// `others` is how many more people are in the call, and `weak` whose connection is.
     pub(super) fn follow(
         &mut self,
         tracks: &[InboundTrackStats],
         others: usize,
+        weak: &WeakLinks,
         now: Duration,
     ) -> CameraLimit {
-        let overrun = self.least_lost(tracks).is_some_and(|pct| pct >= OVERRUN_PCT);
-        if overrun {
+        let lost = self.least_lost(tracks, weak);
+        let just_now = self
+            .less_at
+            .is_some_and(|at| now.saturating_sub(at) < RATED_WITHIN);
+        if lost == Lost::OnTheirSide && just_now {
+            self.less_at = None;
+            self.go_to(CameraLimit::AsShown);
+        } else if matches!(lost, Lost::Here(pct) if pct >= OVERRUN_PCT) {
             self.fine_since = None;
             let since = *self.overrun_since.get_or_insert(now);
+            let before = self.limit;
             self.overrun(others, since, now);
+            if self.limit != before {
+                self.less_at = (self.limit != CameraLimit::AsShown).then_some(now);
+            }
         } else {
             self.overrun_since = None;
             let since = *self.fine_since.get_or_insert(now);
@@ -126,9 +159,10 @@ impl CameraRelief {
     /// The loss of the person whose tracks lost least: what the connection cannot take is
     /// missing from everybody, and a loss on one person's side from theirs alone. Only tracks
     /// that something came of since the last look count, as one that rests keeps its last loss.
-    fn least_lost(&mut self, tracks: &[InboundTrackStats]) -> Option<f32> {
+    fn least_lost(&mut self, tracks: &[InboundTrackStats], weak: &WeakLinks) -> Lost {
         let before = std::mem::take(&mut self.arrived);
         let mut people: Vec<(&ParticipantId, f32)> = Vec::new();
+        let mut on_their_side = false;
         for track in tracks {
             let (Some(kind), Some(bytes)) = (track.kind, track.bytes_received) else {
                 continue;
@@ -137,17 +171,27 @@ impl CameraRelief {
                 .iter()
                 .find(|(who, of, _)| *who == track.participant && *of == kind)
                 .map(|(.., had)| *had);
-            if let Some(pct) = track.packet_loss_pct
-                && had.is_some_and(|had| bytes > had)
-            {
-                match people.iter_mut().find(|(who, _)| *who == &track.participant) {
-                    Some((_, most)) => *most = most.max(pct),
-                    None => people.push((&track.participant, pct)),
-                }
-            }
             self.arrived.push((track.participant.clone(), kind, bytes));
+            let Some(pct) = track
+                .packet_loss_pct
+                .filter(|_| had.is_some_and(|had| bytes > had))
+            else {
+                continue;
+            };
+            if weak.has(&track.participant) {
+                on_their_side = true;
+                continue;
+            }
+            match people.iter_mut().find(|(who, _)| *who == &track.participant) {
+                Some((_, most)) => *most = most.max(pct),
+                None => people.push((&track.participant, pct)),
+            }
         }
-        people.into_iter().map(|(_, pct)| pct).reduce(f32::min)
+        match people.into_iter().map(|(_, pct)| pct).reduce(f32::min) {
+            Some(pct) => Lost::Here(pct),
+            None if on_their_side => Lost::OnTheirSide,
+            None => Lost::Unknown,
+        }
     }
 
     fn overrun(&mut self, others: usize, since: Duration, now: Duration) {
@@ -209,6 +253,8 @@ impl CameraRelief {
 
 #[cfg(test)]
 mod tests {
+    use photon_platform::call_media::LinkQuality;
+
     use super::*;
 
     /// A call looked at once a second.
@@ -218,6 +264,7 @@ mod tests {
         now: Duration,
         bytes: u64,
         alone: bool,
+        weak: WeakLinks,
     }
 
     fn track(user: &str, kind: TrackKind, bytes: u64, lost: f32) -> InboundTrackStats {
@@ -258,7 +305,8 @@ mod tests {
                     track("c", TrackKind::Microphone, 5, 0.0),
                 ];
                 let before = self.relief.limit;
-                let limit = self.relief.follow(&tracks, if self.alone { 1 } else { 3 }, self.now);
+                let others = if self.alone { 1 } else { 3 };
+                let limit = self.relief.follow(&tracks, others, &self.weak, self.now);
                 if limit != before {
                     changes.push((second, limit));
                 }
@@ -300,6 +348,48 @@ mod tests {
         assert_eq!(call.loses(FINE, 15), [(12, CameraLimit::Smallest)]);
         assert_eq!(call.loses(OVERRUN, 7), [(6, CameraLimit::Off)]);
         assert_eq!(call.loses(FINE, 40), [(32, CameraLimit::Smallest)], "20 s more");
+    }
+
+    fn weak(users: &[&str]) -> WeakLinks {
+        let links = users.iter().map(|user| {
+            let who = track(user, TrackKind::Microphone, 0, 0.0).participant;
+            (who, LinkQuality::Poor)
+        });
+        WeakLinks::new(links.collect())
+    }
+
+    #[test]
+    fn what_is_lost_on_the_others_own_side_changes_nothing() {
+        let mut call = Call {
+            weak: weak(&["a", "b"]),
+            ..Call::default()
+        };
+        assert_eq!(call.loses(OVERRUN, 60), []);
+        call.weak = weak(&["a"]);
+        assert_eq!(call.loses([30.0, 0.0], 60), [], "b loses nothing");
+        assert_eq!(call.loses(OVERRUN, 5), [(3, CameraLimit::Smallest)], "b loses too");
+    }
+
+    #[test]
+    fn a_camera_is_given_back_once_the_loss_turns_out_to_be_on_their_side() {
+        let mut call = Call {
+            alone: true,
+            ..Call::default()
+        };
+        call.loses(FINE, 1);
+        assert_eq!(call.loses(OVERRUN, 5), [(3, CameraLimit::Off)]);
+        call.weak = weak(&["a", "b"]);
+        assert_eq!(call.loses(OVERRUN, 60), [(0, CameraLimit::AsShown)]);
+    }
+
+    #[test]
+    fn a_rating_long_after_the_loss_gives_nothing_back() {
+        let mut call = Call::default();
+        call.loses(FINE, 1);
+        assert_eq!(call.loses(OVERRUN, 4), [(3, CameraLimit::Smallest)]);
+        call.loses(FINE, 10);
+        call.weak = weak(&["a", "b"]);
+        assert_eq!(call.loses(OVERRUN, 5), []);
     }
 
     #[test]

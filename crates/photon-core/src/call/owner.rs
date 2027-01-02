@@ -629,6 +629,7 @@ async fn drive_call<M, G, S, A, C, X, P, T>(
                         camera_relief.follow(
                             &session.transport_stats().inbound,
                             others,
+                            &weak_links,
                             keys.now(),
                         )
                     } else {
