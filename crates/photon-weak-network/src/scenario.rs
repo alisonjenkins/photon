@@ -33,6 +33,8 @@ pub enum Target {
     Noticed(Duration),
     /// The voice is back both ways within this long of the link returning.
     VoiceBack(Duration),
+    /// No picture stands still for longer than this, whichever way is worse.
+    Freeze(Duration),
     /// The call goes on in the same session.
     SameSession,
     /// Nineteen of twenty packets wait no longer than this to be sent.
@@ -47,6 +49,7 @@ impl Target {
             Self::Silence(percent) => format!("silence under {percent}%"),
             Self::Noticed(within) => format!("reconnecting within {} s", within.as_secs()),
             Self::VoiceBack(within) => format!("voice back within {} s", within.as_secs()),
+            Self::Freeze(longest) => format!("freeze under {} s", longest.as_secs()),
             Self::SameSession => "same session".to_owned(),
             Self::Waiting(longest) => format!("packets wait under {} ms", longest.as_millis()),
             Self::Connects => "connects".to_owned(),
@@ -69,6 +72,10 @@ impl Target {
             }
             Self::Noticed(limit) => within(outcome.noticed_ms, limit),
             Self::VoiceBack(limit) => within(outcome.voice_back_ms, limit),
+            Self::Freeze(longest) => {
+                let [up, down] = [&outcome.up, &outcome.down].map(|way| way.camera.longest_freeze_ms);
+                outcome.connected && u128::from(up.max(down)) < longest.as_millis()
+            }
             Self::SameSession => outcome.connected && outcome.rebuilds == 0,
             Self::Waiting(longest) => {
                 outcome.connected
@@ -241,7 +248,11 @@ pub fn all() -> Vec<Scenario> {
             "no connection for 5 s",
             secs(5),
             secs(30),
-            vec![Target::SameSession, Target::VoiceBack(secs(2))],
+            vec![
+                Target::SameSession,
+                Target::VoiceBack(secs(2)),
+                Target::Freeze(secs(8)),
+            ],
         ),
         dropout(
             "drop-60",
@@ -266,7 +277,11 @@ pub fn all() -> Vec<Scenario> {
             events: vec![(secs(3), Event::Move(secs(1)))],
             lasts: secs(30),
             outage: Some((secs(3), secs(4))),
-            targets: vec![Target::SameSession, Target::VoiceBack(secs(2))],
+            targets: vec![
+                Target::SameSession,
+                Target::VoiceBack(secs(2)),
+                Target::Freeze(secs(4)),
+            ],
         },
         Scenario {
             joining: (no_udp, no_udp),

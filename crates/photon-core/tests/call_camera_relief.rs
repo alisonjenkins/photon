@@ -40,6 +40,8 @@ fn loses_until(
     let bytes = Cell::new(harness_bytes());
     call.run_until(|detail| {
         bytes.set(bytes.get().saturating_add(100));
+        // No two reports of a loss are quite the same.
+        let report = if bytes.get() / 100 % 7 < 3 { 0.5 } else { 0.0 };
         harness.set_inbound(vec![InboundTrackStats {
             participant: peer(),
             kind: Some(TrackKind::Microphone),
@@ -52,7 +54,7 @@ fn loses_until(
             keyframe_requests_sent: 0,
             fps_shown: None,
             jitter_ms: None,
-            packet_loss_pct: Some(lost),
+            packet_loss_pct: Some(lost + report),
             rtt_ms: None,
             playout_underruns: None,
         }]);
