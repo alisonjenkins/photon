@@ -1953,10 +1953,21 @@ impl TimelineArea {
             .push(drawn)
             .spacing(6);
         let lit = self.lit(message, drawn.boxed(), place, look);
-        mouse_area(emoticon::asking_in(lit.boxed(), self.wanted_near(message), self.opened))
-            .on_enter(Message::Timeline(TimelineMsg::Hover(Arc::clone(id))))
-            .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id))))
-            .boxed()
+        let drawn = emoticon::asking_in(lit.boxed(), self.wanted_near(message), self.opened);
+        pointed_at(drawn, id, kind)
+    }
+}
+
+/// The row `id` as `drawn`, which shows its actions under the pointer. A right click on a
+/// message opens its menu.
+fn pointed_at<'a>(drawn: Element<'a, Message>, id: &Arc<str>, kind: RowKind) -> Element<'a, Message> {
+    let row = mouse_area(drawn)
+        .on_enter(Message::Timeline(TimelineMsg::Hover(Arc::clone(id))))
+        .on_exit(Message::Timeline(TimelineMsg::Unhover(Arc::clone(id))));
+    if kind == RowKind::Message {
+        row.on_right_press(Message::Timeline(TimelineMsg::ToggleMenu(Arc::clone(id)))).boxed()
+    } else {
+        row.boxed()
     }
 }
 
