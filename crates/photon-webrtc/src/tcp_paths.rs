@@ -39,7 +39,7 @@ pub const UDP_HEAD_START: Duration = Duration::from_secs(1);
 const NO_PORT: u16 = 9;
 
 /// How long a connection may take to open.
-const OPEN_WITHIN: Duration = Duration::from_secs(5);
+pub(crate) const OPEN_WITHIN: Duration = Duration::from_secs(5);
 
 /// How long after opening a connection the next to the same address may be opened.
 const REOPEN_AFTER: Duration = Duration::from_secs(1);
@@ -48,12 +48,12 @@ const REOPEN_AFTER: Duration = Duration::from_secs(1);
 const MOST_LINKS: usize = 8;
 
 /// How many packets wait to be sent, or to be handled.
-const WAITING_PACKETS: usize = 512;
+pub(crate) const WAITING_PACKETS: usize = 512;
 
 /// How old a video packet may be when its turn to be sent comes. TCP loses nothing, so what
 /// the network cannot carry queues up, with the voice behind it. Dropped here, video is asked
 /// for again, as it is when UDP loses it.
-const VIDEO_KEEPS: Duration = Duration::from_millis(250);
+pub(crate) const VIDEO_KEEPS: Duration = Duration::from_millis(250);
 
 /// How much the kernel takes before it has sent what it has. More would only queue there,
 /// where a late packet cannot be dropped.
@@ -70,11 +70,26 @@ struct Heard {
 }
 
 /// A packet to send.
-struct Outgoing {
-    queued: Instant,
+pub(crate) struct Outgoing {
+    pub(crate) queued: Instant,
     /// Whether it may be dropped for being late.
-    video: bool,
-    packet: Vec<u8>,
+    pub(crate) video: bool,
+    pub(crate) packet: Vec<u8>,
+}
+
+/// Since when a connection has had no working path.
+#[derive(Debug, Default)]
+pub(crate) struct WithoutPath(Option<Instant>);
+
+impl WithoutPath {
+    /// How long it has lasted at `now`.
+    pub(crate) fn lasted(&mut self, has_path: bool, now: Instant) -> Duration {
+        if has_path {
+            self.0 = None;
+            return Duration::ZERO;
+        }
+        now.saturating_duration_since(*self.0.get_or_insert(now))
+    }
 }
 
 /// One TCP connection, ended when this is dropped.
@@ -100,8 +115,7 @@ pub struct TcpPaths {
     links: HashMap<SocketAddr, Link>,
     heard: mpsc::Receiver<Heard>,
     heard_by: mpsc::Sender<Heard>,
-    /// Since when the connection has had no working path.
-    without_path: Option<Instant>,
+    without_path: WithoutPath,
     /// The addresses of our TCP candidates; none until TCP is tried.
     ours: Vec<SocketAddr>,
     /// The SFU's name for the ICE session the connections belong to.
@@ -119,7 +133,7 @@ impl TcpPaths {
             links: HashMap::new(),
             heard,
             heard_by,
-            without_path: None,
+            without_path: WithoutPath::default(),
             ours: Vec::new(),
             session: None,
         }
@@ -128,12 +142,8 @@ impl TcpPaths {
     /// Whether it is time to try TCP: the connection went [`UDP_HEAD_START`] without a path, and
     /// TCP is not being tried yet.
     fn due(&mut self, has_path: bool, now: Instant) -> bool {
-        if has_path {
-            self.without_path = None;
-            return false;
-        }
-        let since = *self.without_path.get_or_insert(now);
-        self.ours.is_empty() && now.saturating_duration_since(since) >= UDP_HEAD_START
+        let lasted = self.without_path.lasted(has_path, now);
+        self.ours.is_empty() && lasted >= UDP_HEAD_START
     }
 
     /// Queue `packet` for `to`, opening a connection if there is none.
@@ -220,14 +230,14 @@ async fn run_link(
 
 /// Ask the kernel to hold back no more than [`UNSENT`].
 #[cfg(any(target_os = "android", target_os = "linux"))]
-fn keep_little_unsent(stream: &TcpStream) {
+pub(crate) fn keep_little_unsent(stream: &TcpStream) {
     if let Err(error) = socket2::SockRef::from(stream).set_tcp_notsent_lowat(UNSENT) {
         tracing::debug!(%error, "the kernel may queue media sent over TCP");
     }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "linux")))]
-fn keep_little_unsent(stream: &TcpStream) {
+pub(crate) fn keep_little_unsent(stream: &TcpStream) {
     // These can only limit what is sent and not yet acknowledged as well, which takes more.
     let limit = usize::try_from(UNSENT).unwrap_or(usize::MAX).saturating_mul(8);
     if let Err(error) = socket2::SockRef::from(stream).set_send_buffer_size(limit) {
@@ -308,6 +318,12 @@ fn frame_into(out: &mut Vec<u8>, packet: &[u8]) {
     }
 }
 
+/// Whether `pc` has a working path, or need not have one yet: ICE looks for one once both
+/// descriptions are known, which is when DTLS starts too.
+pub(crate) fn has_path(pc: &PeerConnectionInner) -> bool {
+    !pc.dtls_initialized || pc.connection_state == PeerConnectionState::Connected
+}
+
 /// Whether `packet`, one of ours, carries video. Voice is RTP of the payload type `voice`.
 pub(crate) fn is_video(packet: &[u8], voice: Option<u8>) -> bool {
     rtp_payload_type(packet).is_some_and(|kind| Some(kind) != voice)
@@ -332,9 +348,7 @@ pub(crate) fn tend(pc: &mut PeerConnectionInner, now: Instant) {
         return;
     };
     hand_over(pc, &mut paths);
-    // ICE looks for a path once both descriptions are known, which is when DTLS starts too.
-    let has_path = !pc.dtls_initialized || pc.connection_state == PeerConnectionState::Connected;
-    if paths.due(has_path, now) {
+    if paths.due(has_path(pc), now) {
         paths.ours = offer_candidates(pc);
     }
     pc.tcp_paths = Some(paths);

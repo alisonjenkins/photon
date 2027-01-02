@@ -269,6 +269,8 @@ pub struct PeerConnectionInner {
     pub local_address_v6: Option<SocketAddr>,
     /// What carries media where UDP does not get through. `None` leaves the connection to UDP.
     pub tcp_paths: Option<crate::tcp_paths::TcpPaths>,
+    /// Its paths through a relay; `None` on a connection that is not to an SFU with one.
+    pub relay_paths: Option<crate::relay_paths::RelayPaths>,
     /// Cached remote ICE candidate SDP strings, re-added after SDP renegotiation.
     /// str0m's `accept_offer` may clear remote candidates, so we re-add them.
     pub remote_candidates: Vec<String>,
@@ -405,6 +407,7 @@ fn peer_connection(id: String, upload: Option<Arc<Upload>>) -> PeerConnectionInn
         local_address: None,
         local_address_v6: None,
         tcp_paths: None,
+        relay_paths: None,
         remote_candidates: Vec::new(),
         egress_stats: HashMap::new(),
         ingress_stats: HashMap::new(),
@@ -489,6 +492,7 @@ pub(crate) fn follow_addresses(pc: &mut PeerConnectionInner, ipv4: Option<IpAddr
     }
     if moved {
         crate::tcp_paths::follow_addresses(pc);
+        crate::relay_paths::follow_addresses(pc, Instant::now());
     }
     true
 }
@@ -1674,8 +1678,11 @@ pub fn poll_once(
                         "Transmit → sending UDP"
                     );
                 }
-                if transmit.proto != Protocol::Udp {
-                    crate::tcp_paths::send(pc, &transmit);
+                let relayed = crate::relay_paths::send(pc, &transmit);
+                if relayed || transmit.proto != Protocol::Udp {
+                    if !relayed {
+                        crate::tcp_paths::send(pc, &transmit);
+                    }
                     record_audio_send(pc, &transmit.contents, Instant::now());
                     continue;
                 }

@@ -13,6 +13,16 @@
 //!
 //! The server needs the machine's own address. Told to call itself `127.0.0.1`, it accepts a TCP
 //! connection there and never answers on it.
+//!
+//! To have only a relay left, give the server one (`--config`, with `turn: {enabled: true,
+//! domain: localhost, udp_port: 3478, relay_range_start: 30000, relay_range_end: 30200}`; `--dev`
+//! alone has three relay ports, and two people take four). Then run the test as a user who may
+//! reach nothing else:
+//!
+//! ```bash
+//! iptables -A OUTPUT -m owner --uid-owner nobody -p udp ! --dport 3478 -j DROP
+//! iptables -A OUTPUT -m owner --uid-owner nobody -p tcp --dport 7881 -j DROP
+//! ```
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 

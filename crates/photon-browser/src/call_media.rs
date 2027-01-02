@@ -25,9 +25,10 @@ use crate::stats::{InboundHealth, OutboundHealth};
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
+pub mod standing;
 #[cfg(target_arch = "wasm32")]
 pub use browser::{
-    Dialed, SignalDialer, SignalEvent, SignalLink, TrackProvider, WebCallMedia, WebMediaSession,
+    Dialed, Joining, SignalDialer, SignalEvent, SignalLink, TrackProvider, WebCallMedia, WebMediaSession,
     WebSocketDialer,
 };
 
@@ -179,6 +180,19 @@ fn rtc_url(sfu_url: &str, token: &str, path: &str, family: Family) -> Result<Str
 /// [`JoinUrlError`] when `sfu_url` is not an http(s) or ws(s) URL.
 pub fn join_url(sfu_url: &str, token: &str) -> Result<String, JoinUrlError> {
     rtc_url(sfu_url, token, "/rtc", Family::Socket)
+}
+
+/// The URL that asks for the session of our participant `sid` back.
+///
+/// # Errors
+///
+/// As [`join_url`].
+pub fn resume_url(sfu_url: &str, token: &str, sid: &str) -> Result<String, JoinUrlError> {
+    let mut url = join_url(sfu_url, token)?;
+    let sid: String = url::form_urlencoded::byte_serialize(sid.as_bytes()).collect();
+    url.push_str("&reconnect=1&sid=");
+    url.push_str(&sid);
+    Ok(url)
 }
 
 /// The URL of the SFU's validate endpoint for the same grant.
@@ -492,18 +506,33 @@ pub struct Owner {
     pub kind: TrackKind,
 }
 
+/// Where the publisher connection's offer is.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Offer {
+    #[default]
+    None,
+    /// The browser is making it.
+    Making,
+    /// It was sent and its answer has not been applied. A second offer made meanwhile would be
+    /// answered against a description the server no longer holds.
+    Sent,
+}
+
 /// The state a joined room keeps: participants, what we have published, and the one-offer-at-a-
 /// time rule for the publisher connection.
 #[derive(Debug, Default)]
 pub struct Room {
     local_identity: String,
+    local_sid: String,
     /// Participant sid to participant.
     participants: HashMap<String, Participant>,
     published: Vec<Published>,
-    /// An offer was sent and its answer has not been applied. A second offer made meanwhile
-    /// would be answered against a description the server no longer holds.
-    offer_in_flight: bool,
+    offer: Offer,
     renegotiate_pending: bool,
+    /// The next offer looks for a new path.
+    restart_pending: bool,
+    /// The SFU took the session back and has not listed who is there since.
+    just_resumed: bool,
 }
 
 impl Room {
@@ -515,6 +544,7 @@ impl Room {
                 .participant
                 .as_ref()
                 .map_or_default(|p| p.identity.clone()),
+            local_sid: join.participant.as_ref().map_or_default(|p| p.sid.clone()),
             ..Self::default()
         };
         room.apply_participants(&join.other_participants);
@@ -526,9 +556,31 @@ impl Room {
         &self.local_identity
     }
 
+    /// Our own participant, which the SFU knows the session by.
+    #[must_use]
+    pub fn local_sid(&self) -> &str {
+        &self.local_sid
+    }
+
+    /// The SFU took the session back. It lists everybody next, and does not say who left
+    /// meanwhile.
+    pub const fn resumed(&mut self) {
+        self.just_resumed = true;
+    }
+
     /// Fold a participant update in. The local participant is not a remote one and is skipped.
     pub fn apply_participants(&mut self, infos: &[lk::ParticipantInfo]) -> Vec<ParticipantChange> {
         let mut changes = Vec::new();
+        // The list of everybody names us, as updates about others do not.
+        if self.just_resumed && infos.iter().any(|info| info.sid == self.local_sid) {
+            self.just_resumed = false;
+            let gone = self
+                .participants
+                .extract_if(|sid, _| !infos.iter().any(|info| info.sid == *sid));
+            changes.extend(gone.map(|(_, participant)| ParticipantChange::Left {
+                identity: participant.identity,
+            }));
+        }
         for info in infos {
             if info.identity == self.local_identity {
                 continue;
@@ -625,30 +677,85 @@ impl Room {
             .and_then(|p| p.sid.as_deref())
     }
 
-    /// Ask to send a publisher offer now. `true`: the caller sends it. `false`: one is
+    /// Our tracks as the SFU confirmed them.
+    #[must_use]
+    pub fn publications(&self) -> Vec<lk::TrackPublishedResponse> {
+        self.published
+            .iter()
+            .filter_map(|published| {
+                Some(lk::TrackPublishedResponse {
+                    cid: published.cid.clone(),
+                    track: Some(lk::TrackInfo {
+                        sid: published.sid.clone()?,
+                        ..lk::TrackInfo::default()
+                    }),
+                })
+            })
+            .collect()
+    }
+
+    /// The cids of the tracks the SFU has not confirmed.
+    pub fn unconfirmed(&self) -> impl Iterator<Item = &str> {
+        self.published
+            .iter()
+            .filter(|published| published.sid.is_none())
+            .map(|published| published.cid.as_str())
+    }
+
+    /// Whether `cid` is announced and not confirmed.
+    #[must_use]
+    pub fn awaits(&self, cid: &str) -> bool {
+        self.unconfirmed().any(|waiting| waiting == cid)
+    }
+
+    /// Ask to send a publisher offer now. `true`: the caller makes and sends it. `false`: one is
     /// outstanding, and another is owed when its answer lands.
-    pub const fn request_offer(&mut self) -> bool {
-        if self.offer_in_flight {
-            self.renegotiate_pending = true;
-            false
+    pub fn request_offer(&mut self) -> bool {
+        let free = self.offer == Offer::None;
+        if free {
+            self.offer = Offer::Making;
         } else {
-            self.offer_in_flight = true;
-            true
+            self.renegotiate_pending = true;
         }
+        free
     }
 
-    /// The outstanding offer was answered. `true`: an offer was owed, and the caller sends it
-    /// now (the flag is already set again for it).
-    pub fn offer_answered(&mut self) -> bool {
-        self.offer_in_flight = false;
-        let owed = std::mem::take(&mut self.renegotiate_pending);
-        self.offer_in_flight = owed;
+    /// Ask to send an offer that looks for a new path. The answer to one already sent was lost
+    /// with the old signalling socket, so only one that is being made has to be waited for.
+    pub fn request_restart(&mut self) -> bool {
+        self.restart_pending = true;
+        let free = self.offer != Offer::Making;
+        // An offer covers every change made before it.
+        self.renegotiate_pending = !free;
+        self.offer = Offer::Making;
+        free
+    }
+
+    /// Whether the offer that is made now looks for a new path. Says so once.
+    pub const fn take_restart(&mut self) -> bool {
+        std::mem::replace(&mut self.restart_pending, false)
+    }
+
+    /// The offer went out.
+    pub const fn offer_sent(&mut self) {
+        self.offer = Offer::Sent;
+    }
+
+    /// The outstanding offer was answered. `true`: an offer was owed, and the caller makes it
+    /// now.
+    pub const fn offer_answered(&mut self) -> bool {
+        self.next_offer()
+    }
+
+    /// The offer could not be made or sent; nothing is outstanding. As [`Self::offer_answered`].
+    pub const fn offer_failed(&mut self) -> bool {
+        self.next_offer()
+    }
+
+    const fn next_offer(&mut self) -> bool {
+        let owed = std::mem::replace(&mut self.renegotiate_pending, false);
+        self.offer = if owed { Offer::Making } else { Offer::None };
         owed
-    }
-
-    /// The offer could not be made or sent; nothing is outstanding.
-    pub const fn offer_failed(&mut self) {
-        self.offer_in_flight = false;
     }
 }
 
@@ -847,6 +954,14 @@ mod tests {
                 .unwrap()
                 .starts_with("wss://h/rtc?")
         );
+    }
+
+    #[test]
+    fn the_resume_url_names_our_participant_and_hides_the_token_in_logs() {
+        let url = resume_url("https://sfu.example.org", "tok", "PA_me&x").unwrap();
+        assert!(url.starts_with("wss://sfu.example.org/rtc?access_token=tok&"), "{url}");
+        assert!(url.ends_with("&reconnect=1&sid=PA_me%26x"), "{url}");
+        assert!(!log_safe_url(&url).contains("tok&"), "{url}");
     }
 
     #[test]
@@ -1173,8 +1288,64 @@ a=mid:3\r\n";
     fn a_failed_offer_does_not_block_the_next() {
         let mut room = Room::default();
         assert!(room.request_offer());
-        room.offer_failed();
+        assert!(!room.offer_failed());
         assert!(room.request_offer());
+    }
+
+    #[test]
+    fn an_offer_owed_after_one_that_failed_is_made_at_once() {
+        let mut room = Room::default();
+        assert!(room.request_offer());
+        assert!(!room.request_offer());
+        assert!(room.offer_failed(), "the owed offer goes out instead");
+        assert!(!room.offer_answered());
+    }
+
+    #[test]
+    fn a_restart_does_not_wait_for_an_answer_that_was_lost() {
+        let mut room = Room::default();
+        assert!(room.request_offer());
+        assert!(!room.take_restart());
+        room.offer_sent();
+        assert!(!room.request_offer(), "another track waits for the answer");
+
+        assert!(room.request_restart());
+        assert!(room.take_restart());
+        assert!(!room.take_restart(), "said once");
+        room.offer_sent();
+        assert!(!room.offer_answered(), "the restart's offer covered the other track");
+        assert!(room.request_restart(), "also when nothing is outstanding");
+    }
+
+    #[test]
+    fn a_restart_waits_for_an_offer_that_is_being_made() {
+        let mut room = Room::default();
+        assert!(room.request_offer());
+        assert!(!room.take_restart());
+        assert!(!room.request_restart());
+        room.offer_sent();
+        assert!(room.offer_answered(), "the restart is owed");
+        assert!(room.take_restart());
+    }
+
+    #[test]
+    fn who_left_while_the_connection_was_gone_is_found_out_once() {
+        let mut room = Room::from_join(&join(vec![
+            info("PA_a", "@a:x:A", &[]),
+            info("PA_b", "@b:x:B", &[]),
+        ]));
+        let everybody = [info("PA_me", "@me:x:DEV", &[]), info("PA_b", "@b:x:B", &[])];
+        assert!(room.apply_participants(&everybody).is_empty(), "an update, not a list");
+
+        room.resumed();
+        assert!(room.apply_participants(&[info("PA_b", "@b:x:B", &[])]).is_empty());
+        let left = ParticipantChange::Left {
+            identity: "@a:x:A".into(),
+        };
+        assert_eq!(room.apply_participants(&everybody), vec![left]);
+        assert!(room.has_identity("@b:x:B"));
+        assert!(room.apply_participants(&everybody[..1]).is_empty());
+        assert!(room.has_identity("@b:x:B"));
     }
 
     #[test]

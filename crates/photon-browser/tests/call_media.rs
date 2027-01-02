@@ -23,16 +23,17 @@
 )]
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use photon_platform::BoxFuture;
 use photon_platform::call_media::{
-    CallMediaBackend, CallState, ConnectError, MediaSession, ParticipantId, SessionError, SfuGrant,
-    TrackKind, UnsupportedReason,
+    CallMediaBackend, CallState, ConnectError, MediaSession, ParticipantId, ResumeState, SessionError,
+    SfuGrant, TrackKind, UnsupportedReason,
 };
+use photon_types::VideoPicture;
 use photon_browser::call_media::{
-    Candidate, Dialed, SignalDialer, SignalEvent, SignalLink, Target, TrackProvider, WebCallMedia,
+    Candidate, Dialed, Joining, SignalDialer, SignalEvent, SignalLink, Target, TrackProvider, WebCallMedia,
     WebMediaError, parse_candidate, trickle_request,
 };
 use photon_browser::e2ee::E2eeOptions;
@@ -44,7 +45,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use web_sys::{
-    MediaStream, MediaStreamTrack, RtcConfiguration, RtcIceCandidateInit, RtcPeerConnection,
+    MediaStream, MediaStreamTrack, RtcConfiguration, RtcIceCandidateInit, RtcOfferOptions, RtcPeerConnection,
     RtcPeerConnectionIceEvent, RtcRtpTransceiverDirection, RtcRtpTransceiverInit, RtcSdpType,
     RtcSessionDescriptionInit, RtcTrackEvent,
 };
@@ -121,7 +122,8 @@ fn with_stream_id(sdp: &str, stream_id: &str) -> String {
 // ---------------------------------------------------------------------------------------
 
 struct FakeSfu {
-    events: mpsc::UnboundedSender<SignalEvent>,
+    /// To each connection the client made, the newest last.
+    events: RefCell<Vec<mpsc::UnboundedSender<SignalEvent>>>,
     /// Sends media to the client.
     to_client: RtcPeerConnection,
     /// Receives what the client publishes.
@@ -167,12 +169,18 @@ fn new_pc() -> RtcPeerConnection {
 }
 
 impl FakeSfu {
+    fn tell(&self, event: SignalEvent) {
+        let events = self.events.borrow();
+        // The client may be gone.
+        events.last().unwrap().unbounded_send(event).ok();
+    }
+
     fn push(&self, message: lk::signal_response::Message) {
         let bytes = lk::SignalResponse {
             message: Some(message),
         }
         .encode_to_vec();
-        self.events.unbounded_send(SignalEvent::Message(bytes)).ok();
+        self.tell(SignalEvent::Message(bytes));
     }
 
     fn push_candidate(&self, target: Target, raw: &web_sys::RtcIceCandidate) {
@@ -301,7 +309,15 @@ impl FakeSfu {
         if let Some(only) = only {
             prefer_only(&transceiver, only);
         }
-        let offer = JsFuture::from(self.to_client.create_offer()).await.unwrap();
+        self.offer(stream_id, false).await;
+    }
+
+    /// Offer what is sent to the client, all of it as `stream_id`.
+    async fn offer(&self, stream_id: &str, new_path: bool) {
+        let options = RtcOfferOptions::new();
+        options.set_ice_restart(new_path);
+        let offer = self.to_client.create_offer_with_rtc_offer_options(&options);
+        let offer = JsFuture::from(offer).await.unwrap();
         let sdp = sdp_of(&offer);
         // The page keeps the original description; only the text the client sees is renamed.
         JsFuture::from(
@@ -317,6 +333,29 @@ impl FakeSfu {
                 ..Default::default()
             },
         ));
+    }
+
+    /// The signalling connection closes, as it does when the network goes away.
+    fn hang_up(&self) {
+        self.tell(SignalEvent::Closed {
+            code: 1006,
+            reason: String::new(),
+        });
+    }
+
+    /// The ICE user names of the offers the client made, in order.
+    fn offered_paths(&self) -> Vec<String> {
+        let seen = self.seen.borrow();
+        let offers = seen.iter().filter_map(|m| match m {
+            lk::signal_request::Message::Offer(offer) => Some(&offer.sdp),
+            _ => None,
+        });
+        offers
+            .map(|sdp| {
+                let ufrag = sdp.lines().find_map(|line| line.strip_prefix("a=ice-ufrag:"));
+                ufrag.unwrap().to_owned()
+            })
+            .collect()
     }
 
     fn has_seen(&self, test: impl Fn(&lk::signal_request::Message) -> bool) -> bool {
@@ -360,22 +399,84 @@ struct ScriptedDialer {
     closed: Rc<RefCell<bool>>,
     /// What to send right after the connection opens.
     greeting: RefCell<Option<lk::signal_response::Message>>,
+    /// What to answer when the session is asked for again; nothing when `None`.
+    takes_back: RefCell<Option<lk::signal_response::Message>>,
+    /// The token and participant of each time it was asked for again.
+    asked_again: RefCell<Vec<(String, String)>>,
+    /// Connections for a session asked for again that were let go of before they were answered.
+    given_up: Rc<Cell<u32>>,
+}
+
+/// Counts the connections that are dropped.
+struct CountedLink {
+    link: ScriptedLink,
+    dropped: Rc<Cell<u32>>,
+}
+
+impl SignalLink for CountedLink {
+    fn send(&self, bytes: &[u8]) -> Result<(), WebMediaError> {
+        self.link.send(bytes)
+    }
+
+    fn close(&self) {
+        self.link.close();
+    }
+}
+
+impl Drop for CountedLink {
+    fn drop(&mut self) {
+        self.dropped.set(self.dropped.get() + 1);
+    }
+}
+
+fn serve(sfu: &Rc<FakeSfu>, mut requests: mpsc::UnboundedReceiver<Vec<u8>>) {
+    let sfu = Rc::clone(sfu);
+    spawn_local(async move {
+        use futures_util::StreamExt;
+        while let Some(bytes) = requests.next().await {
+            let request = lk::SignalRequest::decode(bytes.as_slice()).unwrap();
+            if let Some(message) = request.message {
+                sfu.handle(message).await;
+            }
+        }
+    });
+}
+
+impl ScriptedDialer {
+    fn dial_again(&self, token: &str, sid: &str) -> Dialed {
+        let asked = (token.to_owned(), sid.to_owned());
+        self.asked_again.borrow_mut().push(asked);
+        let (events_tx, events) = mpsc::unbounded();
+        let (requests, requests_rx) = mpsc::unbounded();
+        serve(&self.sfu, requests_rx);
+        self.sfu.events.borrow_mut().push(events_tx);
+        if let Some(answer) = self.takes_back.borrow_mut().take() {
+            self.sfu.push(answer);
+        }
+        Dialed {
+            link: Rc::new(CountedLink {
+                link: ScriptedLink {
+                    requests,
+                    closed: Rc::default(),
+                },
+                dropped: Rc::clone(&self.given_up),
+            }),
+            events,
+        }
+    }
 }
 
 impl SignalDialer for ScriptedDialer {
-    fn dial<'a>(&'a self, _sfu: &'a SfuGrant) -> BoxFuture<'a, Result<Dialed, ConnectError>> {
+    fn dial<'a>(
+        &'a self,
+        grant: &'a SfuGrant,
+        joining: Joining<'a>,
+    ) -> BoxFuture<'a, Result<Dialed, ConnectError>> {
         Box::pin(async move {
-            let mut requests = self.requests.borrow_mut().take().unwrap();
-            let sfu = Rc::clone(&self.sfu);
-            spawn_local(async move {
-                use futures_util::StreamExt;
-                while let Some(bytes) = requests.next().await {
-                    let request = lk::SignalRequest::decode(bytes.as_slice()).unwrap();
-                    if let Some(message) = request.message {
-                        sfu.handle(message).await;
-                    }
-                }
-            });
+            if let Joining::Again(sid) = joining {
+                return Ok(self.dial_again(&grant.token, sid));
+            }
+            serve(&self.sfu, self.requests.borrow_mut().take().unwrap());
             if let Some(greeting) = self.greeting.borrow_mut().take() {
                 self.sfu.push(greeting);
             }
@@ -424,7 +525,7 @@ fn scripted(greeting: Option<lk::signal_response::Message>) -> (Rc<FakeSfu>, Rc<
     let (events_tx, events_rx) = mpsc::unbounded();
     let (requests_tx, requests_rx) = mpsc::unbounded();
     let sfu = Rc::new(FakeSfu {
-        events: events_tx,
+        events: RefCell::new(vec![events_tx]),
         to_client: new_pc(),
         from_client: new_pc(),
         seen: RefCell::new(Vec::new()),
@@ -464,6 +565,9 @@ fn scripted(greeting: Option<lk::signal_response::Message>) -> (Rc<FakeSfu>, Rc<
         events: RefCell::new(Some(events_rx)),
         closed: Rc::new(RefCell::new(false)),
         greeting: RefCell::new(greeting),
+        takes_back: RefCell::new(None),
+        asked_again: RefCell::default(),
+        given_up: Rc::default(),
     });
     (sfu, dialer)
 }
@@ -535,12 +639,7 @@ async fn a_url_that_is_not_an_sfu_url_is_a_signalling_fault() {
 #[wasm_bindgen_test]
 async fn a_socket_that_closes_before_the_join_response_is_a_signalling_fault() {
     let (sfu, dialer) = scripted(None);
-    sfu.events
-        .unbounded_send(SignalEvent::Closed {
-            code: 1006,
-            reason: String::new(),
-        })
-        .unwrap();
+    sfu.hang_up();
     let result = backend(dialer, no_tracks()).connect(grant()).await;
     assert!(matches!(result, Err(ConnectError::Signalling { .. })));
 }
@@ -644,7 +743,7 @@ async fn a_remote_video_track_reaches_its_participants_frame_slot() {
     })
     .await;
     let frame = frame.unwrap();
-    assert!(frame.width > 0 && frame.height > 0);
+    assert!(frame.width() > 0 && frame.height() > 0);
     wait_for("inbound stats for bob", || {
         session
             .stats()
@@ -654,9 +753,12 @@ async fn a_remote_video_track_reaches_its_participants_frame_slot() {
     })
     .await;
     assert!(session.take_unsupported_media().is_empty());
+    let VideoPicture::Rgba(pixels) = &frame else {
+        panic!("the browser hands over pixels, not {frame:?}");
+    };
     assert_eq!(
-        frame.data.len(),
-        usize::try_from(frame.width * frame.height * 4).unwrap()
+        pixels.data.len(),
+        usize::try_from(frame.width() * frame.height() * 4).unwrap()
     );
 
     // Another participant's slot stayed empty.
@@ -812,4 +914,192 @@ async fn a_track_in_a_codec_the_client_cannot_decrypt_is_reported_unsupported() 
     );
     drop(session);
     stop_media(&media);
+}
+
+// ---------------------------------------------------------------------------------------
+// Taking the session up again
+// ---------------------------------------------------------------------------------------
+
+fn taken_back() -> lk::signal_response::Message {
+    lk::signal_response::Message::Reconnect(lk::ReconnectResponse::default())
+}
+
+fn bobs_camera() -> lk::signal_response::Message {
+    join(vec![participant(
+        "PA_bob",
+        "@bob:example.org:BOBDEVICE",
+        &[("TR_bob_cam", lk::TrackSource::Camera)],
+    )])
+}
+
+#[wasm_bindgen_test]
+async fn a_closed_signalling_socket_is_replaced_and_the_media_goes_on() {
+    use lk::signal_request::Message;
+
+    let (sfu, dialer) = scripted(Some(bobs_camera()));
+    let media = make_media();
+    let camera = video_track(&media);
+    let provided = Clone::clone(&camera);
+    let provider: TrackProvider =
+        Rc::new(move |kind| (kind == TrackKind::Camera).then(|| Clone::clone(&provided)));
+    let session = connect(&backend(Rc::clone(&dialer), provider)).await;
+    session.publish(TrackKind::Camera).await.unwrap();
+    sfu.offer_media(&camera, "PA_bob|TR_bob_cam", None).await;
+    let track_id = session.subscribe(bob(), TrackKind::Camera).await.unwrap();
+    let slot = session.frame_slot(&track_id).unwrap();
+    wait_for("a picture", || slot.take_picture().is_some()).await;
+    wait_for("the SFU to receive the track", || {
+        !sfu.received_track_ids.borrow().is_empty()
+    })
+    .await;
+    assert_eq!(sfu.offered_paths().len(), 1);
+    let call = session.stats().call;
+    assert_eq!((call.resuming.state, call.resuming.done), (ResumeState::Ready, 0));
+
+    sfu.push(lk::signal_response::Message::RefreshToken("newer".into()));
+    sfu.hang_up();
+    wait_for("the closed socket to be noticed", || {
+        session.stats().call.state == CallState::Reconnecting
+    })
+    .await;
+    wait_for("a picture without a socket", || slot.take_picture().is_some()).await;
+
+    *dialer.takes_back.borrow_mut() = Some(taken_back());
+    session.resume();
+    assert_eq!(session.stats().call.resuming.state, ResumeState::Running);
+    wait_for("the session to be taken back", || {
+        session.stats().call.resuming.done == 1
+    })
+    .await;
+    assert_eq!(session.stats().call.state, CallState::Connected);
+    assert_eq!(
+        *dialer.asked_again.borrow(),
+        [("newer".to_owned(), "PA_me".to_owned())]
+    );
+
+    wait_for("the offer of a new path", || sfu.offered_paths().len() == 2).await;
+    let paths = sfu.offered_paths();
+    assert_ne!(paths[0], paths[1], "the offer restarts ICE");
+    let synced = sfu.seen.borrow().iter().find_map(|m| match m {
+        Message::SyncState(sync) => Some(sync.clone()),
+        _ => None,
+    });
+    let published = synced.unwrap().publish_tracks;
+    assert_eq!(published.len(), 1);
+    assert_eq!(published[0].cid, camera.id());
+
+    // The SFU looks for a new path for what it sends, and the same slot goes on.
+    sfu.offer("PA_bob|TR_bob_cam", true).await;
+    wait_for("the answer to it", || {
+        let seen = sfu.seen.borrow();
+        seen.iter().filter(|m| matches!(m, Message::Answer(_))).count() == 2
+    })
+    .await;
+    let _ = slot.take();
+    wait_for("a picture on the new path", || slot.take_picture().is_some()).await;
+
+    // What is negotiated from then on goes over the new socket.
+    session.unpublish(photon_browser::call_media::local_track_id(TrackKind::Camera))
+        .await
+        .unwrap();
+    wait_for("the renegotiation offer", || sfu.offered_paths().len() == 3).await;
+    drop(session);
+    stop_media(&media);
+}
+
+#[wasm_bindgen_test]
+async fn a_track_published_without_a_socket_goes_out_on_the_next_one() {
+    let (sfu, dialer) = scripted(Some(join(vec![])));
+    let media = make_media();
+    let camera = video_track(&media);
+    let provided = Clone::clone(&camera);
+    let provider: TrackProvider =
+        Rc::new(move |kind| (kind == TrackKind::Camera).then(|| Clone::clone(&provided)));
+    let session = connect(&backend(Rc::clone(&dialer), provider)).await;
+    sfu.hang_up();
+    wait_for("the closed socket to be noticed", || {
+        session.stats().call.state == CallState::Reconnecting
+    })
+    .await;
+
+    *dialer.takes_back.borrow_mut() = Some(taken_back());
+    let publish = session.publish(TrackKind::Camera);
+    let resume = async {
+        JsFuture::from(sleep(POLL_MS)).await.unwrap();
+        session.resume();
+    };
+    let (published, ()) = futures_util::future::join(publish, resume).await;
+    published.unwrap();
+    wait_for("the SFU to receive the track", || {
+        sfu.received_track_ids.borrow().contains(&camera.id())
+    })
+    .await;
+    drop(session);
+    stop_media(&media);
+}
+
+#[wasm_bindgen_test]
+async fn an_sfu_that_does_not_know_the_session_refuses_for_good() {
+    let (_sfu, dialer) = scripted(Some(join(vec![])));
+    let session = connect(&backend(Rc::clone(&dialer), no_tracks())).await;
+    *dialer.takes_back.borrow_mut() = Some(lk::signal_response::Message::Leave(
+        lk::LeaveRequest::default(),
+    ));
+    session.resume();
+    wait_for("the refusal", || {
+        session.stats().call.resuming.state == ResumeState::Refused
+    })
+    .await;
+}
+
+#[wasm_bindgen_test]
+async fn a_try_that_is_not_answered_ends_or_is_started_over() {
+    let (_sfu, dialer) = scripted(Some(join(vec![])));
+    let session = connect(&backend(Rc::clone(&dialer), no_tracks())).await;
+    session.resume();
+    wait_for("the first try", || dialer.asked_again.borrow().len() == 1).await;
+    session.resume();
+    wait_for("the second try", || dialer.asked_again.borrow().len() == 2).await;
+    assert_eq!(dialer.given_up.get(), 1, "the first is let go of");
+    assert_eq!(session.stats().call.resuming.state, ResumeState::Running);
+    wait_for("the second try to end", || {
+        session.stats().call.resuming.state == ResumeState::Ready
+    })
+    .await;
+    let call = session.stats().call;
+    assert_eq!(call.resuming.done, 0);
+    assert_eq!(call.state, CallState::Connected, "the first socket is still open");
+}
+
+#[wasm_bindgen_test]
+async fn a_dropped_session_stops_asking() {
+    let (_sfu, dialer) = scripted(Some(join(vec![])));
+    let session = connect(&backend(Rc::clone(&dialer), no_tracks())).await;
+    session.resume();
+    wait_for("the try", || dialer.asked_again.borrow().len() == 1).await;
+    drop(session);
+    wait_for("its connection to close", || dialer.given_up.get() == 1).await;
+}
+
+#[wasm_bindgen_test]
+async fn coming_onto_a_network_has_the_session_taken_up_again() {
+    let (_sfu, dialer) = scripted(Some(join(vec![])));
+    let session = connect(&backend(Rc::clone(&dialer), no_tracks())).await;
+    let window = web_sys::window().unwrap();
+    let online = || window.dispatch_event(&web_sys::Event::new("online").unwrap());
+    assert_eq!(session.stats().call.state, CallState::Connected);
+    online().unwrap();
+    assert_eq!(session.stats().call.state, CallState::Reconnecting);
+
+    session.resume();
+    wait_for("the try", || dialer.asked_again.borrow().len() == 1).await;
+    *dialer.takes_back.borrow_mut() = Some(taken_back());
+    // What the running try sent went out on the network from before.
+    online().unwrap();
+    wait_for("the session to be taken back", || {
+        session.stats().call.resuming.done == 1
+    })
+    .await;
+    assert_eq!(dialer.asked_again.borrow().len(), 2);
+    assert_eq!(session.stats().call.state, CallState::Connected);
 }
