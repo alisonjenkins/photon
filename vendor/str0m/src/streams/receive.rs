@@ -58,6 +58,10 @@ pub struct StreamRx {
     /// Defaults to false.
     suppress_nack: bool,
 
+    /// Photon change: resends are asked for though there is no RTX. They then come on the main
+    /// SSRC, as the lost packets themselves.
+    nack_without_rtx: bool,
+
     /// Timestamp when we got some indication of remote using this stream.
     last_used: Instant,
 
@@ -169,6 +173,7 @@ impl StreamRx {
             midrid,
             cname: None,
             suppress_nack,
+            nack_without_rtx: false,
             last_used: already_happened(),
             last_clock_rate: None,
             sender_info: None,
@@ -255,6 +260,11 @@ impl StreamRx {
     /// desirable to manually suppress NACK sending regardless of RTX setting.
     pub fn suppress_nack(&mut self, suppress: bool) {
         self.suppress_nack = suppress;
+    }
+
+    /// Photon change: ask for resends on the main SSRC, for a payload with NACK and no RTX.
+    pub(crate) fn nack_without_rtx(&mut self) {
+        self.nack_without_rtx = true;
     }
 
     fn is_audio(&self) -> bool {
@@ -816,6 +826,15 @@ impl StreamRx {
     ///
     /// Paused streams finish pending retries before disabling NACK reports.
     pub(crate) fn nack_enabled(&self) -> bool {
+        // Photon change: unlike below, only while something is missing. Sound comes all the
+        // time, and a timer for it would wake the device 30 times a second for nothing.
+        if self.nack_without_rtx {
+            return self
+                .register
+                .as_ref()
+                .is_some_and(|register| register.has_pending_nacks());
+        }
+
         // Deliberately don't look at RTX is_some() here, since when using dynamic SSRC, we might need
         // to send NACK before discovering the remote RTX.
         if self.suppress_nack {

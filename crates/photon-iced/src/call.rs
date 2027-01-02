@@ -11,6 +11,7 @@ use iced::time::Instant;
 use iced::widget::{Row, column, shader, text};
 use iced::window;
 use photon_api::call_trust::CallTrustVm;
+use photon_api::calls::CamerasHeld;
 use photon_api::calls::{CallPrefs, CallStatus, CallVm, MissingServerVm};
 use photon_api::frames::{FrameSink, FrameTarget, VideoTrack};
 use photon_api::call_reactions::CallReactionsVm;
@@ -627,13 +628,18 @@ pub const OPTIONS: &str = "Call options";
 pub const COPY_LINK: &str = "Copy link";
 
 /// The line the area shows for `call`: its status, and why nobody's camera shows when low
-/// bandwidth mode is the reason.
+/// bandwidth mode, on by choice or by itself, is the reason.
 fn line_of(call: &CallVm) -> String {
     let status = with_length(status_line(&call.status), call.minutes);
-    if call.cameras_held {
-        tr!("{status} Low bandwidth is on, so other people's cameras are off.", status = status)
-    } else {
-        status
+    match call.cameras_held {
+        CamerasHeld::No => status,
+        CamerasHeld::LowBandwidth => {
+            tr!("{status} Low bandwidth is on, so other people's cameras are off.", status = status)
+        }
+        CamerasHeld::WeakConnection => tr!(
+            "{status} Your connection is weak, so other people's cameras are off until it gets better.",
+            status = status
+        ),
     }
 }
 

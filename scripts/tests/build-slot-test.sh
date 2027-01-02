@@ -66,6 +66,19 @@ grep -q "emptying idle $BUILD_TARGET_ROOT/slot-2" "$tmp/log" \
   || fail "log does not report emptying slot-2: $(cat "$tmp/log")"
 exec {h3}>&-
 
+# A build gives way to everything else, and so does the compiler server it hands work to.
+if command -v chrt >/dev/null; then
+  mkdir -p "$tmp/named"
+  cp "$(readlink -f "$BASH")" "$tmp/named/sccache"
+  "$tmp/named/sccache" -c 'sleep 30; :' &
+  server=$!
+  "$here/build-slot.sh" "$tmp/log" bash -c 'chrt -p $$'
+  grep -q "policy: SCHED_IDLE" "$tmp/log" || fail "the build does not give way: $(cat "$tmp/log")"
+  chrt -p "$server" | grep -q "policy: SCHED_IDLE" || fail "sccache does not give way: $(chrt -p "$server")"
+  pkill -P "$server" || true
+  wait "$server" || true
+fi
+
 # The floors look at the drive that holds the target dirs, and the kill floor at
 # /home too. This df gives /home and the targets a drive each.
 mkdir -p "$tmp/bin"

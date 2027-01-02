@@ -15,6 +15,9 @@ pub mod stun;
 pub mod tcp_paths;
 pub mod video_pipeline;
 pub mod voice_arrivals;
+mod voice_delay;
+#[cfg(test)]
+mod voice_through_loss;
 #[cfg(feature = "whip-ingest")]
 pub mod whip;
 

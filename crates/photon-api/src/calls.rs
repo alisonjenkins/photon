@@ -87,6 +87,18 @@ impl Default for CallPrefs {
     }
 }
 
+/// Whether nobody else's camera is received, and why.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum CamerasHeld {
+    /// They are received.
+    #[default]
+    No,
+    /// The user turned low bandwidth mode on.
+    LowBandwidth,
+    /// This device's connection is weak. They come back by themselves once it is better.
+    WeakConnection,
+}
+
 /// Why a call failed, in a form a GUI can match on. The `Display` text is for the user; the
 /// cause, with whatever detail the server gave, is in the core's log and never here.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -324,8 +336,8 @@ pub struct CallVm {
     /// Whose share is shown for a look before it is watched. Its picture arrives like that of a
     /// watched one, and belongs beside the offer to watch it and not among the tiles.
     pub share_preview: Option<UserId>,
-    /// Low bandwidth mode is on in the running call: nobody else's camera is received.
-    pub cameras_held: bool,
+    /// Whether low bandwidth mode is on in the running call, and why.
+    pub cameras_held: CamerasHeld,
     /// The cameras that can be shared beside the user's own, of those found by the last
     /// [`CallApi::list_devices`].
     pub share_cameras: Arc<[CallDevice]>,

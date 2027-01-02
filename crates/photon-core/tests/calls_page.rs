@@ -217,6 +217,19 @@ fn low_bandwidth_is_followed_by_calls_and_kept() {
 }
 
 #[test]
+fn sound_first_on_a_weak_connection_is_on_and_apart_from_low_bandwidth() {
+    let core = fake_core(&fake_client());
+    let on = |id: &str| matches!(row(&core, id).control, Control::Toggle(true));
+    assert!(on("adapt-cameras"), "on until turned off");
+    core.edit_setting("calls", "low-bandwidth", Edit::Toggle(true))
+        .expect("the switch is the core's");
+    core.edit_setting("calls", "adapt-cameras", Edit::Toggle(false))
+        .expect("the switch is the core's");
+    assert!(on("low-bandwidth") && !on("adapt-cameras"));
+    assert!(!core.calls().video_quality().adapts_cameras(), "a running call follows");
+}
+
+#[test]
 fn the_device_button_shows_only_while_a_call_is_held_and_asks_for_the_picker() {
     let core = fake_core(&fake_client());
     let recorder = Arc::new(Recorder::default());
