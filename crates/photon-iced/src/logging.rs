@@ -20,8 +20,9 @@ use tracing_subscriber::{EnvFilter, filter::ParseError};
 
 use crate::diagnostics::Diagnostics;
 
-/// The filter when `RUST_LOG` names none. The renderer is chatty below warn.
-pub const DEFAULT_FILTER: &str = "info,wgpu=warn,naga=warn,cosmic_text=warn";
+/// The filter when `RUST_LOG` names none. The renderer and the relay (TURN)
+/// client are chatty below warn.
+pub const DEFAULT_FILTER: &str = "info,wgpu=warn,naga=warn,cosmic_text=warn,turn_client_proto=warn";
 
 /// Log lines kept for "Save diagnostics", as Bevy keeps (FR-026).
 pub const DIAGNOSTICS_LINES: usize = 2_000;

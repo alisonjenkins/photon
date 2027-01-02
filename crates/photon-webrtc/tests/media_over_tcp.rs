@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use photon_types::{MediaTrackKey, PeerConnectionState, SdpType, SessionDescription};
 use photon_webrtc::EncryptionPolicy;
-use photon_webrtc::livekit::{RemoteVideoRouter, Transport};
+use photon_webrtc::livekit::{Relays, RemoteVideoRouter, Transport};
 use photon_webrtc::peer_connection::{TransceiverInfo, create_offer};
 use str0m::change::SdpOffer;
 use str0m::media::{Direction, MediaKind};
@@ -69,6 +69,7 @@ async fn an_sfu_that_only_tcp_reaches_is_reached() {
         "tcp-only",
         EncryptionPolicy::ExplicitlyUnencrypted,
         Arc::new(RemoteVideoRouter::default()),
+        Relays::default(),
     )
     .expect("a transport");
     let microphone = TransceiverInfo {
