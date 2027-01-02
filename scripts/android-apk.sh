@@ -51,8 +51,9 @@ fi
 [ -f "$key_store" ] || die "no key store at $key_store"
 
 echo "android-apk: 1/4 building libmain.so" >&2
-scripts/android-build.sh build -p photon-android "$@"
-library=$target_dir/$target/debug/libmain.so
+# Optimised, as what runs on a phone should be, though it is no build to release.
+scripts/android-build.sh build --release -p photon-android "$@"
+library=$target_dir/$target/release/libmain.so
 "$ndk_bin/llvm-nm" -D --defined-only "$library" | grep -qw ANativeActivity_onCreate ||
   die "$library lacks ANativeActivity_onCreate, which the activity calls"
 # The system has its own libraries; the C++ one travels in the APK.
@@ -60,8 +61,8 @@ library=$target_dir/$target/debug/libmain.so
 # of file the installer unpacks where the app may run it.
 # It looks for the C++ library beside itself. LD_LIBRARY_PATH does not reach it on an emulator.
 # shellcheck disable=SC2016 # $ORIGIN is for Android's linker
-scripts/android-build.sh rustc -p photon-decoder --bin photon-decoder -- -C 'link-arg=-Wl,-rpath,$ORIGIN'
-decoder=$target_dir/$target/debug/photon-decoder
+scripts/android-build.sh rustc --release -p photon-decoder --bin photon-decoder -- -C 'link-arg=-Wl,-rpath,$ORIGIN'
+decoder=$target_dir/$target/release/photon-decoder
 sysroot=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$target
 cxx_library=libc++_shared.so
 needed=$("$ndk_bin/llvm-readelf" -d "$library" "$decoder" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p')
