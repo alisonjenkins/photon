@@ -229,6 +229,21 @@ fn pressing_a_picture_opens_the_viewer_on_its_full_size() {
 }
 
 #[test]
+fn the_viewers_buttons_fit_on_a_phone() {
+    const PHONE: iced::Size = iced::Size::new(411.0, 914.0);
+    let mut shell = opened();
+    click(&mut shell, "cat.png");
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), PHONE, shell.view());
+    for button in [ZOOM_OUT, ZOOM_IN, FIT, CLOSE] {
+        let at = ui.find(button).expect(button).bounds();
+        assert!(
+            at.x >= 0.0 && at.x + at.width <= PHONE.width,
+            "{button} is off the screen: {at:?}"
+        );
+    }
+}
+
+#[test]
 fn the_viewer_wants_the_small_picture_of_a_message_out_of_view() {
     let client = client().with_room(room(GENERAL, "General"), vec![picture("p1", "cat.png", CAT)]);
     client.set_media(CAT, png(32, 16));

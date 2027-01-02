@@ -363,7 +363,7 @@ impl ViewerArea {
             _ => text(tr(LOADING)).boxed(),
         };
         Some(
-            container(column![bar, body].spacing(12))
+            container(column![bar.wrap(), body].spacing(12))
                 .padding(16)
                 .width(Fill)
                 .height(Fill)
