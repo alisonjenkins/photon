@@ -123,6 +123,13 @@ Second change: OpenGL is started only when no other backend gives a compositor (
 Why: iced starts Vulkan and OpenGL together and wgpu then takes Vulkan, so the OpenGL driver was
 loaded into every Photon and never drew anything. `WGPU_BACKEND` still picks one by hand.
 
+Third change: the first headless renderer of a process is built with no other beside it
+(`Headless::new` in `src/lib.rs`).
+
+Why: tests open many headless renderers on many threads. On Windows, two threads that open the
+first DirectX 12 devices of a process together can crash in Microsoft's shader converter
+(`dxilconv.dll`), which took down a whole test program now and then.
+
 Drop it when an iced release requests the feature (or lets an app ask for device
 features), the change having been offered upstream: delete `vendor/iced_wgpu` and its patch
 entry, move `photon-iced` to that release, and run `cargo update -p iced`.
