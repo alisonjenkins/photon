@@ -208,6 +208,30 @@ pub fn all() -> Vec<Scenario> {
             slow,
             vec![Target::Waiting(ms(50)), Target::Silence(1.0)],
         ),
+        Scenario {
+            events: vec![
+                (Duration::ZERO, Event::Link { up: slow, down: good }),
+                (
+                    secs(5),
+                    Event::Link {
+                        up: Shape {
+                            kbps: Some(60),
+                            ..good
+                        },
+                        down: good,
+                    },
+                ),
+                (secs(11), Event::Link { up: slow, down: good }),
+            ],
+            lasts: secs(45),
+            ..steady(
+                "dip",
+                "the weak client can send 600 kbit/s, but for 6 s only 60",
+                slow,
+                good,
+                vec![Target::SameSession],
+            )
+        },
         dropout(
             "drop-5",
             "no connection for 5 s",

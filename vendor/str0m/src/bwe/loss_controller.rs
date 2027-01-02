@@ -753,6 +753,12 @@ impl LossController {
         upper_bound
     }
 
+    /// Photon change: packets were lost last.
+    #[cfg(test)]
+    pub(crate) fn set_state_for_test(&mut self) {
+        self.state = LossControllerState::Decreasing;
+    }
+
     fn set_state(&mut self, state: LossControllerState) {
         if state != self.state {
             debug!(

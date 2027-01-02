@@ -48,9 +48,21 @@ may send media up to 50 kbit/s. A call with the microphone silent and the camera
 off sends almost nothing, and should stay that way: measured 177 kbit/s on the
 wire instead of 10.
 
+Fifth change (2027-01-02): bandwidth estimation gets going again after a bad
+moment (`src/bwe/mod.rs`, `src/pacer/leaky.rs`). A change of what limits the
+estimate is passed on although the estimate is the same; congestion is believed
+in for three seconds at most without feedback; and a packet without a transport
+sequence number is no part of a probe.
+
+Why: LiveKit reports only on pictures. Once an upload was so slow that the camera
+was left out, str0m heard nothing more, held on to the last it knew, which was
+congestion, and never probed again: the camera stayed away for the rest of the
+call. And voice took the place of most packets of a probe, so that it gave no
+result. `just test-weak-network dip` shows it.
+
 Drop it when a str0m release resets the buffers for an `a=ssrc` swap too,
-leaves one receive stream on the mid, has both of the third change, and sends no
-padding at a desired bitrate of zero: delete `vendor/str0m` and the patch
+leaves one receive stream on the mid, has both of the third change, sends no
+padding at a desired bitrate of zero, and has all of the fifth: delete `vendor/str0m` and the patch
 entry, then run `cargo update -p str0m`.
 
 ## bevy_winit 0.20.1

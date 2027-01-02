@@ -141,14 +141,7 @@ impl Pacer for LeakyBucketPacer {
     }
 
     fn register_send(&mut self, now: Instant, packet_size: DataSize, _from: MidRid) {
-        self.last_emitted = Some(now);
-
-        self.media_debt += packet_size;
-        self.media_debt = self
-            .media_debt
-            .min(self.adjusted_bitrate * MAX_DEBT_IN_TIME);
-        log_pacer_media_debt!(self.media_debt.as_bytes_usize());
-        self.add_padding_debt(packet_size);
+        self.register_unreported_send(now, packet_size);
 
         // Update active probe state to track this packet
         // This ensures probe timing advances correctly even when sending media packets
@@ -183,6 +176,20 @@ impl LeakyBucketPacer {
             completed_probe: None,
             needs_timeout_before_next_poll: true,
         }
+    }
+
+    /// Photon change: as [`Pacer::register_send`], for a packet without a transport sequence
+    /// number. It is no part of a probe, as no feedback will tell when it arrived. Counted in,
+    /// voice took the place of packets the result needs.
+    pub(crate) fn register_unreported_send(&mut self, now: Instant, packet_size: DataSize) {
+        self.last_emitted = Some(now);
+
+        self.media_debt += packet_size;
+        self.media_debt = self
+            .media_debt
+            .min(self.adjusted_bitrate * MAX_DEBT_IN_TIME);
+        log_pacer_media_debt!(self.media_debt.as_bytes_usize());
+        self.add_padding_debt(packet_size);
     }
 
     /// Start executing a probe cluster.
@@ -487,6 +494,46 @@ mod test {
     use crate::rtp_::{DataSize, Mid, RtpHeader};
     use queue::{PacketKind, Queue, QueuedPacket};
     use std::time::{Duration, Instant};
+
+    /// Photon change.
+    #[test]
+    fn packets_without_feedback_are_no_part_of_a_probe() {
+        use crate::bwe_::ProbeKind;
+
+        let now = Instant::now();
+        let mut pacer = LeakyBucketPacer::new(Bitrate::kbps(300));
+        let queue = QueueState {
+            midrid: MidRid("probe".into(), None),
+            unpaced: false,
+            use_for_padding: true,
+            snapshot: QueueSnapshot {
+                created_at: now,
+                ..Default::default()
+            },
+        };
+        pacer.handle_timeout(now, std::iter::once(queue));
+        pacer.start_probe(
+            ProbeClusterConfig::new(0.into(), Bitrate::kbps(300), ProbeKind::Initial)
+                .with_min_packet_count(5),
+        );
+        let mut reported = 0;
+        for step in 1..200 {
+            let now = now + Duration::from_millis(step);
+            // Voice, twice as often as a probe's packets.
+            pacer.register_unreported_send(now, DataSize::bytes(140));
+            let Some(request) = pacer.handle_timeout(now, std::iter::once(queue)) else {
+                continue;
+            };
+            let (midrid, _) = pacer.poll_queue().unwrap();
+            pacer.register_send(now, request.padding.into(), midrid);
+            reported += 1;
+            if pacer.check_probe_complete(now).is_some() {
+                break;
+            }
+        }
+        assert!(pacer.active_cluster().is_none(), "it ends");
+        assert!(reported >= 5, "only {reported} can be reported on");
+    }
 
     #[test]
     fn probe_deadline_without_media_or_regular_padding() {

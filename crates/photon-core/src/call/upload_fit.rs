@@ -8,6 +8,10 @@
 //! does not fit it is left out. It shrinks at once and grows again only after the connection has
 //! had room to spare for a while, as each change of size takes a keyframe.
 //!
+//! The SFU reports on the connection only while pictures reach it, and the estimate stands still
+//! without reports. So a track that is left out is sent in its smallest way for a moment now and
+//! then. Otherwise a connection that was bad once would never be found to be good again.
+//!
 //! [`MediaWriter::upload_kbps`]: photon_platform::call_media::MediaWriter::upload_kbps
 
 use std::sync::Mutex;
@@ -30,6 +34,14 @@ pub(super) const GONE_AFTER: Duration = Duration::from_secs(2);
 const GROW_AFTER: Duration = Duration::from_secs(4);
 /// Nothing is sent of a picture that would get less.
 const LEAST_KBPS: u32 = 50;
+/// How long a track is left out before the connection is tried with the least of it. It doubles
+/// with each trial in vain.
+const FIRST_TRIAL_AFTER: Duration = Duration::from_secs(4);
+const LONGEST_BETWEEN_TRIALS: Duration = Duration::from_secs(60);
+/// How long such a trial lasts at the least: the SFU needs over a second of it to report, and a
+/// picture grows only after [`GROW_AFTER`]. It goes on while the estimate is well above the
+/// lowest of the trial, as the connection then takes what is sent.
+const TRIAL_LASTS: Duration = Duration::from_secs(8);
 
 /// What a track's pictures are sent in now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,6 +185,10 @@ struct Track {
     down: usize,
     /// Since when there is room for a step up.
     roomy_since: Option<Instant>,
+    /// Since when nothing of it fits, or since the last trial, and how long to wait for the next.
+    left_out: Option<(Instant, Duration)>,
+    /// The lowest estimate of the trial that runs.
+    lowest: Option<u32>,
     /// What it was given last, so that not every small change of the estimate reaches the
     /// encoder.
     given: u32,
@@ -207,6 +223,28 @@ impl Track {
             self.down = roomy;
             self.roomy_since = None;
         }
+    }
+
+    /// Whether the least of a track that does not fit in `upload` is sent now, to learn of the
+    /// connection.
+    fn tries(&mut self, steps: &[Step], upload: u32, now: Instant) -> bool {
+        if self.down < steps.len() {
+            self.left_out = None;
+            self.lowest = None;
+            return false;
+        }
+        let (since, wait) = *self.left_out.get_or_insert((now, FIRST_TRIAL_AFTER));
+        let Some(trying) = now.saturating_duration_since(since).checked_sub(wait) else {
+            return false;
+        };
+        let lowest = self.lowest.map_or(upload, |lowest| lowest.min(upload));
+        self.lowest = Some(lowest);
+        if trying < TRIAL_LASTS || upload > lowest.saturating_add(lowest / 4) {
+            return true;
+        }
+        self.left_out = Some((now, wait.saturating_mul(2).min(LONGEST_BETWEEN_TRIALS)));
+        self.lowest = None;
+        false
     }
 
     /// `kbps`, or what was given last if that is about the same and still fits.
@@ -281,9 +319,14 @@ impl UploadFit {
         } else {
             own.down = 0;
         }
-        let before = own.down;
-        let given = own.settle(given, wish);
-        let fitted = divide(steps.get(before), picked, received, given, wished_kbps);
+        let settled = own.settle(given, wish);
+        let (step, given) = match steps.last() {
+            Some(least) if upload.is_some_and(|upload| own.tries(&steps, upload, now)) => {
+                (Some(least), least.least_kbps)
+            }
+            _ => (steps.get(own.down), settled),
+        };
+        let fitted = divide(step, picked, received, given, wished_kbps);
         drop(tracks);
         fitted
     }
@@ -426,6 +469,59 @@ mod tests {
         assert_eq!(call.camera(3_000).limits.max_size, (640, 360));
         call.later(4);
         assert_eq!(call.camera(3_000).limits, CAMERA);
+    }
+
+    #[test]
+    fn a_picture_that_does_not_fit_is_tried_now_and_then_and_ever_less_often() {
+        let mut call = Call::new();
+        let mut sent = Vec::new();
+        for second in 0..=100_u32 {
+            let fitted = call.camera(100);
+            if fitted.total() > 0 {
+                assert_eq!(fitted.limits.max_size, (320, 180));
+                assert_eq!(fitted.total(), LEAST_KBPS);
+                assert!(fitted.strained);
+                sent.push(second);
+            }
+            call.later(1);
+        }
+        let tried: Vec<u32> = [4..12, 20..28, 44..52, 84..92].into_iter().flatten().collect();
+        assert_eq!(sent, tried);
+    }
+
+    #[test]
+    fn a_picture_comes_back_once_a_trial_finds_room() {
+        let mut call = Call::new();
+        assert_eq!(call.camera(100).total(), 0);
+        call.later(4);
+        assert_eq!(call.camera(100).total(), LEAST_KBPS);
+        call.later(2);
+        assert_eq!(call.camera(600).total(), LEAST_KBPS, "not for a moment of room");
+        call.later(4);
+        assert_eq!(call.camera(600).limits.max_size, (640, 360));
+        call.later(60);
+        assert_eq!(call.camera(100).total(), 0, "it waits again before the next trial");
+    }
+
+    #[test]
+    fn a_trial_goes_on_while_the_connection_takes_it() {
+        let mut call = Call::new();
+        call.camera(100);
+        call.later(4);
+        for upload in [100, 40, 45, 60, 70, 75, 80, 80, 80] {
+            assert_eq!(call.camera(upload).total(), LEAST_KBPS, "{upload}");
+            call.later(2);
+        }
+        assert_eq!(call.camera(45).total(), 0, "it fell again");
+    }
+
+    #[test]
+    fn a_picture_that_nobody_receives_is_not_tried() {
+        let mut call = Call::new();
+        for _ in 0..20 {
+            assert_eq!(call.camera_in(&[], 100).total(), 0);
+            call.later(1);
+        }
     }
 
     #[test]
