@@ -280,7 +280,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -538,7 +538,7 @@ dependencies = [
  "nom 7.1.3",
  "num-traits",
  "rusticata-macros",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "time",
 ]
 
@@ -993,7 +993,7 @@ dependencies = [
  "ron",
  "serde",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "thread_local",
  "tracing",
  "uuid",
@@ -1051,7 +1051,7 @@ dependencies = [
  "dioxus-devtools",
  "downcast-rs 2.0.2",
  "log",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "variadics_please",
  "wasm-bindgen",
  "web-sys",
@@ -1092,7 +1092,7 @@ dependencies = [
  "ron",
  "serde",
  "stackfuture",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "uuid",
  "wasm-bindgen",
@@ -1151,7 +1151,7 @@ dependencies = [
  "downcast-rs 2.0.2",
  "serde",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "wgpu-types",
 ]
 
@@ -1184,7 +1184,7 @@ dependencies = [
  "derive_more 2.1.1",
  "encase",
  "serde",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "wgpu-types",
 ]
 
@@ -1229,7 +1229,7 @@ dependencies = [
  "bevy_reflect",
  "itertools 0.14.0",
  "serde",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "variadics_please",
 ]
 
@@ -1333,7 +1333,7 @@ dependencies = [
  "slotmap",
  "smallvec",
  "subsecond",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "variadics_please",
 ]
 
@@ -1446,7 +1446,7 @@ dependencies = [
  "bevy_platform",
  "bevy_time",
  "gilrs",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -1549,7 +1549,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "wgpu-types",
 ]
@@ -1578,7 +1578,7 @@ dependencies = [
  "rectangle-pack",
  "ruzstd",
  "serde",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "wgpu-types",
 ]
@@ -1597,7 +1597,7 @@ dependencies = [
  "derive_more 2.1.1",
  "log",
  "smol_str 0.2.2",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -1615,7 +1615,7 @@ dependencies = [
  "bevy_reflect",
  "bevy_window",
  "log",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -1753,7 +1753,7 @@ dependencies = [
  "bevy_utils",
  "encase",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "variadics_please",
  "wgpu-types",
@@ -1783,7 +1783,7 @@ dependencies = [
  "libm",
  "rand 0.10.5",
  "serde",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "variadics_please",
 ]
 
@@ -1812,7 +1812,7 @@ dependencies = [
  "half",
  "hexasphere",
  "serde",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "wgpu-types",
 ]
@@ -1844,7 +1844,7 @@ dependencies = [
  "bevy_transform",
  "jni 0.22.4",
  "openxr",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "wgpu",
  "wgpu-hal",
 ]
@@ -1907,7 +1907,7 @@ dependencies = [
  "offset-allocator",
  "smallvec",
  "static_assertions",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "wgpu-types",
 ]
@@ -1983,7 +1983,7 @@ dependencies = [
  "bevy_shader",
  "bevy_utils",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -2016,7 +2016,7 @@ dependencies = [
  "serde",
  "smallvec",
  "smol_str 0.2.2",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "uuid",
  "variadics_please",
  "wgpu-types",
@@ -2084,7 +2084,7 @@ dependencies = [
  "send_wrapper",
  "smallvec",
  "static_assertions",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "variadics_please",
  "wasm-bindgen",
@@ -2123,7 +2123,7 @@ dependencies = [
  "bevy_scene_macros",
  "bevy_utils",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "variadics_please",
 ]
@@ -2152,7 +2152,7 @@ dependencies = [
  "bevy_reflect",
  "bevy_utils",
  "serde",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "wesl",
  "wgpu-types",
@@ -2171,7 +2171,7 @@ dependencies = [
  "rand 0.10.5",
  "rand_distr",
  "serde",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -2306,7 +2306,7 @@ dependencies = [
  "smol_str 0.2.2",
  "swash",
  "sys-locale",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "wgpu-types",
 ]
@@ -2340,7 +2340,7 @@ dependencies = [
  "bevy_utils",
  "derive_more 2.1.1",
  "serde",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -2376,7 +2376,7 @@ dependencies = [
  "smallvec",
  "swash",
  "taffy",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "uuid",
 ]
@@ -2525,7 +2525,7 @@ dependencies = [
  "derive_more 2.1.1",
  "ron",
  "serde",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "uuid",
 ]
 
@@ -4177,7 +4177,7 @@ dependencies = [
  "serde",
  "serde_json",
  "subsecond",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "tungstenite 0.28.0",
 ]
@@ -4443,7 +4443,7 @@ checksum = "b1acbc46b960480c4959213714511e22f9a2e0d361520693bcf5057b5924f53e"
 dependencies = [
  "const_panic",
  "encase_derive",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -5402,7 +5402,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "log",
  "presser",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "windows 0.62.2",
 ]
 
@@ -5840,7 +5840,7 @@ dependencies = [
  "iced_widget",
  "iced_winit",
  "image",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -5857,7 +5857,7 @@ dependencies = [
  "raw-window-handle",
  "rustc-hash 2.1.3",
  "smol_str 0.3.7",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "unicode-segmentation",
  "web-time",
 ]
@@ -5902,7 +5902,7 @@ dependencies = [
  "log",
  "raw-window-handle",
  "rustc-hash 2.1.3",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -5923,7 +5923,7 @@ dependencies = [
  "iced_vello_cpu",
  "iced_wgpu",
  "log",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -5934,7 +5934,7 @@ dependencies = [
  "bytes",
  "iced_core",
  "iced_futures",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -5958,7 +5958,7 @@ dependencies = [
  "nom 8.0.0",
  "png",
  "sha2 0.10.9",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -5990,7 +5990,7 @@ dependencies = [
  "log",
  "resvg",
  "rustc-hash 2.1.3",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "wgpu",
 ]
 
@@ -6004,7 +6004,7 @@ dependencies = [
  "log",
  "num-traits",
  "rustc-hash 2.1.3",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "unicode-segmentation",
 ]
 
@@ -6019,7 +6019,7 @@ dependencies = [
  "log",
  "mundy",
  "rustc-hash 2.1.3",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "wasm-bindgen-futures",
  "web-sys",
@@ -6165,7 +6165,7 @@ dependencies = [
  "indexmap",
  "js-sys",
  "num-traits",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "wasm-bindgen",
  "web-sys",
@@ -6492,7 +6492,7 @@ dependencies = [
  "jni-sys 0.4.1",
  "log",
  "simd_cesu8",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "walkdir 2.5.1",
  "windows-link 0.2.1",
 ]
@@ -6719,7 +6719,7 @@ checksum = "03795bb5dba9d001e861618f7301289e3ad0bb146d0a8192ff5fd8b06d069087"
 dependencies = [
  "enumflags2",
  "libc",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -7232,7 +7232,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b3d65d46b7379dd0afa4a42f9b2269821d31afdee0111b5e0d74e3bee03553a0"
 dependencies = [
  "matrix-pickle-derive",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -7294,7 +7294,7 @@ dependencies = [
  "sha2 0.11.3",
  "strass",
  "tempfile",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tokio-stream",
  "tokio-util",
@@ -7331,7 +7331,7 @@ dependencies = [
  "serde_bytes",
  "serde_json",
  "strass",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tokio-util",
  "tracing",
@@ -7353,7 +7353,7 @@ dependencies = [
  "ruma",
  "serde",
  "serde_json",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -7392,7 +7392,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "subtle",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "time",
  "tokio",
  "tokio-stream",
@@ -7429,7 +7429,7 @@ dependencies = [
  "serde_bytes",
  "serde_json",
  "sha2 0.11.3",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "uuid",
@@ -7447,7 +7447,7 @@ dependencies = [
  "byteorder",
  "qrcode",
  "ruma",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "vodozemac",
 ]
 
@@ -7466,7 +7466,7 @@ dependencies = [
  "ruma",
  "sha2 0.11.3",
  "tantivy",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "zeroize",
 ]
@@ -7494,7 +7494,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "vodozemac",
@@ -7520,7 +7520,7 @@ dependencies = [
  "serde_bytes",
  "serde_json",
  "sha2 0.11.3",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "zeroize",
 ]
 
@@ -7586,7 +7586,7 @@ dependencies = [
  "ruma",
  "serde",
  "serde_json",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -7612,7 +7612,7 @@ dependencies = [
  "serde",
  "serde-wasm-bindgen",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -7892,7 +7892,7 @@ dependencies = [
  "once_cell",
  "rustc-hash 1.1.0",
  "spirv",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "unicode-ident",
 ]
 
@@ -7906,7 +7906,7 @@ dependencies = [
  "indexmap",
  "rustc-hash 1.1.0",
  "serde",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -8080,7 +8080,7 @@ dependencies = [
  "nokhwa-bindings-windows",
  "nokhwa-core",
  "paste",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -8130,7 +8130,7 @@ checksum = "b1cba20bebd3bd9ae22f9273ade5bbe49da3e047c8512b53fbaf8b4b9c80d496"
 dependencies = [
  "bytes",
  "image",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -8979,7 +8979,7 @@ dependencies = [
  "futures-sink",
  "js-sys",
  "pin-project-lite",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -9022,7 +9022,7 @@ dependencies = [
  "opentelemetry_sdk",
  "prost",
  "reqwest",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -9049,7 +9049,7 @@ dependencies = [
  "percent-encoding",
  "portable-atomic",
  "rand 0.9.5",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
 ]
 
@@ -9522,7 +9522,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "tracing-appender",
@@ -9555,7 +9555,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "tracing-subscriber",
  "tracing-web",
@@ -9611,7 +9611,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tokio-rustls",
  "tracing",
@@ -9642,7 +9642,7 @@ dependencies = [
  "symphonia-codec-aac",
  "symphonia-codec-vorbis",
  "symphonia-core",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "tracing-subscriber",
  "yuv",
@@ -9682,7 +9682,7 @@ dependencies = [
  "spellbook",
  "subtle",
  "tempfile",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tokio-rustls",
  "tracing",
@@ -9708,7 +9708,7 @@ dependencies = [
  "photon-types",
  "rustix 1.1.7",
  "seccompiler",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "windows-sys 0.101.0",
 ]
@@ -9723,7 +9723,7 @@ dependencies = [
  "photon-types",
  "serde",
  "sha2 0.11.3",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "web-time",
  "zeroize",
@@ -9739,7 +9739,7 @@ dependencies = [
  "photon-platform",
  "photon-types",
  "pollster 1.0.3",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "wgpu",
 ]
@@ -9757,7 +9757,7 @@ dependencies = [
  "photon-platform",
  "serde_json",
  "tempfile",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -9789,7 +9789,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -9815,7 +9815,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "windows-native-keyring-store",
@@ -9837,7 +9837,7 @@ dependencies = [
  "rand 0.10.5",
  "serde_json",
  "sha2 0.11.3",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -9862,7 +9862,7 @@ dependencies = [
  "photon-types",
  "pipewire",
  "rustix 1.1.7",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -9917,7 +9917,7 @@ dependencies = [
  "sha2 0.11.3",
  "symphonia",
  "tempfile",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "tracing-opentelemetry",
@@ -9959,7 +9959,7 @@ dependencies = [
  "futures-util",
  "photon-platform",
  "photon-types",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "tracing-subscriber",
  "web-time",
@@ -9979,7 +9979,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sysinfo",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "wasapi",
@@ -9992,7 +9992,7 @@ name = "photon-speech"
 version = "0.1.0"
 dependencies = [
  "realfft",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tract-onnx",
 ]
 
@@ -10006,7 +10006,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "fxtranslate",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "whatlang",
 ]
 
@@ -10069,7 +10069,7 @@ dependencies = [
  "photon-platform",
  "photon-types",
  "serde_json",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
@@ -10104,7 +10104,7 @@ dependencies = [
  "socket2",
  "str0m",
  "subtle",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
@@ -10526,7 +10526,7 @@ dependencies = [
  "rustc-hash 2.1.3",
  "rustls",
  "socket2",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tokio",
  "tracing",
  "web-time",
@@ -10549,7 +10549,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "slab",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tinyvec",
  "tracing",
  "web-time",
@@ -10873,7 +10873,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
 dependencies = [
  "libredox",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -11067,7 +11067,7 @@ dependencies = [
  "cpal 0.17.3",
  "dasp_sample",
  "num-rational",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -11163,7 +11163,7 @@ dependencies = [
  "serde",
  "serde_html_form",
  "serde_json",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "url",
  "web-time",
 ]
@@ -11192,7 +11192,7 @@ dependencies = [
  "serde",
  "serde_html_form",
  "serde_json",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "time",
  "tracing",
  "url",
@@ -11217,7 +11217,7 @@ dependencies = [
  "ruma-macros",
  "serde",
  "serde_json",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
  "web-time",
  "wildmatch",
@@ -11239,7 +11239,7 @@ dependencies = [
  "ruma-signatures",
  "serde",
  "serde_json",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tracing",
 ]
 
@@ -11260,7 +11260,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "298498dd2676dc94ffb81649531a37984ec21788cb1735c2ea9c85cbfa462247"
 dependencies = [
  "js_int",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -11294,7 +11294,7 @@ dependencies = [
  "ruma-events",
  "serde_json",
  "sha2 0.11.3",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -11563,7 +11563,7 @@ dependencies = [
  "rand 0.9.5",
  "rustc-hash 2.1.3",
  "slab",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -12025,7 +12025,7 @@ dependencies = [
  "log",
  "memmap2",
  "rustix 1.1.7",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "wayland-client",
  "wayland-csd-frame",
  "wayland-cursor",
@@ -12384,7 +12384,7 @@ dependencies = [
  "memmap2",
  "serde",
  "subsecond-types",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -12732,7 +12732,7 @@ dependencies = [
  "tantivy-stacker",
  "tantivy-tokenizer-api",
  "tempfile",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "time",
  "typetag",
  "unwrap-infallible",
@@ -12880,7 +12880,7 @@ version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f37a6c354fd28fc9e322ed9bd47e3959576dad28c9d58ea1cf888cce1c7ccb36"
 dependencies = [
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "windows 0.62.2",
  "windows-version",
 ]
@@ -12927,11 +12927,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.30"
+version = "2.0.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e72bd5725cd8a3a56d81a92de131c7ee547b4197a9936e3002faa58f2ab4fbf9"
+checksum = "57fbff919f794f6ba95147b59dae8081ef492bc1074df2c8b37ce353e448a76c"
 dependencies = [
- "thiserror-impl 2.0.30",
+ "thiserror-impl 2.0.31",
 ]
 
 [[package]]
@@ -12947,9 +12947,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.30"
+version = "2.0.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ae202eebd806adbad2b4f062a93543f8994f95f6fb710b3a6a57b4b1a3f6b38"
+checksum = "297f3dfdf5dc109245ee931890ac18b1c6f7402c64f9d30f011c9130f85afe1e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -13329,7 +13329,7 @@ checksum = "56e3fe0775abb70cbc66b077673efaa6dcaaf562728ff553d61e82537737a554"
 dependencies = [
  "crossbeam-channel",
  "symlink",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "time",
  "tracing-subscriber",
 ]
@@ -13699,7 +13699,7 @@ dependencies = [
  "log",
  "rand 0.9.5",
  "sha1 0.10.7",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "utf-8",
 ]
 
@@ -13718,7 +13718,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "sha1 0.11.0",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -14034,7 +14034,7 @@ dependencies = [
  "log",
  "peniko",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
 ]
 
 [[package]]
@@ -14090,7 +14090,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "subtle",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "x25519-dalek",
  "zeroize",
 ]
@@ -14177,7 +14177,7 @@ dependencies = [
  "log",
  "num-integer",
  "pollster 0.4.0",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "windows-core 0.101.0",
 ]
 
@@ -14565,7 +14565,7 @@ dependencies = [
  "itertools 0.15.0",
  "num-traits",
  "serde",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "toml",
  "wesl-core",
  "wesl-macros",
@@ -14646,7 +14646,7 @@ dependencies = [
  "raw-window-handle",
  "rustc-hash 1.1.0",
  "smallvec",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "wgpu-core-deps-apple",
  "wgpu-core-deps-emscripten",
  "wgpu-core-deps-wasm",
@@ -14737,7 +14737,7 @@ dependencies = [
  "renderdoc-sys",
  "smallvec",
  "static_assertions",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "wasm-bindgen",
  "wayland-sys",
  "web-sys",
@@ -14787,7 +14787,7 @@ dependencies = [
  "lalrpop-util",
  "lexical",
  "logos",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "wgsl-types",
 ]
 
@@ -15536,7 +15536,7 @@ dependencies = [
  "log",
  "os_pipe",
  "rustix 1.1.7",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "tree_magic_mini",
  "wayland-backend",
  "wayland-client",
@@ -15641,7 +15641,7 @@ dependencies = [
  "nom 7.1.3",
  "oid-registry",
  "rusticata-macros",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "time",
 ]
 
@@ -15684,7 +15684,7 @@ dependencies = [
  "scopeguard",
  "serde",
  "serde_json",
- "thiserror 2.0.30",
+ "thiserror 2.0.31",
  "url",
  "wayland-backend",
  "wayland-client",

@@ -16,7 +16,7 @@ use crate::livekit::Upload;
 use crate::livekit::upload::FIRST_GUESS_KBPS;
 use crate::media_socket::{MediaSocket, named_for_both};
 use crate::socket_reader::{Datagram, SocketRead, SocketReader};
-use crate::voice_arrivals::{Arrival, OutOfOrder, VoiceArrivals};
+use crate::voice_arrivals::{Arrival, OutOfOrder, VoiceArrivals, VoicePacket, for_voice};
 use photon_platform::call_media::SentSize;
 use photon_types::{
     IceConnectionState as IceState, MediaTrackKey, PeerConnectionState, PlaintextMedia, SdpType,
@@ -338,7 +338,7 @@ fn peer_connection(id: String, upload: Option<Arc<Upload>>) -> PeerConnectionInn
     let first_guess = upload
         .is_some()
         .then(|| Bitrate::kbps(u64::from(FIRST_GUESS_KBPS)));
-    let mut rtc = RtcConfig::new()
+    let config = RtcConfig::new()
         .enable_bwe(first_guess)
         // The encoders have their own ways not to follow every small change.
         .set_bwe_smoothing(false)
@@ -362,8 +362,8 @@ fn peer_connection(id: String, upload: Option<Arc<Upload>>) -> PeerConnectionInn
         // what the Opus encoder needs to size its FEC redundancy correctly instead of
         // guessing. One second matches the RTCP reporting interval; polling faster would
         // just re-report the same numbers.
-        .set_stats_interval(Some(Duration::from_secs(1)))
-        .build(now);
+        .set_stats_interval(Some(Duration::from_secs(1)));
+    let mut rtc = for_voice(config).build(now);
 
     // str0m's DTLS layer (dimpl) requires handle_timeout before any poll_output.
     // Set it immediately so no code path can hit poll_output with last_now=None.
@@ -2312,9 +2312,14 @@ fn media_data_event(
         // explicitly here rather than assuming str0m always emits in order.
         let first_seq: u64 = **data.seq_range.start();
         let last_seq: u64 = **data.seq_range.end();
+        let packet = VoicePacket {
+            seq: first_seq..=last_seq,
+            time: data.time.numer(),
+            received: data.network_time,
+        };
         let arrival = pc
             .voice_arrivals
-            .note(data.mid, first_seq..=last_seq, data.time.numer())
+            .note(data.mid, packet)
             .unwrap_or_else(|OutOfOrder { previous }| {
                 tracing::warn!(
                     pc_id = %pc.id,
@@ -2326,6 +2331,8 @@ fn media_data_event(
                 );
                 Arrival::default()
             });
+        pc.rtc
+            .set_reordering_timeout(data.mid, pc.voice_arrivals.hold(data.mid));
         Some(PcEvent::AudioData {
             mid,
             data: WireMedia::from_network(data.data.to_vec()),
@@ -2375,7 +2382,7 @@ fn media_data_event(
     }
 }
 
-fn handle_str0m_event(pc: &mut PeerConnectionInner, event: Event) -> Option<WirePcEvent> {
+pub(crate) fn handle_str0m_event(pc: &mut PeerConnectionInner, event: Event) -> Option<WirePcEvent> {
     match event {
         Event::IceConnectionStateChange(state) => Some(note_ice_transition(pc, state)),
         Event::Connected => {
@@ -2434,6 +2441,10 @@ fn handle_str0m_event(pc: &mut PeerConnectionInner, event: Event) -> Option<Wire
             None
         }
         Event::PeerStats(stats) => {
+            let path = stats.selected_candidate_pair.as_ref();
+            if let Some(round_trip) = path.and_then(|path| path.current_round_trip_time) {
+                pc.voice_arrivals.set_round_trip(round_trip);
+            }
             pc.peer_stats = Some(stats);
             None
         }

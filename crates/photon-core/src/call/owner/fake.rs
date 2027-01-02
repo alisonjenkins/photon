@@ -549,6 +549,7 @@ const FAKE_RECONNECT: ReconnectPolicy = ReconnectPolicy {
     base_delay: std::time::Duration::from_millis(10),
     max_delay: std::time::Duration::from_millis(40),
     max_attempts: 3,
+    join_attempts: 3,
 };
 
 const FAKE_SWITCH_DELAY_MS: u64 = 100;

@@ -30,7 +30,17 @@ one. A keyframe request is addressed to "the receive stream of the mid", which
 was whichever of the two a `HashMap` yielded first, so the PLI for a rejoined
 participant could go to the SSRC nobody sends on any more and be ignored.
 
-Third change (2027-01-01): no padding while the desired bitrate is zero
+Third change (2027-01-01): a lost audio packet is asked for again when the other
+side takes NACK for a payload without RTX (`StreamRx::nack_without_rtx`), with a
+timer only while one is missing; and how long a missing audio packet is waited
+for can be set for each media (`Rtc::set_reordering_timeout`).
+
+Why: str0m asks only for what can come over RTX, which Opus never has. LiveKit
+resends Opus on the main SSRC. How long a resend is worth waiting for differs from
+sender to sender, and the configuration has one time for all.
+`photon-webrtc/src/voice_through_loss.rs` fails without either.
+
+Fourth change (2027-01-01): no padding while the desired bitrate is zero
 (`Session::configure_pacer`, marked `Photon change`).
 
 Why: with bandwidth estimation on, str0m fills every pause of a connection that
@@ -38,9 +48,9 @@ may send media up to 50 kbit/s. A call with the microphone silent and the camera
 off sends almost nothing, and should stay that way: measured 177 kbit/s on the
 wire instead of 10.
 
-Drop it when a str0m release resets the buffers for an `a=ssrc` swap too, and
-leaves one receive stream on the mid, and sends no padding at a desired bitrate
-of zero: delete `vendor/str0m` and the patch
+Drop it when a str0m release resets the buffers for an `a=ssrc` swap too,
+leaves one receive stream on the mid, has both of the third change, and sends no
+padding at a desired bitrate of zero: delete `vendor/str0m` and the patch
 entry, then run `cargo update -p str0m`.
 
 ## bevy_winit 0.20.1

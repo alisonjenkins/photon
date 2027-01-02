@@ -137,6 +137,10 @@ pub struct Media {
     /// depayload from RTP to frames.
     depayloaders: HashMap<(Pt, Option<Rid>), DepacketizingBuffer>,
 
+    /// Photon change: how long this media waits for a missing audio packet, in place of
+    /// what the session was configured with.
+    reordering_timeout: Option<Duration>,
+
     /// The main SSRC that last fed the depayloaders of each RID.
     ///
     /// A replacement sender starts its own sequence numbers, so the buffers must start over
@@ -360,6 +364,8 @@ impl Media {
         now: Instant,
         audio_timeout: Option<Duration>,
     ) -> Result<Option<MediaData>, RtcError> {
+        // Photon change: a timeout of this media's own goes first.
+        let audio_timeout = self.reordering_timeout.or(audio_timeout);
         for ((pt, rid), buf) in &mut self.depayloaders {
             if let Some(r) = buf.pop(now, audio_timeout) {
                 let dep = r.map_err(|e| RtcError::Packet(self.mid, *pt, e))?;
@@ -588,10 +594,17 @@ impl Media {
             .map(|((_, rid), buf)| (*rid, buf))
     }
 
+    /// Photon change: see [`Rtc::set_reordering_timeout`][crate::Rtc::set_reordering_timeout].
+    /// Returns whether it is another than before.
+    pub(crate) fn set_reordering_timeout(&mut self, timeout: Option<Duration>) -> bool {
+        std::mem::replace(&mut self.reordering_timeout, timeout) != timeout
+    }
+
     pub(crate) fn poll_receive_timeout(
         &mut self,
         audio_timeout: Option<Duration>,
     ) -> Option<Instant> {
+        let audio_timeout = self.reordering_timeout.or(audio_timeout);
         self.depayloaders
             .values_mut()
             .filter_map(|buf| buf.poll_timeout(audio_timeout))
@@ -761,6 +774,7 @@ impl Default for Media {
             rids_tx: Rids::None,
             payloaders: HashMap::new(),
             depayloaders: HashMap::new(),
+            reordering_timeout: None,
             depayload_ssrc: HashMap::new(),
             to_payload: VecDeque::default(),
             last_tele_end: None,

@@ -12,8 +12,9 @@ use std::time::Duration;
 
 use photon_matrixrtc::http::HttpPort;
 use photon_matrixrtc::membership_send::{self, JoinParams, SendError};
-use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantProvider};
+use photon_matrixrtc::sfu_grant::{GrantRequest, SfuGrantError, SfuGrantProvider};
 use photon_matrixrtc::topic::CallTopic;
+use photon_platform::call_media::ConnectError;
 use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::WordsHeard;
 use photon_platform::call_media::{
@@ -276,6 +277,8 @@ pub struct CallSessionConfig {
 pub enum CallSessionError {
     #[error("joining failed")]
     JoinFailed(#[source] CallError),
+    #[error("a step of joining failed and is tried again in a moment")]
+    JoinWaits,
     #[error("cannot {operation} in this call state")]
     InvalidState {
         operation: &'static str,
@@ -1032,9 +1035,20 @@ where
         }
     }
 
+    /// When to call [`Self::join`] again, while a join waits to try a step that failed.
+    #[must_use]
+    pub const fn join_waits(&self) -> Option<Duration> {
+        match self.machine.state() {
+            CallState::Joining(progress) => progress.retry_at,
+            _ => None,
+        }
+    }
+
     /// Joins: sends membership, gets a grant, connects, then publishes the configured tracks.
+    /// Called again while [`Self::join_waits`], it goes on with the steps that are left.
     ///
     /// # Errors
+    /// [`CallSessionError::JoinWaits`] when a step failed that may work in a moment.
     /// [`CallSessionError::JoinFailed`] when a join step failed; the machine is then `Failed`
     /// and [`Self::leave`] cleans up. [`CallSessionError::InvalidState`] when not `Idle`.
     pub async fn join(&mut self, now: Duration) -> Result<JoinReport, CallSessionError> {
@@ -1047,6 +1061,9 @@ where
         self.feed(now, CallEvent::JoinRequested, "join").await?;
         if let CallState::Failed(error) = self.machine.state() {
             return Err(CallSessionError::JoinFailed(error.clone()));
+        }
+        if self.join_waits().is_some() {
+            return Err(CallSessionError::JoinWaits);
         }
         // Frames must never leave unkeyed: the keys go on before the first track is published.
         self.install_stored_keys();
@@ -1446,8 +1463,8 @@ where
                     source,
                 }
             })?;
-            if matches!(self.machine.state(), CallState::Failed(_)) {
-                // The remaining join steps are moot once one has failed.
+            if matches!(self.machine.state(), CallState::Failed(_)) || self.join_waits().is_some() {
+                // The remaining join steps are moot once one has failed, or wait with it.
                 pending.clear();
             }
             next.reverse();
@@ -1469,7 +1486,7 @@ where
                     tracing::warn!(call_id = %self.call_id, "the room does not let this account join calls");
                     CallEvent::JoinRefused
                 }
-                Err(error) => step_failed(JoinStep::Membership, &error),
+                Err(error) => step_failed(JoinStep::Membership, &error, send_may_work(&error)),
             },
             CallAction::FetchJwt => match self
                 .grants
@@ -1484,7 +1501,7 @@ where
                     });
                     CallEvent::StepDone(JoinStep::Jwt)
                 }
-                Err(error) => step_failed(JoinStep::Jwt, &error),
+                Err(error) => step_failed(JoinStep::Jwt, &error, grant_may_work(&error)),
             },
             CallAction::ConnectSfu => self.connect_sfu().await,
             CallAction::Reconnect { attempt } => self.reconnect(attempt).await,
@@ -1501,6 +1518,7 @@ where
             return CallEvent::StepFailed {
                 step: JoinStep::Sfu,
                 reason: "no SFU grant to connect with".to_owned(),
+                passing: false,
             };
         };
         let span = tracing::info_span!("call.join.sfu", call_id = %self.call_id);
@@ -1513,7 +1531,7 @@ where
                 self.restore_playback();
                 CallEvent::StepDone(JoinStep::Sfu)
             }
-            Err(error) => step_failed(JoinStep::Sfu, &error),
+            Err(error) => step_failed(JoinStep::Sfu, &error, connect_may_work(&error)),
         }
     }
 
@@ -1641,10 +1659,48 @@ where
     }
 }
 
-fn step_failed(step: JoinStep, error: &dyn std::error::Error) -> CallEvent {
+fn step_failed(step: JoinStep, error: &dyn std::error::Error, passing: bool) -> CallEvent {
     CallEvent::StepFailed {
         step,
         reason: error_chain(error),
+        passing,
+    }
+}
+
+/// Whether what a server answered with `status`, or did not answer at all, may go better in a
+/// moment.
+const fn status_may_work(status: Option<u16>) -> bool {
+    match status {
+        None => true,
+        Some(status) => status == 408 || status == 429 || status >= 500,
+    }
+}
+
+/// Whether sending the membership once more may work.
+const fn send_may_work(error: &SendError) -> bool {
+    match error {
+        SendError::Transport(_) => true,
+        SendError::Status { status, .. } => status_may_work(Some(*status)),
+        SendError::InvalidResponse { .. } => false,
+    }
+}
+
+/// Whether asking for a grant once more may work.
+const fn grant_may_work(error: &SfuGrantError) -> bool {
+    match error {
+        SfuGrantError::OpenIdRequest { status, .. }
+        | SfuGrantError::ServiceRequest { status, .. } => status_may_work(*status),
+        SfuGrantError::InvalidResponse { .. } | SfuGrantError::NotAdvertised => false,
+    }
+}
+
+/// Whether connecting to the SFU once more may work.
+const fn connect_may_work(error: &ConnectError) -> bool {
+    match error {
+        ConnectError::Unreachable { .. }
+        | ConnectError::TimedOut { .. }
+        | ConnectError::Signalling { .. } => true,
+        ConnectError::Unauthorized | ConnectError::NoRoom { .. } => false,
     }
 }
 

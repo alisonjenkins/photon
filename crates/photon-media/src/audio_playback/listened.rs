@@ -68,13 +68,10 @@ fn play(arrived: &mpsc::Receiver<PlayoutMessage>, heard: &mut impl FnMut(&str, I
         std::thread::sleep(due.saturating_duration_since(Instant::now()));
         loop {
             match arrived.try_recv() {
-                Ok((track_id, frame, underruns)) => {
+                Ok((track_id, frame, notes)) => {
                     let mix = mixes.entry(track_id.clone()).or_default();
                     let track = mix.entry(track_id).or_default();
-                    if let Some(counter) = underruns {
-                        track.observe_underruns(counter);
-                    }
-                    track.push(frame.data, &jitter);
+                    track.take(frame, notes, &jitter);
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => return,

@@ -25,6 +25,10 @@ pub struct JoiningProgress {
     pub membership_sent: bool,
     pub jwt: bool,
     pub sfu_connected: bool,
+    /// How many times a step has failed.
+    pub failures: u32,
+    /// Set while the join waits to try the step that failed once more.
+    pub retry_at: Option<Duration>,
 }
 
 /// One `Leaving` cleanup. A failed cleanup is not retried; see [`CallEvent::LeaveStepFailed`].
@@ -94,12 +98,17 @@ impl CallState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallEvent {
-    /// The user asked to join.
+    /// The user asked to join, or a join that waits to try again is to do so now.
     JoinRequested,
     /// A `Joining` sub-step finished.
     StepDone(JoinStep),
-    /// A `Joining` sub-step failed.
-    StepFailed { step: JoinStep, reason: String },
+    /// A `Joining` sub-step failed. `passing` when it may work if tried again, as what the
+    /// network did is, and a refusal is not.
+    StepFailed {
+        step: JoinStep,
+        reason: String,
+        passing: bool,
+    },
     /// The room refused our membership: this account may not join calls in it.
     JoinRefused,
     /// The SFU signalling connection dropped.
@@ -154,6 +163,9 @@ pub struct ReconnectPolicy {
     pub max_delay: Duration,
     /// Attempts before the call fails; the first starts at once.
     pub max_attempts: u32,
+    /// How many times a step of joining may fail before the join does. Few, as somebody is
+    /// waiting to hear whether they are in.
+    pub join_attempts: u32,
 }
 
 impl Default for ReconnectPolicy {
@@ -165,6 +177,8 @@ impl Default for ReconnectPolicy {
             // comes up can take well over a minute to settle. A network change (see
             // `CallEvent::NetworkChanged`) retries at once whatever the back-off says.
             max_attempts: 12,
+            // Seven seconds of waiting, besides what the attempts take.
+            join_attempts: 4,
         }
     }
 }
@@ -231,26 +245,18 @@ impl CallMachine {
                 CallState::Joining(JoiningProgress::default()),
                 vec![CallAction::SendMembership, CallAction::FetchJwt],
             )),
+            (CallState::Joining(progress), CallEvent::JoinRequested) => {
+                Self::on_join_again(*progress)
+            }
             (CallState::Joining(progress), CallEvent::StepDone(step)) => {
                 Self::on_step_done(*progress, *step)
             }
             (CallState::Joining(_), CallEvent::JoinRefused) => {
                 Some((CallState::Failed(CallError::NotAllowed), Vec::new()))
             }
-            (CallState::Joining(_), CallEvent::StepFailed { step, reason }) => Some((
-                CallState::Failed(match step {
-                    JoinStep::Membership => CallError::MembershipNotSent {
-                        reason: reason.clone(),
-                    },
-                    JoinStep::Jwt => CallError::JwtRefused {
-                        reason: reason.clone(),
-                    },
-                    JoinStep::Sfu => CallError::SfuUnreachable {
-                        reason: reason.clone(),
-                    },
-                }),
-                Vec::new(),
-            )),
+            (CallState::Joining(progress), CallEvent::StepFailed { step, reason, passing }) => {
+                Some(self.on_step_failed(*progress, *step, reason, *passing, now))
+            }
             (CallState::Connected, CallEvent::SignallingLost) => Some(self.on_lost(now)),
             (CallState::Reconnecting { .. }, CallEvent::Restored | CallEvent::ReconnectFailed) => {
                 self.on_attempt_result(now, &event)
@@ -308,6 +314,59 @@ impl CallMachine {
             CallState::Joining(next)
         };
         Some((state, actions))
+    }
+
+    /// The steps that are left of a join that waited.
+    fn on_join_again(progress: JoiningProgress) -> Option<(CallState, Vec<CallAction>)> {
+        progress.retry_at?;
+        let mut actions = Vec::new();
+        if !progress.membership_sent {
+            actions.push(CallAction::SendMembership);
+        }
+        if !progress.jwt {
+            actions.push(CallAction::FetchJwt);
+        }
+        let next = JoiningProgress {
+            retry_at: None,
+            ..progress
+        };
+        Some((CallState::Joining(next), actions))
+    }
+
+    fn on_step_failed(
+        &self,
+        progress: JoiningProgress,
+        step: JoinStep,
+        reason: &str,
+        passing: bool,
+        now: Duration,
+    ) -> (CallState, Vec<CallAction>) {
+        let failures = progress.failures.saturating_add(1);
+        let state = if passing && failures < self.policy.join_attempts {
+            let wait = self.policy.delay_after(failures);
+            tracing::warn!(
+                ?step,
+                reason,
+                failures,
+                retry_in_ms = wait.as_millis(),
+                "a step of joining the call failed; it is tried again"
+            );
+            CallState::Joining(JoiningProgress {
+                // A token is good for one connection, so the SFU is tried with a new one.
+                jwt: progress.jwt && step != JoinStep::Sfu,
+                failures,
+                retry_at: Some(now.saturating_add(wait)),
+                ..progress
+            })
+        } else {
+            let reason = reason.to_owned();
+            CallState::Failed(match step {
+                JoinStep::Membership => CallError::MembershipNotSent { reason },
+                JoinStep::Jwt => CallError::JwtRefused { reason },
+                JoinStep::Sfu => CallError::SfuUnreachable { reason },
+            })
+        };
+        (state, Vec::new())
     }
 
     fn on_tick(&self, now: Duration) -> (CallState, Vec<CallAction>) {

@@ -8,10 +8,25 @@ use photon_types::AudioFrame;
 use thiserror::Error;
 
 use crate::audio_events::EventCounter;
+use crate::playout_depth::{DepthKeeper, Shape};
 
-/// What the producer side hands the output callback: the track, one decoded frame, and the
-/// counter that track's underruns are reported to, if anyone is watching.
-pub(crate) type PlayoutMessage = (String, AudioFrame, Option<EventCounter>);
+/// What the producer side hands the output callback: the track, one decoded frame, and what
+/// else there is to know about it.
+pub(crate) type PlayoutMessage = (String, AudioFrame, PlayoutNotes);
+
+/// What the output callback is told with a frame.
+#[derive(Clone, Default)]
+pub struct PlayoutNotes {
+    /// Counts the track's underruns, if anyone is watching.
+    pub underruns: Option<EventCounter>,
+    /// How much of the track should wait to be played, where its packets come over a network
+    /// and somebody measures how late they are.
+    pub depth: Option<Duration>,
+}
+
+/// Frames that can wait for the output callback. Packets held back behind a missing one come
+/// all at once, from several people at a time.
+const PLAYOUT_QUEUE: usize = 128;
 
 #[derive(Error, Debug)]
 pub enum PlaybackError {
@@ -121,7 +136,20 @@ impl AudioSink {
     /// 44100Hz), and writing samples at the wrong rate straight into the output buffer
     /// produces audible noise rather than a clean error.
     pub fn play(&self, track_id: &str, frame: AudioFrame) {
-        self.submit(track_id, frame, None);
+        self.submit(track_id, frame, PlayoutNotes::default());
+    }
+
+    /// [`Self::play`] for sound that comes over a network, of which `depth` should wait to be
+    /// played: what waits is how late a packet may come without leaving a hole.
+    ///
+    /// The track gets there by playing a few milliseconds twice or leaving them out. It is
+    /// never less than any track waits for.
+    pub fn play_at_depth(&self, track_id: &str, frame: AudioFrame, depth: Duration) {
+        let notes = PlayoutNotes {
+            depth: Some(depth),
+            ..PlayoutNotes::default()
+        };
+        self.submit(track_id, frame, notes);
     }
 
     /// [`Self::play`], and every time `track_id`'s buffer runs dry in the output callback
@@ -130,17 +158,21 @@ impl AudioSink {
     /// Pass the same counter with every frame of a track. The callback binds it when it
     /// first sees the track and keeps it for as long as the track stays queued.
     pub fn play_counting(&self, track_id: &str, frame: AudioFrame, underruns: &EventCounter) {
-        self.submit(track_id, frame, Some(underruns.clone()));
+        let notes = PlayoutNotes {
+            underruns: Some(underruns.clone()),
+            ..PlayoutNotes::default()
+        };
+        self.submit(track_id, frame, notes);
     }
 
-    fn submit(&self, track_id: &str, frame: AudioFrame, underruns: Option<EventCounter>) {
+    fn submit(&self, track_id: &str, frame: AudioFrame, notes: PlayoutNotes) {
         match &self.route {
-            Route::Stream(stream) => stream.submit(track_id, frame, underruns),
+            Route::Stream(stream) => stream.submit(track_id, frame, notes),
             // Cloned out so that resampling does not happen under the lock. While the
             // output is closed there is nowhere to play the frame, and it is dropped.
             Route::Shared(shared) => {
                 if let Some(stream) = shared.open_stream() {
-                    stream.submit(track_id, frame, underruns);
+                    stream.submit(track_id, frame, notes);
                 }
             }
         }
@@ -186,7 +218,7 @@ impl AudioSink {
 }
 
 impl StreamSink {
-    fn submit(&self, track_id: &str, frame: AudioFrame, underruns: Option<EventCounter>) {
+    fn submit(&self, track_id: &str, frame: AudioFrame, notes: PlayoutNotes) {
         let frame = if frame.sample_rate == self.sample_rate && frame.channels == self.channels {
             frame
         } else {
@@ -206,7 +238,7 @@ impl StreamSink {
         };
         if self
             .sender
-            .try_send((track_id.to_string(), frame, underruns))
+            .try_send((track_id.to_string(), frame, notes))
             .is_err()
         {
             let dropped = self
@@ -739,7 +771,7 @@ impl AudioPlayer {
             .unwrap_or_else(|| "unknown".to_string());
 
         // Bounded channel to avoid unbounded buffering
-        let (tx, rx) = mpsc::sync_channel::<PlayoutMessage>(32);
+        let (tx, rx) = mpsc::sync_channel::<PlayoutMessage>(PLAYOUT_QUEUE);
 
         let stream = build_output_stream(device, &config.into(), rx, on_lost)?;
         stream
@@ -951,6 +983,10 @@ pub struct TrackBuffer {
     playing: bool,
     /// Counted once each time a playing track needs a sample and has none.
     underruns: Option<EventCounter>,
+    /// How many samples should wait, where somebody measures how late this track's packets
+    /// are. Otherwise it is what every track waits for.
+    depth: Option<usize>,
+    keeper: DepthKeeper,
 }
 
 impl TrackBuffer {
@@ -962,9 +998,39 @@ impl TrackBuffer {
     /// a conversation that drifts permanently behind.
     pub fn push(&mut self, samples: impl IntoIterator<Item = f32>, config: &JitterConfig) {
         self.samples.extend(samples);
-        if self.samples.len() > config.max_samples {
-            let excess = self.samples.len().saturating_sub(config.max_samples);
+        let spare = config.max_samples.saturating_sub(config.prefill_samples);
+        let depth = self.depth.unwrap_or(config.prefill_samples);
+        let most = depth.saturating_add(spare);
+        if self.samples.len() > most {
+            let excess = self.samples.len().saturating_sub(most);
             drop(self.samples.drain(..excess));
+        }
+        self.keeper.arrived(self.samples.len());
+    }
+
+    /// Buffer `frame`, and do what `notes` say with the track.
+    fn take(&mut self, frame: AudioFrame, notes: PlayoutNotes, config: &JitterConfig) {
+        if let Some(counter) = notes.underruns {
+            self.observe_underruns(counter);
+        }
+        if let Some(depth) = notes.depth {
+            self.set_depth(depth, config);
+        }
+        self.push(frame.data, config);
+    }
+
+    /// Let `depth` of this track wait from now on, though never less than any track waits for.
+    pub fn set_depth(&mut self, depth: Duration, config: &JitterConfig) {
+        let ms = usize::try_from(depth.as_millis()).unwrap_or(usize::MAX);
+        let depth = config.shape.per_ms.saturating_mul(ms);
+        self.depth = Some(depth.max(config.prefill_samples));
+    }
+
+    /// Bring what waits closer to what should, before `next` samples are played.
+    fn keep_depth(&mut self, next: usize, config: &JitterConfig) {
+        if let Some(depth) = self.depth {
+            self.keeper
+                .about_to_play(&mut self.samples, next, depth, config.shape);
         }
     }
 
@@ -974,9 +1040,13 @@ impl TrackBuffer {
     }
 
     /// Whether this track should contribute audio to the next callback.
-    const fn ready(&mut self, config: &JitterConfig) -> bool {
+    ///
+    /// It plays as soon as any track would, and gets to its own depth while it plays: a deeper
+    /// one is for packets that may come late, and waiting for it now would be silence for sure.
+    fn ready(&mut self, config: &JitterConfig) -> bool {
         if !self.playing && self.samples.len() >= config.prefill_samples {
             self.playing = true;
+            self.keeper.reset();
         }
         self.playing
     }
@@ -1010,6 +1080,7 @@ pub type TrackQueues = std::collections::HashMap<String, TrackBuffer>;
 pub struct JitterConfig {
     prefill_samples: usize,
     max_samples: usize,
+    shape: Shape,
 }
 
 /// Audio held back before a track starts playing.
@@ -1038,6 +1109,12 @@ impl JitterConfig {
         Self {
             prefill_samples: samples_for(PREFILL),
             max_samples: samples_for(MAX_BUFFER),
+            shape: Shape {
+                channels: usize::from(channels.max(1)),
+                per_ms: usize::try_from(sample_rate.checked_div(1000).unwrap_or(0))
+                    .unwrap_or(0)
+                    .saturating_mul(usize::from(channels.max(1))),
+            },
         }
     }
 
@@ -1051,6 +1128,10 @@ impl JitterConfig {
         Self {
             prefill_samples: 0,
             max_samples: usize::MAX,
+            shape: Shape {
+                channels: 1,
+                per_ms: 48,
+            },
         }
     }
 }
@@ -1085,6 +1166,7 @@ pub fn mix_tracks_into(output: &mut [f32], tracks: &mut TrackQueues, config: &Ji
         if !track.ready(config) {
             continue;
         }
+        track.keep_depth(output.len(), config);
         for sample in output.iter_mut() {
             let Some(value) = track.samples.pop_front() else {
                 // Running dry mid-callback means the buffer was too shallow for the
@@ -1154,12 +1236,9 @@ fn build_output_stream(
             move |output: &mut [f32], _info: &cpal::OutputCallbackInfo| {
                 // Append everything that arrived since the last callback to its own
                 // track's queue, preserving arrival order within each track.
-                while let Ok((track_id, frame, underruns)) = rx.try_recv() {
+                while let Ok((track_id, frame, notes)) = rx.try_recv() {
                     let track = tracks.entry(track_id).or_default();
-                    if let Some(counter) = underruns {
-                        track.observe_underruns(counter);
-                    }
-                    track.push(frame.data, &jitter);
+                    track.take(frame, notes, &jitter);
                 }
                 mix_tracks_into(output, &mut tracks, &jitter);
                 crate::playback_tap::offer(output, rate, channels);
