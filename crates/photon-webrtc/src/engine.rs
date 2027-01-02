@@ -1935,6 +1935,14 @@ impl platform::MediaSession for LiveKitMediaSession {
         self.video.set_deafened(deafened);
     }
 
+    fn resume(&self) {
+        if let Ok(state) = self.state.lock()
+            && let Some(room) = state.room.as_ref()
+        {
+            room.resume();
+        }
+    }
+
     fn set_camera_views(&self, views: Vec<(platform::ParticipantId, platform::CameraView)>) {
         let Ok(mut state) = self.state.lock() else {
             return;
@@ -1965,31 +1973,62 @@ impl platform::MediaSession for LiveKitMediaSession {
             .iter()
             .map(|track| inbound_stats(track, links.get(&track.mid)))
             .collect();
-        let (state, participants, silence) =
-            self.state
-                .lock()
-                .map_or_else(|_| (platform::CallState::Ended, 0, platform::SfuSilence::default()), |mut s| {
-                    s.drain_events();
-                    let state = if s.room.is_some() && !s.connection_lost {
-                        platform::CallState::Connected
-                    } else {
-                        platform::CallState::Ended
-                    };
-                    let silence = s.room.as_ref().map_or_default(LiveKitRoom::silence);
-                    (state, s.participants.len(), silence)
-                });
+        let (participants, link) = self.state.lock().map_or_else(
+            |_| (0, LinkState::default()),
+            |mut s| {
+                s.drain_events();
+                let link = s
+                    .room
+                    .as_ref()
+                    .filter(|_| !s.connection_lost)
+                    .map_or_default(LinkState::of);
+                (s.participants.len(), link)
+            },
+        );
         platform::TransportStats {
             call: platform::CallStats {
-                state,
+                state: link.state,
                 participants: u32::try_from(participants).unwrap_or(u32::MAX),
                 cameras_paused: u32::try_from(self.video.paused_cameras()).unwrap_or(u32::MAX),
-                silence,
+                silence: link.silence,
+                resuming: link.resuming,
                 ..platform::CallStats::default()
             },
             inbound,
             decoders: self.decoders.stats(),
             outbound_links: sent.iter().map(outbound_link).collect(),
             ..platform::TransportStats::default()
+        }
+    }
+}
+
+/// How a session's connection to its SFU is. The default is that of a session that is over.
+struct LinkState {
+    state: platform::CallState,
+    silence: platform::SfuSilence,
+    resuming: platform::Resuming,
+}
+
+impl Default for LinkState {
+    fn default() -> Self {
+        Self {
+            state: platform::CallState::Ended,
+            silence: platform::SfuSilence::default(),
+            resuming: platform::Resuming::default(),
+        }
+    }
+}
+
+impl LinkState {
+    fn of(room: &LiveKitRoom) -> Self {
+        Self {
+            state: if room.is_cut_off() {
+                platform::CallState::Reconnecting
+            } else {
+                platform::CallState::Connected
+            },
+            silence: room.silence(),
+            resuming: room.resuming(),
         }
     }
 }

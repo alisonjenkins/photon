@@ -386,4 +386,9 @@ impl MediaSession for MultiSession {
     fn missing_sfus(&self) -> Vec<MissingSfu> {
         self.links.missing()
     }
+
+    /// Our own SFU's connection: [`Links`] looks after the others.
+    fn resume(&self) {
+        self.home.resume();
+    }
 }

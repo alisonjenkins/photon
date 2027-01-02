@@ -470,6 +470,10 @@ impl<B: MediaSession> MediaSession for Traced<B> {
     fn missing_sfus(&self) -> Vec<MissingSfu> {
         self.inner.missing_sfus()
     }
+
+    fn resume(&self) {
+        op_span!(self, "media_session.resume").in_scope(|| self.inner.resume());
+    }
 }
 
 impl<B: CallMediaBackend> CallMediaBackend for Traced<B> {

@@ -10,6 +10,7 @@ pub mod delayed_leave;
 pub mod diagnostics;
 pub mod door;
 pub mod frames;
+mod grant_race;
 pub mod heard_first;
 pub mod indicator;
 pub mod key_delivery;

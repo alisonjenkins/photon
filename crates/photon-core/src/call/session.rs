@@ -29,15 +29,18 @@ use thiserror::Error;
 use tracing::Instrument as _;
 
 use super::delayed_leave::HeldLeave;
+use super::grant_race;
 use super::heard_first::Quieted;
-use super::recovery;
+use super::recovery::Recovery;
+use super::recovery::Step;
 use super::stage::Speakers;
 use super::remote::{RemotePlayback, gain_of};
 use super::share_pause::SharePause;
+use crate::runtime::call_clock;
 use crate::voice::VoiceControl;
 use super::state::{
     CallAction, CallError, CallEvent, CallMachine, CallState, InvalidTransition, JoinStep,
-    LeaveStep, ReconnectPolicy,
+    LeaveStep, ReconnectPhase, ReconnectPolicy,
 };
 use super::topic::TopicControl;
 use crate::share_clip::Clips;
@@ -369,6 +372,8 @@ pub struct CallSession<M, G, S> {
     config: CallSessionConfig,
     grant: Option<SfuGrant>,
     media: Option<Box<dyn MediaSession>>,
+    /// What is done when `media` loses its SFU.
+    recovery: Recovery,
     /// Hears what others send over the media server.
     words_heard: Option<WordsHeard>,
     published: Vec<(TrackKind, TrackId)>,
@@ -447,6 +452,7 @@ where
             config,
             grant: None,
             media: None,
+            recovery: Recovery::default(),
             words_heard: None,
             published: Vec::new(),
             publish_specs: Vec::new(),
@@ -1118,16 +1124,37 @@ where
         })
     }
 
-    /// Whether the media transport reports the SFU connection as over: the call is `Connected`
-    /// but the media session says `Ended`, or the SFU has been silent for too long. The
-    /// transport's own `Reconnecting` is not over; it is recovering by itself.
+    /// The state to show the user: that of the call, but reconnecting while nothing is heard or
+    /// seen because the connection is being taken up again.
     #[must_use]
-    pub fn transport_ended(&self) -> bool {
-        matches!(self.machine.state(), CallState::Connected)
-            && self
-                .media
-                .as_ref()
-                .is_some_and(|media| recovery::is_over(&media.stats().call))
+    pub fn shown_state(&self) -> CallState {
+        match self.machine.state() {
+            CallState::Connected if self.recovery.media_is_gone() => CallState::Reconnecting {
+                attempt: 1,
+                phase: ReconnectPhase::InFlight,
+            },
+            state => state.clone(),
+        }
+    }
+
+    /// Looks after the connection of a `Connected` call at `now`, and takes it up again when it
+    /// has trouble. `true` when that does not help, or cannot: the call then needs
+    /// [`Self::signalling_lost`].
+    pub fn connection_lost(&mut self, now: Duration) -> bool {
+        if !matches!(self.machine.state(), CallState::Connected) {
+            return false;
+        }
+        let Some(media) = self.media.as_ref() else {
+            return false;
+        };
+        match self.recovery.look(now, &media.stats().call) {
+            Step::Nothing => false,
+            Step::Resume => {
+                media.resume();
+                false
+            }
+            Step::Rebuild => true,
+        }
     }
 
     /// Tells the machine the SFU connection dropped, which starts reconnect attempt 1 and runs
@@ -1142,12 +1169,21 @@ where
             .await
     }
 
-    /// The host's network changed. A reconnect waiting out its back-off, or one that gave
-    /// up, tries again now and runs before this returns; any other state is left alone.
+    /// The host's network changed. A call that is up takes its connection up again, or makes
+    /// it anew where the transport cannot; a reconnect waiting out its back-off, or one that
+    /// gave up, tries again now. All but the first run before this returns. Any other state is
+    /// left alone.
     ///
     /// # Errors
     /// Never in practice: a network change is valid in every state.
     pub async fn network_changed(&mut self, now: Duration) -> Result<(), CallSessionError> {
+        if matches!(self.machine.state(), CallState::Connected)
+            && let Some(media) = self.media.as_ref()
+            && self.recovery.network_changed(now, &media.stats().call) == Step::Resume
+        {
+            media.resume();
+            return Ok(());
+        }
         let span = tracing::info_span!("call.reconnect", call_id = %self.call_id, cause = "network_changed");
         self.feed(now, CallEvent::NetworkChanged, "report a network change")
             .instrument(span)
@@ -1572,6 +1608,7 @@ where
                     session.hear_words(Arc::clone(heard));
                 }
                 self.media = Some(session);
+                self.recovery = Recovery::default();
                 self.restore_playback();
                 CallEvent::StepDone(JoinStep::Sfu)
             }
@@ -1603,9 +1640,7 @@ where
         self.share_pause.forget_writer();
         self.grant = None;
 
-        match self
-            .grants
-            .grant(&self.config.grant_request)
+        match grant_race::race(&self.grants, &self.config.grant_request, &*call_clock())
             .instrument(tracing::info_span!("call.reconnect.jwt", call_id = %self.call_id))
             .await
         {

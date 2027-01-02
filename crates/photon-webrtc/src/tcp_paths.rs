@@ -104,6 +104,8 @@ pub struct TcpPaths {
     without_path: Option<Instant>,
     /// The addresses of our TCP candidates; none until TCP is tried.
     ours: Vec<SocketAddr>,
+    /// The SFU's name for the ICE session the connections belong to.
+    session: Option<String>,
 }
 
 impl TcpPaths {
@@ -119,6 +121,7 @@ impl TcpPaths {
             heard_by,
             without_path: None,
             ours: Vec::new(),
+            session: None,
         }
     }
 
@@ -364,6 +367,39 @@ fn hand_over(pc: &mut PeerConnectionInner, paths: &mut TcpPaths) {
     }
 }
 
+/// Go on from the addresses this machine has now. The connections opened from the old ones are
+/// of no more use.
+pub(crate) fn follow_addresses(pc: &mut PeerConnectionInner) {
+    let Some(mut paths) = pc.tcp_paths.take() else {
+        return;
+    };
+    paths.links.clear();
+    if !paths.ours.is_empty() {
+        for address in &paths.ours {
+            if let Some(gone) = our_candidate(pc, *address) {
+                pc.rtc.direct_api().invalidate_candidate(&gone);
+            }
+        }
+        paths.ours = offer_candidates(pc);
+    }
+    pc.tcp_paths = Some(paths);
+}
+
+/// Take in the description `sdp` of the SFU's side. Where it restarts ICE, the connections are
+/// opened anew: the SFU gave each to the ICE session of its first check, which is over.
+pub(crate) fn heed_restart(pc: &mut PeerConnectionInner, sdp: &str) {
+    let Some(paths) = pc.tcp_paths.as_mut() else {
+        return;
+    };
+    let session = sdp.lines().find_map(|line| line.strip_prefix("a=ice-ufrag:"));
+    if let Some(session) = session.map(str::trim)
+        && paths.session.as_deref() != Some(session)
+    {
+        paths.session = Some(session.to_owned());
+        paths.links.clear();
+    }
+}
+
 /// Add our TCP candidates, one for each IP version this machine has a route for, and return
 /// their addresses. The SFU need not be told of them: it has nothing to connect to.
 fn offer_candidates(pc: &mut PeerConnectionInner) -> Vec<SocketAddr> {
@@ -374,21 +410,21 @@ fn offer_candidates(pc: &mut PeerConnectionInner) -> Vec<SocketAddr> {
         .collect();
     tracing::info!(pc_id = %pc.id, ?ours, "no path over UDP yet; trying TCP as well");
     for address in &ours {
-        match Candidate::builder()
-            .tcp()
-            .host(*address)
-            .tcptype(TcpType::Active)
-            .build()
-        {
-            Ok(candidate) => {
-                pc.rtc.add_local_candidate(candidate);
-            }
-            Err(error) => {
-                tracing::error!(pc_id = %pc.id, %address, %error, "no TCP candidate");
-            }
+        if let Some(candidate) = our_candidate(pc, *address) {
+            pc.rtc.add_local_candidate(candidate);
         }
     }
     ours
+}
+
+fn our_candidate(pc: &PeerConnectionInner, address: SocketAddr) -> Option<Candidate> {
+    Candidate::builder()
+        .tcp()
+        .host(address)
+        .tcptype(TcpType::Active)
+        .build()
+        .inspect_err(|error| tracing::error!(pc_id = %pc.id, %address, %error, "no TCP candidate"))
+        .ok()
 }
 
 #[cfg(test)]
@@ -405,8 +441,8 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::{
-        Heard, Outgoing, REOPEN_AFTER, TcpPaths, UDP_HEAD_START, VIDEO_KEEPS, is_video, read_packets,
-        tend, write_packets,
+        Heard, Outgoing, REOPEN_AFTER, TcpPaths, UDP_HEAD_START, VIDEO_KEEPS, follow_addresses,
+        heed_restart, is_video, read_packets, tend, write_packets,
     };
     use crate::peer_connection::{PeerConnectionInner, create_peer_connection};
 
@@ -594,6 +630,40 @@ mod tests {
         pc.tcp_paths = Some(paths);
         tend(&mut pc, Instant::now());
         assert_eq!(pc.recv_log_count, 1);
+    }
+
+    #[tokio::test]
+    async fn another_ice_session_gets_connections_of_its_own() {
+        let (_listener, address) = sfu().await;
+        let mut pc = create_peer_connection("tcp".to_owned());
+        pc.tcp_paths = Some(paths());
+        let links = |pc: &mut PeerConnectionInner| {
+            let paths = pc.tcp_paths.as_mut().expect("paths");
+            paths.send(address, CHECK, false, Instant::now()).expect("sent");
+            paths.links.len()
+        };
+        heed_restart(&mut pc, "v=0\r\na=ice-ufrag:one\r\n");
+        assert_eq!(links(&mut pc), 1);
+        heed_restart(&mut pc, "v=0\r\na=ice-ufrag:one\r\n");
+        let left = |pc: &PeerConnectionInner| pc.tcp_paths.as_ref().expect("paths").links.len();
+        assert_eq!(left(&pc), 1, "the same session keeps them");
+        heed_restart(&mut pc, "v=0\r\na=ice-ufrag:two\r\n");
+        assert_eq!(left(&pc), 0);
+    }
+
+    #[tokio::test]
+    async fn a_new_address_is_where_tcp_goes_on_from() {
+        let mut pc = create_peer_connection("tcp".to_owned());
+        pc.local_address = Some("192.0.2.1:5000".parse().expect("an address"));
+        pc.tcp_paths = Some(paths());
+        let ours = |pc: &PeerConnectionInner| pc.tcp_paths.as_ref().expect("paths").ours.clone();
+        follow_addresses(&mut pc);
+        assert!(ours(&pc).is_empty(), "TCP was not needed so far");
+
+        pc.tcp_paths.as_mut().expect("paths").ours = vec!["192.0.2.1:9".parse().expect("an address")];
+        pc.local_address = Some("192.0.2.2:5000".parse().expect("an address"));
+        follow_addresses(&mut pc);
+        assert_eq!(ours(&pc), ["192.0.2.2:9".parse().expect("an address")]);
     }
 
     /// Keeps each write apart.

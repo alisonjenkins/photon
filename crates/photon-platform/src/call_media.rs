@@ -276,6 +276,29 @@ pub struct CallStats {
     pub cameras_paused: u32,
     /// For how long the SFU has not been heard.
     pub silence: SfuSilence,
+    /// How taking the connection up again goes.
+    pub resuming: Resuming,
+}
+
+/// How [`MediaSession::resume`] goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Resuming {
+    pub state: ResumeState,
+    /// How many times it worked since the session began.
+    pub done: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ResumeState {
+    /// The transport cannot resume: a lost connection is replaced by a new session.
+    #[default]
+    Unsupported,
+    /// Nothing is under way. The last try, if there was one, worked or did not reach the SFU.
+    Ready,
+    Running,
+    /// The SFU does not know this session any more, or it cannot be taken up as it was. Only a
+    /// new session helps.
+    Refused,
 }
 
 /// For how long nothing has come from the SFU that should have. Zero on a transport that does
@@ -925,6 +948,12 @@ pub trait MediaSession: MaybeSend + MaybeSync {
     fn missing_sfus(&self) -> Vec<MissingSfu> {
         Vec::new()
     }
+
+    /// Starts to take the connection to the SFU up again, as the same participant with the same
+    /// tracks, and over whatever network there is now. Returns at once; [`CallStats::resuming`]
+    /// says how it goes. A try that is under way starts over. What still works of the old
+    /// connection goes on until the new one takes its place.
+    fn resume(&self) {}
 }
 
 impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
@@ -1063,6 +1092,10 @@ impl<T: MediaSession + ?Sized> MediaSession for Box<T> {
 
     fn missing_sfus(&self) -> Vec<MissingSfu> {
         (**self).missing_sfus()
+    }
+
+    fn resume(&self) {
+        (**self).resume();
     }
 }
 
