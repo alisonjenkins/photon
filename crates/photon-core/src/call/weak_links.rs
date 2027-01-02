@@ -34,6 +34,11 @@ impl WeakLinks {
             .unwrap_or_default()
     }
 
+    /// Whether the connection of `device` is poor or lost.
+    pub(super) fn has(&self, device: &ParticipantId) -> bool {
+        self.0.iter().any(|(weak, _)| weak == device)
+    }
+
     /// Reads the media again and says whether anyone's connection changed.
     pub(super) fn follow<M, G, S>(&mut self, session: &CallSession<M, G, S>) -> bool
     where

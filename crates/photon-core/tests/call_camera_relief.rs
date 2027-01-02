@@ -14,6 +14,7 @@ use photon_core::call::owner::fake::FakeCallHarness;
 use photon_core::call::status::CallDetail;
 use photon_platform::call_media::CameraView;
 use photon_platform::call_media::InboundTrackStats;
+use photon_platform::call_media::LinkQuality;
 use photon_platform::call_media::ParticipantId;
 use photon_platform::call_media::TrackKind;
 use photon_platform::fake::PlaybackChange;
@@ -135,4 +136,18 @@ fn a_single_other_persons_camera_stops_at_once() {
         "the camera was never turned off"
     );
     assert_eq!(asked(&harness), Some(vec![(peer(), CameraView::Hidden)]));
+}
+
+#[test]
+fn a_camera_stays_while_the_loss_is_on_the_other_persons_side() {
+    let harness = FakeCallHarness::new(vec![peer()]);
+    let call = Call::connected(&harness);
+    assert!(call.run_until(|detail| !detail.tiles.is_empty()));
+    harness.set_weak_links(vec![(peer(), LinkQuality::Poor)]);
+    assert!(
+        !loses_until(&harness, &call, 30.0, |detail| {
+            detail.cameras_held != CamerasHeld::No
+        }),
+        "the camera was held back for a connection that is fine"
+    );
 }
